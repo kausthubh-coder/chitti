@@ -6,8 +6,6 @@ import { ScreenPrompt } from "../harness/browserUse.logic.ts";
 import type { ScreenSurface } from "./screenJournal.ts";
 import type { screenRuns } from "./screenRuns.ts";
 
-const ALLOWED = new Set(["granted", "once", "always"]);
-
 export function screenPrompts(
   log: EventLog,
   approvals: Approvals,
@@ -34,11 +32,11 @@ export function screenPrompts(
     const controller = new AbortController();
     pending.set(controller, { botId, surface });
     try {
-      const { decision } = await approvals.ask(botId, request, origin, AbortSignal.any([signal, controller.signal]));
+      const allowed = await approvals.ask(botId, request, origin, AbortSignal.any([signal, controller.signal]));
       if (controller.signal.aborted || signal.aborted || log.state().bots[botId]?.turn?.id !== turnId) return false;
-      if (decision === "unanswered") return false;
-      known.set(key, ALLOWED.has(decision));
-      return ALLOWED.has(decision);
+      if (allowed === null) return false;
+      known.set(key, allowed);
+      return allowed;
     } finally {
       pending.delete(controller);
     }
@@ -57,7 +55,7 @@ export function screenPrompts(
     approvedApp(botId: string, origin: RunOrigin, app: string) {
       return (
         decided.get(botId)?.get(turnKey(botId, "computer", app)) === true ||
-        !!grantFor(log.state().bots[botId]?.grants, app, "other", origin)
+        !!grantFor(log.state().bots[botId]?.grants, app, "use", origin)
       );
     },
     async decide(botId: string, surface: ScreenSurface, origin: RunOrigin, raw: unknown, signal: AbortSignal) {
@@ -79,7 +77,7 @@ export function screenPrompts(
         if (access.downloads !== "ask") return access.downloads === "allow";
         const site = new URL(meta.origin).origin;
         return ask({
-          action: "other",
+          action: "use",
           title: `Let ${botId} download from ${new URL(site).host} this turn?`,
           site,
           rows: [
@@ -100,7 +98,7 @@ export function screenPrompts(
       if (meta.riskLevel) rows.push(["Risk", meta.riskLevel]);
       if (meta.subtitle) rows.push(["Warning", meta.subtitle]);
       return ask({
-        action: "other",
+        action: "use",
         title: `Let ${botId} use ${meta.tool_params_display[0].value} this turn?`,
         site: app,
         rows,

@@ -1,6 +1,7 @@
 import type { ApprovalCard, AppState, CardState, CloseSurface } from "./protocol.ts";
 
 const GROUPED_ACTIONS = new Set<ApprovalCard["action"]>(["send", "other"]);
+const GROUPED_ON_SITE = new Set<ApprovalCard["action"]>(["submit", "send", "post", "delete", "other"]);
 const GROUP_SURFACES = new Set<CloseSurface>(["web", "android"]);
 
 const GROUP_MAX = 10;
@@ -21,7 +22,9 @@ export function approvalGroupKey(card: CardState): string | null {
   const c = card.card;
   if (card.status !== "open" || c.type !== "approval" || card.heldBy !== null) return null;
   if (card.waiter.kind !== "message" && card.waiter.kind !== "tool") return null;
-  if (!GROUPED_ACTIONS.has(c.action) || c.answerOnCard || c.reviewInChat || c.site) return null;
+  if (c.answerOnCard || c.reviewInChat) return null;
+  if (c.site) return GROUPED_ON_SITE.has(c.action) ? JSON.stringify([card.botId, c.action, c.site]) : null;
+  if (!GROUPED_ACTIONS.has(c.action)) return null;
   const account = approvalAccount(c);
   return account ? JSON.stringify([card.botId, c.action, account]) : null;
 }

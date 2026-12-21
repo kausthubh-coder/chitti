@@ -23,6 +23,7 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
     return JSON.stringify([
       card.type,
       card.action,
+      card.site,
       title,
       card.rows,
       card.preview,
@@ -81,6 +82,10 @@ export function cardCue(card: Card): string {
           return "Review the submission in chat.";
         case "merge":
           return "Review the merge in chat.";
+        case "post":
+          return "Review the post in chat.";
+        case "delete":
+          return "Review what gets deleted in chat.";
       }
       return "Review the proposed action in chat.";
     }

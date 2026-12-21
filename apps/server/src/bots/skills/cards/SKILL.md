@@ -9,7 +9,7 @@ A card is a chat item that needs him, with a phone notification. A question reco
 
 | He needs to | Tool | Your turn |
 | --- | --- | --- |
-| OK a payment, purchase, submission, send, post or delete | `confirm_action` | waits for his answer |
+| OK a payment, purchase, submission, send, post or delete | `confirm_action` | continues; his answer arrives as a message |
 | pick one of 2 to 5 options | `ask_question` | continues; his pick arrives as a message |
 | read a laid-out result, or answer several things | `show_card` | continues; his answers arrive as one message |
 | do something on the Mac only he can do | `need_you` | waits until he answers or takes over |
@@ -36,11 +36,13 @@ The card shows him what will happen, where, the values that matter and a live pi
 - `email` (action `send`): from, to, cc, subject and body. Leave out `preview`.
 - `file`: the file you attached, as a path in your folder.
 
+It returns right away and his answer arrives as a new message, even hours later. Keep the tab open as you left it. Several actions of one kind on one site can wait together: stage each in its own tab, call `confirm_action` for each, and he gets them as one group with Allow all.
+
 He answers on the card:
 - **Allow once**: do that one action yourself now, then check the result on screen.
 - **Always allow**: the same, and next time this kind of action on this site goes ahead without a card. Chitti still records it in the chat. Payments always ask.
 - **Deny**: don't do it. Tell him in a line what you'll do instead.
-- **Take over**: he does it himself. Wait for him to hand the screen back, then look before you continue.
+- **Take over**: he uses the tab himself. You hear when he hands it back; look at what he did before you continue.
 
 What you do matches what the card said. A changed amount, recipient, file or text needs a new card. A card answer or chat message is not an approval; only `confirm_action` is.
 

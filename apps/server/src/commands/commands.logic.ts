@@ -16,9 +16,9 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
+import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
-import { grantable } from "../approvals/approvals.logic.ts";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
@@ -319,7 +319,8 @@ export function decide(
       const always = a.type === "approve" && a.always === true;
       if (always && (command.via === "notification" || command.via === "call"))
         throw new Rejected("Open the chat to always allow this.");
-      if (always && (c.type !== "approval" || !c.site || c.action === "merge" || !grantable(c.action)))
+      const grant = always && c.type === "approval" ? grantOffered(c) : null;
+      if (always && !grant)
         throw new Rejected("Always allow doesn't cover this approval.");
       if (
         c.type === "question" &&
@@ -383,12 +384,12 @@ export function decide(
           },
           commandId,
         ),
-        ...(always && c.type === "approval" && c.site && c.action !== "merge" && grantable(c.action)
+        ...(grant && c.type === "approval" && c.site
           ? [
               {
                 type: "grant.added" as const,
                 botId: command.botId,
-                grant: { id: newId(), site: c.site, action: c.action, grantedAt: now, cardId: card.id },
+                grant: { id: newId(), site: c.site, action: grant, grantedAt: now, cardId: card.id },
               },
             ]
           : []),
@@ -462,7 +463,9 @@ export function decide(
         (card) =>
           card.botId === command.botId &&
           card.status === "open" &&
-          (card.waiter.kind === "tool" || card.heldBy !== null),
+          (card.waiter.kind === "tool" ||
+            card.heldBy !== null ||
+            (card.card.type === "approval" && card.card.site !== undefined)),
       );
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {
@@ -628,7 +631,8 @@ export function decide(
           selected.botId !== command.botId ||
           selected.status !== "open" ||
           selected.heldBy ||
-          !["blocked", "watch", "login", "login-code", "login-phone"].includes(selected.type) ||
+          !["blocked", "watch", "approval", "login", "login-code", "login-phone"].includes(selected.type) ||
+          (selected.card.type === "approval" && approvalScreen(selected.card) !== screen) ||
           (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
         throw new Rejected("That screen request is no longer available.");
@@ -645,8 +649,10 @@ export function decide(
         (card) =>
           card.status === "open" &&
           !card.heldBy &&
-          card.waiter.kind === "tool" &&
-          botIds.includes(card.botId),
+          ((card.waiter.kind === "tool" && botIds.includes(card.botId)) ||
+            (card.card.type === "approval" &&
+              approvalScreen(card.card) === screen &&
+              (screen === "desktop" || card.botId === command.botId))),
       );
       const candidates = interrupted.filter((c) =>
         c.card.type === "blocked"
@@ -771,6 +777,7 @@ export function decide(
             !command.cancel &&
             (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
             (card.type === "blocked" ||
+              card.type === "approval" ||
               card.type === "login" ||
               card.type === "login-code" ||
               card.type === "login-phone")

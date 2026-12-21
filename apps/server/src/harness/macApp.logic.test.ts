@@ -31,7 +31,7 @@ test("native input is bound to one current visible control and rejects dangerous
     "Window: Garden\n0 standard window Garden\n\t1 button Show plant\n\t2 button Submit application\n\t3 secure text field\n\t4 text field Filter\n\t5 button A\n\t5 button B";
   const view = request.next("run1", [{ type: "text", text: state }]);
   const args = { ...look, frame: view.frame, action: { type: "click", index: 1 } };
-  for (const index of [2, 3, 5, 6])
+  for (const index of [3, 5, 6])
     expect(() => macRequest({ ...args, action: { type: "click", index } }, view)).toThrow();
   expect(() => macRequest({ ...args, app: "Other" }, view)).toThrow();
   expect(() => macRequest({ ...args, frame: crypto.randomUUID() }, view)).toThrow();

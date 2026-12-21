@@ -30,6 +30,9 @@ export type Until = () => Promise<boolean | "done" | "back">;
 export const ASKED =
   "Question shown. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
 
+export const APPROVAL_ASKED =
+  "Approval card shown. Don't do it until he allows it. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
+
 export const CARD_ASKED =
   "Card shown. His answers arrive as a new message. Payment, purchase, submission and sending still need confirm_action. Continue independent work. If only waiting, reply exactly [quiet].";
 
@@ -124,8 +127,8 @@ export function createCards(
         };
   }
 
-  function show(botId: string, card: Card, decisionId?: string) {
-    postCard(log, botId, newId(), card, waiterFor(botId, card, decisionId));
+  function show(botId: string, card: Card, decisionId?: string, id = newId()) {
+    postCard(log, botId, id, card, waiterFor(botId, card, decisionId));
   }
   const decision_id = z
     .string()

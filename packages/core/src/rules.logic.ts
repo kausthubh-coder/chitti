@@ -159,8 +159,6 @@ export function ruleForOrigin(
     action === "pay" ||
     action === "submit" ||
     action === "send" ||
-    action === "post" ||
-    action === "delete" ||
     action === "phone" ||
     action === "mac-apps";
   return unattended && needsApproval && rule === "allow" ? "ask" : rule;

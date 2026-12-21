@@ -5,8 +5,8 @@ import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { decide } from "../commands/commands.logic.ts";
-import { openEventLog } from "../events/eventLog.ts";
 import { createApprovals } from "../approvals/approvals.ts";
+import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
 import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
 
@@ -248,24 +248,23 @@ test("a manual check and a send approval keep their own goals separate from the 
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
   log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID());
-  const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" });
   const stop = new AbortController();
+  const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" });
   const run = (name: string, args: unknown) => {
     const tool = [...cards.tools, approvals.tool].find((t) => t.name === name)!;
     return tool.run(tool.input.parse(args), { botId: "school", signal: stop.signal });
   };
   const blocked = run("need_you", { reason: "Complete the browser check.", why: "Download the Atlas guide." });
-  const approval = run("confirm_action", {
+  await run("confirm_action", {
     action: "send",
     title: "Send to Rowan?",
     site: "https://mail.example.test",
     preview: "Meet at noon.",
     why: "Confirm the Birch meeting.",
   });
-  await Bun.sleep(0);
   const shown = Object.values(log.state().cards).map(({ card }) => card);
   stop.abort();
-  await Promise.all([blocked, approval]);
+  await blocked;
   log.close();
   expect(shown).toMatchObject([
     { type: "blocked", reason: "Complete the browser check.", goal: "Download the Atlas guide." },
@@ -431,4 +430,3 @@ test("different sign-in links or unknown sites don't share a browser handoff", a
     await Promise.all(asks);
   }
 });
-

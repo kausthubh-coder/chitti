@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
+import { approvalGroups } from "@chitti/core/approvalGroup.logic";
+import { CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
 import { botFolder } from "../bots/folders.ts";
-import { createCards } from "../cards/cards.ts";
+import { APPROVAL_ASKED, createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createApprovals } from "./approvals.ts";
@@ -30,20 +31,22 @@ function fixture() {
       return `/api/cards/${cardId}/shot`;
     },
   });
-  const confirm = (args: object, origin: RunOrigin = CHAT_ORIGIN, signal = new AbortController().signal) =>
-    approvals.tool.run(approvals.tool.input.parse(args), { botId: "jobs", signal, origin });
+  const confirm = (args: object, origin: RunOrigin = CHAT_ORIGIN) =>
+    approvals.tool.run(approvals.tool.input.parse(args), {
+      botId: "jobs",
+      signal: new AbortController().signal,
+      origin,
+    });
   const open = () => Object.values(log.state().cards).filter((card) => card.status === "open");
-  const answer = async (answer: { type: "approve"; always?: true } | { type: "decline" }) => {
-    while (!open().length) await Bun.sleep(1);
+  const run = (command: Command) =>
+    log.append(...decide(log.state(), command, Date.now(), () => crypto.randomUUID()));
+  const answer = (answer: { type: "approve"; always?: true } | { type: "decline" }) => {
     const card = open()[0]!;
-    log.append(
-      ...decide(log.state(), { type: "card.answer", botId: "jobs", itemId: card.id, answer }, Date.now(), () =>
-        crypto.randomUUID(),
-      ),
-    );
+    run({ type: "card.answer", botId: "jobs", itemId: card.id, answer });
     return card;
   };
-  return { log, confirm, answer, open, shots, [Symbol.dispose]: () => log.close() };
+  const heard = () => log.state().bots.jobs!.queue?.at(-1)?.text;
+  return { log, confirm, answer, open, run, heard, shots, [Symbol.dispose]: () => log.close() };
 }
 
 const submit = {
@@ -59,10 +62,10 @@ const submit = {
   file: "files/resume.pdf",
 };
 
-test("confirm_action shows what, where, the values, the file and a live picture, and waits for his answer", async () => {
+test("confirm_action shows what, where, the values, the file and a live picture, and his answer comes back as a message", async () => {
   using f = fixture();
-  const reply = f.confirm(submit);
-  const card = await f.answer({ type: "approve" });
+  expect(await f.confirm(submit)).toBe(APPROVAL_ASKED);
+  const card = f.answer({ type: "approve" });
   expect(card.card).toEqual({
     type: "approval",
     action: "submit",
@@ -76,24 +79,25 @@ test("confirm_action shows what, where, the values, the file and a live picture,
     goal: "Apply to the Acme designer role.",
     file: { name: "resume.pdf", size: 17 },
     shot: `/api/cards/${card.id}/shot`,
+    execution: { digest: expect.any(String), expiresAt: expect.any(Number) },
     confirm: "Allow once",
     decline: "Deny",
   });
   expect(f.shots).toEqual(["https://jobs.lever.co tab-7"]);
-  expect(await reply).toBe(
-    'He allowed "Submit your application to Acme?" once. Do it now yourself, then check the result on screen. Ask again for the next one.',
+  expect(f.heard()).toBe(
+    'Kausthubh allowed "Submit your application to Acme?" once. Do it now yourself, then check the result on screen.',
   );
 });
 
 test("Deny tells the bot not to act, and an email shows as an email card", async () => {
   using f = fixture();
-  const reply = f.confirm({
+  await f.confirm({
     action: "send",
     title: "Send the extension request to Professor Lee?",
     site: "https://mail.google.com/mail/u/0/#inbox",
     email: { to: ["lee@ncsu.edu"], subject: "PS4 extension", body: "Could I have until Friday?" },
   });
-  const card = await f.answer({ type: "decline" });
+  const card = f.answer({ type: "decline" });
   expect(card.card).toMatchObject({
     action: "send",
     site: "https://mail.google.com",
@@ -102,17 +106,17 @@ test("Deny tells the bot not to act, and an email shows as an email card", async
       email: { from: null, to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
     },
   });
-  expect(await reply).toBe(
-    `He said no to "Send the extension request to Professor Lee?". Don't do it; tell him briefly what you'll do instead.`,
+  expect(f.heard()).toBe(
+    `Kausthubh said no to "Send the extension request to Professor Lee?". Don't do it; tell him briefly what you'll do instead.`,
   );
 });
 
 test("Always allow saves the grant, and the next same action on that site goes ahead with a record but no card", async () => {
   using f = fixture();
-  const first = f.confirm(submit);
-  await f.answer({ type: "approve", always: true });
-  expect(await first).toBe(
-    'He allowed "Submit your application to Acme?" and saved it: submit on https://jobs.lever.co won\'t ask again for this bot. Do it now yourself, then check the result on screen.',
+  await f.confirm(submit);
+  f.answer({ type: "approve", always: true });
+  expect(f.heard()).toBe(
+    'Kausthubh allowed "Submit your application to Acme?" and won\'t be asked again for submit on https://jobs.lever.co. Do it now yourself, then check the result on screen.',
   );
   expect(f.log.state().bots.jobs!.grants).toMatchObject([{ site: "https://jobs.lever.co", action: "submit" }]);
 
@@ -127,26 +131,55 @@ test("Always allow saves the grant, and the next same action on that site goes a
     steps: [{ kind: "you", title: "Allowed by your saved approval: submit on https://jobs.lever.co" }],
   });
 
-  const elsewhere = f.confirm({ ...submit, site: "https://boards.greenhouse.io/acme" });
-  const send = f.confirm({ ...submit, action: "send" });
-  const scheduled = f.confirm(submit, { type: "routine", routineId: "nightly" });
-  await Bun.sleep(5);
-  expect(f.open().map((card) => card.card.type === "approval" && `${card.card.action} ${card.card.site}`).sort()).toEqual([
-    "send https://jobs.lever.co",
+  await f.confirm({ ...submit, site: "https://boards.greenhouse.io/acme" });
+  await f.confirm({ ...submit, action: "send" });
+  await f.confirm(submit, { type: "routine", routineId: "nightly" });
+  expect(f.open().map((card) => card.card.type === "approval" && `${card.card.action} ${card.card.site}`)).toEqual([
     "submit https://boards.greenhouse.io",
+    "send https://jobs.lever.co",
     "submit https://jobs.lever.co",
   ]);
-  for (let i = 0; i < 3; i++) await f.answer({ type: "decline" });
-  await Promise.all([elsewhere, send, scheduled]);
+});
+
+test("three waiting submissions on one site are one group, and Allow all sends one answer to each", async () => {
+  using f = fixture();
+  for (const company of ["Acme", "Birch", "Cedar"])
+    await f.confirm({ ...submit, title: `Submit your application to ${company}?` });
+  await f.confirm({ ...submit, site: "https://boards.greenhouse.io/acme" });
+  const [group, ...others] = approvalGroups(f.log.state(), "jobs");
+  expect(others).toEqual([]);
+  const itemIds = group!.cards.map((card) => card.id);
+  f.run({ type: "card.answerGroup", botId: "jobs", key: group!.key, itemIds, answer: "approve" });
+  expect(f.open().map((card) => card.card.type === "approval" && card.card.site)).toEqual([
+    "https://boards.greenhouse.io",
+  ]);
+  expect(f.log.state().bots.jobs!.queue?.map((entry) => entry.text)).toEqual(
+    ["Acme", "Birch", "Cedar"].map(
+      (company) =>
+        `Kausthubh allowed "Submit your application to ${company}?" once. Do it now yourself, then check the result on screen.`,
+    ),
+  );
+  expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
+});
+
+test("taking over from the card holds it, and giving the tab back closes it and wakes the bot", async () => {
+  using f = fixture();
+  await f.confirm(submit);
+  const card = f.open()[0]!;
+  f.run({ type: "screen.take", botId: "jobs", itemId: card.id, screen: "tab" });
+  expect(f.log.state().cards[card.id]!.heldBy).toBe("browser:jobs");
+  f.run({ type: "screen.give", botId: "jobs", heldMs: 4000, cancel: false });
+  expect(f.open()).toEqual([]);
+  expect(f.heard()).toBe(
+    "Kausthubh took over the screen for 4 seconds and gave it back. Look at the screen again before you continue.",
+  );
 });
 
 test("a payment can't be always allowed, and a file outside the bot's folder is refused", async () => {
   using f = fixture();
-  const pay = f.confirm({ action: "pay", title: "Pay $12.20 to Acme?", site: "https://shop.example/checkout" });
-  while (!f.open().length) await Bun.sleep(1);
-  await expect(f.answer({ type: "approve", always: true })).rejects.toThrow("Always allow doesn't cover this approval.");
-  await f.answer({ type: "decline" });
-  await pay;
+  await f.confirm({ action: "pay", title: "Pay $12.20 to Acme?", site: "https://shop.example/checkout" });
+  expect(() => f.answer({ type: "approve", always: true })).toThrow("Always allow doesn't cover this approval.");
+  f.answer({ type: "decline" });
   await expect(f.confirm({ ...submit, file: "../../../etc/hosts" })).rejects.toThrow(
     "There's no file at ../../../etc/hosts in your folder.",
   );

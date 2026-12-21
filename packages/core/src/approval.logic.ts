@@ -1,5 +1,6 @@
 import { nameOf } from "./bots.logic.ts";
-import type { ApprovalCard, AppState, PullRequestFacts, RunOrigin } from "./protocol.ts";
+import { type ApprovalCard, type AppState, GrantAction, type PullRequestFacts, type RunOrigin } from "./protocol.ts";
+import { ruleForOrigin } from "./rules.logic.ts";
 
 export function meetLink(value: string): { href: string; code: string } | null {
   const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());
@@ -17,6 +18,37 @@ export function shortLink(value: string): { href: string; text: string } | null 
   }
 }
 
+export const isWebSite = (site: string) => /^https?:\/\//.test(site);
+
+export function approvalScreen(card: ApprovalCard): "tab" | "desktop" | null {
+  return card.site ? (isWebSite(card.site) ? "tab" : "desktop") : null;
+}
+
+export const siteLabel = (site: string) => (isWebSite(site) ? new URL(site).host : site);
+
+const DOES: Record<GrantAction, string> = {
+  submit: "submit forms",
+  send: "send messages",
+  post: "post",
+  delete: "delete things",
+  use: "use this",
+  other: "make other changes",
+};
+
+export function grantOffered(card: ApprovalCard): GrantAction | null {
+  const action = GrantAction.safeParse(card.action);
+  if (!card.site || !action.success) return null;
+  return ruleForOrigin(card.origin ?? { type: "chat" }, "allow", "submit") === "allow" ? action.data : null;
+}
+
+export function grantDetail(card: ApprovalCard, botName: string): string {
+  const action = GrantAction.safeParse(card.action);
+  if (!card.site || !action.success) return "";
+  return action.data === "use"
+    ? `${botName} can use ${siteLabel(card.site)} without asking. Remove this in its settings.`
+    : `${botName} can ${DOES[action.data]} on ${siteLabel(card.site)} without asking. Payments still ask. Remove this in its settings.`;
+}
+
 export function isMeetingApproval(card: ApprovalCard): boolean {
   return card.action === "submit" && card.rows.some(([, v]) => meetLink(v));
 }
@@ -26,6 +58,8 @@ export function approvalFlag(card: ApprovalCard): string {
   if (card.action === "pay") return "Approve to pay";
   if (card.action === "submit") return "Approve to submit";
   if (card.action === "merge") return "Approve to merge";
+  if (card.action === "post") return "Approve to post";
+  if (card.action === "delete") return "Approve to delete";
   if (card.action === "send") return card.about?.kind === "email" ? "Approve to send email" : "Approve to send";
   return "Approve";
 }

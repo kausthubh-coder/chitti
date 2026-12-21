@@ -221,7 +221,7 @@ export const ApprovalBinding = z.object({
 });
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 
-export const GrantAction = z.enum(["submit", "send", "post", "delete", "other"]);
+export const GrantAction = z.enum(["submit", "send", "post", "delete", "use", "other"]);
 export type GrantAction = z.infer<typeof GrantAction>;
 
 export const ApprovalGrant = z.strictObject({
@@ -262,7 +262,7 @@ export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
   type: z.literal("approval"),
-  action: z.enum(["pay", "submit", "send", "post", "delete", "merge", "other"]),
+  action: z.enum(["pay", "submit", "send", "post", "delete", "use", "merge", "other"]),
   origin: RunOrigin.optional(),
   title: z.string(),
   site: z.string().max(300).optional(),

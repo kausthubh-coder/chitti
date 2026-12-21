@@ -18,7 +18,7 @@ import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
-import { ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
+import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
 import {
   type ComposioRequest,
   composioRequest,
@@ -863,11 +863,10 @@ async function openReviewCard(app: ReturnType<typeof bootSubscriptionReview>, te
 const outageNotices = (app: ReturnType<typeof bootSubscriptionReview>) =>
   app.bot().items.filter((item) => item.kind === "bot" && item.harness === null);
 
-const noticeCardCases = [["question", "ask: Which backup? | A, B", { type: "option", key: "B" }]] satisfies [
-  string,
-  string,
-  CardAnswer,
-][];
+const noticeCardCases = [
+  ["question", "ask: Which backup? | A, B", { type: "option", key: "B" }],
+  ["approval", "approve: Replace the backup", { type: "approve" }],
+] satisfies [string, string, CardAnswer][];
 
 for (const [kind, text, answer] of noticeCardCases) {
   clockTest(`review recheck: shows one return notice when an outage queues the ${kind} answer`, async () => {
@@ -1103,28 +1102,20 @@ test("a display-only dynamic card doesn't ask for him and can't be answered; an 
   c.close();
 });
 
-test("an approval holds the bot's step until he answers, and his Allow once reaches it as the tool's answer", async () => {
+test("an approval card doesn't hold the turn, and his yes reaches the bot naming what he approved", async () => {
   const { port, heard } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.infra));
   c.send({ type: "chat.send", botId: "infra", text: "approve: Pay $12.20 to Cloudflare?" });
-  await c.until((s) => Boolean(s.bots.infra!.items.some((i) => i.kind === "card")));
+  await c.until(idle("infra"));
   const card = c.state().bots.infra!.items.find((i) => i.kind === "card")!;
-  expect(card).toMatchObject({
-    answer: null,
-    waits: true,
-    card: { type: "approval", title: "Pay $12.20 to Cloudflare?", site: "https://dash.cloudflare.com" },
-  });
-  expect(c.state().bots.infra!.turn).not.toBeNull();
+  expect(card).toMatchObject({ answer: null, card: { type: "approval", title: "Pay $12.20 to Cloudflare?" } });
+  expect(c.state().bots.infra!.items.at(-1)).toMatchObject({ kind: "bot", text: APPROVAL_ASKED });
 
   c.send({ type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } });
-  await c.until((s) => idle("infra")(s) && s.bots.infra!.items.some((i) => i.kind === "bot"));
-  expect(c.state().bots.infra!.items.at(-1)).toMatchObject({
-    kind: "bot",
-    text: 'He allowed "Pay $12.20 to Cloudflare?" once. Do it now yourself, then check the result on screen. Ask again for the next one.',
-  });
-  expect(heard()).toHaveLength(1);
+  await c.until((s) => idle("infra")(s) && s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2);
+  expect(heard()[1]).toBe('Kausthubh allowed "Pay $12.20 to Cloudflare?" once. Do it now yourself, then check the result on screen.');
   c.close();
 });
 
@@ -2437,7 +2428,7 @@ test("Stop during a take-over from Watch closes the Duo card it cut off, and giv
   c.close();
 }, 20_000);
 
-test("approvals whose tool call waits are closed on restart; question and show_card cards stay up", async () => {
+test("an approval whose tool call waits is closed on restart; confirm_action, question and show_card cards stay up", async () => {
   const first = boot();
   const c = await client(first.port);
   const ids = ["errands", "school", "infra", "inbox", "home"];
@@ -2450,9 +2441,7 @@ test("approvals whose tool call waits are closed on restart; question and show_c
   const gate = c.state().bots.errands!.items.find((i) => i.kind === "card")!;
   expect(gate).toMatchObject({ card: { type: "approval" }, answer: null, waits: true });
   c.send({ type: "chat.send", botId: "infra", text: "approve: Pay $12.20 to Cloudflare?" });
-  await c.until((s) => s.bots.infra!.items.some((i) => i.kind === "card"));
-  const pay = c.state().bots.infra!.items.find((i) => i.kind === "card")!;
-  expect(pay).toMatchObject({ card: { type: "approval" }, answer: null, waits: true });
+  await c.until(idle("infra"));
   c.send({ type: "chat.send", botId: "inbox", text: "ask: Renew which? | Domain, Both" });
   await c.until(idle("inbox"));
   const blocks = [{ type: "choice", id: "which", label: "Keep", options: [{ label: "Yes" }, { label: "No" }] }];
@@ -2465,10 +2454,8 @@ test("approvals whose tool call waits are closed on restart; question and show_c
   const errands = again.log.state().bots.errands!;
   expect(errands.items.find((i) => i.id === gate.id)).toMatchObject({ answer: { type: "dismissed" } });
   expect(openCard(errands)).toBeNull();
-  const infra = again.log.state().bots.infra!;
-  expect(infra.items.find((i) => i.id === pay.id)).toMatchObject({ answer: { type: "dismissed" } });
-  expect(openCard(infra)).toBeNull();
   for (const [botId, type] of [
+    ["infra", "approval"],
     ["inbox", "question"],
     ["home", "dynamic"],
   ] as const) {
@@ -2479,8 +2466,7 @@ test("approvals whose tool call waits are closed on restart; question and show_c
   }
 
   c.send({ type: "turn.stop", botId: "errands" });
-  c.send({ type: "turn.stop", botId: "infra" });
-  await c.until((s) => !s.bots.errands!.turn && !s.bots.infra!.turn);
+  await c.until((s) => !s.bots.errands!.turn);
   c.close();
   while (Object.values(again.log.state().bots).some((s) => s.turn)) await Bun.sleep(20);
 }, 20_000);
@@ -2524,6 +2510,42 @@ test("starting on an old log closes what already ended: a question he wrote past
   ]);
   expect(school.call).toBeNull();
   expect(summarize(school)).toMatchObject({ status: "done", line: "is ther no way to do the form agian ?" });
+});
+
+test("re-asking the same approval closes the older card, and approving the newest leaves nothing asking for him", async () => {
+  const { port, heard } = boot();
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  const approvals = (s: AppState) =>
+    s.bots.school!.items.filter((i): i is ChatItemOf<"card"> => i.kind === "card" && i.card.type === "approval");
+  c.send({ type: "chat.send", botId: "school", text: "approve: Reply to Ms. Marini with your semester plan?" });
+  await c.until((s) => idle("school")(s) && approvals(s).length === 1);
+  c.send({ type: "chat.send", botId: "school", text: "approve: Reply to Ms. Marini with your semester plan?" });
+  await c.until((s) => idle("school")(s) && approvals(s).length === 2);
+
+  const [older, newer] = approvals(c.state());
+  expect(older).toMatchObject({ answer: { type: "dismissed" } });
+  expect(newer).toMatchObject({ answer: null });
+  expect(openCard(c.state().bots.school!)?.id).toBe(newer!.id);
+  expect(
+    await dispatchOverHttp(port, {
+      type: "card.answer",
+      botId: "school",
+      itemId: older!.id,
+      answer: { type: "approve" },
+    }),
+  ).toMatchObject({ ok: false });
+
+  const replies = (s: AppState) => s.bots.school!.items.filter((i) => i.kind === "bot").length;
+  const before = replies(c.state());
+  c.send({ type: "card.answer", botId: "school", itemId: newer!.id, answer: { type: "approve" } });
+  await c.until((s) => idle("school")(s) && replies(s) === before + 1);
+  expect(summarize(c.state().bots.school!).status).toBe("done");
+  expect(heard().filter((h) => h.includes("Ms. Marini") && h.startsWith("Kausthubh"))).toEqual([
+    'Kausthubh allowed "Reply to Ms. Marini with your semester plan?" once. Do it now yourself, then check the result on screen.',
+  ]);
+  c.close();
 });
 
 test("starting on a log where he approved the newest of three identical asks closes the two older ones", () => {

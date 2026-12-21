@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { assignmentContext } from "../bots/instructions.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
+import { createApprovals } from "../approvals/approvals.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { memoryTools } from "../memory/memoryTools.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
-import { createApprovals } from "../approvals/approvals.ts";
 import { createCards } from "./cards.ts";
 
 const botId = "school";
@@ -134,10 +134,9 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
     const { log } = f;
     const begin = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
-    const cards = createCards(log, () => crypto.randomUUID());
     const { tool } = createApprovals({
       log,
-      cards,
+      cards: createCards(log, () => crypto.randomUUID()),
       newId: () => crypto.randomUUID(),
       botsHome: "/nonexistent",
       shoot: async () => {
@@ -154,9 +153,8 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
       title: "Save change?",
       site: "https://example.test/booking",
     });
-    const asked = new AbortController();
     const pending = toolRun.run({ botId, worker, origin: CHAT_ORIGIN }, () =>
-      tool.run(input, { botId, signal: asked.signal }),
+      tool.run(input, { botId, signal: new AbortController().signal }),
     );
     await begin.promise;
     if (change === "stopped") log.append({ type: "work.stopping", botId, workId, revision: 0 });
@@ -168,10 +166,8 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
       );
     finish.resolve();
     if (change === "unchanged") {
-      await Bun.sleep(0);
-      expect(Object.values(log.state().cards)[0]?.status).toBe("open");
-      asked.abort();
       await pending;
+      expect(Object.values(log.state().cards)[0]?.waiter).toMatchObject({ worker, workId, revision: 0 });
     } else {
       await expect(pending).rejects.toThrow("assignment");
       expect(Object.keys(log.state().cards)).toEqual([]);

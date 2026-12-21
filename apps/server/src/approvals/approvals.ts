@@ -1,20 +1,14 @@
 import { basename } from "node:path";
+import { isWebSite } from "@chitti/core/approval.logic";
 import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
-import type { Cards } from "../cards/cards.ts";
+import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
+import { actionDigest } from "../cards/execution.ts";
 import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import {
-  type ApprovalAction,
-  type Decision,
-  decisionForModel,
-  decisionOf,
-  grantFor,
-  grantSite,
-  isWebSite,
-} from "./approvals.logic.ts";
+import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
 
 export type Shoot = (botId: string, cardId: string, site: string, tabId?: string) => Promise<string | null>;
 
@@ -41,12 +35,7 @@ export function createApprovals(deps: {
 }) {
   const { log, cards, newId } = deps;
 
-  async function ask(
-    botId: string,
-    request: ApprovalRequest,
-    origin: RunOrigin,
-    signal: AbortSignal,
-  ): Promise<{ decision: Decision; card: ApprovalCard }> {
+  async function review(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
     const work = cards.assignment(botId);
     const generation = log.state().bots[botId]?.createdSeq;
     const id = newId();
@@ -62,24 +51,18 @@ export function createApprovals(deps: {
       current?.revision !== work?.revision
     )
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
+    const { tabId: _, email, confirm, ...shown } = request;
     const card: ApprovalCard = {
       type: "approval",
-      action: request.action,
-      title: request.title,
-      site: request.site,
-      rows: request.rows,
+      ...shown,
       origin,
-      ...(request.goal ? { goal: request.goal } : {}),
-      ...(request.preview ? { preview: request.preview } : {}),
-      ...(request.email ? { about: { kind: "email" as const, email: request.email } } : {}),
-      ...(request.file ? { file: request.file } : {}),
+      ...(email ? { about: { kind: "email" as const, email } } : {}),
       ...(shot ? { shot } : {}),
-      ...(request.answerOnCard ? { answerOnCard: true as const } : {}),
-      confirm: request.confirm ?? "Allow once",
+      confirm: confirm ?? "Allow once",
       decline: "Deny",
     };
-    const grant = grantFor(log.state().bots[botId]?.grants, request.site, request.action, origin);
-    if (grant) {
+    const granted = !!grantFor(log.state().bots[botId]?.grants, request.site, request.action, origin);
+    if (granted)
       postDecided(
         log,
         botId,
@@ -96,16 +79,20 @@ export function createApprovals(deps: {
           open: false,
         },
       );
-      return { decision: "granted", card };
-    }
+    return { id, card, granted };
+  }
+
+  async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
+    const { id, card, granted } = await review(botId, request, origin, signal);
+    if (granted) return true;
     const answer = await cards.ask(botId, card, cards.approvalSignal(botId, signal), null, id);
-    return { decision: decisionOf(answer, log.state().cards[id]?.heldBy), card };
+    return answer ? answer.type === "approve" : null;
   }
 
   const confirmAction = defineTool({
     name: "confirm_action",
     description:
-      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. It waits for his answer. If he allows it, do the action yourself, then check the result. If he denies it, don't. If he took over, wait for him to hand the screen back.",
+      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once he allows it, do that one action yourself on the same tab, then check the result. If he denies it, don't.",
     input: z.object({
       why: z
         .string()
@@ -153,7 +140,7 @@ export function createApprovals(deps: {
       const where = grantSite(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
-      const { decision, card } = await ask(
+      const { id, card, granted } = await review(
         ctx.botId,
         {
           action,
@@ -169,7 +156,18 @@ export function createApprovals(deps: {
         ctx.origin ?? CHAT_ORIGIN,
         ctx.signal,
       );
-      return decisionForModel(decision, card);
+      if (granted)
+        return `Allowed by his saved approval for ${action} on ${where}. Do it now yourself, then check the result on screen.`;
+      cards.show(
+        ctx.botId,
+        {
+          ...card,
+          execution: { digest: actionDigest(card), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
+        },
+        undefined,
+        id,
+      );
+      return APPROVAL_ASKED;
     },
   });
 

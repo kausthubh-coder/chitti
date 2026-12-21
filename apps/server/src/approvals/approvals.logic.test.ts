@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ApprovalGrant } from "@chitti/core/protocol";
-import { decisionForModel, decisionOf, grantFor, grantSite } from "./approvals.logic.ts";
+import { grantFor, grantSite } from "./approvals.logic.ts";
 
 const grant = (site: string, action: ApprovalGrant["action"]): ApprovalGrant => ({
   id: crypto.randomUUID(),
@@ -29,19 +29,7 @@ test("a saved approval covers its own site and action in a chat he started, and 
     grantFor(grants, "https://jobs.lever.co", "submit", { type: "signal", kind: "gmail", signalId: "s" }),
   ).toBeUndefined();
   expect(grantFor(grants, "https://jobs.lever.co", "submit", { type: "routine", routineId: "r" })).toBeUndefined();
-});
-
-test("his answer becomes one decision, and the bot hears what to do next", () => {
-  expect(decisionOf({ type: "approve" }, null)).toBe("once");
-  expect(decisionOf({ type: "approve", always: true }, null)).toBe("always");
-  expect(decisionOf({ type: "decline" }, null)).toBe("denied");
-  expect(decisionOf(null, "you")).toBe("took-over");
-  expect(decisionOf(null, null)).toBe("unanswered");
-  const card = { title: "Submit application to Acme?", site: "https://jobs.lever.co", action: "submit" as const };
-  expect(decisionForModel("always", card)).toBe(
-    'He allowed "Submit application to Acme?" and saved it: submit on https://jobs.lever.co won\'t ask again for this bot. Do it now yourself, then check the result on screen.',
-  );
-  expect(decisionForModel("denied", card)).toBe(
-    'He said no to "Submit application to Acme?". Don\'t do it; tell him briefly what you\'ll do instead.',
-  );
+  expect(
+    grantFor([grant("https://jobs.lever.co", "use")], "https://jobs.lever.co", "other", chat),
+  ).toBeUndefined();
 });
