@@ -31,6 +31,7 @@
 .cx .msg.card .permission-actions {
   gap: 7px;
   flex-wrap: wrap;
+  scroll-margin-bottom: calc(var(--composer, 86px) + 76px);
 }
 .cx .permission-actions .btn {
   min-height: 37px;

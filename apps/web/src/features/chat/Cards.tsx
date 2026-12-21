@@ -368,8 +368,12 @@ function Approval({
   const expired = useExpired(card.execution?.expiresAt);
   const { state } = useChitti();
   const [lasting, setLasting] = useState(false);
+  const lastingActions = useRef<HTMLDivElement>(null);
   const bot = state.bots[botId]?.bot;
   const always = !expired && !!bot && formsAlwaysOffered(screenAccessOf(bot), card);
+  useEffect(() => {
+    if (lasting) lastingActions.current?.scrollIntoView({ block: "nearest" });
+  }, [lasting]);
   const Icon = isMeetingApproval(card)
     ? Video
     : card.action === "merge"
@@ -394,7 +398,7 @@ function Approval({
               <p>{FORMS_ALWAYS_DETAIL}</p>
             </div>
           </div>
-          <div className="acts permission-actions">
+          <div className="acts permission-actions" ref={lastingActions}>
             <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setLasting(false)}>
               Back
             </Bubble>
