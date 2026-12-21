@@ -150,8 +150,8 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   }
   if (c.type === "dynamic") return <DynamicCardView item={item} card={c} busy={busy} error={error} answer={answer} />;
   if (item.answer) return null;
-  if (c.type === "login" || c.type === "login-code" || c.type === "login-phone" || c.type === "login-permission")
-    return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
+  if (c.type === "login" || c.type === "login-code" || c.type === "login-phone") return null;
+  if (c.type === "login-permission") return <SignInCard item={item} busy={busy} error={error} answer={answer} />;
   const err = error ? (
     <p role="alert" className="err">
       {error}
@@ -243,7 +243,16 @@ export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedC
   const holder = screenHolder(state, item.botId, card.screen);
   const onOpen = () => watch(item.botId, card.screen, item.id);
   const onTakeOver = () => takeOver(item.botId, item.id, card.screen);
-  const handled = (
+  const handled = card.signIn ? (
+    <Bubble
+      type="button"
+      className="btn press"
+      disabled={Boolean(busy)}
+      onClick={() => answer("dismiss", { type: "dismissed" })}
+    >
+      Not now
+    </Bubble>
+  ) : (
     <Bubble
       type="button"
       className="btn press"
@@ -328,6 +337,7 @@ function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
           ) : null
         }
       />
+      {card.signIn ? <p className="t">Sign in needed</p> : null}
       <p className="d">
         {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
       </p>

@@ -13,7 +13,7 @@ export function requestType(card: CardState["card"]) {
     case "approval":
       return "Approval";
     case "blocked":
-      return "Take over";
+      return card.signIn ? "Sign in" : "Take over";
     case "dynamic":
       return "Form";
     case "phone-access":
@@ -21,9 +21,7 @@ export function requestType(card: CardState["card"]) {
     case "login-permission":
       return "Saved login";
     case "login-code":
-      return "Sign-in code";
     case "login-phone":
-      return "Phone sign-in";
     case "login":
       return "Sign in";
     default:

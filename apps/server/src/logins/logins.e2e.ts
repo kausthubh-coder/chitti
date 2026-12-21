@@ -72,7 +72,6 @@ const {
   passkeys,
   log,
   cards: createCards(log, () => crypto.randomUUID()),
-  answer: () => {},
 });
 const ctx = { botId: "school", signal: new AbortController().signal };
 
@@ -86,10 +85,7 @@ console.log("site saw:", lastLogin);
 
 await (await chrome.connect((await chrome.pageFor("localhost"))!)).send("Page.navigate", { url: `${origin}/two` });
 await Bun.sleep(800);
-console.log("two-step, username page:", await signIn!.run({ site: "localhost" }, ctx));
-await Bun.sleep(800);
-console.log("site saw:", lastLogin);
-console.log("two-step, password page:", await signIn!.run({ site: "localhost" }, ctx));
+console.log("two-step, both pages in one call:", await signIn!.run({ site: "localhost" }, ctx));
 await Bun.sleep(800);
 console.log("site saw:", lastLogin);
 

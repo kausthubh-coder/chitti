@@ -428,13 +428,6 @@ export function createChitti(options: AppOptions) {
         passkeys: options.logins.passkeys,
         log,
         cards,
-        loginSaved: () => {
-          invalidateConnections(connectionServices);
-          viewsChanged("signIns");
-        },
-        answer: (botId, itemId, answer) => {
-          dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "chitti" });
-        },
       })
     : null;
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {

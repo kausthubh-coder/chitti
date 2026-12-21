@@ -60,9 +60,3 @@
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.cx .signin-private {
-  color: var(--ink2);
-  font: var(--t-cap);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}

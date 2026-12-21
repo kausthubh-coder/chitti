@@ -335,6 +335,7 @@ export type ApprovalCard = z.infer<typeof ApprovalCard>;
 export const BlockedCard = z.object({
   goal: z.string().optional(),
   type: z.literal("blocked"),
+  signIn: z.literal(true).optional(),
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
@@ -396,29 +397,6 @@ export const PhoneAccessCard = z.object({
   action: z.string(),
   reason: z.string().optional(),
 });
-
-export const SecretSubmission = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("login"),
-      botId: BotId,
-      itemId: z.string(),
-      username: z.string().min(1).max(1024),
-      password: z.string().min(1).max(4096),
-      authenticator: z.string().max(2048).default(""),
-      save: z.boolean(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("code"),
-      botId: BotId,
-      itemId: z.string(),
-      code: z.string().regex(/^[a-zA-Z0-9 -]{4,20}$/),
-    })
-    .strict(),
-]);
-export type SecretSubmission = z.infer<typeof SecretSubmission>;
 
 export const NewLogin = z
   .object({

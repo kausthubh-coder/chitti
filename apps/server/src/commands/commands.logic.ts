@@ -360,11 +360,7 @@ export function decide(
       if (
         (a.type === "option" && c.type !== "question") ||
         ((a.type === "approve" || a.type === "decline") && c.type !== "approval") ||
-        (a.type === "handled" &&
-          c.type !== "blocked" &&
-          c.type !== "login" &&
-          c.type !== "login-code" &&
-          c.type !== "login-phone") ||
+        (a.type === "handled" && c.type !== "blocked") ||
         (c.type === "approval" && a.type !== "approve" && a.type !== "decline" && a.type !== "dismissed")
       )
         throw new Rejected("That answer does not belong to this card.");
@@ -383,8 +379,8 @@ export function decide(
         } else if (a.choice) throw new Rejected("That choice does not belong to this card.");
       }
       const valid =
-        c.type === "login" || c.type === "login-code"
-          ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
+        c.type === "login" || c.type === "login-code" || c.type === "login-phone"
+          ? a.type === "dismissed"
           : c.type === "login-permission"
             ? a.type === "login-permission" || a.type === "dismissed"
             : c.type === "phone-access"
@@ -661,7 +657,7 @@ export function decide(
           selected.botId !== command.botId ||
           selected.status !== "open" ||
           selected.heldBy ||
-          !["blocked", "watch", "login", "login-code", "login-phone"].includes(selected.type) ||
+          !["blocked", "watch"].includes(selected.type) ||
           (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
         throw new Rejected("That screen request is no longer available.");
@@ -683,11 +679,7 @@ export function decide(
               card.card.screenAction?.kind === screen &&
               (screen === "desktop" || card.botId === command.botId))),
       );
-      const candidates = interrupted.filter((c) =>
-        c.card.type === "blocked"
-          ? c.card.screen === screen
-          : screen === "tab" && (c.type === "login" || c.type === "login-code" || c.type === "login-phone"),
-      );
+      const candidates = interrupted.filter((c) => c.card.type === "blocked" && c.card.screen === screen);
       const target =
         selected && selected.type !== "watch" ? selected : candidates.length === 1 ? candidates[0] : undefined;
       const heldCards = [...new Set([...interrupted.map((c) => c.id), ...(target ? [target.id] : [])])];
@@ -750,9 +742,11 @@ export function decide(
         const queue = (s.queue ?? []).filter((entry) => !corrections.includes(entry));
         const note = !command.outcome
           ? `Kausthubh took over the screen for ${Math.round(command.heldMs / 1000)} seconds and gave it back. Inspect the current tab before continuing. No outcome was reported.`
-          : command.outcome === "finished"
-            ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
-            : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
+          : command.outcome === "finished" && cards.some((card) => card.card.type === "blocked" && card.card.signIn)
+            ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
+            : command.outcome === "finished"
+              ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
+              : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
         const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
         const merge =
           corrections.length > 0 && (command.outcome || cards.length || takeOver.origin || corrections.length > 1);
@@ -806,10 +800,7 @@ export function decide(
           (card) =>
             !command.cancel &&
             (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
-            (card.type === "blocked" ||
-              card.type === "login" ||
-              card.type === "login-code" ||
-              card.type === "login-phone")
+            card.type === "blocked"
               ? {
                   status: "answered",
                   why: "took-over",

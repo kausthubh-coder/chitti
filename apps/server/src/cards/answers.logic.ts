@@ -24,10 +24,10 @@ export function answerForModel(
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
   if (card.type === "question" && answer.type === "dismissed")
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
-  if (answer.type === "secret")
-    return answer.result === "saved"
-      ? "Kausthubh entered the login privately; Chitti typed it and saved it to 1Password. Look at the page."
-      : "Kausthubh entered it privately and Chitti typed it. Look at the page.";
+  if (card.type === "blocked" && card.signIn)
+    return answer.type === "handled"
+      ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
+      : "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
   if (answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."

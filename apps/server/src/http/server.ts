@@ -27,7 +27,6 @@ import {
   PhoneSignals,
   type Receipt,
   RenameDeviceRequest,
-  SecretSubmission,
   type ServerMessage,
   SignOutRequest,
   T3Reply,
@@ -643,15 +642,6 @@ export function startHttp(opts: {
     if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {
       const choices = chitti.signIns?.choices(url.searchParams.get("card") ?? "");
       return Response.json(choices ?? [], { headers: NO_STORE });
-    }
-    if (url.pathname === "/api/sign-in/secret" && req.method === "POST") {
-      const form = await privateForm(req, publicSession?.origin);
-      if (form instanceof Response) return form;
-      const input = SecretSubmission.safeParse(form);
-      if (!input.success)
-        return Response.json({ ok: false, error: "Check the sign-in fields." }, { status: 400, headers: NO_STORE });
-      const result = (await chitti.signIns?.submit(input.data)) ?? { ok: false, error: "Sign-in is unavailable." };
-      return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
     if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {

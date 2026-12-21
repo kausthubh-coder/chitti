@@ -1,131 +1,164 @@
-export type LoginFields = { password: boolean; username: boolean; code: boolean };
+export type SignInStep = "username" | "password" | "code" | "account";
 
-export type LoginPage = LoginFields & {
-  login: boolean;
-  sms: boolean;
-  phone: boolean;
-  number?: string;
+export type SignInLook = {
+  step: SignInStep;
+  fillable: boolean;
+  page: string;
   sentTo?: string;
-  destinations?: { login: string | null; code: string | null };
 };
 
-const PHONE =
-  /approve.*phone|approve sign.?in request|check your phone|check for a duo push|duo push|number match|tap yes|enter the number shown/i;
-const NUMBER = /(?:enter|type|match)[^\d]{0,8}(?:the )?number[^\d]{0,40}\b(\d{2,3})\b/i;
-const SENT_TO = /(?:sent|texted)[^\n]{0,20}?\bto\s+([^\n]{3,40}?)(?:[.!]|$)/im;
+const SENT_TO = /(?:sent|texted|emailed)[^\n]{0,40}?\bto\s+([^\n]{3,60}?)(?:[.!]?[^\S\n]*$|[.!]\s)/im;
 
-export function readLoginPage(fields: LoginFields, text: string): LoginPage {
-  const number = text.match(NUMBER)?.[1];
-  const recipient = text.match(SENT_TO)?.[1];
-  const sentTo = fields.code ? recipient?.match(/^[•*xX][•*xX -]+\d{2,4}$/)?.[0] : recipient;
-  return {
-    ...fields,
-    login: fields.password || fields.username,
-    sms: /text message|\bsms\b|texted/i.test(text),
-    phone: !fields.code && PHONE.test(text),
-    ...(number ? { number } : {}),
-    ...(sentTo ? { sentTo } : {}),
-  };
+export function sentToOf(text: string): string | undefined {
+  return text.match(SENT_TO)?.[1]?.trim();
 }
 
-export function signInTarget(kind: "login" | "code", documentId: string) {
+export function inPage(fn: (...args: never[]) => unknown) {
+  return `(() => { const signInForm = ${signInForm.toString()}; return (${fn.toString()}); })()`;
+}
+
+export function signInForm(accounts: string[]) {
   const local =
     ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) || location.hostname.endsWith(".localhost");
-  if (window !== window.top || (location.protocol !== "https:" && !(local && location.protocol === "http:")))
-    return null;
+  if (document.readyState === "loading") return "loading" as const;
+  if (location.protocol !== "https:" && !(local && location.protocol === "http:")) return null;
   const visible = (element: Element) =>
-    element.getClientRects().length &&
+    element.getClientRects().length > 0 &&
     !element.closest("[inert]") &&
     element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const tokens = (element: Element) => (element.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
   const inputs = [...document.querySelectorAll("input")].filter(
-    (input) => visible(input) && !input.matches(":disabled") && !input.readOnly,
+    (input) => visible(input) && !input.disabled && !input.readOnly,
   );
+  const textual = (input: HTMLInputElement) => ["text", "email", "tel"].includes(input.type);
   const codes = inputs.filter(
     (input) =>
-      input.autocomplete === "one-time-code" ||
-      /otp|verification.?code|passcode|sms.?code/i.test(`${input.name} ${input.id}`),
+      input.type !== "password" &&
+      (tokens(input).includes("one-time-code") ||
+        (input.inputMode === "numeric" && input.maxLength >= 4 && input.maxLength <= 8)),
   );
-  const passwords = inputs.filter((input) => input.type === "password" && !codes.includes(input));
-  const users = inputs.filter(
+  const passwords = inputs.filter((input) => input.type === "password");
+  let users = inputs.filter(
     (input) =>
-      !codes.includes(input) &&
-      (input.type === "email" ||
-        (["text", "tel"].includes(input.type) &&
-          (input.autocomplete === "username" || /user|loginfmt|email|\blogin\b/i.test(`${input.name} ${input.id}`)))),
+      textual(input) && !codes.includes(input) && (tokens(input).includes("username") || input.type === "email"),
   );
-  if (passwords.length > 1 || codes.length > 1 || (passwords.length && codes.length)) return null;
-  const password = passwords[0];
-  if (password?.autocomplete === "new-password") return null;
-  if (kind === "login" && (codes.length || (!password && users.length !== 1))) return null;
-  const field = kind === "code" ? codes[0] : (password ?? users[0]);
-  if (!field) return null;
+  if (!users.length && passwords.length === 1) {
+    const password = passwords[0]!;
+    users = inputs
+      .filter(
+        (input) =>
+          input.form === password.form &&
+          textual(input) &&
+          !codes.includes(input) &&
+          input.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+      .slice(-1);
+  }
+  const text = document.body?.innerText ?? "";
+  const field = codes[0] ?? passwords[0] ?? users[0];
+  if (!field) {
+    const wanted = accounts.map((account) => account.toLowerCase()).filter(Boolean);
+    const choices = [
+      ...document.querySelectorAll<HTMLElement>("a,button,[role=button],[role=link],[role=option]"),
+    ].filter((element) => {
+      const label = (element.innerText ?? "").trim().toLowerCase();
+      return (
+        visible(element) &&
+        label.length <= 200 &&
+        wanted.some((account) => label.includes(account)) &&
+        !element.matches(":disabled,[aria-disabled=true]")
+      );
+    });
+    const innermost = choices.filter(
+      (element) => !choices.some((other) => other !== element && element.contains(other)),
+    );
+    if (innermost.length !== 1) return null;
+    return {
+      step: "account" as const,
+      fillable: true,
+      text: text.slice(0, 4000),
+      account: innermost[0]!,
+      page: location.href,
+    };
+  }
   const form = field.form;
-  const controls = form ? [...form.elements] : inputs.filter((input) => !input.form);
-  if (controls.some((e) => e.getAttribute("autocomplete")?.includes("cc-"))) return null;
   const sameOrigin = (url: string) => {
     const target = new URL(url, location.href);
     return target.origin === location.origin && !target.username && !target.password;
   };
-  if (
-    form &&
-    (form.method !== "post" ||
-      !sameOrigin(form.action) ||
-      controls.some(
-        (e) =>
-          (e instanceof HTMLButtonElement || e instanceof HTMLInputElement) &&
-          ((e.hasAttribute("formaction") && !sameOrigin(e.formAction)) ||
-            (e.hasAttribute("formmethod") && e.formMethod !== "post")),
-      ))
-  )
-    return null;
-  const submitters = form
-    ? controls.filter(
-        (e): e is HTMLButtonElement | HTMLInputElement =>
-          (e instanceof HTMLButtonElement || e instanceof HTMLInputElement) && e.type === "submit" && !!visible(e),
-      )
-    : [...document.querySelectorAll<HTMLElement>("button,[role=button]")].filter(
-        (e) =>
-          !e.closest("form") &&
-          !(e instanceof HTMLButtonElement && e.form) &&
-          visible(e) &&
-          /^(next|continue|sign in|log in|verify|submit)$/i.test(e.textContent?.trim() ?? ""),
-      );
-  if (submitters.length !== 1) return null;
-  const submit = submitters[0]!;
-  const caption = (
-    submit instanceof HTMLInputElement ? submit.value : submit.textContent || submit.getAttribute("aria-label") || ""
-  ).trim();
-  if (
-    !/^(sign[ -]?in|log[ -]?in|next|continue|verify( code)?|submit( code)?|confirm code|authenticate)$/i.test(caption)
-  )
-    return null;
-  if (
-    kind === "login" &&
-    !password &&
-    field.autocomplete !== "username" &&
-    !/username|loginfmt/i.test(`${field.name} ${field.id}`) &&
-    !/^(sign[ -]?in|log[ -]?in|authenticate)$/i.test(caption)
-  )
-    return null;
-  const names = users.filter((input) => input.form === form);
-  if (names.length > 1) return null;
-  const username = names[0];
-  const identity = (input?: HTMLInputElement) => input && [input.name, input.id, input.type, input.autocomplete];
-  const destination = JSON.stringify([
-    documentId,
-    performance.timeOrigin,
-    location.href,
-    form?.action,
-    form?.method,
-    form?.id,
-    kind,
-    identity(field),
-    identity(username),
-    caption,
-    submit.id,
-    submit.getAttribute("name"),
-    submit.getAttribute("formaction"),
-    submit.getAttribute("formmethod"),
-  ]);
-  return { field, username, password, form, submit, destination };
+  const fillable =
+    passwords.length <= 1 &&
+    codes.length <= 1 &&
+    users.length <= 1 &&
+    !passwords.some((input) => tokens(input).includes("new-password")) &&
+    !(passwords.length && codes.length) &&
+    !(form && passwords.length && (form.method !== "post" || !sameOrigin(form.action)));
+  const step = codes.length ? ("code" as const) : passwords.length ? ("password" as const) : ("username" as const);
+  return {
+    step,
+    fillable,
+    text: text.slice(0, 4000),
+    page: location.href,
+    username: users[0],
+    password: passwords[0],
+    code: codes[0],
+    form,
+    last: codes[0] ?? passwords[0] ?? users[0]!,
+  };
+}
+
+export function chooseAccount(accounts: string[], page: string) {
+  const found = signInForm(accounts);
+  if (!found || found === "loading" || found.step !== "account" || found.page !== page) return "changed";
+  found.account.click();
+  return "submitted";
+}
+
+export async function submitSignIn(
+  values: { username?: string; password?: string; code?: string },
+  step: SignInStep,
+  page: string,
+) {
+  const found = signInForm([]);
+  if (!found || found === "loading" || found.step !== step || found.page !== page || !found.fillable) return "changed";
+  if (found.step === "account") return "changed";
+  const set = (input: HTMLInputElement | undefined, value: string | undefined) => {
+    if (!input || !value) return;
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  if (step === "code" && !values.code) return "changed";
+  if (step === "password" && !values.password) return "changed";
+  set(found.username, values.username);
+  set(found.password, values.password);
+  set(found.code, values.code);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const visible = (element: Element) =>
+    element.getClientRects().length > 0 && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const enabled = (element: Element) => !element.matches(":disabled,[aria-disabled=true]");
+  const { form, last } = found;
+  if (form) {
+    const button = [...form.elements].find(
+      (element) =>
+        (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) &&
+        element.type === "submit" &&
+        visible(element),
+    ) as HTMLElement | undefined;
+    if (button && !enabled(button)) return "stuck";
+    if (button) button.click();
+    else form.requestSubmit();
+    return "submitted";
+  }
+  for (let box = last.parentElement; box; box = box.parentElement) {
+    const button = [...box.querySelectorAll<HTMLElement>("button,[role=button],input[type=submit]")].find(
+      (element) => visible(element) && last.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    if (!button) continue;
+    if (!enabled(button)) return "stuck";
+    button.click();
+    return "submitted";
+  }
+  return "stuck";
 }
