@@ -425,6 +425,28 @@ try {
     ),
     /^[0-9a-f]{64}$/,
   );
+  const wrapped = (label: string) =>
+    profile.replace(
+      "<form>",
+      `<div role="checkbox" aria-checked="true"><div><input id="now" tabindex="-1" type="checkbox" checked><label for="now"></label></div><div>${label}</div></div><form>`,
+    );
+  const current = "I am currently working on this project";
+  assert.match(await review(wrapped(current), { prepare, shown: [...shown, current] }), /^[0-9a-f]{64}$/);
+  assert.match(await review(wrapped(current), { prepare, shown }), /checked choice label/);
+  assert.match(
+    await review(wrapped("Share with my network"), { prepare, shown: [...shown, current] }),
+    /checked choice label/,
+  );
+  assert.match(
+    await review(
+      profile.replace("<form>", '<input id="bare" type="checkbox" checked><label for="bare"></label><form>'),
+      {
+        prepare,
+        shown: [...shown, current],
+      },
+    ),
+    /checked choice label/,
+  );
   for (const extra of ["<img alt='Unreviewed'>", "<span hidden>Hidden</span>"]) {
     assert.equal(
       await review(profile.replace("</strong>", `</strong>${extra}`), { prepare, shown }),
