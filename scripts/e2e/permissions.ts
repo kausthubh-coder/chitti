@@ -190,6 +190,12 @@ try {
           .waitFor();
         assert.equal(chitti.log.state().cards.forms?.status, "open");
         assert.equal(chitti.log.state().bots[botId]?.bot.screenAccess?.forms, undefined);
+        const covered = await action("forms", "Always allow").evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+          return !button.contains(top) && !top?.contains(button);
+        });
+        assert.equal(covered, false, "Always allow sits under the composer or the review pill");
         await shot("forms-always");
         await action("forms", "Back").click();
         await shot("forms");
