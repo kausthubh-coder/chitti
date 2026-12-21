@@ -179,7 +179,9 @@ export function checkFile(
   if (
     action.transfer === "form" &&
     action.step === "submit" &&
-    (!(el instanceof HTMLButtonElement || el instanceof HTMLInputElement) || el.type !== "submit")
+    (!(el instanceof HTMLButtonElement || el instanceof HTMLInputElement) ||
+      (el.type !== "submit" && el.type !== "button") ||
+      el.form !== form)
   )
     return "attachment";
   const accepted = input.accept

@@ -593,6 +593,30 @@ try {
   assert.equal(documents.length, 1);
   assert.ok(documents[0]!.includes(pdf) && !documents[0]!.includes(other));
   console.log("ok: native multipart form received only the approved PDF, once");
+  const leverForm = (
+    type = "button",
+  ) => `<style>#btn-submit{text-transform:uppercase}iframe{position:fixed;inset:0;width:100%;height:100%;visibility:hidden}</style>
+    <form id=application-form method=post enctype="multipart/form-data" action="/apply">
+    <label for=resume-upload-input>Resume/CV</label>
+    <a class=visible-resume-upload><input type=file name=resume id=resume-upload-input></a>
+    <span class=resume-upload-success>Success!</span>
+    <div id=h-captcha><iframe title="Widget containing checkbox for hCaptcha" srcdoc="<p>challenge</p>"></iframe></div>
+    <button type=${type} id=btn-submit>Submit application</button></form>
+    <script>document.getElementById("btn-submit").onclick = () => document.forms[0].submit()</script>`;
+  await open(leverForm("reset"));
+  await act(await approved("Resume/CV", resume, "select", "form"));
+  await assert.rejects(ask("SUBMIT APPLICATION", resume, "submit", "form"), /does not match/);
+  await open(leverForm());
+  await act(await approved("Resume/CV", resume, "select", "form"));
+  const leverSubmit = await approved("SUBMIT APPLICATION", resume, "submit", "form");
+  await act(leverSubmit).catch((error) => assert.match(error.message, /may have happened/));
+  await page.waitForURL(`${origin}/apply`);
+  await assert.rejects(act(leverSubmit), /already used|may have happened/);
+  assert.equal(documents.length, 2);
+  assert.ok(documents[1]!.includes(pdf) && !documents[1]!.includes(other));
+  console.log(
+    "ok: a form whose Submit is a plain button that the site's script submits, as on Lever, sent only the approved PDF once, and a reset button was refused",
+  );
   const jobBoard = (shown = "file.name") => `<form method="get" action="/edit" id="application-form">
     <label>First name<input name="first" value="Kausthubh"></label>
     ${["Resume/CV*", "Cover Letter"]
