@@ -95,6 +95,15 @@ export function formsUnasked(
   );
 }
 
+export const formsAlwaysOffered = (
+  access: ScreenAccess,
+  card: Pick<ApprovalCard, "action" | "screenAction" | "origin">,
+): boolean =>
+  access.forms !== "allow" && !!card.origin && formsUnasked({ ...access, forms: "allow" }, card.origin, card);
+
+export const FORMS_ALWAYS_DETAIL =
+  "It submits forms and shares its own files without asking. Payments, sends, posts and deletes still ask.";
+
 export function screenSummary(access: ScreenAccess) {
   const parts = [
     access.browser ? "Chrome" : null,

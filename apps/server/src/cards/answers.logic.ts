@@ -2,6 +2,9 @@ import { pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 
+const ALWAYS_FORMS =
+  "He also set this bot's Forms and uploads to Allow. Keep calling request_approval for each form submit and file share: Chitti now approves those itself. Payments, sends, posts and deletes still wait for him.";
+
 export function answerForModel(
   card: Card,
   answer: CardAnswer,
@@ -40,10 +43,10 @@ export function answerForModel(
     card.screenAction.file &&
     itemId
   )
-    return `Kausthubh approved only this step (${card.screenAction.file.step}). Call perform_screen_approval with approval_id ${itemId} once. Check the result. Each further action needs separate approval.`;
+    return `Kausthubh approved ${answer.always ? "this step" : "only this step"} (${card.screenAction.file.step}). Call perform_screen_approval with approval_id ${itemId} once. Check the result. ${answer.always ? ALWAYS_FORMS : "Each further action needs separate approval."}`;
   if (answer.type === "approve")
     return card.type === "approval" && card.screenAction && itemId
-      ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.`
+      ? `Kausthubh approved${asked}. Call perform_screen_approval with approval_id ${itemId} to do the final action.${answer.always ? ` ${ALWAYS_FORMS}` : ""}`
       : `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;

@@ -668,7 +668,7 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("values"), values: CardValues }),
-  z.object({ type: z.literal("approve") }),
+  z.object({ type: z.literal("approve"), always: z.literal(true).optional() }),
   z.object({ type: z.literal("decline") }),
   z.object({
     type: z.literal("handled"),

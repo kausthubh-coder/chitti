@@ -16,6 +16,7 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
+import { formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
@@ -338,6 +339,11 @@ export function decide(
         (command.via === "notification" || command.via === "call")
       )
         throw new Rejected("Open the chat to review and approve this change.");
+      const always = a.type === "approve" && a.always === true;
+      if (always && (command.via === "notification" || command.via === "call"))
+        throw new Rejected("Open the chat to always allow this.");
+      if (always && (c.type !== "approval" || !formsAlwaysOffered(screenAccessOf(s.bot), c)))
+        throw new Rejected("Always allow covers form submits and this bot's own file shares only.");
       if (
         c.type === "question" &&
         a.type !== "dismissed" &&
@@ -400,6 +406,15 @@ export function decide(
           },
           commandId,
         ),
+        ...(always
+          ? [
+              {
+                type: "bot.updated" as const,
+                botId: command.botId,
+                patch: { screenAccess: { ...screenAccessOf(s.bot), forms: "allow" as const } },
+              },
+            ]
+          : []),
         ...(echo ? [{ type: "item.added" as const, item: echo }] : []),
       ];
     }
