@@ -719,6 +719,11 @@ try {
   assert.match(await act(allowedId(await submitApplication())), /Clicked "Submit application"/);
   await page.getByText("Application received").waitFor({ timeout: 3000 });
   assert.equal(submitted(), submitsBefore + 3);
+  const withChatWidget = `${jobBoard()}<iframe title="Chat with us" srcdoc="chat" style="width:300px;height:200px"></iframe>`;
+  await open(withChatWidget);
+  assert.match(await act(allowedId(await submitApplication())), /Clicked "Submit application"/);
+  await page.getByText("Application received").waitFor({ timeout: 3000 });
+  assert.equal(submitted(), submitsBefore + 4);
   await open(`<form onsubmit="event.preventDefault();fetch('/schedule',{method:'POST'})">
     <label>First name<input value="Kausthubh"></label><button>Pay now</button></form>`);
   assert.match(
@@ -736,15 +741,17 @@ try {
   await assert.rejects(act(payment.id), /needs your approval/);
   answer(payment.id, "decline");
   await waitForManager();
-  assert.equal(submitted(), submitsBefore + 3);
+  assert.equal(submitted(), submitsBefore + 4);
   assert.equal(answeredByHim(), tapsBefore + 1);
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  await open(withChatWidget);
+  await assert.rejects(submitApplication(), /embedded frame Chitti cannot read/);
   await open(jobBoard());
   assert.match(await submitApplication(), /^Approval requested\./);
   answer(newestCard(), "decline");
   await waitForManager();
   console.log(
-    "ok: a bot he lets submit forms attached its résumé and submitted with no answer from him, while Pay now and a bot without the setting still asked",
+    "ok: a bot he lets submit forms attached its résumé and submitted with no answer from him, also past a chat widget frame, while Pay now and a bot without the setting still asked or handed over",
   );
   const png = await page.screenshot();
   const paths = [
