@@ -18,7 +18,7 @@ const Mail = z.object({
   messageTimestamp: z.union([z.number(), z.string()]),
   sender: z.string().nullish(),
   subject: z.string().nullish(),
-  preview: z.string().nullish(),
+  preview: z.union([z.string(), z.object({ body: z.string().nullish() }).transform(({ body }) => body)]).nullish(),
 });
 const Page = z.object({ messages: z.array(Mail).default([]), nextPageToken: z.string().nullish() });
 

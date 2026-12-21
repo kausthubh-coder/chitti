@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ChatItem, EventBody, PhoneNotification, Trigger } from "@chitti/core/protocol";
+import type { ChatItem, EventBody, PhoneNotification, Signal, Trigger } from "@chitti/core/protocol";
 import { phoneSignal, SIGNAL_HOUR_MS, SIGNAL_TURNS_PER_HOUR, SIGNALS_PENDING_MAX } from "@chitti/core/signals.logic";
 import { createChitti } from "../app.ts";
 import type { Accounts, CallResult, Connection } from "../connections/accounts.ts";
@@ -298,7 +298,7 @@ function fakeGmail(inbox: Mail[], connections: Connection[] = []) {
         messageTimestamp: String(mail.internalDate),
         sender: mail.from,
         subject: mail.subject,
-        preview: mail.snippet,
+        preview: mail.id === "plain" ? mail.snippet : { body: mail.snippet, subject: mail.subject },
       }));
       const data = from + size < all.length ? { messages, nextPageToken: String(from + size) } : { messages };
       return { text: JSON.stringify(data), structuredResult: data, isError: false };
@@ -362,6 +362,49 @@ test("OldMailNeverFires: the first Gmail check only marks where to start; new ma
   await watch.check();
   expect(reports).toEqual(["watching gmail/school: Composio couldn't read new Gmail messages."]);
   expect(JSON.parse(readFileSync(join(home, "signals", "gmail.json"), "utf8"))).toEqual(cursor);
+});
+
+test("a Gmail check reads the snippet whether Composio sends the preview as text or as an object with a body", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-gmail-preview-"));
+  const { log } = plainLog(join(home, "events.sqlite"));
+  log.append(bot("school", ["gmail/school"]), routineAdded("wa", "school", { ...webAssign, words: [] } as Trigger));
+  clock.now = 1_700_000_000_000;
+  const inbox: Mail[] = [];
+  const gmail = fakeGmail(inbox);
+  const received: Signal[] = [];
+  const reports: string[] = [];
+  const watch = createGmailWatch({
+    log,
+    accounts: gmail.accounts,
+    home,
+    now: () => clock.now,
+    receive: (signal) => received.push(signal),
+    report: (line) => reports.push(line),
+  });
+  await watch.check();
+  inbox.push(
+    {
+      id: "object",
+      from: "a@x.com",
+      subject: "Thanks for applying",
+      snippet: "We got it &amp; will reply",
+      internalDate: clock.now + 1_000,
+    },
+    {
+      id: "plain",
+      from: "b@x.com",
+      subject: "Security code",
+      snippet: "Your code is below",
+      internalDate: clock.now + 2_000,
+    },
+  );
+  clock.now += 180_000;
+  await watch.check();
+  expect(reports).toEqual([]);
+  expect(received.map(({ id, snippet }) => [id, snippet])).toEqual([
+    ["gmail:school:object", "We got it & will reply"],
+    ["gmail:school:plain", "Your code is below"],
+  ]);
 });
 
 test("an email that matches reaches the bot through Chitti with only sender, subject and a short snippet", async () => {
