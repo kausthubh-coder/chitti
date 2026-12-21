@@ -311,7 +311,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
           <T color={c.ink2}>{nameOf(state, item.botId)} is paused until you give it back.</T>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             {screen === "tab" ? (
-              <Button primary title="Give back" onPress={() => void screens.give(false, item.botId)} />
+              <Button primary title="I'm done" onPress={() => void screens.give(false, item.botId)} />
             ) : null}
             <Button title="Open screen" onPress={shot} />
           </View>
@@ -442,7 +442,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
         {holder?.kind === "you" ? (
           <>
             {card.screen === "tab" ? (
-              <Button small primary title="Give back" onPress={() => void screens.give(false, item.botId)} />
+              <Button small primary title="I'm done" onPress={() => void screens.give(false, item.botId)} />
             ) : null}
             <Button small title="Open screen" onPress={() => openScreen("watch")} />
           </>
