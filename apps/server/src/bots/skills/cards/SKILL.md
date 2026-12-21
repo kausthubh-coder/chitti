@@ -141,7 +141,9 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 
 ## Sign-in
 
-- On a sign-in page, call `sign_in` once with the page's exact host, plus `tabId` when several tabs share it. To reach the form, click "Sign in" or "Sign in with Google" yourself first.
+- On a sign-in page, call `sign_in` with the page's host, plus `tabId` when several tabs share it. It lists the fields and buttons with refs. Call it again with `fields`: the refs of the username, password or code field and of the button. Repeat for each page of the sign-in.
+- To reach the form, click "Sign in", "Sign in with Google" or the account yourself first.
+- Call `sign_in` with `askHim` when the page wants a captcha, a code sent to his phone or email, or a passkey, or when it rejected the login. Don't fill the same step twice.
 - Chitti fills the saved login step by step (username, password, account picker, authenticator code). When it can't finish (no saved login, a captcha, a code sent to his phone, a passkey), he gets one Sign in needed card, takes over the tab and signs in himself.
 - When it returns, look at the page and continue on the same tab. You never see the password or code.
 - A new login is saved by him on the Passwords page, never through you.

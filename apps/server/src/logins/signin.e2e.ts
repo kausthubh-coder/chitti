@@ -65,8 +65,32 @@ async function frameText() {
     cdp.close();
   }
 }
-const run = (botId: string, host: string, reason = "Open the course page.") =>
-  signIn.run({ site: host, reason, tabId: tab.id }, { botId, signal: new AbortController().signal });
+type Input = { fields?: Record<string, string>; askHim?: string; reason?: string };
+const run = (botId: string, host: string, input: Input = {}) =>
+  signIn.run(
+    { site: host, reason: "Open the course page.", tabId: tab.id, ...input },
+    { botId, signal: new AbortController().signal },
+  );
+function nominate(listing: string) {
+  const controls = [...listing.matchAll(/^(\w+-\d+) (\w+) "(.*)"/gm)].map(([, ref, type, label]) => ({
+    ref: ref!,
+    type: type!,
+    label: label!,
+  }));
+  const password = controls.find((control) => control.type === "password")?.ref;
+  const code = controls.find((control) => control.label === "Code")?.ref;
+  const username = controls.find((control) => ["text", "email"].includes(control.type) && control.ref !== code)?.ref;
+  const submit = controls.find((control) => control.type === "button")?.ref;
+  return Object.fromEntries(
+    Object.entries({ username, password, code, submit }).filter((entry): entry is [string, string] => !!entry[1]),
+  );
+}
+async function signInOn(botId: string, host: string, steps = 4) {
+  let result = await run(botId, host);
+  for (let step = 0; step < steps && result.includes("Fields and buttons:"); step++)
+    result = await run(botId, host, { fields: nominate(result) });
+  return result;
+}
 const openCard = async (botId: string) => {
   for (let n = 0; n < 200; n++) {
     const card = log
@@ -84,7 +108,7 @@ try {
   const host = new URL(site.url).hostname;
 
   await go(`${site.url}/login`);
-  const plain = await run("school", host);
+  const plain = await signInOn("school", host);
   console.log("two-step:", plain);
   check(
     (await pageText()).text.includes(`Welcome, ${email}`),
@@ -101,19 +125,13 @@ try {
   check(already.includes("looks signed in"), "a page without sign-in fields reads as already signed in");
 
   await go(`${site.url}/2fa/login`);
-  const twoFactor = await run("school", host);
+  const twoFactor = await signInOn("school", host);
   console.log("2fa:", twoFactor);
   check((await pageText()).text.includes("Welcome"), "authenticator step: Chitti types the saved TOTP code");
   check(site.seen.includes("/2fa/login/code code=ok"), "the site accepted the TOTP code");
 
-  await go(`${site.url}/pick`);
-  const picked = await run("school", host);
-  console.log("picker:", picked);
-  check(site.seen.includes("/pick email=ok"), "account picker: Chitti picks the saved account, not the other one");
-  check((await pageText()).text.includes("Welcome"), "account picker then password lands on Welcome");
-
   await go(`${site.url}/script`);
-  const scripted = await run("school", host);
+  const scripted = await signInOn("school", host);
   console.log("script:", scripted);
   check(
     (await pageText()).text.includes("Welcome"),
@@ -121,21 +139,73 @@ try {
   );
 
   await go(`${site.url}/framed`);
-  const framed = await run("school", host);
+  const framed = await signInOn("school", host);
   console.log("framed:", framed);
   check((await frameText()).includes("Welcome"), "a same-site iframe sign-in is filled inside the frame");
 
+  const onHost = (name: string, path: string) => `http://${name}:${site.port}${path}`;
+  const embed = (name: string, src: string) => onHost(name, `/embed?src=${encodeURIComponent(src)}`);
+  op.logins.push({
+    id: "campus-login",
+    title: "Campus",
+    url: onHost("campus.localhost", "/"),
+    username: email,
+    password,
+  });
+  log.append({ type: "rule.set", app: "login:campus-login", group: "read", botId: "school", action: "allow" });
+
+  await go(onHost("login.campus.localhost", "/plain"));
+  const subdomain = await signInOn("school", "login.campus.localhost");
+  console.log("subdomain, unnamed fields:", subdomain);
+  check(
+    site.seen.includes('/plain by post ok, query ""'),
+    "a subdomain page with unnamed fields and a form with no method is filled, and the password stays out of the address",
+  );
+
+  await go(embed("campus.localhost", onHost("login.campus.localhost", "/login")));
+  const sibling = await signInOn("school", "campus.localhost");
+  console.log("frame on a subdomain:", sibling);
+  check(sibling.includes("form is gone"), "a login frame on a subdomain is filled");
+
+  await go(embed("courses.localhost", onHost("login.campus.localhost", "/plain")));
+  const listed = await run("school", "courses.localhost");
+  const crossSite = await signInOn("school", "courses.localhost");
+  console.log("frame on another site:", listed, crossSite);
+  check(listed.includes("in a frame on login.campus.localhost"), "the bot hears which host a frame is on");
+  check(crossSite.includes("form is gone"), "a login frame from another site is filled with that site's login");
+
+  await go(embed("campus.localhost", onHost("fake.localhost", "/login")));
+  const typedBefore = site.seen.length;
+  const wrongSite = signInOn("school", "campus.localhost");
+  const wrongCard = await openCard("school");
+  check(
+    wrongCard.card.type === "blocked" && site.seen.length === typedBefore,
+    "a frame from a site with no saved login gets nothing typed, even inside a page that has one",
+  );
+  command({ type: "card.answer", botId: "school", itemId: wrongCard.id, answer: { type: "dismissed" } });
+  await wrongSite;
+  log.append({
+    type: "item.added",
+    item: { kind: "user", id: newId(), botId: "school", at: Date.now(), text: "Keep going" },
+  });
+
   await go(`${site.url}/captcha/login`);
-  const captcha = run("school", host, "Download the syllabus.");
+  const robot = await signInOn("school", host, 2);
+  console.log("captcha page:", robot);
+  check(robot.includes("not a robot"), "the bot reads that the page wants a captcha");
+  const captcha = run("school", host, {
+    reason: "Download the syllabus.",
+    askHim: "The site wants you to tick its captcha.",
+  });
   const blocked = await openCard("school");
   console.log("captcha card:", JSON.stringify(blocked.card));
   check(
     blocked.card.type === "blocked" &&
       blocked.card.signIn &&
       blocked.card.target === host &&
-      blocked.card.reason.startsWith("Chitti filled the saved login") &&
+      blocked.card.reason.startsWith("The site wants you to tick its captcha.") &&
       blocked.card.goal === "Download the syllabus.",
-    "captcha: Chitti fills what it can, then shows one Sign in needed card with the host and goal",
+    "captcha: one Sign in needed card with the host, the goal and why",
   );
   check(
     site.seen.includes("/captcha/login/password password=ok human=no"),
@@ -143,7 +213,7 @@ try {
   );
   check(
     site.seen.filter((line) => line.startsWith("/captcha/login/password")).length === 1,
-    "Chitti does not submit the same password step twice",
+    "the password was submitted once",
   );
   command({ type: "screen.take", botId: "school", itemId: blocked.id, screen: "tab" });
   check((await captcha).includes("took over"), "taking over returns the takeover line to the waiting tool");
@@ -167,7 +237,9 @@ try {
   log.append({ type: "queue.changed", botId: "school", queue: [] });
 
   await go(`${site.url}/sms/login`);
-  const sms = run("school", host);
+  const texted = await signInOn("school", host, 2);
+  check(texted.includes("texted a code to •••-4282"), "the bot reads where the code went");
+  const sms = run("school", host, { askHim: "The site sent a code to •••-4282." });
   const codeCard = await openCard("school");
   console.log("sms card:", JSON.stringify(codeCard.card));
   check(
@@ -180,19 +252,19 @@ try {
   check(dismissed.includes("closed the sign-in card"), "Not now tells the bot he closed the card");
 
   await go(`http://localhost:${site.port}/login`);
-  const unsaved = run("school", "localhost");
+  const unsaved = signInOn("school", "localhost");
   const noLogin = await openCard("school");
   console.log("no saved login card:", JSON.stringify(noLogin.card));
   check(
     noLogin.card.type === "blocked" &&
       noLogin.card.reason === "Take over and sign in to localhost, then give the tab back.",
-    "no saved login for the exact host: the card asks him to take over, with nothing filled",
+    "no saved login for the site: the card asks him to take over, with nothing filled",
   );
   command({ type: "card.answer", botId: "school", itemId: noLogin.id, answer: { type: "dismissed" } });
   await unsaved;
 
   await go(`${site.url}/login`);
-  const asking = run("inbox", host);
+  const asking = signInOn("inbox", host);
   const permission = await openCard("inbox");
   check(permission.card.type === "login-permission", "another bot gets the login permission card first");
   command({

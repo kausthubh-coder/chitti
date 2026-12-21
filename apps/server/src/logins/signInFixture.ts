@@ -119,6 +119,21 @@ export function startSignInSite(options: {
             };
           </script>`,
         );
+      if (path === "/embed")
+        return page(
+          "Course site",
+          `<h1>Course site</h1><iframe src="${url.searchParams.get("src")}" title="Sign in" style="width:100%;height:420px;border:1px solid #ccc"></iframe>`,
+        );
+      if (path === "/plain") {
+        if (!post)
+          return page(
+            "Member area",
+            `<h1>Member area</h1><form><p>Member number</p><input name="f1"><p>Secret word</p><input name="f2" type="password"><button>Enter</button></form>`,
+          );
+        const right = post.get("f1") === options.email && post.get("f2") === options.password;
+        seen.push(`/plain by post ${right ? "ok" : "wrong"}, query "${url.search}"`);
+        return right ? welcome(options.email) : page("Member area", "<h1>Wrong</h1>");
+      }
       return new Response("not found", { status: 404 });
     },
   });
