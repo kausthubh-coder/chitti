@@ -188,7 +188,7 @@ async function inspectControl(
   if (dynamic && (file.transfer !== "immediate" || fileFields().some((f) => f.files?.length))) return "attachment";
   const attachment = dynamic
     ? null
-    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section);
+    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section, trusted);
   if (typeof attachment === "string") return attachment;
   const reachable = () => {
     if (choosing && !picker) return true;
@@ -219,7 +219,7 @@ async function inspectControl(
   };
   const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
     const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
-    if (siteWidget(node) || (trusted && form && !form.contains(node))) return false;
+    if (siteWidget(node) || (trusted && form && !form.contains(node)) || attachment?.preview(node)) return false;
     if (target?.section && !target.section.contains(node)) {
       const rect = target.section.getBoundingClientRect();
       if (bottom <= rect.top || top >= rect.bottom || right <= rect.left || left >= rect.right) return false;
@@ -1231,7 +1231,7 @@ export function screenApprovalTool(
             ]).get(result ?? "");
             if (message) {
               const continuation =
-                result === "selected" || result === "uploaded" || result === "progress"
+                result === "selected" || result === "uploaded" || result === "progress" || result === "unverified"
                   ? ` After verification, use screen_action.file with id ${screenAction.file.id} and transfer ${screenAction.file.transfer} for each separate confirm or submit approval.`
                   : "";
               const receipt = `${message} Never repeat file selection to test the outcome.${continuation}`;

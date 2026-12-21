@@ -21,7 +21,10 @@ type Selection = {
   initial: string[];
   named: boolean;
   confirmedValues?: string;
+  confirmedOutside?: string;
   failed?: boolean;
+  drawn: WeakSet<Element>;
+  previewed?: boolean;
 };
 
 export function checkFile(
@@ -34,6 +37,7 @@ export function checkFile(
   control: string,
   picker = false,
   section?: Element | null,
+  trusted = false,
 ) {
   const world = globalThis as typeof globalThis & {
     selected?: Selection;
@@ -62,6 +66,15 @@ export function checkFile(
     record.transfer === "immediate" && (!record.input.isConnected || !record.input.files?.length);
   const named = (place: Element, file: File) =>
     place.isConnected && renderedText(place).toLowerCase().includes(file.name.toLowerCase());
+  const pictures = () => [...document.querySelectorAll('canvas,img[src^="blob:"],img[src^="data:"]')];
+  const previewed = (record: Selection) => {
+    if (
+      record.file.type.startsWith("image/") &&
+      pictures().some((node) => !record.drawn.has(node) && record.scope.contains(node) && visible(node))
+    )
+      record.previewed = true;
+    return record.previewed;
+  };
   const ready = (record: Selection) => {
     const { messages, busy } = status(record.scope, record.feedback);
     if (
@@ -86,7 +99,9 @@ export function checkFile(
           text,
         ),
     );
-    return completed.length === 1 || (!record.named && named(record.section ?? record.feedback, record.file))
+    return completed.length === 1 ||
+      (!record.named && named(record.section ?? record.feedback, record.file)) ||
+      previewed(record)
       ? "uploaded"
       : "unverified";
   };
@@ -149,7 +164,8 @@ export function checkFile(
       el.hasAttribute("formenctype"))
   )
     return "attachment";
-  if (action.step === "confirm" && (!(el instanceof HTMLButtonElement) || el.type !== "button")) return "attachment";
+  if (action.step === "confirm" && (!(el instanceof HTMLButtonElement) || (el.type !== "button" && el.form)))
+    return "attachment";
   if (
     action.transfer === "form" &&
     action.step === "submit" &&
@@ -185,12 +201,18 @@ export function checkFile(
       input.matches(":disabled"),
       input.form && identity(input.form),
     ]);
-  const formValues = () =>
+  const formValues = (outside?: Element) =>
     JSON.stringify(
-      [
-        ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea"),
-      ].map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
+      [...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea")]
+        .filter((node) => !outside?.contains(node))
+        .map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
     );
+  const editedSinceConfirm = (record: Selection) =>
+    !trusted &&
+    record.confirmedValues !== undefined &&
+    (record.confirmDialog && !visible(record.confirmDialog)
+      ? formValues(record.confirmDialog) !== record.confirmedOutside
+      : formValues() !== record.confirmedValues);
   const feedback =
     (choosing ? undefined : selected?.feedback) ??
     (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
@@ -218,7 +240,7 @@ export function checkFile(
       !matches(selected) ||
       selected.confirmControl === el ||
       (selected.confirmDialog && selected.confirmDialog === dialog) ||
-      (selected.confirmedValues !== undefined && formValues() !== selected.confirmedValues) ||
+      editedSinceConfirm(selected) ||
       selected.confirmed === control ||
       (action.step === "confirm" && selected.confirmed)
     )
@@ -239,6 +261,11 @@ export function checkFile(
       selected?.confirmed,
       check(),
     ],
+    preview: (node: Element) =>
+      !choosing &&
+      node instanceof HTMLCanvasElement &&
+      !!selected?.file.type.startsWith("image/") &&
+      !selected.drawn.has(node),
     async prepare() {
       if (!choosing) return;
       const chunks = world.chunks;
@@ -268,6 +295,7 @@ export function checkFile(
         field: field(),
         initial: status(scope, feedback).messages.map(({ text }) => text),
         named: named(region ?? feedback, file),
+        drawn: new WeakSet(pictures()),
       };
       world.selected = record;
       input.files = data.files;
@@ -289,6 +317,7 @@ export function checkFile(
         selected.confirmControl = el;
         selected.confirmDialog = dialog ?? undefined;
         selected.confirmedValues = formValues();
+        selected.confirmedOutside = formValues(dialog ?? undefined);
       } else selected.submitted = true;
     },
   };
