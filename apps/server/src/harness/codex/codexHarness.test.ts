@@ -216,3 +216,64 @@ test("an idle worker picks up Chrome in the same session without replaying the a
     config: { "mcp_servers.chitti_chrome": { env: { BROWSER_USE_BACKEND_PATHS: "/tmp/worker.sock" } } },
   });
 });
+
+test("Codex scripts write in his allowed folders too, stay offline, and a changed grant reloads the thread", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-codex-scripts-"));
+  dirs.push(root);
+  install(root, "test");
+  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
+  harnesses.push(harness);
+  const run = (session: string | null, scripts?: { internet: boolean; folders: string[] }) =>
+    harness.run(
+      {
+        session,
+        cwd: root,
+        instructions: "",
+        text: "Record the application",
+        images: [],
+        tools: { url: "http://127.0.0.1:1/mcp", token: "t" },
+        browser: null,
+        ...(scripts ? { scripts } : {}),
+        signal: new AbortController().signal,
+      },
+      () => {},
+    );
+  const first = await run(null);
+  await run(first.session, { internet: true, folders: ["/Users/k/dev/career-ops"] });
+  await run(first.session, { internet: true, folders: ["/Users/k/dev/career-ops"] });
+  const calls = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(calls.filter((c) => /^(thread|turn)\//.test(c.method)).map((c) => c.method)).toEqual([
+    "thread/start",
+    "turn/start",
+    "thread/unsubscribe",
+    "thread/resume",
+    "turn/start",
+    "turn/start",
+  ]);
+  expect(calls.filter((c) => c.method === "turn/start").map((c) => c.params.sandboxPolicy)).toEqual([
+    {
+      type: "workspaceWrite",
+      writableRoots: [root],
+      networkAccess: false,
+      excludeSlashTmp: true,
+      excludeTmpdirEnvVar: true,
+    },
+    {
+      type: "workspaceWrite",
+      writableRoots: [root, "/Users/k/dev/career-ops"],
+      networkAccess: false,
+      excludeSlashTmp: true,
+      excludeTmpdirEnvVar: true,
+    },
+    {
+      type: "workspaceWrite",
+      writableRoots: [root, "/Users/k/dev/career-ops"],
+      networkAccess: false,
+      excludeSlashTmp: true,
+      excludeTmpdirEnvVar: true,
+    },
+  ]);
+});

@@ -16,6 +16,7 @@ import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../step
 import { CLAUDE_ERRORS, type ClaudeFailure, claudeFailure, resultFailure } from "./claudeFailure.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 import { ClaudeProfile, claudeLimits } from "./claudeProfiles.ts";
+import { claudeSandbox, hasScriptGrant } from "./scriptSandbox.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 export const CLAUDE_MODEL = "claude-opus-5-5";
@@ -139,6 +140,7 @@ export class ClaudeHarness implements Harness {
     private readonly log: (line: string) => void = () => {},
     private readonly cuaRepl: Record<string, unknown> | null = null,
     directories: readonly string[] = [],
+    private readonly denyRead: readonly string[] = [],
   ) {
     this.profiles = directories.length ? directories.map((dir) => new ClaudeProfile(dir)) : [new ClaudeProfile()];
   }
@@ -243,6 +245,7 @@ export class ClaudeHarness implements Harness {
                   !context.blockedPath &&
                   !context.matchedAskRule &&
                   (name === "WebSearch" ||
+                    (name === "Bash" && hasScriptGrant(request.scripts) && !input.dangerouslyDisableSandbox) ||
                     registered.some(
                       (server) =>
                         server &&
@@ -256,13 +259,8 @@ export class ClaudeHarness implements Harness {
                   message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
                 };
               },
-          sandbox: {
-            enabled: true,
-            failIfUnavailable: true,
-            autoAllowBashIfSandboxed: true,
-            allowUnsandboxedCommands: false,
-            network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: false },
-          },
+          sandbox: claudeSandbox(request.scripts, this.denyRead),
+          ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
           settingSources: ["project"],
           settings: {
             claudeMdExcludes: [
@@ -299,6 +297,7 @@ export class ClaudeHarness implements Harness {
             ENABLE_CLAUDEAI_MCP_SERVERS: "false",
             MCP_TIMEOUT: "120000",
             CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
+            ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
           },
           stderr: (line) => {
             if (started) return;

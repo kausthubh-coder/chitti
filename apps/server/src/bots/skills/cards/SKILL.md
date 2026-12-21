@@ -14,6 +14,7 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | read a laid-out result, or answer several things | `show_card` | continues; his answers arrive as one message |
 | do something on the Mac only he can do | `need_you` | waits until he answers or takes over |
 | give a password or code for a site | `sign_in` | waits through each sign-in step |
+| let scripts write in another folder or reach the internet | `request_script_access` (manager only) | continues; his answer arrives as a message |
 
 Before any card, look for the answer yourself: the facts in your prompt, `recall`, `chat_history`, the page. Ask only for what changes the result.
 
@@ -173,3 +174,10 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 
 - For an account in Connections, ask him to sign in or paste the token into the private field there. On a service's own settings page, let him enter the secret himself and leave the page alone until the value is hidden.
 - Never read, copy or forward a password, API key or token, including through screenshots or logs. Verify the setup with a connection check or a harmless read, and report only the result.
+
+## Script access
+
+- Scripts you run (Bash, node, python) write only in the bot's own folder and have no internet. They can still read other folders, such as a project's `cv.md`.
+- When a job needs more, for example a tracker in `~/dev/career-ops` or a scan that fetches job pages, the manager calls `request_script_access` once with `folder`, `internet: true` or both, and a one-sentence `why`. A worker reports the need to the manager instead.
+- The card asks him once. If he says no, don't ask again until he brings it up. If he allows it, the access starts with the turn his answer arrives in; retry the script then.
+- Script internet works only when Claude runs the session. Chrome, `sign_in` and connected accounts never need this.

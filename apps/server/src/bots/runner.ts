@@ -1,6 +1,8 @@
+import { homedir } from "node:os";
 import { nameOf } from "@chitti/core/bots.logic";
 import {
   APPS,
+  type Bot,
   CHAT_ORIGIN,
   DESKTOP,
   type EventBody,
@@ -13,6 +15,7 @@ import {
   type WorkerReport,
 } from "@chitti/core/protocol";
 import { ruleForOrigin } from "@chitti/core/rules.logic";
+import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { relayOnly } from "../calls/calls.logic.ts";
 import type { VoiceThread } from "../calls/voice.ts";
@@ -42,6 +45,7 @@ import {
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
 import { assignmentContext, handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
   catchUp,
   IDLE_COMPACT_MIN_TOKENS,
@@ -221,6 +225,8 @@ const clip = (text: string, max = 70) => {
 };
 
 export type Runner = ReturnType<typeof createRunner>;
+
+const scriptsOf = (bot: Bot) => checkedScriptGrant(scriptGrantOf(screenAccessOf(bot)), homedir());
 
 export function createRunner(deps: RunnerDeps) {
   const { log, harnesses } = deps;
@@ -1199,6 +1205,7 @@ export function createRunner(deps: RunnerDeps) {
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
         browser: turnBrowser,
+        scripts: scriptsOf(currentBot),
         signal: manager.controller.signal,
       },
       (event) => {
@@ -1430,6 +1437,7 @@ export function createRunner(deps: RunnerDeps) {
           images: [],
           tools: deps.tools(botId, "manager"),
           browser: null,
+          scripts: scriptsOf(s.bot),
           signal: controller.signal,
         },
         (event) => {
@@ -1778,6 +1786,7 @@ export function createRunner(deps: RunnerDeps) {
             tools: deps.tools(botId, "worker", worker.name),
             computer,
             browser,
+            scripts: scriptsOf(log.state().bots[botId]?.bot ?? s.bot),
             signal: controller.signal,
           },
           (event) => {
@@ -1985,6 +1994,12 @@ export function createRunner(deps: RunnerDeps) {
       };
     },
     projectTurn: (botId: string) => busy.get(botId)?.manager?.project,
+    managerHarness(botId: string): HarnessName | null {
+      const active = busy.get(botId)?.manager;
+      if (active) return active.harness;
+      const manager = crew(botId).manager;
+      return manager ? (manager === "astra" ? "codex" : "claude") : null;
+    },
     workerNotice(botId: string) {
       const manager = busy.get(botId)?.manager;
       if (!manager?.messageId || manager.controller.signal.aborted || !manager.voiceRequestId) return null;

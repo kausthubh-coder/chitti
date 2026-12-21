@@ -1,4 +1,5 @@
 import type { HarnessName, ModelSettings, Step } from "@chitti/core/protocol";
+import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 
 export type ToolServer = { url: string; token: string };
 
@@ -16,6 +17,7 @@ export type TurnRequest = {
   tools: ToolServer;
   computer?: boolean;
   browser: { socket: string } | null;
+  scripts?: ScriptGrant;
   signal: AbortSignal;
 };
 

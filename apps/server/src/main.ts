@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { createChitti } from "./app.ts";
 import { loadConfig } from "./config.ts";
@@ -7,6 +8,7 @@ import { labComposio } from "./connections/labComposio.ts";
 import { invalidateConnections } from "./connections/view.ts";
 import { openDeviceStore } from "./devices/deviceStore.ts";
 import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
+import { scriptReadDenials } from "./harness/claude/scriptSandbox.logic.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
 import { fakeAsk } from "./harness/fakeAsk.logic.ts";
@@ -29,7 +31,20 @@ if (codexHome && !codexHome.computerUse)
 const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
 const harnesses =
   codex && codexHome
-    ? { codex, claude: new ClaudeHarness(report, codexHome.cuaRepl, config.claudeProfiles) }
+    ? {
+        codex,
+        claude: new ClaudeHarness(
+          report,
+          codexHome.cuaRepl,
+          config.claudeProfiles,
+          scriptReadDenials({
+            chittiHome: config.home,
+            secretsDir: config.secretsDir,
+            userHome: homedir(),
+            claudeProfiles: config.claudeProfiles,
+          }),
+        ),
+      }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
