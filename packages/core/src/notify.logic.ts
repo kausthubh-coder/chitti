@@ -86,6 +86,9 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
     case "approval": {
       const confirm = {
         send: "Send",
+        post: "Post",
+        delete: "Delete",
+        use: "Allow",
         merge: "Merge",
         other: "Approve",
         pay: "Review payment",

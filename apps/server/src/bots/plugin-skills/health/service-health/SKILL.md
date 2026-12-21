@@ -20,4 +20,4 @@ When another bot owns the work, use `ask_bot` if available. Include the failing 
 
 A failed check alone never authorizes a change. When Kausthubh requests one, confirm the service, environment and current setting in the approved dashboard in your own Chrome. Use `sign_in` on the exact host; when Chitti can't fill a saved login, he signs in himself through Take over. Never put secrets in chat, tool arguments, notes or handoffs.
 
-Follow the `cards` skill. Request approval for the exact change with `request_approval` and `screen_action`. After he approves, use `perform_screen_approval` for the final click. Verify the saved setting in the dashboard and run `service_health` again. Report both results, including anything still unverified.
+Follow the `cards` skill. Call `confirm_action` for the exact change with the dashboard's address as `site`. After he allows it, make the change yourself. Verify the saved setting in the dashboard and run `service_health` again. Report both results, including anything still unverified.

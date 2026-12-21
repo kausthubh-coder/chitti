@@ -176,26 +176,28 @@ try {
         assert(await action("review", "Expired").isDisabled());
         await action("review", "Skip").click();
         await page.locator("#request-review .card").waitFor({ state: "detached" });
-        const formApproval = (id: string) =>
-          post(id, {
-            type: "approval",
-            action: "submit",
-            origin: { type: "chat" },
-            title: "Save the Lake trip booking form?",
-            rows: [["Traveller", "Rowan"]],
-            screenAction: { kind: "tab", origin: "https://travel.example.test", control: "Save" },
-            confirm: "Save",
-            decline: "Don't save",
-            execution: binding(120000),
-          });
-        formApproval("forms");
-        await action("forms", "Always").click();
+        post("forms", {
+          type: "approval",
+          action: "submit",
+          origin: { type: "chat" },
+          title: "Save the Lake trip booking form?",
+          rows: [["Traveller", "Rowan"]],
+          site: "https://travel.example.test",
+          file: { name: "passport.pdf", size: 184_320 },
+          confirm: "Allow once",
+          decline: "Deny",
+          execution: binding(120000),
+        });
+        await action("forms", "Take over").waitFor();
+        await page.locator("#request-forms").getByText("travel.example.test").waitFor();
+        await page.locator("#request-forms").getByText("passport.pdf").waitFor();
+        await action("forms", "Always allow").click();
         await page
           .locator("#request-forms")
-          .getByText(/Payments, sends, posts and deletes still ask/)
+          .getByText(/can submit forms on travel.example.test without asking. Payments still ask/)
           .waitFor();
         assert.equal(chitti.log.state().cards.forms?.status, "open");
-        assert.equal(chitti.log.state().bots[botId]?.bot.screenAccess?.forms, undefined);
+        assert.equal(chitti.log.state().bots[botId]?.grants?.length ?? 0, 0);
         const covered = await action("forms", "Always allow").evaluate((button) => {
           const box = button.getBoundingClientRect();
           const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
@@ -205,19 +207,32 @@ try {
         await shot("forms-always");
         await action("forms", "Back").click();
         await shot("forms");
-        await action("forms", "Always").click();
+        await action("forms", "Always allow").click();
         await action("forms", "Always allow").click();
         await page.locator("#request-forms .card").waitFor({ state: "detached" });
         assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve", always: true });
-        assert.equal(chitti.log.state().bots[botId]?.bot.screenAccess?.forms, "allow");
+        assert.deepEqual(
+          chitti.log.state().bots[botId]?.grants?.map(({ site, action }) => ({ site, action })),
+          [{ site: "https://travel.example.test", action: "submit" }],
+        );
         await page.locator(".work-toggle").click();
         await page.getByText(/always allowed from now on/).waitFor();
         await page.keyboard.press("Escape");
-        formApproval("formsAgain");
-        await action("formsAgain", "Don't save").waitFor();
-        assert.equal(await action("formsAgain", "Always").count(), 0);
-        await action("formsAgain", "Don't save").click();
-        await page.locator("#request-formsAgain .card").waitFor({ state: "detached" });
+        post("payment", {
+          type: "approval",
+          action: "pay",
+          origin: { type: "chat" },
+          title: "Pay $42 for the Lake trip?",
+          rows: [["Total", "$42.00"]],
+          site: "https://travel.example.test",
+          confirm: "Allow once",
+          decline: "Deny",
+          execution: binding(120000),
+        });
+        await action("payment", "Deny").waitFor();
+        assert.equal(await action("payment", "Always allow").count(), 0);
+        await action("payment", "Deny").click();
+        await page.locator("#request-payment .card").waitFor({ state: "detached" });
         post("choice", {
           type: "question",
           prompt: "Return trip?",

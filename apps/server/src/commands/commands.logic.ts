@@ -1,3 +1,4 @@
+import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { memoryGuard } from "@chitti/core/botAccess.logic";
 import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
@@ -17,7 +18,7 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
-import { formsAlwaysOffered, grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
+import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
@@ -30,32 +31,6 @@ import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
 import { pagePath } from "../pages/pages.logic.ts";
 
 export class Rejected extends Error {}
-
-function endScreenReviews(
-  state: AppState,
-  botId: string | null,
-  now: number,
-  applies: (surface: "tab" | "desktop") => boolean,
-): EventBody[] {
-  const ids = new Map<string, string[]>();
-  for (const item of Object.values(state.cards)) {
-    if (
-      (botId && botId !== item.botId) ||
-      item.reviewEnded ||
-      item.close?.answer?.type !== "approve" ||
-      item.card.type !== "approval" ||
-      !item.card.screenAction ||
-      !item.card.execution ||
-      item.card.execution.expiresAt <= now ||
-      !applies(item.card.screenAction.kind)
-    )
-      continue;
-    const current = ids.get(item.botId) ?? [];
-    current.push(item.id);
-    ids.set(item.botId, current);
-  }
-  return Array.from(ids, ([botId, itemIds]) => ({ type: "screen.reviewEnded", botId, itemIds }));
-}
 
 function oneCto(state: AppState, botId: string, apps: readonly string[]) {
   if (!botMayUsePlugin(apps, "cto")) return;
@@ -207,11 +182,7 @@ export function decide(
       }
       if (command.patch.apps) oneCto(state, command.botId, command.patch.apps);
       const name = command.patch.name?.trim();
-      const access = command.patch.screenAccess;
-      const ended = access
-        ? endScreenReviews(state, command.botId, now, (surface) => (surface === "tab" ? !access.browser : !access.mac))
-        : [];
-      if (name === undefined) return [...ended, { type: "bot.updated", botId: command.botId, patch: command.patch }];
+      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
       const others = Object.values(state.bots)
         .map((s) => s.bot)
         .filter((b) => b.id !== command.botId);
@@ -219,7 +190,7 @@ export function decide(
       if (name && sameName) throw new Rejected(`There's already a bot named ${botName(sameName)}.`);
       const sameId = others.find((b) => b.id === name.toLowerCase());
       if (sameId) throw new Rejected(`There's already a bot named ${sameId.id}.`);
-      return [...ended, { type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
+      return [{ type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
     }
     case "bot.delete": {
       bot(command.botId);
@@ -283,7 +254,6 @@ export function decide(
             ...(quote ? { replyTo: quote } : {}),
           },
         },
-        ...endScreenReviews(state, command.botId, now, () => true),
         ...decideCloses(
           state,
           questions.length === 1 ? questions : [],
@@ -350,8 +320,8 @@ export function decide(
       const always = a.type === "approve" && a.always === true;
       if (always && (command.via === "notification" || command.via === "call"))
         throw new Rejected("Open the chat to always allow this.");
-      if (always && (c.type !== "approval" || !formsAlwaysOffered(screenAccessOf(s.bot), c)))
-        throw new Rejected("Always allow covers form submits and this bot's own file shares only.");
+      const grant = always && c.type === "approval" ? grantOffered(c) : null;
+      if (always && !grant) throw new Rejected("Always allow doesn't cover this approval.");
       if (
         c.type === "question" &&
         a.type !== "dismissed" &&
@@ -410,12 +380,12 @@ export function decide(
           },
           commandId,
         ),
-        ...(always
+        ...(grant && c.type === "approval" && c.site
           ? [
               {
-                type: "bot.updated" as const,
+                type: "grant.added" as const,
                 botId: command.botId,
-                patch: { screenAccess: { ...screenAccessOf(s.bot), forms: "allow" as const } },
+                grant: { id: newId(), site: c.site, action: grant, grantedAt: now, cardId: card.id },
               },
             ]
           : []),
@@ -491,7 +461,7 @@ export function decide(
           card.status === "open" &&
           (card.waiter.kind === "tool" ||
             card.heldBy !== null ||
-            (card.card.type === "approval" && card.card.screenAction !== undefined)),
+            (card.card.type === "approval" && card.card.site !== undefined)),
       );
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {
@@ -506,7 +476,6 @@ export function decide(
       }
       return [
         ...takeOvers,
-        ...endScreenReviews(state, command.botId, now, () => true),
         ...(state.bots[command.botId]?.cutOff?.length
           ? [{ type: "cutoff.changed" as const, botId: command.botId, tasks: [] }]
           : []),
@@ -661,7 +630,8 @@ export function decide(
           selected.botId !== command.botId ||
           selected.status !== "open" ||
           selected.heldBy ||
-          !["blocked", "watch"].includes(selected.type) ||
+          !["blocked", "watch", "approval"].includes(selected.type) ||
+          (selected.card.type === "approval" && approvalScreen(selected.card) !== screen) ||
           (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
         throw new Rejected("That screen request is no longer available.");
@@ -680,7 +650,7 @@ export function decide(
           !card.heldBy &&
           ((card.waiter.kind === "tool" && botIds.includes(card.botId)) ||
             (card.card.type === "approval" &&
-              card.card.screenAction?.kind === screen &&
+              approvalScreen(card.card) === screen &&
               (screen === "desktop" || card.botId === command.botId))),
       );
       const candidates = interrupted.filter((c) => c.card.type === "blocked" && c.card.screen === screen);
@@ -689,7 +659,6 @@ export function decide(
       const heldCards = [...new Set([...interrupted.map((c) => c.id), ...(target ? [target.id] : [])])];
       const origin = screen === "tab" && command.botId ? state.bots[command.botId]?.turn?.origin : undefined;
       return [
-        ...endScreenReviews(state, screen === "tab" ? command.botId : null, now, (surface) => surface === screen),
         { type: "lease.changed", resource, holder: HUMAN, epoch },
         {
           type: "takeover.started",
@@ -804,7 +773,7 @@ export function decide(
           (card) =>
             !command.cancel &&
             (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
-            card.type === "blocked"
+            (card.type === "blocked" || card.type === "approval")
               ? {
                   status: "answered",
                   why: "took-over",

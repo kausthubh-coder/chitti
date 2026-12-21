@@ -8,7 +8,7 @@ CONSTANT StableAnswerIds, FailoverChecksHistory
 \*
 \* kind: "wait" is a blocked or sign-in card; its tool call waits (waiter "tool").
 \*       "gate" is an approval through cards.ask (send mail, plugin rule on Ask); its tool call waits too.
-\*       "later" is ask_question, show_card with answer blocks, or request_approval; the bot hears the answer
+\*       "later" is ask_question, show_card with answer blocks, or confirm_action; the bot hears the answer
 \*       as a message (waiter "message").
 \* status: the ledger's CardStatus. "none" means not posted yet.
 \* waiter: who the ledger says waits on the answer. live: the tool call's promise is alive in this process
@@ -323,7 +323,7 @@ ManagerFinishesTurn ==
   /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
   /\ UNCHANGED <<flight, paused, legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
 
-\* The bot posts the same question, composed card or request_approval again. The new card's item.added
+\* The bot posts the same question, composed card or confirm_action again. The new card's item.added
 \* names the copy it replaces, and the reducer marks that copy superseded in the same event.
 BotAsksAgain ==
   /\ status = "open" /\ kind \in {"later", "phone"} /\ older = "none"

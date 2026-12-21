@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
+import { createApprovals } from "../approvals/approvals.ts";
 import { assignmentContext } from "../bots/instructions.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -133,24 +134,24 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
     const { log } = f;
     const begin = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
-    const cards = createCards(log, () => crypto.randomUUID(), undefined, {
-      leaving: async () => null,
-      review: async () => {
+    const { tool } = createApprovals({
+      log,
+      cards: createCards(log, () => crypto.randomUUID()),
+      newId: () => crypto.randomUUID(),
+      botsHome: "/nonexistent",
+      shoot: async () => {
         begin.resolve();
         await finish.promise;
-        return undefined;
+        return null;
       },
     });
-    const tool = cards.tools.find((t) => t.name === "request_approval")!;
     const worker = "sol";
     const workId = "first";
     log.append({ type: "work.started", botId, workId, worker, task: "Check the booking" });
     const input = tool.input.parse({
       action: "submit",
       title: "Save change?",
-      confirm: "Save",
-      details: [],
-      screen_action: { kind: "tab", origin: "https://example.test", control: "Save" },
+      site: "https://example.test/booking",
     });
     const pending = toolRun.run({ botId, worker, origin: CHAT_ORIGIN }, () =>
       tool.run(input, { botId, signal: new AbortController().signal }),

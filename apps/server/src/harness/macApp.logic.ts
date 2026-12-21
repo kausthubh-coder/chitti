@@ -23,7 +23,7 @@ const input = z.strictObject({
 export const macAppTool = {
   name: "mac_app",
   description:
-    'Use a named Mac app with per-app approval. Start with {app:"Calculator",action:{type:"look"}}. For a reversible action, pass the same app, the latest frame and an element index from that view. Use click, scroll or set (plain text only). A successful action returns a fresh view. Never enter secrets. Use request_approval with a desktop action for final controls. Use browser_computer for websites.',
+    'Use a named Mac app with per-app approval. Start with {app:"Calculator",action:{type:"look"}}. For a reversible action, pass the same app, the latest frame and an element index from that view. Use click, scroll or set (plain text only). A successful action returns a fresh view. Never enter secrets. Call confirm_action with the app bundle ID right before a final send, pay, submit or delete. Use browser_computer for websites.',
   inputSchema: z.toJSONSchema(input, { target: "draft-7" }),
 };
 
@@ -39,8 +39,6 @@ const scriptPrompt = z.object({
 
 export type MacView = { app: string; frame: string; handle: string; runId: string; controls: Map<number, string> };
 
-const reviewedControl =
-  /\b(?:save|send|submit|pay|confirm|publish|order|checkout|purchase|buy|post|book|apply|delete|remove|transfer|upload|attach|install|allow|accept|approve|grant|share|authorize|unlock)\b/i;
 const textPart = z.object({ type: z.literal("text"), text: z.string() });
 
 function visibleControls(content: unknown[]) {
@@ -83,8 +81,6 @@ export function macRequest(args: unknown, view: MacView | null) {
       if (!control) throw new Error("That index is missing or ambiguous. Look again before acting.");
       if (looksSecret(control) || /\bsecure (?:text|field|input)\b/i.test(control))
         throw new Error("Use private sign-in or Take over for this field.");
-      if (action.type !== "scroll" && reviewedControl.test(control))
-        throw new Error("Use request_approval with a desktop action for this control.");
       if (action.type === "set" && (looksSecret(action.text) || /[\r\n\0]/.test(action.text)))
         throw new Error("Use a private sign-in card for credentials. Only single-line, non-sensitive text is allowed.");
       const step =

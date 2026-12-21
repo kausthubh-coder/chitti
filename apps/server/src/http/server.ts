@@ -502,6 +502,12 @@ export function startHttp(opts: {
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
+    const cardShot = /^\/api\/cards\/([\w-]{1,100})\/shot$/.exec(url.pathname);
+    if (cardShot && req.method === "GET") {
+      const bytes = await chitti.approvalShot(cardShot[1]!);
+      if (!bytes) return new Response("no picture", { status: 404, headers: NO_STORE });
+      return new Response(bytes, { headers: { "content-type": "image/jpeg", ...NO_STORE } });
+    }
     const diagnostics = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/diagnostics$/.exec(url.pathname);
     if (diagnostics && req.method === "GET") {
       const id = diagnostics[1]!;

@@ -202,10 +202,10 @@ test("the bot hears what he allowed, and its instructions say what scripts may d
     confirm: "Allow",
     decline: "Not now",
   };
-  expect(answerForModel(card, { type: "approve" }, "card-1")).toBe(
+  expect(answerForModel(card, { type: "approve" })).toBe(
     "Kausthubh allowed it: your scripts can now reach the internet and write in ~/dev/career-ops. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.",
   );
-  expect(answerForModel(card, { type: "decline" }, "card-1")).toBe(
+  expect(answerForModel(card, { type: "decline" })).toBe(
     `Kausthubh said no to "${card.title}". Don't do it; tell him briefly what you'll do instead.`,
   );
   const bot = { id: "jobs", color: "blue" as const, blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };

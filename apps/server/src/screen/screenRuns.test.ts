@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command } from "@chitti/core/protocol";
+import { createApprovals } from "../approvals/approvals.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -79,6 +80,7 @@ function lab(surface: ScreenSurface = "browser") {
     log,
     leases,
     cards,
+    createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" }),
     async () => chrome,
     undefined,
     undefined,

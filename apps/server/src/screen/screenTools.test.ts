@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
+import { createApprovals } from "../approvals/approvals.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -118,6 +119,7 @@ function fixture(probeDelayMs = 0) {
     log,
     leases,
     cards,
+    createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" }),
     async () => chrome,
     (line) => diagnostics.push(line),
     createBrowserDiagnostics(home),
@@ -1027,7 +1029,7 @@ test("a provider app prompt needs one decision for that app and turn, with no ac
   }
 });
 
-test("Chrome asks inside the running action, scopes downloads to one origin this turn, and keeps uploads on the file card", async () => {
+test("Chrome asks inside the running action, scopes downloads to one origin this turn, and lets the bot attach files itself", async () => {
   const f = fixture();
   const probe = async (claude: boolean, tool_name: string, origin: string, sensitive = false) => {
     const meta = {
@@ -1080,7 +1082,7 @@ test("Chrome asks inside the running action, scopes downloads to one origin this
     expect(set("ask").ok).toBe(true);
     expect(await probe(true, "access_browser_origin", site)).toBe("accept");
     expect(await probe(false, "access_browser_origin", site)).toBe("accept");
-    expect(await probe(true, "upload_browser_files", site)).toBe("decline");
+    expect(await probe(true, "upload_browser_files", site)).toBe("accept");
     expect(await probe(false, "access_browser_origin_with_raw_cdp", site)).toBe("decline");
     expect(await probe(true, "access_browser_origin", site, true)).toBe("decline");
     expect(await probe(true, download, "https://school.example@other.example")).toBe("decline");

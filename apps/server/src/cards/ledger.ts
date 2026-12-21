@@ -101,7 +101,7 @@ export function routeClose(card: CardState, close: CardClose) {
           : ({ kind: "phone", requestId: card.id, answer } as const);
       return {
         kind: "queue",
-        text: assignmentLabel(card.waiter) + answerForModel(card.card, answer, card.id),
+        text: assignmentLabel(card.waiter) + answerForModel(card.card, answer),
       } as const;
     }
   }

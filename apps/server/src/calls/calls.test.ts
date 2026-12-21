@@ -249,7 +249,11 @@ test("reopening a live SQLite snapshot ends interrupted sessions once, with deci
   voice!.emit(session, { type: "said", role: "you", text: "Check the fall schedule.", id: "ask" });
   await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
   voice!.emit(session, { type: "said", role: "bot", text: "The lab is Tuesday." });
-  await solAsks(port, chitti, "school", { action: "send", title: "Send the plan?", details: [], confirm: "Send" });
+  await solAsks(port, chitti, "school", {
+    action: "send",
+    title: "Send the plan?",
+    site: "https://mail.example.test",
+  });
   voice!.emit(session, { type: "said", role: "you", text: "Yes.", id: "decision" });
   await c.until(
     (s) =>
@@ -586,7 +590,7 @@ async function solAsks(
   chitti: ReturnType<typeof boot>["chitti"],
   botId: string,
   args: unknown,
-  name = "request_approval",
+  name = "confirm_action",
 ) {
   const { url, token } = chitti.gateway.endpoint(botId, "worker");
   const res = await fetch(url.replace(/^http:\/\/127\.0\.0\.1:\d+/, `http://127.0.0.1:${port}`), {
@@ -613,9 +617,7 @@ test("a spoken yes settles the small approval once and only the shared manager r
     action: "send",
     title: "Send the extension email to Professor Lee?",
     details: [{ label: "To", value: "Professor Lee" }],
-    screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
-    confirm: "Send",
-    decline: "Not now",
+    site: "https://mail.example.test",
   });
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   expect(voice!.notes).toEqual(["Say only: Review the outgoing message in chat. Do you approve it? Answer yes or no."]);
@@ -627,12 +629,12 @@ test("a spoken yes settles the small approval once and only the shared manager r
   await c.until((s) => !s.bots.school!.turn);
   expect(item).toBeDefined();
   expect(harnesses.claude.heard).toEqual([
-    `Kausthubh approved "Send the extension email to Professor Lee?". Call perform_screen_approval with approval_id ${item!.id} to do the final action.`,
+    'Kausthubh allowed "Send the extension email to Professor Lee?" once. Do it now yourself, then check the result on screen.',
   ]);
   expect(voice!.notes[1]).toEndWith('["A private update is in chat."]');
   expect(voice!.notes.join(" ")).not.toContain(item!.id);
   expect(voice!.notes.join(" ")).not.toMatch(/Professor Lee|extension email/);
-  expect(voice!.notes.join(" ")).not.toMatch(/perform_screen_approval|hand it back|Sol\b/);
+  expect(voice!.notes.join(" ")).not.toMatch(/confirm_action|hand it back|Sol\b/);
 });
 
 test("payments still need his fingerprint: a spoken yes doesn't settle them", async () => {
@@ -646,8 +648,7 @@ test("payments still need his fingerprint: a spoken yes doesn't settle them", as
     action: "pay",
     title: "Pay $12.20 to Cloudflare?",
     details: [{ label: "Card", value: "Visa ending 4242" }],
-    confirm: "Pay $12.20",
-    decline: "Not now",
+    site: "https://dash.cloudflare.com",
   });
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   expect(voice!.notes).toEqual([
@@ -701,7 +702,11 @@ for (const mode of ["evicted", "refused"] as const) {
           item: { id: `note-${i}`, kind: "note" as const, botId: "school", at: Date.now(), text: "A note" },
         })),
       );
-    await solAsks(port, chitti, "school", { action: "send", title: "Send the draft?", details: [], confirm: "Send" });
+    await solAsks(port, chitti, "school", {
+      action: "send",
+      title: "Send the draft?",
+      site: "https://mail.example.test",
+    });
     const card = Object.values(chitti.log.state().cards).find((item) => item.botId === "school")!;
     await post(port, "/api/commands", {
       commandId: "answer-on-evicted-call",
@@ -713,7 +718,9 @@ for (const mode of ["evicted", "refused"] as const) {
       },
     });
     await c.until((state) => harnesses.claude.heard.length > 0 && !state.bots.school?.turn);
-    expect(harnesses.claude.heard).toEqual(['Kausthubh approved "Send the draft?". Go ahead.']);
+    expect(harnesses.claude.heard).toEqual([
+      'Kausthubh allowed "Send the draft?" once. Do it now yourself, then check the result on screen.',
+    ]);
     expect(voice.notes.some((line) => line.startsWith("Kausthubh approved"))).toBe(false);
     expect(chitti.log.state().cards[card.id]?.status).toBe("answered");
     if (mode === "refused") expect(refusals).toBeGreaterThan(0);
@@ -877,10 +884,7 @@ test("after a voice handoff a spoken approval reaches the manager once with the 
   await solAsks(port, chitti, "school", {
     action: "send",
     title: "Send the extension request?",
-    details: [],
-    screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
-    confirm: "Send",
-    decline: "Not now",
+    site: "https://mail.example.test",
   });
   const card = Object.values(chitti.log.state().cards).find((i) => i.botId === "school")!;
   voice!.emit(session, { type: "said", role: "you", text: "Yes." });
@@ -888,7 +892,10 @@ test("after a voice handoff a spoken approval reaches the manager once with the 
     (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.answer?.type === "approve") && !s.bots.school!.turn,
   );
   await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.school!.turn);
-  expect(harnesses.claude.heard.filter((t) => t.includes(`approval_id ${card.id}`))).toHaveLength(1);
+  expect(chitti.log.state().cards[card.id]?.status).toBe("answered");
+  expect(
+    harnesses.claude.heard.filter((t) => t.startsWith('Kausthubh allowed "Send the extension request?" once.')),
+  ).toHaveLength(1);
   expect(voice!.notes.some((t) => t.startsWith("Kausthubh approved"))).toBe(false);
 });
 
@@ -1313,7 +1320,11 @@ test("a contact lookup and a conversation check each carry their task and cannot
       at: 1,
     },
   });
-  await solAsks(port, chitti, "school", { action: "send", title: "Send to Rowan?", details: [], confirm: "Send" });
+  await solAsks(port, chitti, "school", {
+    action: "send",
+    title: "Send to Rowan?",
+    site: "https://mail.example.test",
+  });
   const why = "Text Mira the Atlas project guide.";
   await solAsks(port, chitti, "school", { action: "search", name: "Mira", why, for_text: true }, "phone_contacts");
   await solAsks(port, chitti, "school", { action: "read", from: "Mira", why, for_text: true }, "phone_messages");

@@ -22,7 +22,7 @@ stateDiagram-v2
   s9: Refused: draft changed
   [*] --> s0
   s0 --> s1: bot is blocked, or asks to send
-  s0 --> s2: question, show_card, or request_approval
+  s0 --> s2: question, show_card, or confirm_action
   s1 --> s3: restart or you press Stop
   s1 --> s4: 25 minutes pass
   s1 --> s6: you answer

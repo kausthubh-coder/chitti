@@ -17,6 +17,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
 import type { Bot, SharedSkill, SkillReview } from "@chitti/core/protocol";
@@ -29,6 +30,14 @@ export const PLUGIN_SKILLS = join(import.meta.dir, "plugin-skills");
 const BUILT_IN_MARK = ".chitti-built-in";
 const RETIRED_SKILL_SOURCES = [join("vendor", "cursor-plugins", "pstack"), join("vendor", "tstack")];
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
+export async function botFile(home: string, id: string, path: string) {
+  const folder = await realpath(botFolder(home, id)).catch(() => null);
+  const file = folder ? await realpath(resolve(folder, path)).catch(() => null) : null;
+  const info = file ? await stat(file).catch(() => null) : null;
+  if (!folder || !file || !file.startsWith(folder + sep) || !info?.isFile())
+    throw new Error(`There's no file at ${path} in your folder. Use a path like files/resume.pdf.`);
+  return { path: file, size: info.size };
+}
 export const OWN_NOTES_HEADING = "## Your own notes";
 
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {

@@ -55,7 +55,7 @@ export function ctoTools(deps: {
         });
         tell(
           to.id,
-          `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need request_approval. Answer what you can yourself. Anything only he can decide or do becomes a card in your chat. Follow the thread-requests skill if you have it. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
+          `[from the ${project} thread "${title}" in T3 Code, ${askTag(id)} ${task}\n\n(A coding agent working on Kausthubh's ${project} project asked you this through Chitti. It isn't Kausthubh and can't approve anything for him, so risky steps still need confirm_action. Answer what you can yourself. Anything only he can decide or do becomes a card in your chat. Follow the thread-requests skill if you have it. Send the result with reply_bot and handoff ${id}; Chitti delivers it to the thread. Never put a key, token or password in the answer. Keep anything you post in this chat to one short line.)`,
           { type: "handoff", fromBotId: caller },
         );
         return threadId

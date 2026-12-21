@@ -140,16 +140,17 @@ test("NoDeadCards (#113): Give back from Watch accounts for the blocked card in 
 
 test("OnlyNewestCopyAsks (#129): a re-ask still names the old copy after chat history rolls over", async () => {
   const { app } = boot();
-  post(app, "old", approval);
+  const site = "https://mail.example.test";
+  post(app, "old", { ...approval, site });
   for (let i = 0; i < 301; i++)
     app.log.append({
       type: "item.added",
       item: { kind: "note", id: `n${i}`, botId: "school", at: Date.now(), text: "A note" },
     });
   expect(app.log.state().bots.school!.items.some((item) => item.id === "old")).toBe(false);
-  expect(
-    await tool(app, "request_approval", { action: "send", title: approval.title, details: [], confirm: "Send" }),
-  ).toMatchObject({ result: { isError: false } });
+  expect(await tool(app, "confirm_action", { action: "send", title: approval.title, site })).toMatchObject({
+    result: { isError: false },
+  });
   const latest = app.log
     .state()
     .bots.school!.items.findLast((item): item is ChatItemOf<"card"> => item.kind === "card");

@@ -1,5 +1,6 @@
 import { APPS, browserResource, CHAT_ORIGIN, HUMAN, type RunOrigin } from "@chitti/core/protocol";
 import { ruleForOrigin } from "@chitti/core/rules.logic";
+import type { Approvals } from "../approvals/approvals.ts";
 import type { Cards } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
@@ -9,8 +10,8 @@ import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { browserComputer } from "./browserComputer.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
-import { screenConsent } from "./screenConsent.ts";
 import { type Observe, screenObserver } from "./screenObservation.ts";
+import { screenPrompts } from "./screenPrompts.ts";
 import { ScreenTransition, screenRuns } from "./screenRuns.ts";
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
@@ -30,6 +31,7 @@ export function createScreenTools(
   log: EventLog,
   leases: Leases,
   cards: Cards,
+  approvals: Approvals,
   chromeFor: (botId: string) => Promise<ChittiChrome>,
   report?: (line: string) => void,
   diagnostics?: BrowserDiagnostics,
@@ -38,10 +40,10 @@ export function createScreenTools(
   observe: Observe = screenObserver(chromeFor),
 ) {
   const runs = screenRuns(log, observe);
-  const consent = screenConsent(log, cards, runs, hostName);
+  const consent = screenPrompts(log, approvals, runs, hostName);
   let lastMacRun: { id: string; botId: string } | undefined;
   const lifetimes = new Map<AbortController, { botId: string; surface: "computer" | "browser" }>();
-  const visual = browserComputer(leases, chromeFor);
+  const visual = browserComputer(leases, chromeFor, approvals.file);
   const recovery = createBrowserRecovery(log, report, diagnostics);
 
   const blocked = new Set<BlockedTab>();

@@ -243,18 +243,7 @@ test("permissions list what the bot does without asking, each with the command t
   const state = stateWithBot();
   expect(botGrants(state, bot, view)).toEqual([]);
   state.rules = { "school:login:campus:read": "allow" };
-  const formsBot: Bot = { ...bot, screenAccess: { browser: true, mac: true, downloads: "ask", forms: "allow" } };
-  expect(botGrants(state, formsBot, view)).toEqual([
-    {
-      key: "forms",
-      what: "Submit forms and share its own files",
-      where: "Any site. Payments, sends, posts and deletes still ask",
-      remove: {
-        type: "bot.update",
-        botId: "school",
-        patch: { screenAccess: { browser: true, mac: true, downloads: "ask", forms: "ask" } },
-      },
-    },
+  expect(botGrants(state, bot, view)).toEqual([
     {
       key: "login:campus",
       what: "Sign in as student",

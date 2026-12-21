@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_SCREEN_ACCESS, ScreenAccess } from "./protocol.ts";
 import {
-  formsAlwaysOffered,
-  formsUnasked,
   grantScripts,
   NEW_BOT_SCREEN_ACCESS,
   screenAccessOf,
@@ -41,84 +39,13 @@ test("the summary names what the bot can use", () => {
   expect(screenSummary({ browser: false, mac: false, downloads: "deny" })).toBe("No screen access");
 });
 
-test("forms are not a setting row; a bot he always allowed still says so in its summary", () => {
-  const allowed: ScreenAccess = { ...NEW_BOT_SCREEN_ACCESS, forms: "allow" };
-  expect(screenControls(allowed).map((control) => control.key)).toEqual(["browser", "mac", "downloads", "internet"]);
-  expect(screenSummary(allowed)).toBe("Chrome, Mac apps, downloads ask first, forms without asking");
-});
-
-test("a bot allowed to submit forms does it unasked only for a form or its own file in a chat he started", () => {
-  const allow = { ...DEFAULT_SCREEN_ACCESS, forms: "allow" as const };
-  const chat = { type: "chat" as const };
-  const tab = (control: string, file?: "select" | "submit") => ({
-    kind: "tab" as const,
-    origin: "https://job-boards.greenhouse.io",
-    control,
-    ...(file ? { file: { id: "resume", step: file, transfer: "immediate" as const } } : {}),
+test("an old event with the retired Forms setting still replays, without it", () => {
+  expect(ScreenAccess.parse({ browser: true, mac: true, downloads: "ask", forms: "allow" })).toEqual({
+    browser: true,
+    mac: true,
+    downloads: "ask",
   });
-  const submit = { action: "submit" as const, screenAction: tab("Submit application") };
-  expect(formsUnasked(allow, chat, submit)).toBe(true);
-  expect(formsUnasked(allow, { type: "card", cardId: "c1" }, submit)).toBe(true);
-  expect(formsUnasked(allow, chat, { action: "other", screenAction: tab("Resume/CV* · Attach", "select") })).toBe(true);
-  expect(formsUnasked(allow, chat, { action: "submit", screenAction: tab("Save") })).toBe(true);
-
-  expect(formsUnasked(DEFAULT_SCREEN_ACCESS, chat, submit)).toBe(false);
-  expect(formsUnasked({ ...allow, forms: "ask" }, chat, submit)).toBe(false);
-  expect(formsUnasked(allow, { type: "routine", routineId: "r1" }, submit)).toBe(false);
-  expect(formsUnasked(allow, { type: "signal", kind: "gmail", signalId: "s1" }, submit)).toBe(false);
-  expect(formsUnasked(allow, { type: "handoff", fromBotId: "jobs" }, submit)).toBe(false);
-  expect(formsUnasked(allow, chat, { action: "pay", screenAction: tab("Submit") })).toBe(false);
-  expect(formsUnasked(allow, chat, { action: "send", screenAction: tab("Submit") })).toBe(false);
-  expect(formsUnasked(allow, chat, { action: "other", screenAction: tab("Continue") })).toBe(false);
-  expect(formsUnasked(allow, chat, { action: "submit" })).toBe(false);
-  expect(
-    formsUnasked(allow, chat, {
-      action: "submit",
-      screenAction: { kind: "desktop", bundleId: "com.apple.mail", control: "Submit" },
-    }),
-  ).toBe(false);
-  for (const control of [
-    "Pay now",
-    "Submit payment",
-    "Place order",
-    "Buy",
-    "Complete purchase",
-    "Checkout",
-    "Subscribe",
-    "Donate",
-    "Book now",
-    "Delete",
-    "Remove account",
-    "Send",
-    "Post",
-    "Publish",
-    "Confirm",
-  ])
-    expect(formsUnasked(allow, chat, { action: "submit", screenAction: tab(control) })).toBe(false);
-});
-
-test("an approval offers Always allow only where the Forms setting would have approved it", () => {
-  const chat = { type: "chat" as const };
-  const tab = (control: string) => ({ kind: "tab" as const, origin: "https://www.linkedin.com", control });
-  const save = { action: "submit" as const, origin: chat, screenAction: tab("Save") };
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, save)).toBe(true);
-  expect(
-    formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, {
-      action: "other",
-      origin: { type: "card", cardId: "c1" },
-      screenAction: { ...tab("Add an image"), file: { id: "cover", step: "select", transfer: "immediate" } },
-    }),
-  ).toBe(true);
-
-  expect(formsAlwaysOffered({ ...DEFAULT_SCREEN_ACCESS, forms: "allow" }, save)).toBe(false);
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, origin: undefined })).toBe(false);
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, origin: { type: "routine", routineId: "r1" } })).toBe(
-    false,
-  );
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, action: "pay" })).toBe(false);
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, action: "send" })).toBe(false);
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: tab("Post") })).toBe(false);
-  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: undefined })).toBe(false);
+  expect(ScreenAccess.safeParse({ browser: true, mac: true, downloads: "ask", other: 1 }).success).toBe(false);
 });
 
 test("script internet flips both ways, and the folders row shows only while folders are allowed", () => {

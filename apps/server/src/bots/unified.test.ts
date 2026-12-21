@@ -190,14 +190,12 @@ test("private speech never becomes a task or a saved value, and approvals go bac
   expect(runs.mock.calls).toHaveLength(0);
   const ask = (title: string) =>
     f.tool(
-      "request_approval",
+      "confirm_action",
       {
         action: "send",
         title,
         details: [{ label: "To", value: "Example" }],
-        confirm: "Send",
-        decline: "Cancel",
-        screen_action: { kind: "tab", origin: "https://mail.example.test", control: "Send" },
+        site: "https://mail.example.test",
       },
       "worker",
     );
@@ -206,7 +204,7 @@ test("private speech never becomes a task or a saved value, and approvals go bac
   await f.idle();
   expect(runs.mock.calls).toHaveLength(1);
   expect(runs.mock.calls[0]![0].text).toContain("Send the draft?");
-  expect(f.voice.notes.join(" ")).not.toMatch(/perform_screen_approval|hand it back|placeholder/i);
+  expect(f.voice.notes.join(" ")).not.toMatch(/confirm_action|hand it back|placeholder/i);
   await ask("Send the reminder?");
   await ask("Send the invitation?");
   speak("Yes, go ahead.");
@@ -223,12 +221,12 @@ for (const channel of ["typed", "spoken"] as const) {
     const say = (text: string, id: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text, id });
     f.chat("Which guide is ready?");
     await f.idle();
-    await f.tool("request_approval", {
+    await f.tool("confirm_action", {
       action: "send",
       title: "Send the Juniper guide to Rowan?",
       details: [{ label: "To", value: "Rowan" }],
       preview: "The trail opens on Saturday.",
-      confirm: "Send",
+      site: "https://mail.example.test",
     });
     const card = Object.values(f.app.log.state().cards)[0]!;
     expect(card.status).toBe("open");
@@ -323,7 +321,11 @@ test("NoStaleYes: speech before the cue is accepted cannot approve, and late del
   const sent = Promise.withResolvers<void>();
   await f.app.call(botId, "offer");
   spyOn(f.voice, "note").mockImplementationOnce(() => sent.promise);
-  await f.tool("request_approval", { action: "send", title: "Send the Juniper guide?", details: [], confirm: "Send" });
+  await f.tool("confirm_action", {
+    action: "send",
+    title: "Send the Juniper guide?",
+    site: "https://mail.example.test",
+  });
   const card = Object.values(f.app.log.state().cards)[0]!;
   f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "too-soon" });
   sent.resolve();
@@ -337,7 +339,11 @@ test("NoStaleYes: speech before the cue is accepted cannot approve, and late del
 test("a correction starting with no cancels spoken eligibility without consuming the correction as a card answer", async () => {
   const f = fixture();
   await f.app.call(botId, "offer");
-  await f.tool("request_approval", { action: "send", title: "Send Rowan the guide?", details: [], confirm: "Send" });
+  await f.tool("confirm_action", {
+    action: "send",
+    title: "Send Rowan the guide?",
+    site: "https://mail.example.test",
+  });
   const card = Object.values(f.app.log.state().cards)[0]!;
   f.voice.emit("fake-thread-1", {
     type: "said",

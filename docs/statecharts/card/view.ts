@@ -22,7 +22,7 @@ export const step = (action: string, from: any) =>
       BotPostsWaitingCard: "bot is blocked, or asks to send",
       BotAsksToSend: "bot is blocked, or asks to send",
       BotPostsPhoneApproval: "bot asks to use the phone",
-      BotPostsLaterCard: "question, show_card, or request_approval",
+      BotPostsLaterCard: "question, show_card, or confirm_action",
       DraftChanges: "the draft changes",
       YouApprove: "you approve",
       DispatchApproved: from.draftChanged ? "the draft changed, so it stays unsent" : "the approved message goes out",

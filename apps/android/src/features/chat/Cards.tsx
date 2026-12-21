@@ -1,14 +1,19 @@
 import {
   approvalFlag,
   approvalOrigin,
+  approvalScreen,
   checksSummary,
+  grantDetail,
+  grantOffered,
   isMeetingApproval,
   meetLink,
   previewCaption,
   shortLink,
+  siteLabel,
 } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { needsFingerprint } from "@chitti/core/chat.logic";
+import { formatBytes } from "@chitti/core/files.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import {
   type ApprovalCard,
@@ -17,11 +22,21 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { FORMS_ALWAYS_DETAIL, formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router, usePathname } from "expo-router";
-import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react-native";
+import {
+  ExternalLink,
+  FileText,
+  GitMerge,
+  Hand,
+  Mail,
+  Maximize2,
+  Monitor,
+  Shield,
+  Smartphone,
+  Video,
+} from "lucide-react-native";
 import { useContext, useEffect, useState } from "react";
 import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -186,7 +201,10 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const card = item.card;
   const path = usePathname();
   const openScreen = (mode: "watch" | "take") => {
-    const screen = card.type === "blocked" || card.type === "watch" ? card.screen : "tab";
+    const screen =
+      card.type === "blocked" || card.type === "watch"
+        ? card.screen
+        : (card.type === "approval" && approvalScreen(card)) || "tab";
     const id = item.botId;
     const target = card.type === "watch" ? undefined : item.id;
     if (screen === "desktop" || path !== `/b/${id}`) {
@@ -283,14 +301,29 @@ function CardBody({ item, working, wide = false }: CardProps) {
       </View>
     );
   if (card.type === "approval") {
-    const owner = state.bots[item.botId]?.bot;
-    const always = !!owner && formsAlwaysOffered(screenAccessOf(owner), card);
+    const always = grantOffered(card) !== null;
+    const screen = approvalScreen(card);
+    const shot = () => openScreen("watch");
+    if (screen && screenHolder(state, item.botId, screen)?.kind === "you")
+      return (
+        <View style={box} collapsable={false} {...approval}>
+          <ApprovalBody card={card} onShot={shot} />
+          <T color={c.ink2}>{nameOf(state, item.botId)} is paused until you give it back.</T>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            {screen === "tab" ? (
+              <Button primary title="Give back" onPress={() => void screens.give(false, item.botId)} />
+            ) : null}
+            <Button title="Open screen" onPress={shot} />
+          </View>
+          {err}
+        </View>
+      );
     if (always && lasting)
       return (
         <View style={box} collapsable={false} {...approval}>
-          <ApprovalBody card={card} />
+          <ApprovalBody card={card} onShot={shot} />
           <T v="sub">Always allow {nameOf(state, item.botId)}?</T>
-          <T color={c.ink2}>{FORMS_ALWAYS_DETAIL}</T>
+          <T color={c.ink2}>{grantDetail(card, nameOf(state, item.botId))}</T>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             <Button title="Back" disabled={Boolean(busy)} onPress={() => setLasting(false)} />
             <Button
@@ -308,7 +341,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
       );
     return (
       <View style={box} collapsable={false} {...approval}>
-        <ApprovalBody card={card} />
+        <ApprovalBody card={card} onShot={shot} />
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Button
             primary
@@ -319,8 +352,17 @@ function CardBody({ item, working, wide = false }: CardProps) {
                 answer("yes", { type: "approve" });
             }}
           />
+          {always ? <Button title="Always allow" disabled={Boolean(busy)} onPress={() => setLasting(true)} /> : null}
           <Button title={card.decline} disabled={Boolean(busy)} onPress={() => answer("no", { type: "decline" })} />
-          {always ? <Button title="Always" disabled={Boolean(busy)} onPress={() => setLasting(true)} /> : null}
+          {screen ? (
+            <Button
+              quiet
+              title="Take over"
+              icon={<Hand size={15} color={c.ink2} strokeWidth={1.75} />}
+              disabled={Boolean(busy)}
+              onPress={() => openScreen("take")}
+            />
+          ) : null}
           {card.about?.kind === "pr" ? (
             <Button
               title="GitHub"
@@ -461,9 +503,11 @@ export function ApprovalBody({
   card,
   number,
   heading = true,
+  onShot,
 }: {
   card: ApprovalCard;
   number?: number;
+  onShot?: () => void;
   heading?: boolean;
 }) {
   const { c } = useTheme();
@@ -482,7 +526,7 @@ export function ApprovalBody({
   const kv = (rows: [string, string][]) =>
     rows.map(([k, v]) => (
       <View key={k} style={{ flexDirection: "row", gap: 10 }}>
-        <T color={c.ink3} style={{ width: card.linkedinProfile ? 90 : 76, fontSize: 15 }}>
+        <T color={c.ink3} style={{ width: 76, fontSize: 15 }}>
           {k}
         </T>
         <RowValue value={v} />
@@ -497,6 +541,11 @@ export function ApprovalBody({
             <T v="cap" color={c.need}>
               {approvalFlag(card)}
             </T>
+            {card.site ? (
+              <T v="cap" color={c.ink3} lines={1} style={{ flexShrink: 1 }}>
+                {siteLabel(card.site)}
+              </T>
+            ) : null}
           </View>
           <T v="sub">{card.title}</T>
         </>
@@ -521,6 +570,17 @@ export function ApprovalBody({
           <T style={{ flex: 1, fontFamily: FONTS.semibold }}>{card.title}</T>
         </View>
       )}
+      {card.shot ? (
+        <Pressable
+          disabled={!onShot}
+          onPress={onShot}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${card.site ? siteLabel(card.site) : "the page"} live`}
+          style={{ ...panel, overflow: "hidden" }}
+        >
+          <ChittiImage path={card.shot} resizeMode="cover" style={{ width: "100%", aspectRatio: 16 / 10 }} />
+        </Pressable>
+      ) : null}
       {card.goal ? <T color={c.ink2}>{card.goal}</T> : null}
       {origin ? (
         <T v="meta" color={c.ink3}>
@@ -549,6 +609,17 @@ export function ApprovalBody({
       ) : null}
       {about?.kind === "pr" ? <PullRequest pr={about.pr} /> : null}
       {facts.length ? <View style={{ ...panel, padding: 14, gap: 6 }}>{kv(facts)}</View> : null}
+      {card.file ? (
+        <View style={{ ...panel, padding: 12, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <FileText size={18} color={c.ink3} strokeWidth={1.75} />
+          <View style={{ flex: 1 }}>
+            <T style={{ fontSize: 15 }}>{card.file.name}</T>
+            <T v="meta" color={c.ink3}>
+              {formatBytes(card.file.size)}
+            </T>
+          </View>
+        </View>
+      ) : null}
       {card.preview ? (
         <ScrollView
           nestedScrollEnabled

@@ -224,7 +224,7 @@
   <li><b>Find without clicking.</b> <code>find</code> scrolls to a phrase or control several screens down.</li>
   <li><b>Waits for the real result.</b> A spinner such as "Loading departures" is not an answer. <code>waitFor</code> checks for the expected text without repeating the action.</li>
   <li><b>First edit lands.</b> Chitti gives the page focus for each input without bringing Chrome to the front. Before, the first edit after a plain look was refused and the bot edited the form twice.</li>
-  <li><b>Guard rails in the tool.</b> A password field returns "use <code>sign_in</code>". A final Submit returns "use <code>request_approval</code>". The bot cannot click past either.</li>
+  <li><b>Guard rails in the tool.</b> A password field returns "use <code>sign_in</code>". Before a final Submit the bot asks with <code>confirm_action</code>, then clicks it itself.</li>
 </ul>
 
 <h3>Seen working with real models</h3>

@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
+import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { decide } from "../commands/commands.logic.ts";
+import { createApprovals } from "../approvals/approvals.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
-import { APPROVAL_ASKED, createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -81,41 +81,6 @@ test("approving an email echoes which one; a merge leaves no line", () => {
       decline: "Don't",
     }),
   ).toBe('You approved sending "PS4 extension"');
-});
-
-test("request_approval with an email posts it as an email card", async () => {
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
-  log.append({
-    type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
-  });
-  const cards = createCards(log, () => "card-1");
-  const request = cards.tools.find((t) => t.name === "request_approval")!;
-  await request.run(
-    {
-      action: "send",
-      title: "Send the extension request to Professor Lee?",
-      details: [],
-      email: { to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
-      confirm: "Send",
-      decline: "Not now",
-    },
-    { botId: "school", signal: new AbortController().signal },
-  );
-  const item = log.state().bots.school?.items.find((i) => i.kind === "card");
-  expect(item?.kind === "card" && item.card).toEqual({
-    type: "approval",
-    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
-    action: "send",
-    title: "Send the extension request to Professor Lee?",
-    rows: [],
-    about: {
-      kind: "email",
-      email: { from: null, to: ["lee@ncsu.edu"], cc: [], subject: "PS4 extension", body: "Could I have until Friday?" },
-    },
-    confirm: "Send",
-    decline: "Not now",
-  });
 });
 
 test("a Duo card clears by itself once the watch says he's done, and the bot hears he handled it", async () => {
@@ -283,17 +248,17 @@ test("a manual check and a send approval keep their own goals separate from the 
   log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID());
   const stop = new AbortController();
+  const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" });
   const run = (name: string, args: unknown) => {
-    const tool = cards.tools.find((t) => t.name === name)!;
+    const tool = [...cards.tools, approvals.tool].find((t) => t.name === name)!;
     return tool.run(tool.input.parse(args), { botId: "school", signal: stop.signal });
   };
   const blocked = run("need_you", { reason: "Complete the browser check.", why: "Download the Atlas guide." });
-  await run("request_approval", {
+  await run("confirm_action", {
     action: "send",
     title: "Send to Rowan?",
-    details: [],
+    site: "https://mail.example.test",
     preview: "Meet at noon.",
-    confirm: "Send",
     why: "Confirm the Birch meeting.",
   });
   const shown = Object.values(log.state().cards).map(({ card }) => card);
@@ -462,126 +427,5 @@ test("different sign-in links or unknown sites don't share a browser handoff", a
   } finally {
     owner.abort();
     await Promise.all(asks);
-  }
-});
-
-test("RefusalSurvivesRestart: one refusal blocks that proposal across relaunch, until a new chat message", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "chitti-decision-")), "events.sqlite");
-  let log = openEventLog(path);
-  const id = () => crypto.randomUUID();
-  log.append({ type: "bot.created", bot: school });
-  const run = (title = "Send the plan?", body = "The meeting is at 10.") => {
-    const cards = createCards(log, id);
-    const tool = cards.tools.find((t) => t.name === "request_approval")!;
-    return tool.run(
-      {
-        action: "send",
-        title,
-        details: [],
-        email: { to: ["sam@example.test"], cc: [], subject: "Plan", body },
-        confirm: "Send",
-        decline: "No",
-      },
-      { botId: school.id, signal: new AbortController().signal },
-    );
-  };
-  try {
-    await run();
-    const itemId = Object.values(log.state().cards)[0]!.id;
-    log.append(
-      ...decide(
-        log.state(),
-        { type: "card.answer", botId: school.id, itemId, answer: { type: "decline" } },
-        Date.now(),
-        id,
-      ),
-    );
-    log.close();
-    log = openEventLog(path);
-    log.append({
-      type: "item.added",
-      item: { kind: "user", privateToChat: true, botId: school.id, at: Date.now(), id: id(), text: "A. Early" },
-    });
-    expect(await run("Email now?")).toContain("refusal");
-    expect(Object.keys(log.state().cards)).toHaveLength(1);
-    await run("Send an update?", "The meeting is at 11.");
-    expect(Object.keys(log.state().cards)).toHaveLength(2);
-    log.append(
-      ...decide(
-        log.state(),
-        { type: "chat.send", botId: school.id, text: "Show me the original plan for review again." },
-        Date.now(),
-        id,
-      ),
-    );
-    await run();
-    expect(Object.keys(log.state().cards)).toHaveLength(3);
-  } finally {
-    log.close();
-  }
-});
-
-test("a bot he lets submit forms gets the reviewed click without a tap, and the card stays as the record", async () => {
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-forms-")), "events.sqlite"));
-  const forms = { browser: true, mac: true, downloads: "allow" as const, forms: "allow" as const };
-  log.append(
-    { type: "bot.created", bot: { ...school, id: "career-ops", screenAccess: forms } },
-    { type: "bot.created", bot: school },
-  );
-  let next = 0;
-  const reviewed: string[] = [];
-  const cards = createCards(log, () => `card-${++next}`, undefined, {
-    review: async (_botId, action) => {
-      reviewed.push(action.control);
-      return { review: "a".repeat(64), requestDigest: "b".repeat(64) };
-    },
-    leaving: async () => null,
-  });
-  const request = cards.tools.find((t) => t.name === "request_approval")!;
-  const ask = (botId: string, control: string, action: "pay" | "submit" | "send", origin: RunOrigin = CHAT_ORIGIN) =>
-    request.run(
-      {
-        action,
-        title: `${control}?`,
-        details: [{ label: "First name", value: "Kausthubh" }],
-        screen_action: { kind: "tab", origin: "https://job-boards.greenhouse.io", control },
-        confirm: control,
-        decline: "Not now",
-      },
-      { botId, signal: new AbortController().signal, origin },
-    );
-  try {
-    expect(await ask("career-ops", "Submit application", "submit")).toBe(
-      "Allowed by his Forms setting for this bot, with no card for him to answer. Call perform_screen_approval with approval_id card-1 once. Check the result.",
-    );
-    const allowed = log.state().cards["card-1"]!;
-    expect(reviewed).toEqual(["Submit application"]);
-    expect(allowed.status).toBe("answered");
-    expect(allowed.close).toMatchObject({ why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } });
-    expect(allowed.card.type === "approval" && allowed.card.rows).toEqual([
-      ["First name", "Kausthubh"],
-      ["Origin", "https://job-boards.greenhouse.io"],
-      ["Control", "Submit application"],
-    ]);
-    expect(log.state().bots["career-ops"]!.queue ?? []).toEqual([]);
-    expect(log.state().bots["career-ops"]!.items.at(-1)).toMatchObject({
-      kind: "steps",
-      steps: [{ kind: "you", title: "Allowed by your Forms setting: Submit application on job-boards.greenhouse.io" }],
-    });
-
-    for (const [botId, control, action, origin] of [
-      ["career-ops", "Pay now", "submit", CHAT_ORIGIN],
-      ["career-ops", "Submit", "pay", CHAT_ORIGIN],
-      ["career-ops", "Delete", "submit", CHAT_ORIGIN],
-      ["career-ops", "Post", "send", CHAT_ORIGIN],
-      ["career-ops", "Submit form", "submit", { type: "routine", routineId: "nightly" }],
-      ["school", "Submit application", "submit", CHAT_ORIGIN],
-    ] as const) {
-      expect(await ask(botId, control, action, origin)).toBe(APPROVAL_ASKED);
-      const card = Object.values(log.state().cards).at(-1)!;
-      expect([control, card.status, card.close]).toEqual([control, "open", null]);
-    }
-  } finally {
-    log.close();
   }
 });

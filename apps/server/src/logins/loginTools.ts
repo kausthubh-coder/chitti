@@ -307,7 +307,7 @@ export function loginTools(deps: {
         const address =
           text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
         const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
-        const matches = pages.filter((t) => (!tabId || t.id === tabId) && (!address || t.url === address.href));
+        const matches = pages.filter((t) => (tabId ? t.id === tabId : !address || t.url === address.href));
         if (matches.length > 1)
           return "failed: Several tabs match this host. Pass the exact tabId from browser_computer tabs. Keep private addresses out of chat.";
         if (!matches.length && (tabId || pages.length))

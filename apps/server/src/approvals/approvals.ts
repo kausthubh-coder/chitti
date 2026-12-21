@@ -1,0 +1,188 @@
+import { basename } from "node:path";
+import { isWebSite } from "@chitti/core/approval.logic";
+import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, type RunOrigin } from "@chitti/core/protocol";
+import { z } from "zod";
+import { botFile } from "../bots/folders.ts";
+import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
+import { actionDigest } from "../cards/execution.ts";
+import { postDecided } from "../cards/ledger.ts";
+import type { EventLog } from "../events/eventLog.ts";
+import { defineTool } from "../tools/gateway.ts";
+import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
+
+export type Shoot = (botId: string, cardId: string, site: string, tabId?: string) => Promise<string | null>;
+
+export type ApprovalRequest = {
+  action: ApprovalAction;
+  title: string;
+  site: string;
+  rows: [string, string][];
+  goal?: string;
+  preview?: string;
+  email?: EmailDraft;
+  file?: { name: string; size: number };
+  tabId?: string;
+  answerOnCard?: true;
+  confirm?: string;
+};
+
+export function createApprovals(deps: {
+  log: EventLog;
+  cards: Cards;
+  newId: () => string;
+  botsHome: string;
+  shoot?: Shoot;
+}) {
+  const { log, cards, newId } = deps;
+
+  async function review(
+    botId: string,
+    request: ApprovalRequest,
+    origin: RunOrigin,
+    signal: AbortSignal,
+    sameWork = () => true,
+  ) {
+    const generation = log.state().bots[botId]?.createdSeq;
+    const id = newId();
+    const shot = isWebSite(request.site)
+      ? await deps.shoot?.(botId, id, request.site, request.tabId).catch(() => null)
+      : null;
+    signal.throwIfAborted();
+    if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
+      throw new Error("The assignment changed before the card was shown. Check the new request first.");
+    const { tabId: _, email, confirm, ...shown } = request;
+    const card: ApprovalCard = {
+      type: "approval",
+      ...shown,
+      origin,
+      ...(email ? { about: { kind: "email" as const, email } } : {}),
+      ...(shot ? { shot } : {}),
+      confirm: confirm ?? "Allow once",
+      decline: "Deny",
+    };
+    const granted = !!grantFor(log.state().bots[botId]?.grants, request.site, request.action, origin);
+    if (granted)
+      postDecided(
+        log,
+        botId,
+        id,
+        card,
+        { kind: "none" },
+        { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
+        {
+          kind: "steps",
+          id: newId(),
+          botId,
+          at: Date.now(),
+          steps: [{ kind: "you", title: `Allowed by your saved approval: ${request.action} on ${request.site}` }],
+          open: false,
+        },
+      );
+    return { id, card, granted };
+  }
+
+  async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
+    const { id, card, granted } = await review(botId, request, origin, signal);
+    if (granted) return true;
+    const answer = await cards.ask(botId, card, cards.approvalSignal(botId, signal), null, id);
+    return answer ? answer.type === "approve" : null;
+  }
+
+  const confirmAction = defineTool({
+    name: "confirm_action",
+    description:
+      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once he allows it, do that one action yourself on the same tab, then check the result. If he denies it, don't.",
+    input: z.object({
+      why: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe("The task this serves, in one sentence for the card. No secrets."),
+      action: z
+        .enum(["pay", "submit", "send", "post", "delete", "other"])
+        .describe("pay covers buying and booking with a charge; other is any other change he should OK"),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .describe("What will happen, as a question: 'Submit your application to Acme?'"),
+      site: z
+        .string()
+        .trim()
+        .min(1)
+        .max(2048)
+        .describe("Where it happens: the page's address (https://jobs.lever.co/acme/...) or the Mac app's bundle ID"),
+      tab_id: z.string().min(1).max(100).optional().describe("The Chrome tab to show on the card, if several are open"),
+      details: z
+        .array(z.object({ label: z.string().trim().min(1).max(80), value: z.string().max(2000) }))
+        .max(20)
+        .default([])
+        .describe(
+          "The values he should check, one per row: amount, recipient, job, answers that matter. Leave out the file and anything in email or preview",
+        ),
+      preview: z
+        .string()
+        .max(12000)
+        .optional()
+        .describe("Exactly what goes out, in Markdown, when it's text: the message, the post, the answers"),
+      email: EmailDraft.extend({
+        from: z.string().max(320).optional(),
+        cc: z.array(z.string().max(320)).max(50).default([]),
+      })
+        .optional()
+        .describe("For an email: sender, recipients, subject and body. Leave out preview."),
+      file: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .optional()
+        .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
+    }),
+    async run({ why, action, title, site, tab_id, details, preview, email, file }, ctx) {
+      const where = grantSite(site);
+      if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
+      const work = cards.assignment(ctx.botId);
+      const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
+      const { id, card, granted } = await review(
+        ctx.botId,
+        {
+          action,
+          title,
+          site: where,
+          rows: details.map(({ label, value }): [string, string] => [label, value]),
+          ...(why ? { goal: why } : {}),
+          ...(preview ? { preview } : {}),
+          ...(email ? { email: { ...email, from: email.from ?? null } } : {}),
+          ...(attached ? { file: { name: basename(attached.path), size: attached.size } } : {}),
+          ...(tab_id ? { tabId: tab_id } : {}),
+        },
+        ctx.origin ?? CHAT_ORIGIN,
+        ctx.signal,
+        () => {
+          const current = cards.assignment(ctx.botId);
+          return current?.id === work?.id && current?.revision === work?.revision;
+        },
+      );
+      if (granted)
+        return `Allowed by his saved approval for ${action} on ${where}. Do it now yourself, then check the result on screen.`;
+      cards.show(
+        ctx.botId,
+        {
+          ...card,
+          execution: { digest: actionDigest(card), expiresAt: Date.now() + DEFERRED_APPROVAL_MS },
+        },
+        undefined,
+        id,
+      );
+      return APPROVAL_ASKED;
+    },
+  });
+
+  return { ask, tool: confirmAction, file: (botId: string, path: string) => botFile(deps.botsHome, botId, path) };
+}
+
+export type Approvals = ReturnType<typeof createApprovals>;

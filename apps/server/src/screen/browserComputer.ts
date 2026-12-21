@@ -7,7 +7,6 @@ import { defineTool } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { browserView } from "./browserView.ts";
 import { drivePage } from "./drivePage.ts";
-import { uploadFields } from "./uploadFields.ts";
 
 const point = { x: z.number().nonnegative(), y: z.number().nonnegative() };
 const delta = z.number().min(-3000).max(3000);
@@ -19,6 +18,7 @@ export type FieldEdit = z.infer<typeof field>;
 const action = z.union([
   z.strictObject({ type: z.literal("click"), ref }),
   z.strictObject({ type: z.literal("hover"), ref }),
+  z.strictObject({ type: z.literal("upload"), ref, path: z.string().trim().min(1).max(1024) }),
   fill,
   select,
   z.strictObject({ type: z.literal("form"), fields: z.array(field).min(1).max(8) }),
@@ -56,10 +56,9 @@ const inputSchema = z.strictObject({
     })
     .optional(),
 });
-const readPage = `function(...args){return (${browserView.toString()})(${uploadFields.toString()},...args)}`;
+const readPage = browserView.toString();
 const stale = "The tab, view or focus changed. Use look again before acting.";
 const privatePage = "Use sign_in for this private page.";
-const needsReview = "Use request_approval for this control. For files, get an ID from browser_attachments first.";
 const uncertain = "Check the resulting record. Do not repeat the action.";
 const describeTab = (page: Target) => ({
   tabId: page.id,
@@ -76,12 +75,16 @@ function signature({ matched: _, retainedRefs: _retained, find: _find, controls,
     .digest("hex");
 }
 
-export function browserComputer(leases: Leases, chromeFor: (botId: string) => Promise<ChittiChrome>) {
+export function browserComputer(
+  leases: Leases,
+  chromeFor: (botId: string) => Promise<ChittiChrome>,
+  fileFor: (botId: string, path: string) => Promise<{ path: string }>,
+) {
   const frames = new Map<string, Map<string, Frame>>();
   const tool = defineTool({
     name: "browser_computer",
     description:
-      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Use {type:"find",text,occurrence:1} to scroll to matching text or a label without clicking. Check find.visible. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. Use sign_in for secrets and request_approval for final actions. For files use browser_attachments then request_approval with tabId, uploads control and transfer.',
+      'Read the bot’s Chrome with screenshot:false and action {type:"look"} or open an HTTPS url. For multiple tabs use tabs, then look with tabId. Send the latest frame with each input. Use {type:"find",text,occurrence:1} to scroll to matching text or a label without clicking. Check find.visible. Prefer {type:"form",fields:[{type:"fill",ref,text},{type:"select",ref,option}]} for up to 8 reversible fields on one form. Use exact option labels. Check retained and skipped fields. Single fill, select, click and hover take a ref. Use x,y on a screenshot for visual fallback. Positive deltaY scrolls down. Add waitFor:{text,timeoutMs} for feedback. Inspect stale or unverified results before acting again. To attach a file use {type:"upload",ref,path} on the file input or the button that opens the picker, with a path in your folder like files/resume.pdf. Use sign_in for passwords and confirm_action right before a final pay, submit, send, post or delete.',
     input: inputSchema,
     async run({ action: input, frame, screenshot, waitFor }, { botId, signal }) {
       const permit = await leases.holdBrowser(botId, signal);
@@ -98,6 +101,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
           if (!priorTab || !previous || previous.id !== frame || previous.worker !== worker) throw new Error(stale);
           known.delete(priorTab);
         }
+        const upload = input.type === "upload" ? (await fileFor(botId, input.path)).path : undefined;
         const chrome = await chromeFor(botId);
         permit.check();
         const list = async () => (await chrome.targets(permit.signal)).filter((page) => approvalOrigin(page.url));
@@ -174,7 +178,6 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             });
             const value = result.value;
             if (value?.kind === "private") throw new Error(privatePage);
-            if (value?.kind === "review") throw new Error(needsReview);
             if (!value) throw new Error(stale);
             return value;
           };
@@ -186,6 +189,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             });
           let outdated = false;
           let picker = false;
+          let uploaded = false;
           let dismissed: Promise<unknown> | undefined;
           if (input.type !== "look" && input.type !== "open") {
             await send("Page.enable");
@@ -194,6 +198,14 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
             cdp.on("Page.fileChooserOpened", (event) => {
               picker = true;
               if (typeof event.backendNodeId !== "number") return;
+              if (upload) {
+                dismissed = send("DOM.setFileInputFiles", { files: [upload], backendNodeId: event.backendNodeId })
+                  .then(() => {
+                    uploaded = true;
+                  })
+                  .catch(() => {});
+                return;
+              }
               dismissed = send<{ object: { objectId?: string } }>("DOM.resolveNode", {
                 backendNodeId: event.backendNodeId,
               })
@@ -234,8 +246,9 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
               const before = await inspect(input);
               if (before.kind !== "ready") outdated = true;
               else {
-                const event = "ref" in input ? { type: input.type, ...before.point! } : input;
-                acted = input.type !== "click";
+                const event =
+                  "ref" in input ? { type: input.type === "upload" ? "click" : input.type, ...before.point! } : input;
+                acted = input.type !== "click" && input.type !== "upload";
                 const sent = await drivePage(event, send, async () => {
                   const check = await inspect(input);
                   if (
@@ -267,10 +280,9 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
           for (let attempt = 0; ; attempt++) {
             if (attempt) await Bun.sleep(50);
             permit.check();
-            if (picker) {
-              await dismissed;
-              return "No file selected. Use browser_attachments and request_approval with the upload button label.";
-            }
+            if (picker) await dismissed;
+            if (picker && !upload)
+              return 'No file selected. To attach a file, use {type:"upload",ref,path} on this control.';
             const view = await inspect();
             const now = Date.now();
             if (view.kind !== "view") {
@@ -336,6 +348,7 @@ export function browserComputer(leases: Leases, chromeFor: (botId: string) => Pr
                   ? "Screenshot unavailable. Use these controls or look again for a fresh image."
                   : undefined,
               status: outdated ? "stale" : unverified ? "unverified" : acted ? "dispatched" : "observed",
+              upload: upload && !outdated ? (uploaded ? "selected" : "no file picker opened") : undefined,
               wait: waitFor && !outdated ? (matched ? "matched" : "timeout") : undefined,
               newTabs: opened.length ? opened : undefined,
               next: outdated

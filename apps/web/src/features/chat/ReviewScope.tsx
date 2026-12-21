@@ -23,9 +23,7 @@ export function useExpired(at?: number) {
 export function ReviewScope({ card }: { card: ApprovalCard }) {
   const at = card.execution?.expiresAt;
   const expired = useExpired(at);
-  const step = card.screenAction;
-  const title = step?.kind === "tab" ? step.origin : step?.bundleId;
-  const shares = card.action === "send" || (step?.kind === "tab" && step.file?.transfer === "immediate");
+  const shares = card.action === "send";
   const cost = card.action === "pay";
   const Icon = expired ? AlarmClock : cost ? HandCoins : shares ? ArrowUpRight : ShieldCheck;
   const summary = cost
@@ -37,17 +35,12 @@ export function ReviewScope({ card }: { card: ApprovalCard }) {
         : card.action === "submit"
           ? "Submission"
           : "This request only";
-  if (!at && !step && !shares && !cost && card.action === "other") return null;
+  if (!at && !shares && !cost && card.action === "other") return null;
   return (
     <div className={`review-scope${expired ? " expired" : ""}`}>
       <Icon size={16} aria-hidden="true" />
       <div>
         <strong>{expired ? "Approval expired" : summary}</strong>
-        {title ? (
-          <p>
-            <bdi>{title}</bdi> · {step?.control}
-          </p>
-        ) : null}
         {at ? (
           <p>
             {expired

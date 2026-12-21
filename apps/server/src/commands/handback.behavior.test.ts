@@ -2,17 +2,13 @@ import { expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
+import { browserResource, type Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
-import { type Chitti, createChitti } from "../app.ts";
-import { createCards } from "../cards/cards.ts";
+import { createChitti } from "../app.ts";
 import { postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import type { ChittiChrome } from "../logins/chittiChrome.ts";
-import { reviewTab, screenApprovalTool } from "../screen/screenApproval.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
-import { toolRun } from "../tools/runContext.ts";
 
 const botId = "school";
 const resource = browserResource(botId);
@@ -75,85 +71,6 @@ function give(
   return { type: "screen.give", botId, heldMs: 1800, cancel: false, takeoverSeq, outcome };
 }
 
-async function reviewedSubmit({ log, leases }: Chitti) {
-  const origin = "https://quiz.example.test";
-  const page = { id: "quiz", url: `${origin}/review` };
-  let reviews = 0;
-  let clicks = 0;
-  const chrome = {
-    pages: async () => [page],
-    activePage: async () => page,
-    connect: async () => ({
-      async send(method: string) {
-        if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main", loaderId: "doc" } } };
-        if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
-        if (method !== "Runtime.evaluate") throw new Error(method);
-        if (!log.approvalRun("submit")) {
-          reviews++;
-          return { result: { value: "a".repeat(64) } };
-        }
-        clicks++;
-        return { result: { value: "clicked" } };
-      },
-      close() {},
-    }),
-  } as unknown as ChittiChrome;
-  const chromeFor = async () => chrome;
-  const cards = createCards(log, () => "submit", undefined, {
-    leaving: async () => null,
-    review: (...args) => reviewTab(leases, chromeFor, ...args),
-  });
-  const ctx = { botId, signal: new AbortController().signal };
-  const request = cards.tools.find((tool) => tool.name === "request_approval")!;
-  await request.run(
-    request.input.parse({
-      action: "submit",
-      title: "Submit the quiz?",
-      confirm: "Submit",
-      details: [{ label: "Course", value: "Biology" }],
-      screen_action: { kind: "tab", origin, control: "Submit" },
-    }),
-    ctx,
-  );
-  expect(reviews).toBe(1);
-  const tool = screenApprovalTool(log, leases, chromeFor);
-  return {
-    approve: { type: "card.answer", botId, itemId: "submit", answer: { type: "approve" } } satisfies Command,
-    perform: () => tool.run({ approval_id: "submit" }, ctx),
-    clicks: () => clicks,
-  };
-}
-
-for (const change of ["stop", "manager stop", "revision", "another worker"] as const) {
-  test(`a reviewed screen action stays with its worker after ${change}`, async () => {
-    const { app, state, replay, send } = fixture();
-    await app.runner.work(botId, { task: "Check the course registration", workType: "computer" });
-    const work = state().bots.school!.works![0]!;
-    const { approve, perform, clicks } = await toolRun.run({ botId, worker: work.worker, origin: CHAT_ORIGIN }, () =>
-      reviewedSubmit(app),
-    );
-    expect(state().cards.submit!.waiter).toMatchObject({ workId: work.id, revision: 0 });
-    send(approve);
-    if (change === "stop") send({ type: "work.stop", botId, workId: work.id, revision: 0 });
-    if (change === "manager stop") app.runner.stopWork(botId, work.worker);
-    if (change === "revision")
-      await app.runner.work(botId, { worker: work.worker, task: "Only compare times", workType: "computer" });
-    if (change === "another worker") {
-      await app.runner.work(botId, { task: "Check the library", independent: true, workType: "computer" });
-      const other = state().bots.school!.works!.find((w) => w.id !== work.id)!;
-      send({ type: "work.stop", botId, workId: other.id, revision: 0 });
-    }
-    const outcome = await perform().catch(() => null);
-    if (change === "another worker") {
-      expect(outcome).toBe('Clicked "Submit" on the approved screen. Check the result there.');
-      expect(clicks()).toBe(1);
-    } else {
-      expect({ outcome, clicks: clicks() }).toEqual({ outcome: null, clicks: 0 });
-      expect(replay().cards.submit!.reviewEnded).toBe(true);
-    }
-  });
-}
-
 test("Stop during browser control frees the bot without a second Give back after disconnect", async () => {
   const { app, state, send, take, chat, resumed, replay } = fixture();
   const seq = take();
@@ -165,38 +82,6 @@ test("Stop during browser control frees the bot without a second Give back after
   chat("Summarize my reading list");
   const request = state().bots.school!.items.findLast((item) => item.kind === "user")!;
   expect(await resumed()).toEqual([`[msg ${request.id.slice(0, 8)}] Summarize my reading list`]);
-});
-
-for (const end of ["finished", "corrected", "stopped"] as const) {
-  test(`FreshConsent: an unused Submit approval cannot click after the step was ${end}`, async () => {
-    const { app, take, chat, send, resumed, block, state } = fixture();
-    const { approve, perform, clicks } = await reviewedSubmit(app);
-    send(approve);
-    await resumed();
-    block("quiz");
-    const seq = take("quiz");
-    if (end === "corrected") chat("Do not submit the quiz.");
-    if (end === "stopped") send(stop);
-    if (end === "finished") send(give(seq));
-    else if (state().leases[resource]) send({ type: "screen.give", botId, heldMs: 1200, cancel: false });
-    await resumed();
-    const result = await perform().catch(() => null);
-    expect({ result, clicks: clicks() }).toEqual({ result: null, clicks: 0 });
-  });
-}
-
-test("OneClick: a successful submission keeps its receipt across Take over and Give back", async () => {
-  const { app, take, send, log, resumed } = fixture();
-  const { approve, perform, clicks } = await reviewedSubmit(app);
-  send(approve);
-  await resumed();
-  expect(await perform()).toContain('Clicked "Submit"');
-  const receipt = log.approvalRun("submit");
-  send(give(take()));
-  await resumed();
-  await expect(perform()).rejects.toThrow();
-  expect(log.approvalRun("submit")).toEqual(receipt);
-  expect(clicks()).toBe(1);
 });
 
 test("OnlySelectedStep: finishing one browser card never reports a second tab as finished", async () => {

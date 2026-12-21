@@ -1,5 +1,4 @@
-import { type ApprovalCard, type Bot, DEFAULT_SCREEN_ACCESS, type RunOrigin, type ScreenAccess } from "./protocol.ts";
-import { ruleForOrigin } from "./rules.logic.ts";
+import { type ApprovalCard, type Bot, DEFAULT_SCREEN_ACCESS, type ScreenAccess } from "./protocol.ts";
 
 export const NEW_BOT_SCREEN_ACCESS: ScreenAccess = { ...DEFAULT_SCREEN_ACCESS, downloads: "ask" };
 
@@ -9,7 +8,7 @@ export const screenAccessOf = (bot: Pick<Bot, "screenAccess">): ScreenAccess =>
 type Option = { value: string; label: string };
 
 export type ScreenControl = {
-  key: Exclude<keyof ScreenAccess, "scripts" | "forms"> | "internet" | "folders";
+  key: Exclude<keyof ScreenAccess, "scripts"> | "internet" | "folders";
   label: string;
   detail: string;
   options: Option[];
@@ -142,39 +141,11 @@ export const askedGrant = (ask: ScriptAsk): ScriptGrant => ({
   folders: ask.folder ? [ask.folder] : [],
 });
 
-const STILL_ASKS =
-  /\b(pay|payment|buy|purchase|order|checkout|subscribe|donate|book|booking|reserve|upgrade|confirm|delete|remove|send|post|publish)\b/i;
-
-export function formsUnasked(
-  access: ScreenAccess,
-  origin: RunOrigin,
-  card: Pick<ApprovalCard, "action" | "screenAction">,
-): boolean {
-  const action = card.screenAction;
-  return (
-    access.forms === "allow" &&
-    ruleForOrigin(origin, "allow", "submit") === "allow" &&
-    action?.kind === "tab" &&
-    (card.action === "submit" || (card.action === "other" && !!action.file)) &&
-    !STILL_ASKS.test(action.control)
-  );
-}
-
-export const formsAlwaysOffered = (
-  access: ScreenAccess,
-  card: Pick<ApprovalCard, "action" | "screenAction" | "origin">,
-): boolean =>
-  access.forms !== "allow" && !!card.origin && formsUnasked({ ...access, forms: "allow" }, card.origin, card);
-
-export const FORMS_ALWAYS_DETAIL =
-  "It submits forms and shares its own files without asking. Payments, sends, posts and deletes still ask.";
-
 export function screenSummary(access: ScreenAccess) {
   const parts = [
     access.browser ? "Chrome" : null,
     access.mac ? "Mac apps" : null,
     access.downloads === "deny" ? null : `downloads ${access.downloads === "ask" ? "ask first" : "allowed"}`,
-    access.forms === "allow" ? "forms without asking" : null,
     access.scripts?.internet ? "script internet" : null,
     access.scripts?.folders?.length ? `scripts write in ${access.scripts.folders.map(shortPath).join(", ")}` : null,
   ].filter(Boolean);

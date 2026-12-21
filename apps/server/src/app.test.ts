@@ -1115,7 +1115,9 @@ test("an approval card doesn't hold the turn, and his yes reaches the bot naming
 
   c.send({ type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } });
   await c.until((s) => idle("infra")(s) && s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2);
-  expect(heard()[1]).toBe('Kausthubh approved "Pay $12.20 to Cloudflare?". Go ahead.');
+  expect(heard()[1]).toBe(
+    'Kausthubh allowed "Pay $12.20 to Cloudflare?" once. Do it now yourself, then check the result on screen.',
+  );
   c.close();
 });
 
@@ -1804,7 +1806,7 @@ test("every tool a bot gets has a schema Codex accepts, so none is silently drop
     for (const [k, v] of Object.entries(o)) walk(name, v, `${path}.${k}`);
   };
   for (const t of tools) walk(t.name, t.inputSchema, "");
-  expect(tools.map((t) => t.name)).toContain("request_approval");
+  expect(tools.map((t) => t.name)).toContain("confirm_action");
   expect(tools.find((t) => t.name === "manage_chitti")?.inputSchema).toMatchObject({ type: "object" });
   expect(tuples).toEqual([]);
   await chitti.close();
@@ -2428,7 +2430,7 @@ test("Stop during a take-over from Watch closes the Duo card it cut off, and giv
   c.close();
 }, 20_000);
 
-test("an approval whose tool call waits is closed on restart; request_approval, question and show_card cards stay up", async () => {
+test("an approval whose tool call waits is closed on restart; confirm_action, question and show_card cards stay up", async () => {
   const first = boot();
   const c = await client(first.port);
   const ids = ["errands", "school", "infra", "inbox", "home"];
@@ -2543,7 +2545,7 @@ test("re-asking the same approval closes the older card, and approving the newes
   await c.until((s) => idle("school")(s) && replies(s) === before + 1);
   expect(summarize(c.state().bots.school!).status).toBe("done");
   expect(heard().filter((h) => h.includes("Ms. Marini") && h.startsWith("Kausthubh"))).toEqual([
-    'Kausthubh approved "Reply to Ms. Marini with your semester plan?". Go ahead.',
+    'Kausthubh allowed "Reply to Ms. Marini with your semester plan?" once. Do it now yourself, then check the result on screen.',
   ]);
   c.close();
 });
