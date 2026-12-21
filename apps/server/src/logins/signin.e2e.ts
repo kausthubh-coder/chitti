@@ -7,7 +7,7 @@ import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import { chittiChrome } from "./chittiChrome.ts";
-import { fakeOp } from "./fakeOp.ts";
+import { fakeOp, fakeToken } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { startSignInSite } from "./signInFixture.ts";
@@ -27,7 +27,7 @@ const op = fakeOp([{ id: "test-login", title: "Test site", url: site.url, userna
 const { tools } = loginTools({
   leases: createLeases(log),
   chromeFor: async () => chrome,
-  vault: onePassword("agent", op.command),
+  vault: onePassword(fakeToken(), op.command),
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
   cards: createCards(log, newId, 60_000),

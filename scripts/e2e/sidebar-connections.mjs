@@ -157,7 +157,7 @@ async function connections(browser, width, theme) {
     accountsError: null,
     kriyan: { connected: false },
     logins: [],
-    vault: { name: "fixture", items: 0 },
+    onePassword: { state: "connected", problem: null, vaults: [] },
   };
   let changed;
   await context.routeWebSocket("**/ws", (ws) => {

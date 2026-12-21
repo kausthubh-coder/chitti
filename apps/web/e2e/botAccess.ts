@@ -7,7 +7,7 @@ import { labComposio } from "../../server/src/connections/labComposio.ts";
 import { FakeHarness } from "../../server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../server/src/http/server.ts";
 import { trustLocal } from "../../server/src/http/whoIs.ts";
-import { fakeOp } from "../../server/src/logins/fakeOp.ts";
+import { fakeOp, fakeToken } from "../../server/src/logins/fakeOp.ts";
 import { passkeyStore } from "../../server/src/logins/passkeys.ts";
 import { onePassword } from "../../server/src/logins/vault.ts";
 import { seedLab } from "../../server/src/seed/lab.ts";
@@ -31,7 +31,7 @@ const app = createChitti({
   watchGmail: false,
   logins: {
     source: onePassword(
-      "agent",
+      fakeToken(),
       fakeOp(
         ["school", "library"].map((id) => ({
           id,

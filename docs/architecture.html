@@ -151,7 +151,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="596" y="10" width="218" height="58" rx="12" class="op"/><text x="705" y="34" text-anchor="middle" font-weight="600" font-size="14">Opus 5.5</text><text x="705" y="54" text-anchor="middle" class="m" font-size="12">Agent SDK, manager or worker</text>
 <rect x="596" y="80" width="218" height="58" rx="12" class="so"/><text x="705" y="104" text-anchor="middle" font-weight="600" font-size="14">Astra 6.3 and Sol 6.2</text><text x="705" y="124" text-anchor="middle" class="m" font-size="12">Codex manager and workers</text>
 <rect x="596" y="150" width="218" height="58" rx="12" class="bx"/><text x="705" y="174" text-anchor="middle" font-weight="600" font-size="14">A Chrome per bot</text><text x="705" y="194" text-anchor="middle" class="m" font-size="12">~/.chitti/browsers/&lt;bot&gt;</text>
-<rect x="596" y="220" width="218" height="58" rx="12" class="bx"/><text x="705" y="244" text-anchor="middle" font-weight="600" font-size="14">1Password "agent" vault</text><text x="705" y="264" text-anchor="middle" class="m" font-size="12">op CLI, keychain token</text>
+<rect x="596" y="220" width="218" height="58" rx="12" class="bx"/><text x="705" y="244" text-anchor="middle" font-weight="600" font-size="14">1Password vaults</text><text x="705" y="264" text-anchor="middle" class="m" font-size="12">op CLI, keychain token</text>
 <rect x="596" y="290" width="218" height="58" rx="12" class="bx"/><text x="705" y="314" text-anchor="middle" font-weight="600" font-size="14">Composio, Kriyan, T3</text><text x="705" y="334" text-anchor="middle" class="m" font-size="12">Gmail, GitHub, planner, threads</text>
 <path d="M548 138C574 138 574 39 594 39" class="lo" marker-end="url(#a1o)"/>
 <path d="M548 150C578 150 578 109 594 109" class="ls" marker-end="url(#a1s)"/>
@@ -808,9 +808,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A bot calls <code>sign_in</code> with the page's host, plus <code>tabId</code> when several tabs share it.</li>
 <li><code>logins/loginFields.ts</code> lists the visible fields and buttons in the page and all its frames, with their labels and the page text. No field means the tab is signed in.</li>
 <li>The bot calls <code>sign_in</code> again with the refs of the username, password or code field and of the button. Codex signs in the same way: the model points, trusted code checks and types.</li>
-<li>A saved 1Password login for the site of that field's frame is used if this bot may use it. A login saved for the exact host goes before one saved for another host of the site. The bot that saved it gets Allow. Other bots get a card: No, Once, Always. Several matches: you pick one on the card.</li>
+<li>A saved 1Password login for the site of that field's frame is used if this bot may use it. A login saved for the exact host goes before one saved for another host of the site. The bot that saved it gets Allow. Other bots get a card: No, Once, Always. Several matches: you pick one on the card. Always on that pick covers later sign-ins and routines.</li>
 <li>Chitti types the values, presses the button, waits for the page to change and returns what it shows now. An answer of Once lasts for all steps of that sign-in, up to 10 minutes.</li>
-<li>When only you can finish (a captcha, a wrong password, a code sent to your phone or email, a passkey), the bot calls <code>sign_in</code> with <code>askHim</code>, which posts one Sign in needed card for its tab. Chitti posts it by itself when no login is saved for the site.</li>
+<li>When only you can finish (a captcha, a wrong password, a code sent to your phone or email, a passkey), the bot calls <code>sign_in</code> with <code>askHim</code>, which posts one Sign in needed card for its tab. Chitti posts it by itself when no login is saved for the site, or when 1Password isn't connected or doesn't answer.</li>
 <li>The card names the host, the task and why it needs you.</li>
 <li>Take over pauses the bot. You sign in on the live tab. Give back tells the bot "Kausthubh signed in himself. Look at the page and continue on the same tab." Not now tells it you closed the card.</li>
 </ol>
@@ -826,6 +826,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti types only into a visible field in a frame on the saved login's site (<code>matchesHost</code>, which uses the Public Suffix List), over HTTPS or http on localhost. It checks the host again in the page at the moment it types. A password goes only into a password field.</li>
 <li>A form with no method would put the password in the address, so Chitti sets it to POST before the button is pressed.</li>
 <li>The secret goes from <code>op item get</code> to the page inside <code>logins/vault.ts</code>. The model and the event log see only the result.</li>
+<li>You connect 1Password once on the Passwords page: paste a service account token, and <code>onePassword().connect</code> checks it before it goes into the keychain (<code>logins/keychain.ts</code>). The row shows the vaults bots can use, or why it stopped working. Limits: <code>docs/research/sign-in-1password-dec.md</code>.</li>
 <li>You save new logins on the Passwords page. It also sets each bot's access per login, lists sites bots are signed in to (with Sign out), lists Chitti's passkeys (with Remove), and turns a site off.</li>
 <li>Old event logs keep their <code>login</code>, <code>login-code</code> and <code>login-phone</code> cards. They still replay; nothing creates them.</li>
 </ul>
@@ -1209,7 +1210,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Models never see a password, code or token. They see only "saved", "typed" or "failed".</li>
 <li>Bots reach your accounts only through Chitti's own MCP. Your claude.ai connectors and ChatGPT apps stay off for bots.</li>
 <li>Bots never see your personal agent setup.</li>
-<li>The 1Password token lives in the keychain and is read at runtime.</li>
+<li>The 1Password token lives in the keychain and is read at runtime. A worktree has its own token entry, and the lab uses made-up vaults.</li>
 <li>Worktrees use <code>.chitti-dev/</code> and their own ports, never production's data or port 4870.</li>
 <li>Test data (<code>CHITTI_SEED=lab</code>) always runs fake models.</li>
 </ol>

@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Eye, EyeOff, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { AppState, Pressable, TextInput, View } from "react-native";
@@ -9,6 +9,7 @@ import { Button, T } from "../ui/kit";
 
 export default function AddLogin() {
   const { c } = useTheme();
+  const { vault } = useLocalSearchParams<{ vault: string }>();
   const [host, setHost] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -54,7 +55,7 @@ export default function AddLogin() {
       footer={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <T v="meta" color={c.ink3} style={{ flex: 1 }}>
-            Saved to the agent vault. Bots never see it, and each one asks you before using it.
+            Saved to your {vault} vault. Bots never see it, and each one asks you before using it.
           </T>
           <Button
             primary

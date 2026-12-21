@@ -35,7 +35,7 @@ export const PAGES: {
   {
     name: "passwords",
     label: "Passwords",
-    line: "Logins from the 1Password agent vault",
+    line: "1Password, and where bots are signed in",
     icon: KeyRound,
     Page: PasswordsPage,
   },

@@ -6,7 +6,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
-import { fakeOp } from "../logins/fakeOp.ts";
+import { fakeOp, fakeToken } from "../logins/fakeOp.ts";
 import { passkeyStore } from "../logins/passkeys.ts";
 import { onePassword } from "../logins/vault.ts";
 import { kriyanAuth, kriyanMcp } from "./kriyan.ts";
@@ -23,7 +23,7 @@ const chitti = createChitti({
   harnesses: { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) },
   headlessChrome: true,
   logins: {
-    source: onePassword("agent", fakeOp().command),
+    source: onePassword(fakeToken(), fakeOp().command),
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
   kriyan: { client: kriyanMcp(auth.token), auth },

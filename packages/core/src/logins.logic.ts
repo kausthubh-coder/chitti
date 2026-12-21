@@ -1,6 +1,25 @@
 import { botName } from "./bots.logic.ts";
-import type { AppState, Bot } from "./protocol.ts";
+import type { AppState, Bot, OnePasswordStatus } from "./protocol.ts";
 import { loginRuleFor } from "./rules.logic.ts";
+
+export const SERVICE_ACCOUNT_SETUP = {
+  url: "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/",
+  steps: [
+    "Create a service account in 1Password and pick the vaults your bots can use. Your Personal vault can't be picked.",
+    "Give it Read items. Add Write items if Chitti should save new logins.",
+    "Paste its token here.",
+  ],
+  change: "1Password fixes the vaults when you create the token. To change them, connect a new one.",
+  disconnect: "Chitti forgets the token. You need it, or a new one, to connect again.",
+};
+
+export function onePasswordLine(status: OnePasswordStatus): string {
+  if (status.state === "off") return "Not connected. You sign in yourself when a site asks";
+  if (status.state === "failing") return status.problem ?? "Not working";
+  const logins = status.vaults.reduce((total, vault) => total + vault.logins, 0);
+  const vaults = status.vaults.length === 1 ? `${status.vaults[0]!.name} vault` : `${status.vaults.length} vaults`;
+  return `Connected · ${vaults} · ${logins === 1 ? "1 login" : `${logins} logins`}`;
+}
 
 export function botsAllowedLogin(state: Pick<AppState, "bots" | "rules">, itemId: string): Bot[] {
   return Object.values(state.bots)

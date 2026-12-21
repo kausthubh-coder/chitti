@@ -131,20 +131,25 @@ function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[
         </View>
       )}
       <T v="meta" color={c.ink2}>
-        Chitti will use this login once for {nameOf(state, item.botId)}. The password stays out of chat.
+        {item.fromThread
+          ? "The login you pick is used for this sign-in only."
+          : `Always lets ${nameOf(state, item.botId)} use the login you pick on ${card.host} from now on.`}
       </T>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
         <Button
           title="No"
           disabled={!!busy}
           onPress={() => answer("no", { type: "login-permission", decision: "no" })}
         />
-        <Button
-          primary
-          title="Use once"
-          disabled={!!busy || failed || !selected}
-          onPress={() => answer("once", { type: "login-permission", decision: "once", choice })}
-        />
+        {(item.fromThread ? (["once"] as const) : (["once", "always"] as const)).map((decision) => (
+          <Button
+            key={decision}
+            title={decision === "once" ? "Once" : "Always"}
+            primary={decision === (item.fromThread ? "once" : "always")}
+            disabled={!!busy || failed || !selected}
+            onPress={() => answer(decision, { type: "login-permission", decision, choice })}
+          />
+        ))}
       </View>
     </>
   );

@@ -11,7 +11,7 @@ import { CodexHarness } from "../../apps/server/src/harness/codex/codexHarness.t
 import { prepareCodexHome } from "../../apps/server/src/harness/codex/codexHome.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
-import { fakeOp } from "../../apps/server/src/logins/fakeOp.ts";
+import { fakeOp, fakeToken } from "../../apps/server/src/logins/fakeOp.ts";
 import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
 import { startSignInSite } from "../../apps/server/src/logins/signInFixture.ts";
 import { onePassword } from "../../apps/server/src/logins/vault.ts";
@@ -89,7 +89,22 @@ const password = `pw-${crypto.randomUUID()}`;
 const account = { email: "rowan@example.test", password, totp: "JBSWY3DPEHPK3PXP" };
 const saved = startSignInSite(account);
 const portal = startSignInSite({ ...account, hostname: "localhost" });
-const op = fakeOp([{ id: "campus", title: "Campus", url: saved.url, username: account.email, password }]);
+const op = fakeOp(
+  [
+    { id: "campus", title: "Campus", url: saved.url, username: account.email, password, totp: account.totp },
+    {
+      id: "campus-staff",
+      title: "Campus staff",
+      url: saved.url,
+      username: "casey@example.test",
+      password: "not-this-one",
+      vault: "school",
+    },
+  ],
+  ["agent", "school"],
+);
+const codes: string[] = [];
+const token = `ops_test-${crypto.randomUUID()}`;
 const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 const port = reservation.port;
 reservation.stop();
@@ -106,7 +121,11 @@ const chitti = createChitti({
     claude: new ClaudeHarness(report, scope.cuaRepl, profile ? [profile] : []),
   },
   logins: {
-    source: onePassword("agent", op.command),
+    source: onePassword(fakeToken(null), async (args, ...rest) => {
+      const result = await op.command(args, ...rest);
+      if (args.includes("--otp")) codes.push(result.trim());
+      return result;
+    }),
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
   sharedSkills: join(home, "skills"),
@@ -278,17 +297,63 @@ let failed = true;
 const chrome = await chitti.browsers.chromeFor(botId);
 try {
   if (!signInOnly) await approvals();
+  const asks = () => cards().filter((card) => card.type !== "watch").length;
+  const asked = asks();
 
-  await chrome.open(`${saved.url}/login`);
+  const phone = views.find((view) => view.name === "390-light")!.page;
+  await phone.goto(`http://127.0.0.1:${port}/passwords`);
+  await phone.getByText("Not connected.", { exact: false }).waitFor();
+  await phone.getByRole("button", { name: "Connect", exact: true }).click();
+  const connect = phone.getByRole("form", { name: "Connect 1Password" });
+  await connect.getByLabel("Service account token").fill(token);
+  await connect.getByRole("button", { name: "Connect", exact: true }).click();
+  await phone.getByText("Connected · 2 vaults · 2 logins").click();
+  await phone.waitForTimeout(500);
+  await phone.screenshot({ path: join(out, "1password-390-light.png") });
+  say("[settings] 1Password connected: 2 vaults, 2 logins");
+  await phone.goto(`http://127.0.0.1:${port}/b/${botId}`);
+
+  const tabs = async () => (await chrome.pages()).map((page) => page.id).sort();
+  const steps = ["/2fa/login email=ok", "/2fa/login/password password=ok human=yes", "/2fa/login/code code=ok"];
+  const campus = await chrome.open(`${saved.url}/2fa/login`);
+  const before = await tabs();
   ask(`The campus site (${new URL(saved.url).host}) is open in your Chrome. Sign in and tell me what the page says.`);
   const permission = await until("the login card", () => open("login-permission"));
   say(`[card] ${JSON.stringify(permission.card)}`);
-  await press(permission.id, "Once");
+  await shoot("pick-login", permission.id);
+  const picker = phone.locator(`#request-${permission.id}`);
+  await picker.getByText(account.email).click();
+  await picker.getByRole("button", { name: "Always", exact: true }).click();
+  await picker.getByText("Always allow", { exact: false }).first().waitFor();
+  await phone.waitForTimeout(300);
+  await phone.screenshot({ path: join(out, "pick-login-always-390-light.png") });
+  await picker.getByRole("button", { name: "Always allow", exact: true }).click();
   await settled("the saved login to work");
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
-  assert.deepEqual(saved.seen, ["/login email=ok", "/login/password password=ok human=yes"]);
-  say(`[site] ${saved.seen.join(", ")}`);
+  assert.deepEqual(saved.seen, steps);
+  assert.deepEqual(await tabs(), before, "It should finish on the tab it started on.");
+  assert.match((await chrome.pages()).find((page) => page.id === campus.id)?.url ?? "", /\/2fa\/welcome$/);
+  assert.equal(asks(), 1 + asked, "One Allow should cover the username, password and code.");
+  say(`[site] one Allow, same tab: ${saved.seen.join(", ")}`);
+
+  saved.seen.length = 0;
+  await chrome.open(`${saved.url}/2fa/login`);
+  dispatch({
+    type: "routine.add",
+    botId,
+    title: "Campus check",
+    prompt: `Sign in on the campus login page (${saved.url}/2fa/login) that is open in your Chrome and post what the page says.`,
+    schedule: { kind: "weekly", days: [1], time: "05:00" },
+  });
+  const routine = Object.values(chitti.log.state().routines).find((entry) => entry.botId === botId)!;
+  dispatch({ type: "routine.run", routineId: routine.id });
+  await until("the routine to sign in", () => saved.seen.length >= steps.length);
+  await settled("the routine to finish");
+  hear();
+  assert.deepEqual(saved.seen, steps);
+  assert.equal(asks(), 1 + asked, "The routine should sign in without asking.");
+  say(`[site] a routine signed in with no card: ${saved.seen.join(", ")}`);
 
   const library = `http://login.library.localhost:${saved.port}/plain`;
   op.logins.push({
@@ -338,7 +403,8 @@ try {
   await settled("the bot to read the portal");
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
-  assert(!JSON.stringify(chitti.log.state()).includes(password), "The password reached the event log.");
+  for (const secret of [password, token])
+    assert(!JSON.stringify(chitti.log.state()).includes(secret), "A secret reached the event log.");
   const sessions = join(profile ?? "", "projects");
   const heard = profile
     ? readdirSync(sessions)
@@ -346,15 +412,22 @@ try {
         .flatMap((name) => readdirSync(join(sessions, name)).map((file) => join(sessions, name, file)))
         .filter((file) => file.endsWith(".jsonl"))
     : [];
-  assert(!heard.some((file) => readFileSync(file, "utf8").includes(password)), "The model saw the password.");
-  say(`[model] the password is in none of its ${heard.length} session files`);
+  assert.equal(codes.length, 2);
+  for (const secret of [
+    password,
+    token,
+    account.totp,
+    ...codes.map((code) => new RegExp(`(?<![0-9.])${code}(?![0-9])`)),
+  ])
+    assert(!heard.some((file) => readFileSync(file, "utf8").search(secret) !== -1), "The model saw a secret.");
+  say(`[model] the password, code and token are in none of its ${heard.length} session files`);
   await wide.screenshot({ path: join(out, "chat-after-1440-light.png") });
   failed = false;
   say("\nAll chores passed.");
 } finally {
   if (failed) {
     hear();
-    say(`[open cards] ${JSON.stringify(cards().filter((card) => card.status === "open"))}`);
+    say(`[cards] ${JSON.stringify(cards())}`);
     await wide.screenshot({ path: join(out, "failed.png") }).catch(() => {});
   }
   writeFileSync(join(out, "transcript.txt"), lines.join("\n"));

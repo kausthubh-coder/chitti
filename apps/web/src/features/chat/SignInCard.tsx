@@ -3,7 +3,6 @@ import type { CardAnswer, ChatItemOf, LoginChoices } from "@chitti/core/protocol
 import { useState } from "react";
 import { useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
-import { Bubble } from "../../ui/bubbles";
 import { PermissionChoices } from "./ReviewScope";
 
 type SignInItem = ChatItemOf<"card">;
@@ -100,27 +99,19 @@ function LoginPicker({ item, busy, error, answer }: Parameters<typeof SignInCard
           ))}
         </div>
       )}
-      <p className="d">
-        Chitti will use this login once for {nameOf(state, item.botId)}. The password stays out of chat.
-      </p>
-      <div className="acts">
-        <Bubble
-          type="button"
-          className="btn press"
-          disabled={!!busy}
-          onClick={() => answer("no", { type: "login-permission", decision: "no" })}
-        >
-          No
-        </Bubble>
-        <Bubble
-          type="button"
-          className="btn pri press"
-          disabled={!!busy || failed || !selected}
-          onClick={() => answer("once", { type: "login-permission", decision: "once", choice })}
-        >
-          Use once
-        </Bubble>
-      </div>
+      <PermissionChoices
+        bot={nameOf(state, item.botId)}
+        scope="Once"
+        onceOnly={Boolean(item.fromThread)}
+        needsPick={!selected}
+        temporary="Use the login you pick for this sign-in only. The bot won’t see the password."
+        permanent={`Let this bot use the login you picked whenever it signs in on ${card.host}. Change this anytime in Passwords.`}
+        busy={busy}
+        expiresAt={card.execution?.expiresAt}
+        onAnswer={(decision) =>
+          answer(decision, { type: "login-permission", decision, ...(decision === "no" ? {} : { choice }) })
+        }
+      />
       {error && (
         <p className="err" role="alert">
           {error}
