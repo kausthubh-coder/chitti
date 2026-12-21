@@ -732,6 +732,7 @@ try {
   await page.getByText("Done").waitFor({ timeout: 3000 });
   assert.match(await submitApplication(), /^Approval requested\./);
   declineNewest();
+  send({ type: "chat.send", botId, text: "Submit the application when it is ready." });
   await waitForManager();
   assert.equal(submitted(), submitsBefore + 2);
   console.log(
