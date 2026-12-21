@@ -693,6 +693,59 @@ try {
   console.log(
     "ok: a job board that swaps the file field for a progress bar and the file name reported the upload and let the reviewed Submit through once",
   );
+  const access = app.log.state().bots[botId]!.bot.screenAccess ?? { browser: true, mac: true, downloads: "allow" };
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
+  const answeredByHim = () => Object.values(app.log.state().cards).filter((card) => card.close?.by === "you").length;
+  const tapsBefore = answeredByHim();
+  const allowedId = (reply: string) => {
+    const id = reply.match(/^Allowed by his Forms setting.* approval_id (\S+) once\./)?.[1];
+    assert.ok(id, reply);
+    assert.equal(app.log.state().cards[id]!.close?.by, "chitti");
+    return id;
+  };
+  await open(jobBoard());
+  const attach = await tool("request_approval", {
+    action: "other",
+    title: "Attach the résumé?",
+    confirm: "Attach",
+    details: [],
+    screen_action: { kind: "tab", origin, control: board[0].control, file: { ...context, step: "select" } },
+  });
+  assert.match(await act(allowedId(attach)), /in progress/);
+  await received(uploadsBefore + 6);
+  assert.deepEqual(media.at(-1), pdf);
+  release(true);
+  await fileName().first().waitFor({ timeout: 3000 });
+  assert.match(await act(allowedId(await submitApplication())), /Clicked "Submit application"/);
+  await page.getByText("Application received").waitFor({ timeout: 3000 });
+  assert.equal(submitted(), submitsBefore + 3);
+  await open(`<form onsubmit="event.preventDefault();fetch('/schedule',{method:'POST'})">
+    <label>First name<input value="Kausthubh"></label><button>Pay now</button></form>`);
+  assert.match(
+    await tool("request_approval", {
+      action: "submit",
+      title: "Pay for the application?",
+      confirm: "Pay",
+      details: [{ label: "First name", value: "Kausthubh" }],
+      screen_action: { kind: "tab", origin, control: "Pay now" },
+    }),
+    /^Approval requested\. Do not act until he approves\./,
+  );
+  const payment = app.log.state().cards[newestCard()]!;
+  assert.equal(payment.status, "open");
+  await assert.rejects(act(payment.id), /needs your approval/);
+  answer(payment.id, "decline");
+  await waitForManager();
+  assert.equal(submitted(), submitsBefore + 3);
+  assert.equal(answeredByHim(), tapsBefore + 1);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  await open(jobBoard());
+  assert.match(await submitApplication(), /^Approval requested\./);
+  answer(newestCard(), "decline");
+  await waitForManager();
+  console.log(
+    "ok: a bot he lets submit forms attached its résumé and submitted with no answer from him, while Pay now and a bot without the setting still asked",
+  );
   const png = await page.screenshot();
   const paths = [
     "post01-intro",

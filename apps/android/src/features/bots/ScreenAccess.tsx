@@ -1,6 +1,6 @@
 import type { Bot, ScreenAccess } from "@chitti/core/protocol";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
-import { Download, Globe, Monitor } from "lucide-react-native";
+import { ClipboardCheck, Download, Globe, Monitor } from "lucide-react-native";
 import { Fragment, type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -9,7 +9,7 @@ import { useTheme } from "../../lib/theme";
 import { GlassSegments } from "../../ui/GlassSegments";
 import { Divider, Section, T } from "../../ui/kit";
 
-const icons = { browser: Globe, mac: Monitor, downloads: Download };
+const icons = { browser: Globe, mac: Monitor, downloads: Download, forms: ClipboardCheck };
 
 export function ProfileCard({ children }: { children: ReactNode }) {
   const { c } = useTheme();

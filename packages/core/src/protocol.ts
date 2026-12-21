@@ -43,6 +43,7 @@ export const ScreenAccess = z.strictObject({
   browser: z.boolean(),
   mac: z.boolean(),
   downloads: z.enum(["allow", "ask", "deny"]),
+  forms: z.enum(["ask", "allow"]).optional(),
 });
 export type ScreenAccess = z.infer<typeof ScreenAccess>;
 export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };

@@ -1,11 +1,11 @@
 import type { Bot, ScreenAccess } from "@chitti/core/protocol";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { SegmentedControl } from "bubli";
-import { Download, Globe, Monitor } from "lucide-react";
+import { ClipboardCheck, Download, Globe, Monitor } from "lucide-react";
 import { useState } from "react";
 import { client, useChitti } from "../../lib/store";
 
-const icons = { browser: Globe, mac: Monitor, downloads: Download };
+const icons = { browser: Globe, mac: Monitor, downloads: Download, forms: ClipboardCheck };
 
 export function ScreenAccessRows({ access, onPick }: { access: ScreenAccess; onPick: (next: ScreenAccess) => void }) {
   return (

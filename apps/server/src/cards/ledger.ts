@@ -1,6 +1,15 @@
 import { askKey, asksForTypedAnswer, supersededBy } from "@chitti/core/cards.logic";
 import { pickedText } from "@chitti/core/chat.logic";
-import type { AppState, Card, CardClose, CardState, CardWaiter, EventBody, RunOrigin } from "@chitti/core/protocol";
+import type {
+  AppState,
+  Card,
+  CardClose,
+  CardState,
+  CardWaiter,
+  ChatItem,
+  EventBody,
+  RunOrigin,
+} from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import { THREAD_CALLER } from "../tools/gateway.ts";
@@ -50,6 +59,23 @@ function askingThread(state: AppState, origin: RunOrigin) {
   return id && title ? { id, title } : undefined;
 }
 
+export function postDecided(
+  log: EventLog,
+  botId: string,
+  id: string,
+  card: Card,
+  waiter: CardWaiter,
+  close: Close,
+  line: ChatItem,
+) {
+  const commandId = `${close.why}:${id}`;
+  return log.commit(commandId, (state) => {
+    const posted = cardPosted(state, botId, id, card, waiter, line.at);
+    const shown = applyEvent(state, { ...posted, seq: state.seq + 1, at: line.at });
+    return [posted, ...decideClose(shown, id, close, commandId), { type: "item.added", item: line }];
+  });
+}
+
 export function assignmentLabel(waiter: CardWaiter) {
   if (waiter.kind !== "message" || !waiter.worker || !waiter.workId) return "";
   return `[Assignment ${waiter.workId}, revision ${waiter.revision ?? 0}, worker ${waiter.worker}] `;
@@ -57,7 +83,7 @@ export function assignmentLabel(waiter: CardWaiter) {
 
 export function routeClose(card: CardState, close: CardClose) {
   const answer = close.status === "answered" ? close.answer : undefined;
-  if (!answer) return { kind: "none" } as const;
+  if (!answer || close.by === "chitti") return { kind: "none" } as const;
   if (close.why === "took-over" && answer.type === "handled" && answer.outcome) return { kind: "none" } as const;
   switch (card.waiter.kind) {
     case "tool":

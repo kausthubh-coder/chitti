@@ -44,6 +44,36 @@ test("a resumed manager and worker hear the new job, changed tools and a later r
   }
 });
 
+test("a running bot hears once that he now lets it submit forms without a card", () => {
+  const before = applyEvent(emptyState(), {
+    type: "bot.created",
+    seq: 1,
+    at: 1,
+    bot: {
+      id: "career-ops",
+      color: "teal",
+      blob: 2,
+      about: "Apply to jobs.",
+      task: "",
+      apps: [],
+      skills: [],
+      createdAt: 1,
+    },
+  });
+  const allowed = applyEvent(before, {
+    type: "bot.updated",
+    seq: 2,
+    at: 2,
+    botId: "career-ops",
+    patch: { screenAccess: { browser: true, mac: true, downloads: "allow", forms: "allow" } },
+  });
+  const note = catchUp(allowed, "career-ops", seenNow(before, "career-ops", 1), 2, "manager");
+  expect(note).toContain(
+    "He lets this bot submit forms and share its own files without asking, in a chat he started. Still call request_approval with the exact screen_action for each one: Chitti approves it itself and tells you to call perform_screen_approval. Payments, purchases, sends, posts and deletes still wait for him.",
+  );
+  expect(catchUp(allowed, "career-ops", seenNow(allowed, "career-ops", 2), 3, "manager")).toBe("");
+});
+
 test("a new session is 'first' only when the bot never had one on that harness", () => {
   expect(sessionReason(undefined)).toBe("first");
   expect(sessionReason({ session: "s", startedAt: 0, lastTurnAt: 0, usedTokens: 0, windowTokens: null })).toBe("lost");
