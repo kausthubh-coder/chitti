@@ -254,7 +254,8 @@ test("an authenticator step types the saved item's current code without a card",
   await f.fill();
   const before = totpNow(SAVED.totp!);
   expect(await f.fill()).toStartWith(DONE);
-  expect([{ code: before }, { code: totpNow(SAVED.totp!) }]).toContainEqual(f.typed[1]!);
+  expect(Object.keys(f.typed[1]!)).toEqual(["code"]);
+  expect([before, totpNow(SAVED.totp!)]).toContain(f.typed[1]!.code!);
 });
 
 test("no saved login for the site shows one Sign in needed card; Give back tells the bot he signed in", async () => {
