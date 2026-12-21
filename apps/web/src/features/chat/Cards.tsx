@@ -17,8 +17,20 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { FORMS_ALWAYS_DETAIL, formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
-import { ExternalLink, GitMerge, Hand, Mail, Maximize2, Monitor, Shield, Smartphone, Video } from "lucide-react";
+import {
+  ExternalLink,
+  GitMerge,
+  Hand,
+  KeyRound,
+  Mail,
+  Maximize2,
+  Monitor,
+  Shield,
+  Smartphone,
+  Video,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
@@ -196,7 +208,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       </div>
     );
   if (c.type === "approval")
-    return <Approval card={c} busy={busy} answer={answer} err={err} approvalRef={approvalRef} />;
+    return <Approval card={c} botId={item.botId} busy={busy} answer={answer} err={err} approvalRef={approvalRef} />;
   if (c.type === "phone-access")
     return (
       <div className="msg card">
@@ -339,12 +351,14 @@ function RowValue({ value }: { value: string }) {
 
 function Approval({
   card,
+  botId,
   busy,
   answer,
   err,
   approvalRef,
 }: {
   card: ApprovalCard;
+  botId: string;
   busy: string | null;
   answer: (key: string, value: CardAnswer) => void;
   err: ReactNode;
@@ -352,6 +366,14 @@ function Approval({
 }) {
   const about = card.about;
   const expired = useExpired(card.execution?.expiresAt);
+  const { state } = useChitti();
+  const [lasting, setLasting] = useState(false);
+  const lastingActions = useRef<HTMLDivElement>(null);
+  const bot = state.bots[botId]?.bot;
+  const always = !expired && !!bot && formsAlwaysOffered(screenAccessOf(bot), card);
+  useEffect(() => {
+    if (lasting) lastingActions.current?.scrollIntoView({ block: "nearest" });
+  }, [lasting]);
   const Icon = isMeetingApproval(card)
     ? Video
     : card.action === "merge"
@@ -367,30 +389,60 @@ function Approval({
       </span>
       <p className="t">{card.title}</p>
       <ApprovalBody card={card} />
-      <div className="acts">
-        <Bubble
-          type="button"
-          className="btn pri press"
-          disabled={Boolean(busy) || expired}
-          onClick={() => answer("yes", { type: "approve" })}
-        >
-          {expired ? "Expired" : busy === "yes" ? "Approving…" : card.confirm}
-        </Bubble>
-        <Bubble
-          type="button"
-          className="btn press"
-          disabled={Boolean(busy)}
-          onClick={() => answer("no", { type: "decline" })}
-        >
-          {busy === "no" ? "Declining…" : card.decline}
-        </Bubble>
-        {about?.kind === "pr" ? (
-          <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
-            <ExternalLink className="i s" />
-            GitHub
-          </a>
-        ) : null}
-      </div>
+      {always && lasting ? (
+        <>
+          <div className="review-scope">
+            <KeyRound size={16} aria-hidden="true" />
+            <div>
+              <strong>Always allow {nameOf(state, botId)}?</strong>
+              <p>{FORMS_ALWAYS_DETAIL}</p>
+            </div>
+          </div>
+          <div className="acts permission-actions" ref={lastingActions}>
+            <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setLasting(false)}>
+              Back
+            </Bubble>
+            <Bubble
+              className="btn pri press"
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={() => answer("always", { type: "approve", always: true })}
+            >
+              {busy === "always" ? "Confirming…" : "Always allow"}
+            </Bubble>
+          </div>
+        </>
+      ) : (
+        <div className="acts">
+          <Bubble
+            type="button"
+            className="btn pri press"
+            disabled={Boolean(busy) || expired}
+            onClick={() => answer("yes", { type: "approve" })}
+          >
+            {expired ? "Expired" : busy === "yes" ? "Approving…" : card.confirm}
+          </Bubble>
+          <Bubble
+            type="button"
+            className="btn press"
+            disabled={Boolean(busy)}
+            onClick={() => answer("no", { type: "decline" })}
+          >
+            {busy === "no" ? "Declining…" : card.decline}
+          </Bubble>
+          {always ? (
+            <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setLasting(true)}>
+              Always
+            </Bubble>
+          ) : null}
+          {about?.kind === "pr" ? (
+            <a className="btn ghost press" href={about.pr.url} target="_blank" rel="noreferrer">
+              <ExternalLink className="i s" />
+              GitHub
+            </a>
+          ) : null}
+        </div>
+      )}
       {err}
     </div>
   );

@@ -17,6 +17,7 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { FORMS_ALWAYS_DETAIL, formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router, usePathname } from "expo-router";
@@ -181,6 +182,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const frame = useCardFrame();
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
+  const [lasting, setLasting] = useState(false);
   const card = item.card;
   const path = usePathname();
   const openScreen = (mode: "watch" | "take") => {
@@ -286,7 +288,30 @@ function CardBody({ item, working, wide = false }: CardProps) {
         {err}
       </View>
     );
-  if (card.type === "approval")
+  if (card.type === "approval") {
+    const owner = state.bots[item.botId]?.bot;
+    const always = !!owner && formsAlwaysOffered(screenAccessOf(owner), card);
+    if (always && lasting)
+      return (
+        <View style={box} collapsable={false} {...approval}>
+          <ApprovalBody card={card} />
+          <T v="sub">Always allow {nameOf(state, item.botId)}?</T>
+          <T color={c.ink2}>{FORMS_ALWAYS_DETAIL}</T>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Button title="Back" disabled={Boolean(busy)} onPress={() => setLasting(false)} />
+            <Button
+              primary
+              title={busy === "always" ? "Confirming…" : "Always allow"}
+              disabled={Boolean(busy)}
+              onPress={async () => {
+                if (await confirmWithFingerprint(`Always allow ${nameOf(state, item.botId)}`))
+                  answer("always", { type: "approve", always: true });
+              }}
+            />
+          </View>
+          {err}
+        </View>
+      );
     return (
       <View style={box} collapsable={false} {...approval}>
         <ApprovalBody card={card} />
@@ -301,6 +326,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
             }}
           />
           <Button title={card.decline} disabled={Boolean(busy)} onPress={() => answer("no", { type: "decline" })} />
+          {always ? <Button title="Always" disabled={Boolean(busy)} onPress={() => setLasting(true)} /> : null}
           {card.about?.kind === "pr" ? (
             <Button
               title="GitHub"
@@ -312,6 +338,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
         {err}
       </View>
     );
+  }
   if (card.type === "phone-access")
     return (
       <View style={box}>

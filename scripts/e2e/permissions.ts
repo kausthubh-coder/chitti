@@ -165,10 +165,53 @@ try {
         await action("review", "Send").waitFor();
         assert(await action("review", "Send").isEnabled());
         await shot("review");
+        assert.equal(await action("review", "Always").count(), 0);
         await action("review", "Expired").waitFor();
         assert(await action("review", "Expired").isDisabled());
         await action("review", "Skip").click();
         await page.locator("#request-review .card").waitFor({ state: "detached" });
+        const formApproval = (id: string) =>
+          post(id, {
+            type: "approval",
+            action: "submit",
+            origin: { type: "chat" },
+            title: "Save the Lake trip booking form?",
+            rows: [["Traveller", "Rowan"]],
+            screenAction: { kind: "tab", origin: "https://travel.example.test", control: "Save" },
+            confirm: "Save",
+            decline: "Don't save",
+            execution: binding(120000),
+          });
+        formApproval("forms");
+        await action("forms", "Always").click();
+        await page
+          .locator("#request-forms")
+          .getByText(/Payments, sends, posts and deletes still ask/)
+          .waitFor();
+        assert.equal(chitti.log.state().cards.forms?.status, "open");
+        assert.equal(chitti.log.state().bots[botId]?.bot.screenAccess?.forms, undefined);
+        const covered = await action("forms", "Always allow").evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+          return !button.contains(top) && !top?.contains(button);
+        });
+        assert.equal(covered, false, "Always allow sits under the composer or the review pill");
+        await shot("forms-always");
+        await action("forms", "Back").click();
+        await shot("forms");
+        await action("forms", "Always").click();
+        await action("forms", "Always allow").click();
+        await page.locator("#request-forms .card").waitFor({ state: "detached" });
+        assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve", always: true });
+        assert.equal(chitti.log.state().bots[botId]?.bot.screenAccess?.forms, "allow");
+        await page.locator(".work-toggle").click();
+        await page.getByText(/always allowed from now on/).waitFor();
+        await page.keyboard.press("Escape");
+        formApproval("formsAgain");
+        await action("formsAgain", "Don't save").waitFor();
+        assert.equal(await action("formsAgain", "Always").count(), 0);
+        await action("formsAgain", "Don't save").click();
+        await page.locator("#request-formsAgain .card").waitFor({ state: "detached" });
         post("choice", {
           type: "question",
           prompt: "Return trip?",
@@ -190,7 +233,7 @@ try {
         console.log(
           "ok",
           prefix,
-          "login, temporary, persistent, explicit confirmation, saved rule vs selected, expiry, refusal, question navigation",
+          "login, temporary, persistent, explicit confirmation, saved rule vs selected, expiry, refusal, always allow for forms, question navigation",
         );
       } finally {
         await ctx.close();

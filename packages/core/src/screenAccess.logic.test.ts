@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_SCREEN_ACCESS, ScreenAccess } from "./protocol.ts";
 import {
+  formsAlwaysOffered,
   formsUnasked,
   NEW_BOT_SCREEN_ACCESS,
   screenAccessOf,
@@ -103,4 +104,28 @@ test("a bot allowed to submit forms does it unasked only for a form or its own f
     "Confirm",
   ])
     expect(formsUnasked(allow, chat, { action: "submit", screenAction: tab(control) })).toBe(false);
+});
+
+test("an approval offers Always allow only where the Forms setting would have approved it", () => {
+  const chat = { type: "chat" as const };
+  const tab = (control: string) => ({ kind: "tab" as const, origin: "https://www.linkedin.com", control });
+  const save = { action: "submit" as const, origin: chat, screenAction: tab("Save") };
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, save)).toBe(true);
+  expect(
+    formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, {
+      action: "other",
+      origin: { type: "card", cardId: "c1" },
+      screenAction: { ...tab("Add an image"), file: { id: "cover", step: "select", transfer: "immediate" } },
+    }),
+  ).toBe(true);
+
+  expect(formsAlwaysOffered({ ...DEFAULT_SCREEN_ACCESS, forms: "allow" }, save)).toBe(false);
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, origin: undefined })).toBe(false);
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, origin: { type: "routine", routineId: "r1" } })).toBe(
+    false,
+  );
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, action: "pay" })).toBe(false);
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, action: "send" })).toBe(false);
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: tab("Post") })).toBe(false);
+  expect(formsAlwaysOffered(DEFAULT_SCREEN_ACCESS, { ...save, screenAction: undefined })).toBe(false);
 });

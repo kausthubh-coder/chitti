@@ -473,3 +473,83 @@ test("switching primary preserves history and access and refuses stale selection
     }),
   ).toThrow("Review the memory sources");
 });
+
+test("Always allow on a form approval approves the card and sets that bot's Forms setting, and nothing else can use it", () => {
+  const approval = (action: "submit" | "pay", origin: { type: "chat" } | { type: "routine"; routineId: string }) => ({
+    kind: "card" as const,
+    id: "save",
+    botId: "jobs",
+    at: 1,
+    answer: null,
+    card: {
+      type: "approval" as const,
+      action,
+      origin,
+      title: "Save the Jaal project?",
+      rows: [["Project name", "Jaal"]] as [string, string][],
+      confirm: "Save",
+      decline: "Don't save",
+      screenAction: { kind: "tab" as const, origin: "https://www.linkedin.com", control: "Save" },
+    },
+  });
+  const withBot = (forms: "ask" | "allow") => ({
+    ...emptyState(),
+    seq: 2,
+    bots: {
+      jobs: {
+        bot: {
+          id: "jobs",
+          color: "orange" as const,
+          blob: 2,
+          about: "",
+          task: "",
+          apps: [],
+          skills: [],
+          createdAt: 0,
+          screenAccess: { browser: true, mac: true, downloads: "ask" as const, forms },
+        },
+        items: [],
+        turn: null,
+        harness: null,
+        sessions: {},
+      },
+    },
+  });
+  const posted = (forms: "ask" | "allow", card = approval("submit", { type: "chat" })) =>
+    applyEvent(withBot(forms), { type: "item.added", seq: 3, at: 3, item: card });
+  const always = { type: "approve" as const, always: true as const };
+  const answer = (state: ReturnType<typeof posted>, via?: "notification" | "call") =>
+    decide(
+      state,
+      { type: "card.answer", botId: "jobs", itemId: "save", answer: always, ...(via ? { via } : {}) },
+      4,
+      id,
+    );
+
+  const events = answer(posted("ask"));
+  expect(events.find((event) => event.type === "card.closed")).toMatchObject({
+    itemId: "save",
+    close: { status: "answered", by: "you", answer: always },
+  });
+  expect(events.filter((event) => event.type === "bot.updated")).toEqual([
+    {
+      type: "bot.updated",
+      botId: "jobs",
+      patch: { screenAccess: { browser: true, mac: true, downloads: "ask", forms: "allow" } },
+    },
+  ]);
+  const plain = decide(
+    posted("ask"),
+    { type: "card.answer", botId: "jobs", itemId: "save", answer: { type: "approve" } },
+    4,
+    id,
+  );
+  expect(plain.some((event) => event.type === "bot.updated")).toBe(false);
+
+  const refused = "Always allow covers form submits and this bot's own file shares only.";
+  expect(() => answer(posted("allow"))).toThrow(refused);
+  expect(() => answer(posted("ask", approval("pay", { type: "chat" })))).toThrow(refused);
+  expect(() => answer(posted("ask", approval("submit", { type: "routine", routineId: "r1" })))).toThrow(refused);
+  expect(() => answer(posted("ask"), "notification")).toThrow("Open the chat to always allow this.");
+  expect(() => answer(posted("ask"), "call")).toThrow("Open the chat to always allow this.");
+});
