@@ -10,6 +10,7 @@ import { Layers } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { client, useChitti } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
+import { watch } from "../screen/screenStore";
 import { ApprovalBody } from "./Cards";
 import { useExpired } from "./ReviewScope";
 
@@ -122,7 +123,7 @@ export function ApprovalGroupCard({
                 <span className="n">{index + 1}</span>
                 <p className="gt">{card.title}</p>
               </div>
-              <ApprovalBody card={card} botId={group.botId} itemId={cardState.id} />
+              <ApprovalBody card={card} onShot={() => watch(group.botId, "tab", cardState.id)} />
               <div className="acts">
                 <Bubble
                   type="button"

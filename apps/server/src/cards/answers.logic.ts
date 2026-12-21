@@ -3,12 +3,7 @@ import { answerLines } from "@chitti/core/dynamicCard.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 import { askedGrant, scriptsCan } from "@chitti/core/screenAccess.logic";
 
-export function answerForModel(
-  card: Card,
-  answer: CardAnswer,
-  itemId?: string,
-  audience: "manager" | "voice" = "manager",
-): string {
+export function answerForModel(card: Card, answer: CardAnswer, audience: "manager" | "voice" = "manager"): string {
   if (answer.type === "option" && card.type === "question") {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
     return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
@@ -21,10 +16,10 @@ export function answerForModel(
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
   if (card.type === "question" && answer.type === "dismissed")
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
-  if (answer.type === "secret")
-    return answer.result === "saved"
-      ? "Kausthubh entered the login privately; Chitti typed it and saved it to 1Password. Look at the page."
-      : "Kausthubh entered it privately and Chitti typed it. Look at the page.";
+  if (card.type === "blocked" && card.signIn)
+    return answer.type === "handled"
+      ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
+      : "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
   if (answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."
@@ -60,6 +55,7 @@ const LINE_AFTER = new Set<ApprovalCard["action"]>(["pay", "submit", "send", "po
 
 function approvedLine(card: ApprovalCard): string {
   if (card.about?.kind === "email") return `You approved sending "${card.about.email.subject}"`;
+  if (card.site) return `You approved "${card.title}"`;
   if (card.action === "pay") return `You approved ${card.confirm.replace(/^Pay\b\s*/i, "")}`.trim();
   return "You approved";
 }

@@ -148,9 +148,9 @@ test("OnlyNewestCopyAsks (#129): a re-ask still names the old copy after chat hi
       item: { kind: "note", id: `n${i}`, botId: "school", at: Date.now(), text: "A note" },
     });
   expect(app.log.state().bots.school!.items.some((item) => item.id === "old")).toBe(false);
-  expect(
-    await tool(app, "confirm_action", { action: "send", title: approval.title, site }),
-  ).toMatchObject({ result: { isError: false } });
+  expect(await tool(app, "confirm_action", { action: "send", title: approval.title, site })).toMatchObject({
+    result: { isError: false },
+  });
   const latest = app.log
     .state()
     .bots.school!.items.findLast((item): item is ChatItemOf<"card"> => item.kind === "card");

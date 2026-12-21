@@ -38,8 +38,7 @@ function fixture() {
       origin,
     });
   const open = () => Object.values(log.state().cards).filter((card) => card.status === "open");
-  const run = (command: Command) =>
-    log.append(...decide(log.state(), command, Date.now(), () => crypto.randomUUID()));
+  const run = (command: Command) => log.append(...decide(log.state(), command, Date.now(), () => crypto.randomUUID()));
   const answer = (answer: { type: "approve"; always?: true } | { type: "decline" }) => {
     const card = open()[0]!;
     run({ type: "card.answer", botId: "jobs", itemId: card.id, answer });

@@ -19,6 +19,8 @@ import {
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import { viewsChangedBy } from "@chitti/core/sync.logic";
+import { createApprovals } from "./approvals/approvals.ts";
+import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import {
@@ -78,8 +80,6 @@ import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createPresence } from "./push/presence.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
-import { createApprovals } from "./approvals/approvals.ts";
-import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
@@ -418,13 +418,6 @@ export function createChitti(options: AppOptions) {
         passkeys: options.logins.passkeys,
         log,
         cards,
-        loginSaved: () => {
-          invalidateConnections(connectionServices);
-          viewsChanged("signIns");
-        },
-        answer: (botId, itemId, answer) => {
-          dispatch(`secret:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "chitti" });
-        },
       })
     : null;
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {

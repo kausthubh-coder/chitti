@@ -8,7 +8,7 @@ export function asksForTypedAnswer(card: Card): boolean {
 }
 
 export function toolFor(card: Card): Extract<CardWaiter, { kind: "tool" }>["tool"] {
-  if (card.type === "blocked") return "need_you";
+  if (card.type === "blocked") return card.signIn ? "sign_in" : "need_you";
   return card.type.startsWith("login") ? "sign_in" : "approval";
 }
 
@@ -90,14 +90,13 @@ export function cardCue(card: Card): string {
       return "Review the proposed action in chat.";
     }
     case "login":
-      return "Sign in using the private form in chat.";
     case "login-code":
-      return "Enter the sign-in code in the private form in chat.";
     case "login-phone":
-      return "Check the sign-in request on your phone.";
+      return "I need you to sign in.";
     case "login-permission":
       return "I need permission to use a saved login.";
     case "blocked":
+      if (card.signIn) return "I need you to sign in.";
       return card.screen === "tab" ? "I need your help with a browser step." : "I need your help in a Mac app.";
     case "question":
       return "Choose an answer in chat.";

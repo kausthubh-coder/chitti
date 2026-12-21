@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { decide } from "../commands/commands.logic.ts";
 import { createApprovals } from "../approvals/approvals.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";

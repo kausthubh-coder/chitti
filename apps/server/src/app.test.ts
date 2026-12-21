@@ -1115,7 +1115,9 @@ test("an approval card doesn't hold the turn, and his yes reaches the bot naming
 
   c.send({ type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } });
   await c.until((s) => idle("infra")(s) && s.bots.infra!.items.filter((i) => i.kind === "bot").length === 2);
-  expect(heard()[1]).toBe('Kausthubh allowed "Pay $12.20 to Cloudflare?" once. Do it now yourself, then check the result on screen.');
+  expect(heard()[1]).toBe(
+    'Kausthubh allowed "Pay $12.20 to Cloudflare?" once. Do it now yourself, then check the result on screen.',
+  );
   c.close();
 });
 

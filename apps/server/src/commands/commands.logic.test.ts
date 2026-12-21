@@ -499,7 +499,16 @@ test("Always allow saves a grant for that bot, site and kind of action, and neve
         seq: 2,
         bots: {
           jobs: {
-            bot: { id: "jobs", color: "orange" as const, blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+            bot: {
+              id: "jobs",
+              color: "orange" as const,
+              blob: 2,
+              about: "",
+              task: "",
+              apps: [],
+              skills: [],
+              createdAt: 0,
+            },
             items: [],
             turn: null,
             harness: null,
@@ -641,7 +650,9 @@ test("allowing a script access card adds the grant to that bot, and only an answ
   expect(answer(posted(), { type: "decline" }, "notification").some((event) => event.type === "bot.updated")).toBe(
     false,
   );
-  expect(() => answer(posted(), { type: "approve", always: true })).toThrow("Always allow doesn't cover this approval.");
+  expect(() => answer(posted(), { type: "approve", always: true })).toThrow(
+    "Always allow doesn't cover this approval.",
+  );
 });
 
 test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {

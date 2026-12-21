@@ -150,4 +150,3 @@ test("a long run of similar approvals splits into groups of at most ten, each sm
   const lonely = approvalGroups(replay(...ids.slice(0, 21).map((id) => post(id))), "inbox");
   expect(lonely.map((group) => group.cards.length)).toEqual([10, 10]);
 });
-

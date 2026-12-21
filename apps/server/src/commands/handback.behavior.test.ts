@@ -2,16 +2,13 @@ import { expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
+import { browserResource, type Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
-import { type Chitti, createChitti } from "../app.ts";
-import { createCards } from "../cards/cards.ts";
+import { createChitti } from "../app.ts";
 import { postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
-import { toolRun } from "../tools/runContext.ts";
 
 const botId = "school";
 const resource = browserResource(botId);

@@ -9,7 +9,6 @@ import org.json.JSONObject
 class ChittiActionReceiver : BroadcastReceiver() {
   companion object {
     const val ACTION_ANSWER = "dev.kausthubh.chitti.ANSWER"
-    const val ACTION_USE_CODE = "dev.kausthubh.chitti.USE_CODE"
     const val ACTION_DECLINE_CALL = "dev.kausthubh.chitti.DECLINE_CALL"
     const val ACTION_HANG_UP = "dev.kausthubh.chitti.HANG_UP"
     const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
@@ -69,7 +68,6 @@ class ChittiActionReceiver : BroadcastReceiver() {
       try {
         val failed = when (intent.action) {
           ACTION_ANSWER -> ChittiNotifications.answer(app, botId, itemId, JSONObject(intent.getStringExtra("answer") ?: "{}"))
-          ACTION_USE_CODE -> ChittiNotifications.sendCode(app, botId, itemId, intent.getStringExtra("code") ?: "")
           else -> return@Thread
         }
         if (failed == null) ChittiNotifications.dismissAlert(app, itemId)

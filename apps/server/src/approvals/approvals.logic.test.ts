@@ -29,7 +29,5 @@ test("a saved approval covers its own site and action in a chat he started, and 
     grantFor(grants, "https://jobs.lever.co", "submit", { type: "signal", kind: "gmail", signalId: "s" }),
   ).toBeUndefined();
   expect(grantFor(grants, "https://jobs.lever.co", "submit", { type: "routine", routineId: "r" })).toBeUndefined();
-  expect(
-    grantFor([grant("https://jobs.lever.co", "use")], "https://jobs.lever.co", "other", chat),
-  ).toBeUndefined();
+  expect(grantFor([grant("https://jobs.lever.co", "use")], "https://jobs.lever.co", "other", chat)).toBeUndefined();
 });

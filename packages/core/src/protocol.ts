@@ -233,18 +233,6 @@ export const ApprovalGrant = z.strictObject({
 });
 export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
 
-export const GrantAction = z.enum(["submit", "send", "post", "delete", "other"]);
-export type GrantAction = z.infer<typeof GrantAction>;
-
-export const ApprovalGrant = z.strictObject({
-  id: z.uuid(),
-  site: z.string().min(1).max(300),
-  action: GrantAction,
-  grantedAt: z.number().int(),
-  cardId: z.string().nullable(),
-});
-export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
-
 export const RunOrigin = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat") }),
   z.object({ type: z.literal("routine"), routineId: z.string(), title: z.string().optional() }),
@@ -281,7 +269,10 @@ export const ApprovalCard = z.object({
   rows: z.array(z.tuple([z.string(), z.string()])),
   preview: z.string().max(12000).optional(),
   file: z.object({ name: z.string().max(300), size: z.number().int().nonnegative() }).optional(),
-  shot: z.string().regex(/^\/api\/cards\/[^/]+\/shot$/).optional(),
+  shot: z
+    .string()
+    .regex(/^\/api\/cards\/[^/]+\/shot$/)
+    .optional(),
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   execution: ApprovalBinding.optional(),
@@ -297,6 +288,7 @@ export type ApprovalCard = z.infer<typeof ApprovalCard>;
 export const BlockedCard = z.object({
   goal: z.string().optional(),
   type: z.literal("blocked"),
+  signIn: z.literal(true).optional(),
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
@@ -358,29 +350,6 @@ export const PhoneAccessCard = z.object({
   action: z.string(),
   reason: z.string().optional(),
 });
-
-export const SecretSubmission = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("login"),
-      botId: BotId,
-      itemId: z.string(),
-      username: z.string().min(1).max(1024),
-      password: z.string().min(1).max(4096),
-      authenticator: z.string().max(2048).default(""),
-      save: z.boolean(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("code"),
-      botId: BotId,
-      itemId: z.string(),
-      code: z.string().regex(/^[a-zA-Z0-9 -]{4,20}$/),
-    })
-    .strict(),
-]);
-export type SecretSubmission = z.infer<typeof SecretSubmission>;
 
 export const NewLogin = z
   .object({

@@ -1,10 +1,10 @@
-import { createApprovals } from "../approvals/approvals.ts";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserResource, CHAT_ORIGIN, type Command } from "@chitti/core/protocol";
 import type { ServerWebSocket } from "bun";
+import { createApprovals } from "../approvals/approvals.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";

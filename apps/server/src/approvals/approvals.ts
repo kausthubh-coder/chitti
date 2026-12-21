@@ -35,21 +35,20 @@ export function createApprovals(deps: {
 }) {
   const { log, cards, newId } = deps;
 
-  async function review(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
-    const work = cards.assignment(botId);
+  async function review(
+    botId: string,
+    request: ApprovalRequest,
+    origin: RunOrigin,
+    signal: AbortSignal,
+    sameWork = () => true,
+  ) {
     const generation = log.state().bots[botId]?.createdSeq;
     const id = newId();
     const shot = isWebSite(request.site)
       ? await deps.shoot?.(botId, id, request.site, request.tabId).catch(() => null)
       : null;
     signal.throwIfAborted();
-    const current = cards.assignment(botId);
-    if (
-      generation === undefined ||
-      generation !== log.state().bots[botId]?.createdSeq ||
-      current?.id !== work?.id ||
-      current?.revision !== work?.revision
-    )
+    if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
     const { tabId: _, email, confirm, ...shown } = request;
     const card: ApprovalCard = {
@@ -104,7 +103,12 @@ export function createApprovals(deps: {
       action: z
         .enum(["pay", "submit", "send", "post", "delete", "other"])
         .describe("pay covers buying and booking with a charge; other is any other change he should OK"),
-      title: z.string().trim().min(1).max(200).describe("What will happen, as a question: 'Submit your application to Acme?'"),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .describe("What will happen, as a question: 'Submit your application to Acme?'"),
       site: z
         .string()
         .trim()
@@ -139,6 +143,7 @@ export function createApprovals(deps: {
     async run({ why, action, title, site, tab_id, details, preview, email, file }, ctx) {
       const where = grantSite(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
+      const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
       const { id, card, granted } = await review(
         ctx.botId,
@@ -155,6 +160,10 @@ export function createApprovals(deps: {
         },
         ctx.origin ?? CHAT_ORIGIN,
         ctx.signal,
+        () => {
+          const current = cards.assignment(ctx.botId);
+          return current?.id === work?.id && current?.revision === work?.revision;
+        },
       );
       if (granted)
         return `Allowed by his saved approval for ${action} on ${where}. Do it now yourself, then check the result on screen.`;

@@ -116,7 +116,6 @@ object ChittiNotifications {
       resetTray = {
         for (shown in manager.activeNotifications)
           if (shown.tag == ALERT_TAG) manager.cancel(ALERT_TAG, shown.id)
-        shownAlerts.keys.forEach(ChittiTextedCodes::forget)
         shownAlerts.clear()
         postActivity(context, emptyMap())
       },
@@ -264,18 +263,6 @@ object ChittiNotifications {
             putExtra("answer", action.getJSONObject("answer").toString())
           },
         )
-        "texted-code" -> {
-          ChittiTextedCodes.watch(context, itemId) { refresh(context.applicationContext, itemId) }
-          ChittiTextedCodes.codeFor(itemId)?.let { found ->
-            NotificationCompat.Action(
-              0,
-              "Use texted code",
-              actionIntent(context, ChittiActionReceiver.ACTION_USE_CODE, botId, itemId, requestCode, mutable = false) {
-                putExtra("code", found)
-              },
-            )
-          }
-        }
         else -> null
       } ?: continue
       builder.addAction(built)
@@ -305,19 +292,6 @@ object ChittiNotifications {
     val launch = context.packageManager.getLaunchIntentForPackage(app) ?: return openIntent(context, path, requestCode)
     launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK
     return PendingIntent.getActivity(context, requestCode, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  }
-
-  private fun refresh(context: Context, itemId: String) {
-    inbox(context).whileCardOpen(itemId) {
-      shownAlerts[itemId]?.takeIf { alertIsShowing(context, itemId) }?.let {
-        notify(context, ALERT_TAG, itemId.hashCode(), alertBuilder(context, it, null).setOnlyAlertOnce(true).setSilent(true))
-      }
-    }
-    handler.post {
-      inbox(context).whileNoticeCurrent("live", lastActivity?.get("seq")?.toLongOrNull()) {
-        lastActivity?.takeIf { it["item_id"] == itemId }?.let { postActivity(context, it) }
-      }
-    }
   }
 
   fun answerFailed(context: Context, itemId: String, why: String) {
@@ -491,7 +465,6 @@ object ChittiNotifications {
 
   private fun cancelAlert(context: Context, itemId: String) {
     shownAlerts.remove(itemId)
-    ChittiTextedCodes.forget(itemId)
     NotificationManagerCompat.from(context).cancel(ALERT_TAG, itemId.hashCode())
   }
 
@@ -575,12 +548,6 @@ object ChittiNotifications {
           .put("answer", answer)
       )
     return post(context, "${server.trimEnd('/')}/api/commands", body, emptyMap())
-  }
-
-  fun sendCode(context: Context, botId: String, itemId: String, code: String): String? {
-    val server = server(context) ?: return "Chitti doesn't know the Mac's address yet."
-    val body = JSONObject().put("type", "code").put("botId", botId).put("itemId", itemId).put("code", code)
-    return post(context, "${server.trimEnd('/')}/api/sign-in/secret", body, mapOf("x-chitti" to "1"))
   }
 
   private fun post(context: Context, url: String, body: JSONObject, headers: Map<String, String>): String? {

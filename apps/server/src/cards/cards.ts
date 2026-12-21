@@ -1,12 +1,6 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
-import {
-  type ApprovalCard,
-  type Card,
-  type CardAnswer,
-  type CardWaiter,
-  DynamicCard,
-} from "@chitti/core/protocol";
+import { type ApprovalCard, type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";

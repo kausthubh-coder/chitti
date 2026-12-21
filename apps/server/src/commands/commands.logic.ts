@@ -1,3 +1,4 @@
+import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { memoryGuard } from "@chitti/core/botAccess.logic";
 import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
@@ -16,7 +17,6 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
-import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { scrubSpeech } from "../calls/calls.logic.ts";
@@ -320,8 +320,7 @@ export function decide(
       if (always && (command.via === "notification" || command.via === "call"))
         throw new Rejected("Open the chat to always allow this.");
       const grant = always && c.type === "approval" ? grantOffered(c) : null;
-      if (always && !grant)
-        throw new Rejected("Always allow doesn't cover this approval.");
+      if (always && !grant) throw new Rejected("Always allow doesn't cover this approval.");
       if (
         c.type === "question" &&
         a.type !== "dismissed" &&
@@ -331,11 +330,7 @@ export function decide(
       if (
         (a.type === "option" && c.type !== "question") ||
         ((a.type === "approve" || a.type === "decline") && c.type !== "approval") ||
-        (a.type === "handled" &&
-          c.type !== "blocked" &&
-          c.type !== "login" &&
-          c.type !== "login-code" &&
-          c.type !== "login-phone") ||
+        (a.type === "handled" && c.type !== "blocked") ||
         (c.type === "approval" && a.type !== "approve" && a.type !== "decline" && a.type !== "dismissed")
       )
         throw new Rejected("That answer does not belong to this card.");
@@ -354,8 +349,8 @@ export function decide(
         } else if (a.choice) throw new Rejected("That choice does not belong to this card.");
       }
       const valid =
-        c.type === "login" || c.type === "login-code"
-          ? a.type === "secret" || a.type === "dismissed" || a.type === "handled"
+        c.type === "login" || c.type === "login-code" || c.type === "login-phone"
+          ? a.type === "dismissed"
           : c.type === "login-permission"
             ? a.type === "login-permission" || a.type === "dismissed"
             : c.type === "phone-access"
@@ -631,7 +626,7 @@ export function decide(
           selected.botId !== command.botId ||
           selected.status !== "open" ||
           selected.heldBy ||
-          !["blocked", "watch", "approval", "login", "login-code", "login-phone"].includes(selected.type) ||
+          !["blocked", "watch", "approval"].includes(selected.type) ||
           (selected.card.type === "approval" && approvalScreen(selected.card) !== screen) ||
           (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
@@ -654,11 +649,7 @@ export function decide(
               approvalScreen(card.card) === screen &&
               (screen === "desktop" || card.botId === command.botId))),
       );
-      const candidates = interrupted.filter((c) =>
-        c.card.type === "blocked"
-          ? c.card.screen === screen
-          : screen === "tab" && (c.type === "login" || c.type === "login-code" || c.type === "login-phone"),
-      );
+      const candidates = interrupted.filter((c) => c.card.type === "blocked" && c.card.screen === screen);
       const target =
         selected && selected.type !== "watch" ? selected : candidates.length === 1 ? candidates[0] : undefined;
       const heldCards = [...new Set([...interrupted.map((c) => c.id), ...(target ? [target.id] : [])])];
@@ -720,9 +711,11 @@ export function decide(
         const queue = (s.queue ?? []).filter((entry) => !corrections.includes(entry));
         const note = !command.outcome
           ? `Kausthubh took over the screen for ${Math.round(command.heldMs / 1000)} seconds and gave it back. Inspect the current tab before continuing. No outcome was reported.`
-          : command.outcome === "finished"
-            ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
-            : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
+          : command.outcome === "finished" && cards.some((card) => card.card.type === "blocked" && card.card.signIn)
+            ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
+            : command.outcome === "finished"
+              ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
+              : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
         const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
         const merge =
           corrections.length > 0 && (command.outcome || cards.length || takeOver.origin || corrections.length > 1);
@@ -776,11 +769,7 @@ export function decide(
           (card) =>
             !command.cancel &&
             (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
-            (card.type === "blocked" ||
-              card.type === "approval" ||
-              card.type === "login" ||
-              card.type === "login-code" ||
-              card.type === "login-phone")
+            (card.type === "blocked" || card.type === "approval")
               ? {
                   status: "answered",
                   why: "took-over",

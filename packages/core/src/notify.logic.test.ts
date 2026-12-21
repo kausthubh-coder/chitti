@@ -168,10 +168,16 @@ test("one bot at work shows what it is doing in the chat header's words; several
 
 test("card alerts name the pending step and offer the buttons that answer it", () => {
   const cards: [string, Card][] = [
-    ["login", { type: "login", host: "moodle.school.edu", site: "Moodle" }],
-    ["code", { type: "login-code", host: "moodle.school.edu", site: "Moodle", sentTo: "•••• 4821" }],
-    ["duo", { type: "login-phone", host: "api-1.duosecurity.com", site: "Moodle", number: "47" }],
-    ["push", { type: "login-phone", host: "accounts.google.com", site: "Google" }],
+    [
+      "signin",
+      {
+        type: "blocked",
+        signIn: true,
+        reason: "Take over and sign in to moodle.school.edu, then give the tab back.",
+        screen: "tab",
+        target: "moodle.school.edu",
+      },
+    ],
     ["allow", { type: "login-permission", host: "moodle.school.edu", site: "Moodle", itemId: "op1", owner: "inbox" }],
     ["phone", { type: "phone-access", plugin: "messages", action: "read your recent texts" }],
     ["stuck", { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab", target: "moodle.school.edu" }],
@@ -205,45 +211,14 @@ test("card alerts name the pending step and offer the buttons that answer it", (
   });
   expect(seen).toEqual([
     {
-      id: "login",
-      title: "Sign in using the private form in chat.",
-      body: "Only you can enter your login.",
+      id: "signin",
+      title: "I need you to sign in.",
+      body: "Open chat for details.",
       badge: "🔑",
       actions: [
-        { type: "open", label: "Sign in", path: "/sign-in/school/login" },
-        { type: "answer", label: "Not now", answer: { type: "dismissed" } },
-      ],
-      picture: null,
-    },
-    {
-      id: "code",
-      title: "Enter the sign-in code in the private form in chat.",
-      body: "Open chat for details.",
-      badge: "🔢",
-      actions: [
-        { type: "texted-code" },
-        { type: "open", label: "Type it", path: "/card/school/code" },
-        { type: "answer", label: "Not now", answer: { type: "dismissed" } },
-      ],
-      picture: null,
-    },
-    {
-      id: "duo",
-      title: "Check the sign-in request on your phone.",
-      body: "Open chat for details.",
-      badge: "📱",
-      actions: [
-        { type: "app", label: "Open Duo", app: "com.duosecurity.duomobile", path: "/b/school" },
+        { type: "open", label: "Take over", path: "/screen/school?mode=take&item=signin&screen=tab" },
         { type: "open", label: "Open chat", path: "/b/school" },
       ],
-      picture: null,
-    },
-    {
-      id: "push",
-      title: "Check the sign-in request on your phone.",
-      body: "Open chat for details.",
-      badge: "📱",
-      actions: [{ type: "open", label: "Open chat", path: "/b/school" }],
       picture: null,
     },
     {
@@ -304,7 +279,7 @@ test("card alerts name the pending step and offer the buttons that answer it", (
       picture: null,
     },
   ]);
-  const s = replay([{ type: "bot.created", bot: bot("school", "blue") }, card("school", "stuck", cards[6]![1])]);
+  const s = replay([{ type: "bot.created", bot: bot("school", "blue") }, card("school", "stuck", cards[3]![1])]);
   expect(alertData(alertFor(s, "school")!)).toEqual({
     chitti_kind: "alert",
     alert_id: "stuck",
@@ -503,14 +478,20 @@ test("when several bots need him the card counts them and shows the first one's 
         { key: "B", label: "None" },
       ],
     }),
-    card("school", "c3", { type: "login", host: "moodle.school.edu", site: "Moodle" }),
+    card("school", "c3", {
+      type: "blocked",
+      signIn: true,
+      reason: "Take over and sign in to moodle.school.edu, then give the tab back.",
+      screen: "tab",
+      target: "moodle.school.edu",
+    }),
   ]);
   expect(activityFor(s)).toMatchObject({
     title: "3 bots need you",
-    text: "Sign in using the private form in chat.",
+    text: "I need you to sign in.",
     chip: "3 need you",
     lines: [
-      { name: "school", text: "Sign in using the private form in chat." },
+      { name: "school", text: "I need you to sign in." },
       { name: "inbox", text: "Unsubscribe from which?" },
       { name: "infra", text: "Review the payment in chat." },
       { name: "research", text: "thinking… Saved 4 picks so far" },
@@ -600,7 +581,13 @@ test("a question with more options than fit shows the first two and More, which 
         label,
       })),
     }),
-    card("inbox", "c1", { type: "login-code", host: "accounts.google.com", site: "Google", sentTo: "k••@gmail.com" }),
+    card("inbox", "c1", {
+      type: "blocked",
+      signIn: true,
+      reason: "Take over and sign in to accounts.google.com, then give the tab back.",
+      screen: "tab",
+      target: "accounts.google.com",
+    }),
   ]);
   const ask = applyEvent(s, {
     type: "card.answered",
@@ -616,8 +603,8 @@ test("a question with more options than fit shows the first two and More, which 
     { type: "open", label: "More", path: "/card/inbox/q1" },
   ]);
   expect(alertFor(s, "inbox")!.actions).toEqual([
-    { type: "open", label: "Type it", path: "/card/inbox/c1" },
-    { type: "answer", label: "Not now", answer: { type: "dismissed" } },
+    { type: "open", label: "Take over", path: "/screen/inbox?mode=take&item=c1&screen=tab" },
+    { type: "open", label: "Open chat", path: "/b/inbox" },
   ]);
 });
 
@@ -666,6 +653,7 @@ test("permission and approval prompts keep private card fields out of alerts, bu
     { type: "login-phone", host: hidden, site: hidden, reason: hidden, number: "2025550146" },
     { type: "login-permission", host: hidden, site: hidden, itemId: "x", owner: hidden, reason: hidden },
     { type: "blocked", reason: hidden, target: hidden, screen: "tab" },
+    { type: "blocked", signIn: true, reason: hidden, target: hidden, goal: hidden, screen: "tab" },
     ...(["send", "pay", "submit", "merge", "other"] as const).map(
       (action): Card => ({
         type: "approval",

@@ -702,7 +702,11 @@ for (const mode of ["evicted", "refused"] as const) {
           item: { id: `note-${i}`, kind: "note" as const, botId: "school", at: Date.now(), text: "A note" },
         })),
       );
-    await solAsks(port, chitti, "school", { action: "send", title: "Send the draft?", site: "https://mail.example.test" });
+    await solAsks(port, chitti, "school", {
+      action: "send",
+      title: "Send the draft?",
+      site: "https://mail.example.test",
+    });
     const card = Object.values(chitti.log.state().cards).find((item) => item.botId === "school")!;
     await post(port, "/api/commands", {
       commandId: "answer-on-evicted-call",
@@ -714,7 +718,9 @@ for (const mode of ["evicted", "refused"] as const) {
       },
     });
     await c.until((state) => harnesses.claude.heard.length > 0 && !state.bots.school?.turn);
-    expect(harnesses.claude.heard).toEqual(['Kausthubh allowed "Send the draft?" once. Do it now yourself, then check the result on screen.']);
+    expect(harnesses.claude.heard).toEqual([
+      'Kausthubh allowed "Send the draft?" once. Do it now yourself, then check the result on screen.',
+    ]);
     expect(voice.notes.some((line) => line.startsWith("Kausthubh approved"))).toBe(false);
     expect(chitti.log.state().cards[card.id]?.status).toBe("answered");
     if (mode === "refused") expect(refusals).toBeGreaterThan(0);

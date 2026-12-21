@@ -35,7 +35,7 @@ export function cardAsked(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
-  if (card.type === "blocked") return card.reason;
+  if (card.type === "blocked") return card.signIn ? `Sign in needed on ${card.target}` : card.reason;
   if (card.type === "watch") return card.note;
   if (card.type === "webhook-secret") return "Webhook setup";
   if (card.type === "phone-access") return `Phone: ${card.action}`;

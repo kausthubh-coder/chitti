@@ -10,8 +10,8 @@ import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { browserComputer } from "./browserComputer.ts";
 import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
 import { createBrowserRecovery } from "./browserRecovery.ts";
-import { screenPrompts } from "./screenPrompts.ts";
 import { type Observe, screenObserver } from "./screenObservation.ts";
+import { screenPrompts } from "./screenPrompts.ts";
 import { ScreenTransition, screenRuns } from "./screenRuns.ts";
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
