@@ -518,6 +518,7 @@ try {
   await page.getByText("Upload complete").waitFor();
   await page.locator("output").evaluate((node) => (node.textContent = "Ready"));
   answer(await ask("Confirm", clip, "confirm"), "decline");
+  send({ type: "chat.send", botId, text: "Check the video and confirm it." });
   await waitForManager();
   await page.locator("output").evaluate((node) => (node.textContent = "Upload complete"));
   await assert.rejects(act(select), /already used/);
