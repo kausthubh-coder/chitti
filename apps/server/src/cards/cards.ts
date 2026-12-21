@@ -69,7 +69,6 @@ export type CardWatch = {
     signal: AbortSignal,
     shown: string[],
     profileSkills?: ProfileSkills,
-    trusted?: boolean,
     scheduledPosts?: { tabId: string; file: string; when: string }[],
   ) => Promise<
     | (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & {
@@ -332,7 +331,7 @@ export function createCards(
         .array(z.object({ label: z.string(), value: z.string() }))
         .max(40)
         .describe(
-          "Use one row per public value, including selected option text. Chitti puts supported contact emails on Save cards privately. Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]",
+          "Use one row per value he should check, including selected option text. Chitti adds every form value you leave out to the card; you never see those rows. Label and value rows, e.g. [{label:'Card', value:'Visa ending 4242'}]",
         ),
       preview: z
         .string()
@@ -439,7 +438,6 @@ export function createCards(
                 ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
               ],
               profile_skills,
-              trusted,
               posts,
             )
           : screenAction

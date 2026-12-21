@@ -67,6 +67,14 @@ async function ask(control: string, id: string, step = "select", transfer = "imm
 function answer(itemId: string, type: "approve" | "decline" = "approve") {
   send({ type: "card.answer", itemId, botId, answer: { type } });
 }
+function newestRows() {
+  const item = Object.values(app.log.state().cards).at(-1)!;
+  if (item.card.type !== "approval") throw new Error("The newest card is not an approval");
+  return item.card.rows;
+}
+function declineNewest() {
+  answer(Object.values(app.log.state().cards).at(-1)!.id, "decline");
+}
 async function approved(control: string, id: string, step = "select", transfer = "immediate") {
   const card = await ask(control, id, step, transfer);
   answer(card);
@@ -283,7 +291,9 @@ try {
   assert.deepEqual((await visual({ type: "look" })).uploads, []);
   await assert.rejects(ask(uploads[0].control, resume), /more than one/);
   await open(twoFields.replace("margin-top:200px", "position:fixed;inset:0"));
-  await assert.rejects(ask(uploads[0].control, resume), /frame|embedded/);
+  answer(await ask(uploads[0].control, resume), "decline");
+  send({ type: "chat.send", botId, text: "Attach the résumé again." });
+  await waitForManager();
   await open(twoFields);
   await page.locator("#resume").evaluate((n) =>
     n.addEventListener("change", () => {
@@ -355,7 +365,7 @@ try {
   const original = Object.values(app.log.state().cards).at(-1)!;
   assert.equal(original.card.type, "approval");
   assert.equal(original.card.reviewInChat, true);
-  assert.ok(original.card.rows.some(([label, value]) => label === "Email" && value === "owner@example.test"));
+  assert.ok(original.card.rows.some(([label, value]) => label === "contact" && value === "owner@example.test"));
   await reviewSave();
   assert.equal(Object.values(app.log.state().cards).at(-1)!.id, original.id);
   await assert.rejects(act(original.id), /needs your approval/);
@@ -400,15 +410,18 @@ try {
   answer(newRequest.id, "decline");
   await assert.rejects(act(newRequest.id), /needs your approval/);
   await open(contact.replace(">Portfolio<", ">Other<"));
-  await assert.rejects(reviewSave(), /field 2 .*selected option text/);
-  assert.ok(reports.some((line) => line.includes("outcome=unshown-select-2")));
+  assert.match(await reviewSave(), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "Field" && value === "Other"));
+  declineNewest();
   assert.doesNotMatch(reports.join(" "), /owner@example|other@example|portfolio.example/);
   await open(contact.replace("type=email", "autocomplete=one-time-code"));
   await assert.rejects(reviewSave(), /password or one-time code/);
   await open(contact.replace("type=email", 'type=email autocomplete="section-login one-time-code"'));
   await assert.rejects(reviewSave(), /password or one-time code/);
   await open(contact.replace("type=email", "type=text").replace("owner@example.test", "other value"));
-  await assert.rejects(reviewSave(), /visible field differs/);
+  assert.match(await reviewSave(), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "contact" && value === "other value"));
+  declineNewest();
   console.log(
     "ok: contact email stayed on the card, exact retries reused one decision, a changed email blocked Save and the reviewed tab returned to the front",
   );
@@ -504,28 +517,31 @@ try {
   release(true);
   await page.getByText("Upload complete").waitFor();
   await page.locator("output").evaluate((node) => (node.textContent = "Ready"));
-  await assert.rejects(ask("Confirm", clip, "confirm"), /unverified/);
+  answer(await ask("Confirm", clip, "confirm"), "decline");
+  send({ type: "chat.send", botId, text: "Check the video and confirm it." });
+  await waitForManager();
   await page.locator("output").evaluate((node) => (node.textContent = "Upload complete"));
   await assert.rejects(act(select), /already used/);
   assert.equal(media.length, 1);
-  await assert.rejects(
-    tool("request_approval", {
+  assert.match(
+    await tool("request_approval", {
       action: "submit",
       title: "Confirm?",
       confirm: "Confirm",
       details: [],
       screen_action: { kind: "tab", origin, control: "Confirm" },
     }),
-    /screen_action.file.*Do not upload again/,
+    /^Approval requested\./,
   );
-  assert.deepEqual(
-    reports.filter((line) => line.includes("file-context")),
-    ["chrome bot=jobs stage=review outcome=file-context"],
-  );
+  assert.ok(newestRows().some(([label]) => label === "File"));
+  declineNewest();
+  await waitForManager();
   assert.match(await act(await approved("Confirm", clip, "confirm")), /dialog closed/);
   assert.equal(schedules, 0);
   await page.locator("input:not([type=file])").evaluate((node) => ((node as HTMLInputElement).value = "Tomorrow"));
-  await assert.rejects(ask("Schedule", clip, "submit"), /does not match/);
+  answer(await ask("Schedule", clip, "submit"), "decline");
+  assert.ok(newestRows().some(([, value]) => value === "Tomorrow"));
+  await waitForManager();
   await page
     .locator("input:not([type=file])")
     .evaluate((node) => ((node as HTMLInputElement).value = "Dec 20, 9 AM ET"));
@@ -574,16 +590,19 @@ try {
   await act(await approved("Résumé", resume, "select", "form"));
   await page.locator("input").evaluate((node) => node.remove());
   await assert.rejects(ask("Apply", resume, "submit", "form"), /does not match/);
-  await assert.rejects(
-    tool("request_approval", {
+  assert.match(
+    await tool("request_approval", {
       action: "submit",
       title: "Apply?",
       confirm: "Apply",
       details: [],
       screen_action: { kind: "tab", origin, control: "Apply" },
     }),
-    /file chosen/,
+    /^Approval requested\./,
   );
+  assert.ok(!newestRows().some(([label]) => label === "File"));
+  declineNewest();
+  await waitForManager();
   await open(documentForm);
   await act(await approved("Résumé", resume, "select", "form"));
   const submit = await approved("Apply", resume, "submit", "form");
@@ -711,8 +730,10 @@ try {
   await received(uploadsBefore + 5);
   release(true);
   await page.getByText("Done").waitFor({ timeout: 3000 });
-  await assert.rejects(submitApplication(), /unverified/);
-  await assert.rejects(submitApplication(context), /unverified/);
+  assert.match(await submitApplication(), /^Approval requested\./);
+  declineNewest();
+  send({ type: "chat.send", botId, text: "Submit the application when it is ready." });
+  await waitForManager();
   assert.equal(submitted(), submitsBefore + 2);
   console.log(
     "ok: a job board that swaps the file field for a progress bar and the file name reported the upload and let the reviewed Submit through once",
@@ -769,8 +790,6 @@ try {
   assert.equal(answeredByHim(), tapsBefore + 1);
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
   await open(withChatWidget);
-  await assert.rejects(submitApplication(), /embedded frame Chitti cannot read/);
-  await open(jobBoard());
   assert.match(await submitApplication(), /^Approval requested\./);
   answer(newestCard(), "decline");
   await waitForManager();
@@ -862,23 +881,13 @@ try {
     assert.ok(greenhouseCard.card.rows.some(([l, v]) => l === label && v === value));
   answer(greenhouseCard.id, "decline");
   await waitForManager();
-  const tapsBeforeGreenhouse = answeredByHim();
-  await assert.rejects(
-    submitGreenhouse(greenhouseDetails.filter(({ label }) => label !== "German and English")),
-    /differs from the card/,
-  );
-  await open(greenhouse());
-  await page.getByRole("button", { name: "Submit application" }).click();
-  await page.evaluate("choose('No')");
-  await page.locator("#category-0").check();
-  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
   await failedSubmit({ email: "not-an-email" });
-  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
-  await failedSubmit({ phone: "call me" });
-  await page.locator("#phone").fill("555 0100");
-  assert.equal(await page.locator("#phone ~ .helper-text--error").textContent(), "Enter a valid phone number");
-  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
+  assert.match(await submitGreenhouse(), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "Email*" && value === "not-an-email"));
+  declineNewest();
+  await waitForManager();
   assert.equal(submitted(), submitsBefore + 4);
+  const tapsBeforeGreenhouse = answeredByHim();
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
   send({ type: "chat.send", botId, text: "Fill in the start date and submit the application." });
   await waitForManager();
@@ -889,7 +898,7 @@ try {
   assert.equal(answeredByHim(), tapsBeforeGreenhouse);
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
   console.log(
-    "ok: a Greenhouse form that keeps a field's required error after it was filled posted the card with every value and, under Forms Allow, submitted once with no answer from him, while an empty field, a natively invalid email and a non-required error still blocked",
+    "ok: a Greenhouse form that keeps a field's required error after it was filled posted the card with every value and, under Forms Allow, submitted once with no answer from him, and a natively invalid email reached his card as a row",
   );
   const png = await page.screenshot();
   const paths = [
@@ -1207,7 +1216,7 @@ try {
     release(true);
     await page.getByText("Upload complete").waitFor({ timeout: 3000 });
     await assert.rejects(act(cover), /already used/);
-    if (leftover) await assert.rejects(ask("Save", banner, "submit"), /unverified/);
+    if (leftover) answer(await ask("Save", banner, "submit"), "decline");
     else assert.match(await act(await approved("Save", banner, "submit")), /dialog closed/);
   }
   const imageEditor = (onPick = "", afterApply = "") => `<div id=root><dialog id=cover aria-label="Add a cover image">
@@ -1276,7 +1285,12 @@ try {
   await open(imageEditor());
   const savedBefore: number = media.length;
   assert.match(await act(await tapped(editorStep("Upload single photo", "select"))), /reports upload completion/);
-  await assert.rejects(editorStep("Save changes", "confirm"), /visible field differs/);
+  assert.match(await editorStep("Save changes", "confirm"), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "Zoom" && value === "1"));
+  assert.ok(newestRows().some(([label, value]) => label === "Rotate" && value === "0"));
+  declineNewest();
+  send({ type: "chat.send", botId, text: "Put the slider values on the card." });
+  await waitForManager();
   assert.match(
     await act(await tapped(editorStep("Save changes", "confirm", sliders))),
     /Clicked "Save changes".*dialog closed/,
@@ -1288,11 +1302,18 @@ try {
   release(true);
   await open(imageEditor('document.getElementById("old").hidden = false;'));
   await act(await tapped(editorStep("Upload single photo", "select")));
-  await assert.rejects(editorStep("Save changes", "confirm", sliders), /canvas Chitti cannot read/);
+  assert.match(await editorStep("Save changes", "confirm", sliders), /^Approval requested\./);
+  declineNewest();
+  send({ type: "chat.send", botId, text: "Start the cover again." });
+  await waitForManager();
   await open(imageEditor("", chooseStock));
   await act(await tapped(editorStep("Upload single photo", "select")));
   await act(await tapped(editorStep("Save changes", "confirm", sliders)));
-  await assert.rejects(editorStep("Save", "submit", stockChoice), /does not match the approved selection/);
+  assert.match(await editorStep("Save", "submit", stockChoice), /^Approval requested\./);
+  assert.ok(newestRows().some(([label, value]) => label === "Picture" && value === "Stock image 1"));
+  declineNewest();
+  send({ type: "chat.send", botId, text: "Save the cover." });
+  await waitForManager();
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
   const tapsBeforeEditor = answeredByHim();
   await open(imageEditor("", chooseStock));
@@ -1305,7 +1326,7 @@ try {
   assert.equal(answeredByHim(), tapsBeforeEditor);
   send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
   console.log(
-    "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while an older canvas, slider values missing from the card and a choice the site changed after Save changes were refused",
+    "ok: an approved image went into a site's own editor and the reviewed Save changes and Save sent it once, with no answer from him for a bot he lets submit forms, while slider values the bot left out and a choice the site changed after Save changes went on his card",
   );
   const projectWizard = (
     afterTitle = "editView()",
@@ -1371,7 +1392,11 @@ try {
       await act(await tapped(editorStep("Add an image", "select", [], "Add media"))),
       /reports upload completion/,
     );
-    await assert.rejects(editorStep("Save", "confirm"), /visible field differs/);
+    assert.match(await editorStep("Save", "confirm"), /^Approval requested\./);
+    assert.ok(newestRows().some(([, value]) => value === "Cover"));
+    declineNewest();
+    send({ type: "chat.send", botId, text: "Put the title on the card." });
+    await waitForManager();
     await act(await tapped(editorStep("Save", "confirm", mediaTitle)));
     await page.getByText("Edit project").waitFor({ timeout: 3000 });
     assert.match(await act(await tapped(editorStep("Save", "submit", projectName(number)))), /dialog closed/);
@@ -1417,7 +1442,8 @@ try {
   await act(allowedId(await editorStep("Add an image", "select", [], "Add media")));
   await act(allowedId(await editorStep("Save", "confirm", mediaTitle)));
   await page.getByText("Edit project").waitFor({ timeout: 3000 });
-  await assert.rejects(editorStep("Save", "submit", projectCard("Currently working")), /checked choice label/);
+  await editorStep("Save", "submit", projectCard("Currently working"));
+  assert.ok(newestRows().some(([, value]) => value === current));
   assert.match(await act(allowedId(await editorStep("Save", "submit", projectCard()))), /dialog closed/);
   await received(projectsBefore + 3);
   assert.deepEqual(media.at(-1), png);
@@ -1583,19 +1609,21 @@ try {
   assert.match(await status(save), /may have happened/);
   await assert.rejects(act(save), /may have happened/);
   await assert.rejects(ask("Save", image, "submit", "form"), /does not match/);
-  await assert.rejects(
-    tool("request_approval", {
+  assert.match(
+    await tool("request_approval", {
       action: "submit",
       title: "Save the picture?",
       confirm: "Save",
       details: [],
       screen_action: { kind: "tab", origin, control: "Save" },
     }),
-    /file chosen for upload/,
+    /^Approval requested\./,
   );
+  assert.ok(newestRows().some(([label]) => label === "File"));
+  declineNewest();
   assert.deepEqual(pictures, [png]);
   console.log(
-    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file was refused",
+    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file showed that file on his card",
   );
   await browser.close();
 } finally {

@@ -19,13 +19,13 @@ log.commit(crypto.randomUUID(), (state) =>
   decide(state, { type: "bot.create", id: botId, about: "", apps: [] }, Date.now(), () => crypto.randomUUID()),
 );
 const browser = await chromium.launch({ channel: "chrome", headless: true });
+let rows: [string, string][] = [];
 
 async function review(
   body: string,
   options: {
     origin?: string;
     shown?: string[];
-    trusted?: boolean;
     prepare?: (page: Page) => Promise<void>;
     exercise?: (page: Page, chrome: ChittiChrome) => Promise<string>;
   } = {},
@@ -65,11 +65,15 @@ async function review(
       { kind: "tab", origin: pageOrigin, control: "Save" },
       new AbortController().signal,
       options.shown ?? ["About: Engineer and designer"],
-      undefined,
-      options.trusted,
     ).then(
-      ({ review }) => review,
-      (error: Error) => error.message,
+      ({ review, reviewRows }) => {
+        rows = reviewRows ?? [];
+        return review;
+      },
+      (error: Error) => {
+        rows = [];
+        return error.message;
+      },
     );
   } finally {
     await page.close();
@@ -138,51 +142,20 @@ try {
   );
   console.log("ok: a frame inside a transparent wrapper does not block the Save review");
 
-  assert.equal(
-    await review(`<iframe src="${origin}/preload/" style="width: 400px; height: 300px"></iframe>${editForm}`),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
-  console.log("ok: a frame he can see blocks the Save review and says it was a frame");
-
-  const captchaBadge = (size: string, host = "www.recaptcha.net", page = "anchor") =>
-    `<div style="position:fixed;right:-186px;bottom:14px"><iframe title="reCAPTCHA" src="https://${host}/recaptcha/enterprise/${page}?ar=1&size=${size}" style="width:256px;height:60px"></iframe></div>`;
-  const linkedinButton = (size = "width:188px;height:32px", wrapper = "IN-widget") =>
-    `<span class="${wrapper}"><iframe title="LinkedIn Embedded Content" src="about:blank" style="${size}"></iframe></span>`;
-  assert.match(await review(`${linkedinButton()}${editForm}${captchaBadge("invisible")}`), /^[0-9a-f]{64}$/);
-  for (const stillBlocks of [
-    captchaBadge("normal"),
-    captchaBadge("invisible", "www.recaptcha.net", "bframe"),
-    captchaBadge("invisible", "recaptcha.example.test"),
-    linkedinButton("width:400px;height:300px"),
-    linkedinButton("width:188px;height:32px", "widget"),
-  ])
-    assert.equal(await review(stillBlocks + editForm), handOver("it shows an embedded frame Chitti cannot read"));
+  const captchaBadge = (size: string) =>
+    `<div style="position:fixed;right:-186px;bottom:14px"><iframe title="reCAPTCHA" src="https://www.recaptcha.net/recaptcha/enterprise/anchor?ar=1&size=${size}" style="width:256px;height:60px"></iframe></div>`;
   const chatWidget = `<iframe src="${origin}/preload/" style="width: 400px; height: 300px"></iframe>`;
-  const framedForm = editForm.replace("<button", `${chatWidget}<button`);
-  assert.match(await review(chatWidget + editForm, { trusted: true }), /^[0-9a-f]{64}$/);
-  assert.match(
-    await review(`<canvas width="200" height="100"></canvas>${editForm}`, { trusted: true }),
-    /^[0-9a-f]{64}$/,
-  );
-  assert.equal(await review(framedForm, { trusted: true }), handOver("it shows an embedded frame Chitti cannot read"));
-  assert.equal(
-    await review(`${chatWidget}<textarea>Engineer and designer</textarea><div role="button" tabindex="0">Save</div>`, {
-      trusted: true,
-    }),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
-  console.log(
-    "ok: for a bot he lets submit forms, a frame or canvas outside the form does not block, while one inside the form or on a page with no form still does",
-  );
-  console.log(
-    "ok: a job board's invisible reCAPTCHA badge and LinkedIn button do not block the review, while a captcha to tick, an open challenge, a look-alike host and a large or unwrapped frame still do",
-  );
-
-  assert.equal(
-    await review(`<canvas width="200" height="100"></canvas>${editForm}`),
-    handOver("it shows a canvas Chitti cannot read"),
-  );
-  console.log("ok: a canvas he can see blocks the Save review and says it was a canvas");
+  for (const unreadable of [
+    chatWidget + editForm,
+    editForm.replace("<button", `${chatWidget}<button`),
+    captchaBadge("normal") + editForm,
+    `<canvas width="200" height="100"></canvas>${editForm}`,
+    `<form><textarea name="about">Engineer and designer</textarea><canvas width="440" height="194"></canvas><button type="button">Save</button></form>`,
+  ]) {
+    assert.match(await review(unreadable), /^[0-9a-f]{64}$/);
+    assert.deepEqual(rows, []);
+  }
+  console.log("ok: a frame or canvas on the page, in or outside the form, no longer blocks the Save review");
 
   const passwordRefusal = await review(
     `<form><input type="password" name="pw" value="hunter2-secret"><button type="button">Save</button></form>`,
@@ -197,7 +170,7 @@ try {
   );
   console.log("ok: a one-time code field blocks the review as a sensitive field");
 
-  assert.equal(
+  assert.match(
     await review(`<form><input type="file" name="resume"><button type="button">Save</button></form>`, {
       prepare: (page) =>
         page.setInputFiles("input[type=file]", {
@@ -206,8 +179,9 @@ try {
           buffer: Buffer.from("%PDF-1.4"),
         }),
     }),
-    handOver("it has a file chosen for upload"),
+    /^[0-9a-f]{64}$/,
   );
+  assert.deepEqual(rows, [["File", "resume.pdf"]]);
   assert.match(
     await review(`<form><input type=file></form>${editForm}`, {
       prepare: (page) =>
@@ -219,7 +193,9 @@ try {
     }),
     /^[0-9a-f]{64}$/,
   );
-  console.log("ok: a chosen upload blocks the review and says a file is attached");
+  console.log(
+    "ok: a file chosen in the form goes on the card by name instead of blocking, and one in another form does not",
+  );
 
   assert.equal(
     await review(
@@ -243,11 +219,23 @@ try {
   );
   console.log("ok: a missing Save button tells the worker to read the exact label");
 
-  assert.equal(
+  assert.match(
     await review(`<form><textarea name="about">Founder</textarea><button type="button">Save</button></form>`),
-    "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.",
+    /^[0-9a-f]{64}$/,
   );
-  console.log("ok: a field the card does not show still asks for each exact value");
+  assert.deepEqual(rows, [["about", "Founder"]]);
+  assert.match(
+    await review(
+      `<form><label for="role">Role</label><input id="role" value="Intern"><fieldset><legend>Work type</legend><label><input type="radio" name="t" checked>Remote</label><label><input type="radio" name="t">Onsite</label></fieldset><select aria-label="Start"><option value="">Pick</option><option value="jan" selected>January</option></select><textarea name="about">Engineer and designer</textarea><button type="button">Save</button></form>`,
+    ),
+    /^[0-9a-f]{64}$/,
+  );
+  assert.deepEqual(rows, [
+    ["Role", "Intern"],
+    ["Work type", "Remote"],
+    ["Start", "January"],
+  ]);
+  console.log("ok: values the bot left off the card are read from the form and added to it, by label");
 
   assert.equal(
     await review(editForm, { origin: "http://www.profile.example.test" }),
@@ -263,28 +251,21 @@ try {
   };
   assert.match(await review(frame + background + dialog, { prepare }), /^[0-9a-f]{64}$/);
   console.log("ok: a native modal can be reviewed above an unrelated select and a frame below the viewport");
-  assert.equal(
+  assert.match(
     await review(dialog.replace("</dialog>", "<input value='Extra'></dialog>"), { prepare }),
-    "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.",
+    /^[0-9a-f]{64}$/,
   );
-  assert.equal(
-    await review(dialog.replace("</dialog>", `${frame}</dialog>`), { prepare }),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
-  assert.equal(
-    await review(dialog.replace("</dialog>", `${frame.replace("2028px", "10px")}</dialog>`), { prepare }),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
-  assert.equal(await review(frame + editForm), handOver("it shows an embedded frame Chitti cannot read"));
-  assert.equal(
-    await review(frame + dialog.replace("<dialog>", "<dialog open>")),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
-  assert.equal(
+  assert.deepEqual(rows, [["Field", "Extra"]]);
+  assert.match(
     await review(`<input form="edit" value="Extra"><dialog><form id="edit"><button>Save</button></form></dialog>`, {
       prepare,
     }),
-    "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.",
+    /^[0-9a-f]{64}$/,
+  );
+  assert.deepEqual(rows, [["Field", "Extra"]]);
+  assert.match(
+    await review(dialog.replace("</dialog>", `${frame.replace("2028px", "10px")}</dialog>`), { prepare }),
+    /^[0-9a-f]{64}$/,
   );
   assert.equal(
     await review(dialog, {
@@ -295,18 +276,15 @@ try {
     }),
     'No visible, enabled control is labeled exactly "Save". Read the control\'s label on the screen and ask again with that exact text.',
   );
-  console.log("ok: extra dialog fields and unreadable content in scope still block Save");
+  console.log("ok: extra fields in the dialog or its form go on the card, and a frame in the dialog does not block");
   const ad = '<iframe style="position:absolute;left:893px;top:385px;width:300px;height:250px" srcdoc="ad"></iframe>';
   assert.match(await review(ad + background + dialog, { prepare }), /^[0-9a-f]{64}$/);
   console.log("ok: an inert ad behind a native modal does not block approval");
-  assert.equal(
+  assert.match(
     await review(ad + dialog.replace("Engineer and designer", "Other description"), { prepare }),
-    "The dialog has a text area missing from the card. Put its full public text in a separate detail, even if it appears inside a longer preview, then request approval again. Use need_you if it is sensitive.",
+    /^[0-9a-f]{64}$/,
   );
-  assert.equal(
-    await review(ad + dialog.replace("<dialog>", '<dialog open aria-modal="true">')),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
+  assert.deepEqual(rows, [["Field", "Other description"]]);
   const media =
     frame +
     background +
@@ -404,17 +382,15 @@ try {
   );
   console.log("ok: only the focused native dialog can supply Save, and its accessible name matches Chrome");
 
-  for (const incomplete of [
-    [shown[0]!, shown[2]!],
-    shown.slice(0, 2),
-    [shown[0]!, "Engineer and designer", shown[2]!],
-  ]) {
-    assert.match(await review(profile, { prepare, shown: incomplete }), /rich text/);
-  }
+  assert.match(await review(profile, { prepare, shown: [shown[0]!, shown[2]!] }), /^[0-9a-f]{64}$/);
+  assert.deepEqual(rows, [["Text", "Engineer and designer Building tools"]]);
+  assert.match(await review(profile, { prepare, shown: shown.slice(0, 2) }), /^[0-9a-f]{64}$/);
+  assert.deepEqual(rows, [["Link", `${origin}/projects`]]);
   assert.match(
     await review(profile.replace("<form>", '<input value="Unlisted"><form>'), { prepare, shown }),
-    /visible field differs/,
+    /^[0-9a-f]{64}$/,
   );
+  assert.deepEqual(rows, [["Field", "Unlisted"]]);
   assert.match(
     await review(
       profile.replace(
@@ -432,36 +408,34 @@ try {
     );
   const current = "I am currently working on this project";
   assert.match(await review(wrapped(current), { prepare, shown: [...shown, current] }), /^[0-9a-f]{64}$/);
-  assert.match(await review(wrapped(current), { prepare, shown }), /checked choice label/);
+  assert.match(await review(wrapped(current), { prepare, shown }), /^[0-9a-f]{64}$/);
+  assert.deepEqual(rows, [["Selected", current]]);
   assert.match(
     await review(wrapped("Share with my network"), { prepare, shown: [...shown, current] }),
-    /checked choice label/,
+    /^[0-9a-f]{64}$/,
   );
+  assert.deepEqual(rows, [["Selected", "Share with my network"]]);
   assert.match(
     await review(
       profile.replace("<form>", '<input id="bare" type="checkbox" checked><label for="bare"></label><form>'),
-      {
-        prepare,
-        shown: [...shown, current],
-      },
+      { prepare, shown },
     ),
-    /checked choice label/,
+    /^[0-9a-f]{64}$/,
   );
-  for (const extra of ["<img alt='Unreviewed'>", "<span hidden>Hidden</span>"]) {
-    assert.equal(
-      await review(profile.replace("</strong>", `</strong>${extra}`), { prepare, shown }),
-      handOver("the editor contains media or text Chitti cannot verify"),
-    );
-  }
+  assert.deepEqual(rows, [["Selected", "A checked box with no label"]]);
+  for (const extra of ["<img alt='Unreviewed'>", "<span hidden>Hidden</span>"])
+    assert.match(await review(profile.replace("</strong>", `</strong>${extra}`), { prepare, shown }), /^[0-9a-f]{64}$/);
   assert.match(
     await review('<div contenteditable style="display:contents">Unlisted</div><button>Save</button>'),
-    /rich text/,
+    /^[0-9a-f]{64}$/,
   );
+  assert.deepEqual(rows, [["Text", "Unlisted"]]);
   for (const editable of ["true", "", "plaintext-only"]) {
     assert.match(
       await review(`<div contenteditable="${editable}"><b>Unlisted</b></div><button>Save</button>`),
-      /rich text/,
+      /^[0-9a-f]{64}$/,
     );
+    assert.deepEqual(rows, [["Text", "Unlisted"]]);
   }
   for (const mutate of [
     (p: Page) =>
@@ -479,7 +453,7 @@ try {
       "",
     );
   }
-  console.log("ok: approval rows contain the complete rich text and link, and changing either cancels Save");
+  console.log("ok: rich text, links and checked boxes the bot left out go on the card, and changing them cancels Save");
 
   assert.match(await review(`${editForm}<div style="position:fixed;inset:0"></div>`), /covered/);
   assert.match(await review(`<div style="height:1400px"></div>${editForm}`), /off screen/);
@@ -528,26 +502,26 @@ try {
   console.log(
     "ok: covered controls are blocked and click receipts distinguish validation, dismissal, feedback and uncertainty",
   );
-  for (const [from, to] of [
-    ["Profile 1", "Profile 2"],
-    ["Amount 1", "Amount 2"],
-    ["Inbox 1", "Sent 2"],
+  for (const [from, to, cancels] of [
+    ["Total $12.00", "Total $19.00", true],
+    ["Profile 1", "Profile 2", false],
+    ["Inbox 1", "Sent 2", false],
   ] as const) {
+    const change = (p: Page) =>
+      p.locator("#counts").evaluate((el, next) => {
+        el.textContent = next;
+      }, to);
     assert.equal(
       await review(picker.replace("Inbox 1", from), {
         prepare,
         exercise: (page, chrome) =>
-          approveSave(page, chrome, async (p) => {
-            await p.locator("#counts").evaluate((el, next) => {
-              el.textContent = next;
-            }, to);
-          }),
+          approveSave(page, chrome, cancels ? change : undefined, undefined, cancels ? undefined : change),
       }),
-      "",
+      cancels ? "" : "saved",
     );
   }
   assert.match(await review(picker.replace('aria-expanded="false"', 'aria-expanded="true"'), options), /suggestion/);
-  assert.match(await review(picker.replace('aria-expanded="false"', 'aria-invalid="true"'), options), /invalid/);
+  assert.match(await review(picker.replace('aria-expanded="false"', 'aria-invalid="true"'), options), /^[0-9a-f]{64}$/);
   assert.match(
     await review(
       picker.replace('aria-expanded="false"', 'aria-expanded="true" aria-controls="list"') +
@@ -556,7 +530,9 @@ try {
     ),
     /suggestion/,
   );
-  console.log("ok: modal review ignores an unrelated inbox counter, protects context and stops unresolved pickers");
+  console.log(
+    "ok: text outside the dialog no longer cancels a Save unless it is a money amount, a stale invalid marker does not block, and open pickers still stop review",
+  );
 
   const custom =
     '<div role="dialog" aria-modal="true"><textarea>Engineer and designer</textarea><button>Save</button></div>';
@@ -601,10 +577,7 @@ try {
     );
   }
   assert.match(await review(`<main inert><button>Save</button></main>${custom}`, { prepare: focus }), /^[0-9a-f]{64}$/);
-  assert.equal(
-    await review(ad + custom, { prepare: focus }),
-    handOver("it shows an embedded frame Chitti cannot read"),
-  );
+  assert.match(await review(ad + custom, { prepare: focus }), /^[0-9a-f]{64}$/);
   assert.equal(
     await review(`<button>Save</button>${custom}`, { prepare: focus }),
     handOver('more than one visible control is labeled exactly "Save"'),
@@ -614,7 +587,8 @@ try {
     await review(`<main aria-hidden="true"><button>Save</button></main>${custom}`, { prepare: focus }),
     handOver('more than one visible control is labeled exactly "Save"'),
   );
-  assert.match(await review(background + custom, { prepare: focus }), /visible field differs/);
+  assert.match(await review(background + custom, { prepare: focus }), /^[0-9a-f]{64}$/);
+  assert.deepEqual(rows, []);
   assert.match(
     await review(custom, {
       prepare: async (page) => {
@@ -624,7 +598,7 @@ try {
     }),
     /No visible, enabled control/,
   );
-  console.log("ok: custom dialogs require a reachable Save and retain whole-page frame, field and duplicate checks");
+  console.log("ok: custom dialogs require a reachable, unique Save and read only their own fields");
 } finally {
   await browser.close();
   log.close();

@@ -27,7 +27,6 @@ async function inspectControl(
   file: FileAction | null,
   plan: ProfileSkills | null,
   menu: string | null,
-  trusted: boolean,
   when: string | null,
   verifyFile: typeof checkFile,
   discover: typeof uploadFields,
@@ -200,7 +199,7 @@ async function inspectControl(
     return "attachment";
   const attachment = dynamic
     ? null
-    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section, trusted);
+    : verifyFile(file, linked ?? el, form, dialog, origin, renderedText, control, picker, target?.section);
   if (typeof attachment === "string") return attachment;
   const reachable = () => {
     if (choosing && !picker) return true;
@@ -216,35 +215,6 @@ async function inspectControl(
   if (dialog && !reachable()) return modal ? "control" : "dialog-covered";
   if (!modal && [...document.querySelectorAll(customModal)].some((node) => node !== dialog && node.checkVisibility()))
     return "control";
-  const siteWidget = (node: Element) => {
-    if (!(node instanceof HTMLIFrameElement)) return false;
-    const { width, height } = node.getBoundingClientRect();
-    if (node.title === "LinkedIn Embedded Content" && node.closest(".IN-widget") && width <= 320 && height <= 48)
-      return true;
-    const source = URL.parse(node.src);
-    return (
-      source?.protocol === "https:" &&
-      (source.hostname === "www.google.com" || source.hostname === "www.recaptcha.net") &&
-      /^\/recaptcha\/(api2|enterprise)\/anchor$/.test(source.pathname) &&
-      source.searchParams.get("size") === "invisible"
-    );
-  };
-  const unreadable = [...document.querySelectorAll("iframe,canvas")].find((node) => {
-    const { width, height, top, bottom, left, right } = node.getBoundingClientRect();
-    if (siteWidget(node) || (trusted && form && !form.contains(node)) || attachment?.preview(node)) return false;
-    if (target?.section && !target.section.contains(node)) {
-      const rect = target.section.getBoundingClientRect();
-      if (bottom <= rect.top || top >= rect.bottom || right <= rect.left || left >= rect.right) return false;
-    }
-    if (modal && (!form || modal.contains(form)) && node instanceof HTMLIFrameElement && !modal.contains(node)) {
-      if (top >= innerHeight || bottom <= 0 || left >= innerWidth || right <= 0) return false;
-      const x = (Math.max(0, left) + Math.min(innerWidth, right)) / 2;
-      const y = (Math.max(0, top) + Math.min(innerHeight, bottom)) / 2;
-      if (modal.contains(document.elementFromPoint(x, y))) return false;
-    }
-    return width > 0 && height > 0 && node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-  });
-  if (unreadable) return unreadable.tagName === "IFRAME" ? "frame" : "canvas";
   const fields = () => [
     ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,textarea,select"),
   ];
@@ -256,85 +226,9 @@ async function inspectControl(
   const visible = (node: Element) =>
     node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && node.getClientRects().length > 0;
   const relevant = (node: Element) => scope.contains(node) || (form && "form" in node && node.form === form);
-  const choiceGroup = (node: Element) =>
-    node instanceof HTMLInputElement && node.name && (node.type === "checkbox" || node.type === "radio")
-      ? [...document.querySelectorAll<HTMLInputElement>("input")].filter(
-          (other) => other.name === node.name && other.type === node.type && other.form === node.form,
-        )
-      : null;
-  const chosenOptions = (node: Element) =>
-    [
-      ...(node
-        .closest('[class*="value-container"]')
-        ?.querySelectorAll('[class*="__single-value"],[class*="__multi-value__label"]') ?? []),
-    ]
-      .map((chosen) => normalize(renderedText(chosen)))
-      .filter(Boolean);
-  const filled = (node: Element) => {
-    const group = choiceGroup(node);
-    if (group) return group.some((choice) => choice.checked);
-    if (node instanceof HTMLSelectElement) return [...node.selectedOptions].some((option) => option.value);
-    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)
-      return Boolean(node.value.trim()) || (node.getAttribute("role") === "combobox" && chosenOptions(node).length > 0);
-    return Boolean(node.querySelector("input:checked,[aria-checked=true]"));
-  };
-  const required = (node: Element) =>
-    ((node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) &&
-      node.required) ||
-    node.getAttribute("aria-required") === "true" ||
-    node.parentElement?.closest("fieldset,[role=group],[role=radiogroup]")?.getAttribute("aria-required") === "true";
-  const errorMessages = (node: Element) => {
-    const errorLike = '[role=alert],[aria-live],[class*="error" i]';
-    const referenced = (attribute: string) =>
-      (node.getAttribute(attribute) ?? "")
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((id) => document.getElementById(id));
-    const linked = [
-      ...referenced("aria-errormessage"),
-      ...referenced("aria-describedby").filter((message) => message?.matches(errorLike)),
-    ].filter((message): message is HTMLElement => !!message);
-    let nearby: Element[] = [];
-    if (!linked.length) {
-      const group = choiceGroup(node);
-      let wrapper: Element | null = null;
-      for (let up = node.parentElement, depth = 0; up && up !== scope && depth < 4; up = up.parentElement, depth++) {
-        const others = [...up.querySelectorAll("input,textarea,select")].filter(
-          (other) =>
-            other !== node &&
-            !group?.includes(other as HTMLInputElement) &&
-            !(other instanceof HTMLInputElement && other.type === "hidden") &&
-            other.getAttribute("aria-hidden") !== "true",
-        );
-        if (others.length) break;
-        wrapper = up;
-      }
-      nearby = [...(wrapper?.querySelectorAll('[role=alert],[class*="error" i]') ?? [])].filter(
-        (message) => !message.matches("label,legend") && !message.contains(node),
-      );
-    }
-    return [...linked, ...nearby]
-      .filter(visible)
-      .map((message) => normalize(renderedText(message)))
-      .filter(Boolean);
-  };
-  const onlyRequired = (message: string) =>
-    (/\brequired\b/i.test(message) || /^(?:please )?(?:select|choose|pick) (?:a|an|one|your)\b/i.test(message)) &&
-    !/\b(?:valid|invalid|format|must|match|least|most|long|short|characters?|allowed|only)\b/i.test(message);
-  const staleRequired = (node: Element) => {
-    if (
-      node.matches(":invalid") &&
-      !(choiceGroup(node) && (node as HTMLInputElement).validity.valueMissing && filled(node))
-    )
-      return false;
-    if (node.getAttribute("aria-invalid") !== "true") return true;
-    const messages = errorMessages(node);
-    return required(node) && filled(node) && messages.length > 0 && messages.every(onlyRequired);
-  };
-  const invalid = () =>
-    Boolean(dialog || form) &&
-    [...document.querySelectorAll('[aria-invalid="true"],input:invalid,textarea:invalid,select:invalid')].some(
-      (node) => relevant(node) && visible(node) && !staleRequired(node),
+  const invalidFields = () =>
+    [...document.querySelectorAll('[aria-invalid="true"],input:invalid,textarea:invalid,select:invalid')].filter(
+      (node) => relevant(node) && visible(node),
     );
   const picking = () =>
     [
@@ -342,7 +236,6 @@ async function inspectControl(
     ].some((node) => relevant(node) && visible(node));
   if (!reachable()) return "covered";
   if (picking()) return "picking";
-  if (!choosing && invalid()) return "invalid";
   let skill: string | undefined;
   if (plan) {
     const base = new URL(plan.profile).pathname.replace(/\/$/, "");
@@ -400,105 +293,88 @@ async function inspectControl(
     if (!post.text) return "not-post";
     shown = [...shown, post.text, ...post.links];
   }
-  const contactEmails: string[] = [];
-  if (!approval && !choosing) {
+  const pageRows: [string, string][] = [];
+  if (!approval && !choosing && !plan && when === null) {
     const values = shown.map(normalize);
     const covered = (value: string) =>
       !normalize(value) || values.some((line) => line === normalize(value) || line.endsWith(`: ${normalize(value)}`));
+    const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
+    const unlisted: [string, string][] = [];
+    const add = (label: string, value: string) => {
+      const text = normalize(value);
+      if (!covered(text)) unlisted.push([clip(normalize(label) || "Field", 80), clip(text, 400)]);
+    };
+    const fieldLabel = (field: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
+      (field.labels?.[0] && normalize(renderedText(field.labels[0]))) ||
+      accessibleLabel(field) ||
+      ("placeholder" in field ? field.placeholder : "") ||
+      field.name;
+    const groupLabel = (field: HTMLInputElement) => {
+      const group = field.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]");
+      if (!group) return "";
+      const legend = group instanceof HTMLFieldSetElement ? group.querySelector("legend") : null;
+      return (legend && normalize(renderedText(legend))) || accessibleLabel(group);
+    };
     for (const editor of editors()) {
-      if (modal && !modal.contains(editor) && !form?.contains(editor)) continue;
-      if (!editor.getClientRects().length && getComputedStyle(editor).display !== "contents") continue;
-      const text = renderedText(editor);
-      if (
-        editor.querySelector("img,video,audio,object,embed,svg") ||
-        text.replace(/\s/g, "") !== editor.textContent.replace(/\s/g, "")
-      )
-        return "embed";
-      if (!covered(text)) return "unshown-rich";
-      for (const link of editor.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-        if (!["http:", "https:"].includes(link.protocol)) return "embed";
-        if (!covered(link.href)) return "unshown-rich";
-      }
+      if (!relevant(editor) || !(visible(editor) || getComputedStyle(editor).display === "contents")) continue;
+      add("Text", renderedText(editor));
+      for (const link of editor.querySelectorAll<HTMLAnchorElement>("a[href]")) add("Link", link.href);
     }
-    let fieldNumber = 0;
     for (const field of fields()) {
-      if (!field.getClientRects().length || field.disabled) continue;
-      const inScope = (!form && !modal) || (form && field.form === form) || dialog?.contains(field);
-      if (!inScope) continue;
-      if (field instanceof HTMLInputElement && ["button", "reset", "submit", "image", "file"].includes(field.type))
+      if (!relevant(field) || field.disabled) continue;
+      if (field instanceof HTMLInputElement && field.type === "file") {
+        for (const chosen of field.files ?? []) if (chosen.name !== file?.name) add("File", chosen.name);
         continue;
-      fieldNumber++;
-      if (field.getAttribute("aria-invalid") === "true" && chosenOptions(field).some((option) => !covered(option)))
-        return "unshown";
-      if (field instanceof HTMLInputElement) {
-        if (
-          !file &&
-          control === "Save" &&
-          origin.startsWith("https://") &&
-          (dialog?.contains(field) || (form && field.form === form)) &&
-          visible(field) &&
-          !field.closest("[inert],[aria-hidden=true]") &&
-          (field.type === "email" ||
-            (field.type === "text" &&
-              (field.autocomplete === "email" ||
-                field.name.toLowerCase() === "email" ||
-                /\be-?mail\b/i.test(choiceLabel(field))))) &&
-          field.value.length <= 254 &&
-          /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(field.value)
-        ) {
-          if (contactEmails.length >= 4) return "unshown";
-          contactEmails.push(field.value);
-          continue;
-        }
-        if (field.type === "radio" || field.type === "checkbox") {
-          if (!field.checked) continue;
-          const label = choiceLabel(field);
-          if (!label || !covered(label)) return `unshown-choice-${fieldNumber}`;
-          continue;
-        }
+      }
+      if (!visible(field)) continue;
+      if (field instanceof HTMLInputElement && ["button", "reset", "submit", "image", "hidden"].includes(field.type))
+        continue;
+      if (field instanceof HTMLInputElement && (field.type === "radio" || field.type === "checkbox")) {
+        if (field.checked) add(groupLabel(field) || "Selected", choiceLabel(field) || "A checked box with no label");
+        continue;
       }
       if (field instanceof HTMLSelectElement) {
-        if ([...field.selectedOptions].some((o) => o.value && !covered(o.text))) return `unshown-select-${fieldNumber}`;
-      } else if (!covered(field.value)) {
-        if (modal && field instanceof HTMLTextAreaElement) return "unshown-textarea";
-        if (field instanceof HTMLInputElement && field.type === "url") return `unshown-url-${fieldNumber}`;
-        return "unshown";
+        add(
+          fieldLabel(field),
+          [...field.selectedOptions]
+            .filter((option) => option.value)
+            .map((option) => normalize(option.text))
+            .join(", "),
+        );
+        continue;
       }
+      add(fieldLabel(field), field.value);
     }
+    pageRows.push(...unlisted.slice(0, 24));
+    if (unlisted.length > 24) pageRows.push(["More fields", `${unlisted.length - 24} more on the page`]);
   }
-  const pageText = () => {
-    const text: (string | { badge: string })[] = [];
-    const references = new Set<string>();
-    if (dialog) {
+  const watchedText = () => {
+    const roots: Element[] = dialog ? [dialog] : form ? [form] : [];
+    if (dialog)
       for (const node of [
         dialog,
         ...dialog.querySelectorAll("[aria-labelledby],[aria-describedby],[aria-details],[aria-controls],[aria-owns]"),
-      ]) {
+      ])
         for (const key of ["aria-labelledby", "aria-describedby", "aria-details", "aria-controls", "aria-owns"])
-          for (const id of node.getAttribute(key)?.split(/\s+/) ?? []) references.add(id);
-      }
-    }
+          for (const id of node.getAttribute(key)?.split(/\s+/) ?? []) {
+            const referenced = document.getElementById(id);
+            if (referenced) roots.push(referenced);
+          }
+    const money = /[$€£¥₹]\s?\d|\d\s?(?:USD|EUR|GBP|INR|CAD|AUD)\b/i;
+    const text: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const parent = node.parentElement;
+      const value = walker.currentNode.textContent ?? "";
+      const parent = walker.currentNode.parentElement;
       if (
         parent &&
+        value.trim() &&
         !parent.closest("script,style,noscript,[role=timer]") &&
         parent.getClientRects().length &&
-        getComputedStyle(parent).visibility === "visible"
-      ) {
-        const value = node.textContent ?? "";
-        const badge =
-          dialog &&
-          (modal || parent.closest("[inert]")) &&
-          !dialog.contains(parent) &&
-          !parent.closest("form,label,button,a,[contenteditable],[role=button],[role=dialog],dialog") &&
-          ![...references].some((id) => document.getElementById(id)?.contains(parent)) &&
-          parent.childNodes.length === 1 &&
-          /^(inbox|notifications?|unread messages?)\s+\d+\+?$/i.test(value.trim());
-        text.push(badge ? { badge: value.replace(/\d+\+?/, "#") } : value);
-      }
+        getComputedStyle(parent).visibility === "visible" &&
+        (roots.some((root) => root.contains(parent)) || money.test(value))
+      )
+        text.push(value);
     }
     return text;
   };
@@ -510,12 +386,15 @@ async function inspectControl(
   };
   const controlMarkup = () => {
     if (opener) return JSON.stringify([el.tagName, el.getAttribute("role"), controlLabel(el)]);
-    if (!picker) return el.outerHTML;
     const copy = el.cloneNode(true) as HTMLElement;
-    copy.removeAttribute("class");
+    for (const node of [copy, ...copy.querySelectorAll("[class],[style]")]) {
+      node.removeAttribute("class");
+      node.removeAttribute("style");
+    }
     return copy.outerHTML;
   };
   const outsideMenu = (node: Element) => !menuRoot?.contains(node);
+  const watched = (node: Element) => relevant(node) && outsideMenu(node);
   const snapshot = (settled = false) =>
     JSON.stringify([
       documentId,
@@ -528,7 +407,7 @@ async function inspectControl(
           .map((f) => [identity(f.input), f.section && identity(f.section), f.control]),
       !settled && file && matchingControls().length,
       location.href,
-      !settled && pageText(),
+      !settled && watchedText(),
       document.baseURI,
       dialog?.getAttribute("id"),
       dialog?.getAttribute("aria-label"),
@@ -536,15 +415,13 @@ async function inspectControl(
       form?.target,
       form?.enctype,
       picking(),
-      invalid(),
       !settled && controlMarkup(),
-      !settled && controls().indexOf(el),
       !settled && controlLabel(el),
       modal ? "native" : dialog ? "custom" : null,
       !settled && dialog && activeDialog(),
       !settled && reachable(),
       editors()
-        .filter(outsideMenu)
+        .filter(watched)
         .map((editor) => [
           dialog?.contains(editor),
           form?.contains(editor),
@@ -558,7 +435,7 @@ async function inspectControl(
       fields()
         .filter(
           (field) =>
-            outsideMenu(field) &&
+            watched(field) &&
             !(
               dynamic &&
               field instanceof HTMLInputElement &&
@@ -580,7 +457,7 @@ async function inspectControl(
           return [scope, field.name, field.value];
         }),
       [...document.querySelectorAll("[aria-checked],[aria-selected],[aria-pressed]")]
-        .filter(outsideMenu)
+        .filter(watched)
         .map((node) => [
           node.getAttribute("aria-checked"),
           node.getAttribute("aria-selected"),
@@ -593,7 +470,7 @@ async function inspectControl(
   const review = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
   if (!approval) {
     if (snapshot() !== before) return "changed";
-    return skill || contactEmails.length || post ? { review, contactEmails, skill, post } : review;
+    return skill || pageRows.length || post ? { review, pageRows, skill, post } : review;
   }
   const prepared = await attachment?.prepare();
   if (review !== approval.review || !el.isConnected || document.visibilityState !== "visible" || snapshot() !== before)
@@ -647,10 +524,11 @@ async function inspectControl(
   const feedback = () =>
     [...scope.querySelectorAll('output,[role="status"],[role="alert"],[aria-live]')].filter(visible);
   const previous = new Map(feedback().map((node) => [node, renderedText(node)]));
+  const invalidBefore = new Set(invalidFields());
   const observe = async () => {
     for (let attempt = 0; attempt < 8; attempt++) {
       if (dialog && (!dialog.isConnected || !visible(dialog))) return "closed";
-      if (invalid()) return "validation";
+      if (invalidFields().some((node) => !invalidBefore.has(node))) return "validation";
       const changes = feedback().filter(
         (node) => renderedText(node).trim() && previous.get(node) !== renderedText(node),
       );
@@ -683,8 +561,6 @@ const REFUSED_AFTER_REVIEW = new Set([
   "hidden",
   "destination",
   "secret",
-  "file",
-  "file-context",
   "unfocused",
   "disabled",
   "dialog-covered",
@@ -693,10 +569,7 @@ const REFUSED_AFTER_REVIEW = new Set([
   "progress",
   "failed",
   "unverified",
-  "frame",
-  "canvas",
   "insecure",
-  "invalid",
   "picking",
   "covered",
 ]);
@@ -705,16 +578,6 @@ function reviewRefusal(value: string | undefined, action: TabAction) {
   const { control, menu } = action;
   const handOver = (why: string) =>
     `Chitti cannot verify this page: ${why}. Use need_you to hand over the final action.`;
-  const missing = value?.match(/^unshown-(select|choice|url)-(\d+)$/);
-  if (missing) {
-    const part =
-      missing[1] === "select"
-        ? "selected option text"
-        : missing[1] === "choice"
-          ? "checked choice label"
-          : "URL including its scheme and trailing slash if present";
-    return `A visible field differs from the card. Check field ${missing[2]} in form order (visible enabled inputs, text areas and selects, excluding buttons and files). Put the exact ${part} in a separate detail and request approval again. No card was posted.`;
-  }
   switch (value) {
     case "unfocused":
       return "No visible, enabled control in the active dialog. Focus a field inside the dialog without pressing the final button, then check the page and request approval again.";
@@ -722,22 +585,10 @@ function reviewRefusal(value: string | undefined, action: TabAction) {
       return "The matching control is disabled. Check required fields and picker selections, then wait for the control to become enabled before requesting approval.";
     case "dialog-covered":
       return "No visible, enabled control is reachable in the dialog. Scroll the control into view or dismiss the overlay and check again.";
-    case "file-context":
-      return "There is a file chosen through Chitti. Check the original selection receipt, then request approval with screen_action.file using the same id and transfer and the appropriate confirm or submit step. Do not upload again.";
     case "covered":
       return "The control is covered or off screen. Scroll it into view or dismiss the overlay and check the page again.";
     case "picking":
       return "A suggestion picker is open. Select the intended option, confirm the selection in the form and request approval again.";
-    case "invalid":
-      return "The form marks a field invalid. Check the field and its validation message before requesting approval.";
-    case "embed":
-      return handOver("the editor contains media or text Chitti cannot verify");
-    case "unshown-rich":
-      return "The card is missing rich text or a link. Put the full public text and each link destination in separate details. Use need_you if they are sensitive.";
-    case "unshown-textarea":
-      return "The dialog has a text area missing from the card. Put its full public text in a separate detail, even if it appears inside a longer preview, then request approval again. Use need_you if it is sensitive.";
-    case "unshown":
-      return "A visible field differs from the card. Review the page and put each exact value in its own detail. Use need_you if the values are sensitive.";
     case "control":
       return `No visible, enabled control is labeled exactly "${control}". Read the control's label on the screen and ask again with that exact text.${action.file?.step === "select" && !menu ? " A button that opens the file picker itself needs an upload name, such as Upload, Attach, Add photo, Photo or Media. If it sits in a popup menu that closes by itself, pass screen_action.menu with the exact label of the button that opens that menu." : ""}`;
     case "menu":
@@ -766,12 +617,6 @@ function reviewRefusal(value: string | undefined, action: TabAction) {
       return "The site reports an upload error. Stop and check the site. Do not submit or retry.";
     case "unverified":
       return "Upload completion is unverified. Check the site without retrying. Use need_you if no confirmation appears.";
-    case "file":
-      return handOver("it has a file chosen for upload");
-    case "frame":
-      return handOver("it shows an embedded frame Chitti cannot read");
-    case "canvas":
-      return handOver("it shows a canvas Chitti cannot read");
     case "insecure":
       return handOver("it is not a secure HTTPS page");
     case "not-post":
@@ -793,7 +638,6 @@ async function tabControl(
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
   skillTab?: { id?: string; skills: string[]; profile: string },
-  trusted = false,
   when?: string,
 ) {
   const diagnose = (reason: string) =>
@@ -863,7 +707,6 @@ async function tabControl(
       source ? { ...source.info, ...action.file } : null,
       skillTab ? { skills: skillTab.skills, profile: skillTab.profile } : null,
       action.menu ?? null,
-      trusted,
       when ?? null,
     ];
     if (approval && source && action.file?.step === "select") {
@@ -906,7 +749,7 @@ async function tabControl(
           | string
           | {
               review: string;
-              contactEmails: string[];
+              pageRows: [string, string][];
               skill?: string;
               post?: { text: string; links: string[] };
             }
@@ -932,26 +775,14 @@ async function tabControl(
         `No file selected or card posted: ${reason}. Choose the intended field from browser_computer look and copy its exact control and transfer. Available fields: ${JSON.stringify(result.options)}`,
       );
     }
-    const contactEmails = !approval && typeof result === "object" && result ? result.contactEmails : [];
+    const pageRows = !approval && typeof result === "object" && result && "pageRows" in result ? result.pageRows : [];
     let value = typeof result === "string" ? result : !approval ? result?.review : undefined;
     if (
       value &&
       (REFUSED_AFTER_REVIEW.has(value) ||
-        /^unshown-(select|choice|url)-\d+$/.test(value) ||
-        [
-          "control",
-          "ambiguous",
-          "menu",
-          "menu-ambiguous",
-          "menu-item",
-          "expired",
-          "unshown",
-          "unshown-rich",
-          "unshown-textarea",
-          "embed",
-          "not-post",
-          "post-when",
-        ].includes(value))
+        ["control", "ambiguous", "menu", "menu-ambiguous", "menu-item", "expired", "not-post", "post-when"].includes(
+          value,
+        ))
     )
       diagnose(value);
     if (approval && value === "picker" && stagingContext !== undefined) {
@@ -1025,7 +856,7 @@ async function tabControl(
           : action.control === "Save")
           ? new URL(target.url).pathname.match(/^\/in\/([a-zA-Z0-9-]+)(?:\/|$)/)?.[1]
           : undefined,
-      contactEmails,
+      pageRows,
       skill: typeof result === "object" ? result?.skill : undefined,
       post: typeof result === "object" && result && "post" in result ? result.post : undefined,
     };
@@ -1141,7 +972,6 @@ async function stagedPosts(
       attachments,
       report,
       undefined,
-      false,
       post.when,
     ).catch((error) => {
       throw new Error(`Post ${number}: ${error instanceof Error ? error.message : String(error)} No card was posted.`);
@@ -1176,7 +1006,6 @@ export async function reviewTab(
   signal: AbortSignal,
   shown: string[],
   profileSkills?: ProfileSkills,
-  trusted = false,
   scheduledPosts?: ScheduledPost[],
   attachments?: BrowserAttachments,
   report?: (line: string) => void,
@@ -1188,7 +1017,7 @@ export async function reviewTab(
       const { review, requestDigest, reviewRows } = await stagedSkills(chromeFor, botId, action, permit, profileSkills);
       return { review, requestDigest, reviewRows };
     }
-    const { value, requestDigest, info, contactEmails, linkedinProfile } = await tabControl(
+    const { value, requestDigest, info, pageRows, linkedinProfile } = await tabControl(
       chromeFor,
       botId,
       action,
@@ -1197,8 +1026,6 @@ export async function reviewTab(
       shown,
       attachments,
       report,
-      undefined,
-      trusted,
     );
     permit.check();
     if (!value || !/^[0-9a-f]{64}$/.test(value)) throw new Error(reviewRefusal(value, action));
@@ -1208,8 +1035,9 @@ export async function reviewTab(
           ["Source", info.source],
           ["File identity", `${info.size} bytes · SHA-256 ${info.digest.slice(0, 16)}`],
           ["File transfer", "The site can receive it immediately"],
+          ...pageRows,
         ]
-      : contactEmails.map((address) => ["Email", address]);
+      : [...pageRows];
     if (linkedinProfile) reviewRows.push(["LinkedIn profile", linkedinProfile]);
     return { review: value, requestDigest, reviewRows, linkedinProfile };
   } finally {
@@ -1401,7 +1229,6 @@ export function screenApprovalTool(
               attachments,
               report,
               undefined,
-              false,
               post.when,
             ).then(
               (outcome) => outcome.value,
@@ -1486,8 +1313,6 @@ export function screenApprovalTool(
             [],
             attachments,
             report,
-            undefined,
-            item.close?.by === "chitti",
           ));
           if (screenAction.file?.step === "select") {
             const message = new Map([
