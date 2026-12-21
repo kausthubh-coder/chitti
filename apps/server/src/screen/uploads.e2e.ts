@@ -777,6 +777,120 @@ try {
   console.log(
     "ok: a bot he lets submit forms attached its résumé and submitted with no answer from him, also past a chat widget frame, while Pay now and a bot without the setting still asked or handed over",
   );
+  const greenhouse = (values: { email?: string; phone?: string } = {}) => `<form id="application-form" novalidate>
+    <div class="input-wrapper"><label for="first_name">First Name*</label>
+      <input id="first_name" aria-required="true" aria-describedby="first_name-description first_name-error first_name-help" aria-errormessage="first_name-error" value="Kausthubh"></div>
+    <div class="input-wrapper"><label for="email">Email*</label>
+      <input id="email" type="email" aria-required="true" aria-describedby="email-error" aria-errormessage="email-error" value="${values.email ?? "k@example.test"}"></div>
+    <div class="input-wrapper"><label for="phone">Phone*</label><input id="phone" aria-required="true" value="${values.phone ?? "555 0100"}"></div>
+    <div class="input-wrapper"><label for="start">When could you start a 10-week internship?*</label><input id="start" aria-required="true"></div>
+    <div class="select__container"><label id="german-label" for="german">Are you proficient in both German and English?*</label>
+      <div class="select__control"><div class="select__value-container"><div class="select__placeholder" id="german-placeholder">Select...</div>
+        <div class="select__input-container"><input id="german" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="true" aria-required="true" aria-labelledby="german-label" aria-errormessage="german-error" aria-describedby="german-placeholder german-error" value=""></div></div></div>
+      <input required tabindex="-1" aria-hidden="true" style="opacity:0;position:absolute;width:1px" value=""></div>
+    <fieldset class="checkbox" id="categories" aria-required="true"><legend>Which categories have you planned media for?*</legend>
+      ${["Retail banking", "Credit cards"].map((label, i) => `<div><input type="checkbox" id="category-${i}" name="categories[]" required aria-describedby="categories-error" aria-errormessage="categories-error" value="${i}"><label for="category-${i}">${label}</label></div>`).join("")}
+    </fieldset>
+    <button type="submit">Submit application</button><p id="received"></p></form>
+    <script>
+      function choose(value) {
+        document.getElementById("german-placeholder").outerHTML = '<div class="select__single-value">' + value + '</div>';
+      }
+      function mark(field, wrapper, id, message) {
+        field.setAttribute("aria-invalid", message ? "true" : "false");
+        wrapper.querySelector(".helper-text--error")?.remove();
+        if (message) wrapper.insertAdjacentHTML("beforeend", '<p id="' + id + '-error" class="helper-text helper-text--error" aria-live="polite">' + message + '</p>');
+      }
+      document.forms[0].onsubmit = (e) => {
+        e.preventDefault();
+        const rules = {
+          first_name: (v) => (v ? "" : "First Name is required."),
+          email: (v, f) => (!v ? "Email is required." : f.validity.valid ? "" : "Please enter a valid email address."),
+          phone: (v) => (!v ? "Phone is required." : /^[0-9 +()-]+$/.test(v) ? "" : "Enter a valid phone number"),
+          start: (v) => (v ? "" : "This field is required."),
+          german: () => (document.querySelector(".select__single-value") ? "" : "This field is required."),
+        };
+        let errors = 0;
+        for (const [id, rule] of Object.entries(rules)) {
+          const field = document.getElementById(id);
+          const message = rule(field.value.trim(), field);
+          if (message) errors++;
+          mark(field, field.closest(".input-wrapper,.select__container"), id, message);
+        }
+        const boxes = [...document.querySelectorAll("#categories input")];
+        const none = boxes.every((box) => !box.checked) ? "This field is required." : "";
+        if (none) errors++;
+        for (const box of boxes) mark(box, document.getElementById("categories"), "categories", none);
+        if (errors) return;
+        fetch("/schedule", { method: "POST" });
+        document.getElementById("received").textContent = "Application received";
+      };
+    </script>`;
+  const greenhouseDetails = [
+    { label: "First name", value: "Kausthubh" },
+    { label: "Email", value: "k@example.test" },
+    { label: "Phone", value: "555 0100" },
+    { label: "Start", value: "N/A" },
+    { label: "German and English", value: "No" },
+    { label: "Categories", value: "Retail banking" },
+  ];
+  const submitGreenhouse = (details = greenhouseDetails) =>
+    tool("request_approval", {
+      action: "submit",
+      title: "Submit the application?",
+      confirm: "Submit",
+      details,
+      screen_action: { kind: "tab", origin, control: "Submit application" },
+    });
+  const failedSubmit = async (values?: { email?: string; phone?: string }) => {
+    await open(greenhouse(values));
+    await page.getByRole("button", { name: "Submit application" }).click();
+    await page.locator("#start").fill("N/A");
+    await page.evaluate("choose('No')");
+    await page.locator("#category-0").check();
+  };
+  await failedSubmit();
+  assert.equal(await page.locator("#start").getAttribute("aria-invalid"), "true");
+  assert.equal(await page.locator("#start ~ .helper-text--error").textContent(), "This field is required.");
+  assert.equal(await page.locator("#german").getAttribute("aria-invalid"), "true");
+  assert.equal(await page.locator("#category-1").getAttribute("aria-invalid"), "true");
+  assert.match(await submitGreenhouse(), /^Approval requested\./);
+  const greenhouseCard = app.log.state().cards[newestCard()]!;
+  assert.equal(greenhouseCard.status, "open");
+  if (greenhouseCard.card.type !== "approval") throw new Error("The Greenhouse card is not an approval");
+  for (const { label, value } of greenhouseDetails)
+    assert.ok(greenhouseCard.card.rows.some(([l, v]) => l === label && v === value));
+  answer(greenhouseCard.id, "decline");
+  await waitForManager();
+  const tapsBeforeGreenhouse = answeredByHim();
+  await assert.rejects(
+    submitGreenhouse(greenhouseDetails.filter(({ label }) => label !== "German and English")),
+    /differs from the card/,
+  );
+  await open(greenhouse());
+  await page.getByRole("button", { name: "Submit application" }).click();
+  await page.evaluate("choose('No')");
+  await page.locator("#category-0").check();
+  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
+  await failedSubmit({ email: "not-an-email" });
+  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
+  await failedSubmit({ phone: "call me" });
+  await page.locator("#phone").fill("555 0100");
+  assert.equal(await page.locator("#phone ~ .helper-text--error").textContent(), "Enter a valid phone number");
+  await assert.rejects(submitGreenhouse(), /marks a field invalid/);
+  assert.equal(submitted(), submitsBefore + 4);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
+  send({ type: "chat.send", botId, text: "Fill in the start date and submit the application." });
+  await waitForManager();
+  await failedSubmit();
+  assert.match(await act(allowedId(await submitGreenhouse())), /Clicked "Submit application"/);
+  await page.getByText("Application received").waitFor({ timeout: 3000 });
+  assert.equal(submitted(), submitsBefore + 5);
+  assert.equal(answeredByHim(), tapsBeforeGreenhouse);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  console.log(
+    "ok: a Greenhouse form that keeps a field's required error after it was filled posted the card with every value and, under Forms Allow, submitted once with no answer from him, while an empty field, a natively invalid email and a non-required error still blocked",
+  );
   const png = await page.screenshot();
   const paths = [
     "post01-intro",
