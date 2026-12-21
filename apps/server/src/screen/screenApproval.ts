@@ -56,6 +56,8 @@ async function inspectControl(
     node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
     getComputedStyle(node).pointerEvents !== "none";
   let opener: HTMLElement | undefined;
+  const finalAction =
+    /^(send|submit|post|publish|apply|pay|buy|order|confirm|schedule|save|delete|purchase|place order|checkout)\b/i;
   if (menu) {
     if (!choosing) return "menu";
     const openers = [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].filter(
@@ -66,7 +68,8 @@ async function inspectControl(
         !node.hasAttribute("formtarget") &&
         !(node instanceof HTMLButtonElement && node.type !== "button" && (node.form || node.type === "reset")) &&
         ((node.getAttribute("aria-haspopup") ?? "false") !== "false" || node.hasAttribute("aria-expanded")) &&
-        controlLabel(node) === menu,
+        controlLabel(node) === menu &&
+        !finalAction.test(menu),
     );
     if (openers.length > 1) return "menu-ambiguous";
     opener = openers[0];

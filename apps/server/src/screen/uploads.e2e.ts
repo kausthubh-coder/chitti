@@ -756,6 +756,10 @@ try {
   await assert.rejects(askMenu(), /more than one visible menu button/);
   await open(project().replace("<button type=button id=trigger", "<button id=trigger"));
   await assert.rejects(askMenu(), /No single visible, enabled menu button/);
+  await open(project().replace(">Add media</button>", ">Post options</button>"));
+  await assert.rejects(askMenu("Add an image", "Post options"), /No single visible, enabled menu button/);
+  assert.equal(await page.locator("#trigger").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("[role=menuitem]").count(), 0);
   assert.equal(media.length, beforeMenu + 2);
   await open(project());
   await tool("request_approval", {
@@ -899,6 +903,7 @@ try {
   const picture = await app.saveFile(botId, "portrait.png", Uint8Array.from(png).buffer);
   assert.ok(picture);
   send({ type: "chat.send", botId, text: "Use this picture", attachments: [picture] });
+  await waitForManager();
   const image = JSON.parse(await tool("browser_attachments", {}))[0].id;
   await open(`<form method=post enctype="multipart/form-data" action="/picture">
     <input type=file name=photo accept="image/*">
