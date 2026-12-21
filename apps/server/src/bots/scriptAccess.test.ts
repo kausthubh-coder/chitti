@@ -211,7 +211,7 @@ test("the bot hears what he allowed, and its instructions say what scripts may d
   const bot = { id: "jobs", color: "blue" as const, blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };
   const closed = screenInstructions(bot);
   expect(closed).toContain(
-    "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet.",
+    "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet. A script can't start a browser of its own, such as Playwright's Chromium: the sandbox stops it, so say so when a job needs one.",
   );
   expect(closed.some((line) => line.startsWith("He lets this bot's scripts"))).toBe(false);
   expect(
@@ -226,6 +226,6 @@ test("the bot hears what he allowed, and its instructions say what scripts may d
       screenAccess: { browser: true, mac: true, downloads: "ask", scripts: { internet: true } },
     }),
   ).toContain(
-    "He lets this bot's scripts reach the internet. Script internet works only in Claude sessions; on Codex, scripts stay offline.",
+    "He lets this bot's scripts reach the internet. Script internet works only in Claude sessions; on Codex, scripts stay offline. It goes through the proxy in HTTPS_PROXY and scripts get no DNS, so a tool that looks up names itself needs its proxy option, such as CAREER_OPS_TRUST_PROXY_EGRESS=1 for career-ops' scan.",
   );
 });
