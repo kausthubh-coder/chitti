@@ -103,7 +103,6 @@ import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
-import { projectRouting } from "./t3/projects.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
@@ -296,9 +295,7 @@ export function createChitti(options: AppOptions) {
   const memoryImports = createMemoryImports(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const presence = createPresence();
   const gate = pluginGate(log, cards, newId);
-  const projects = projectRouting(log, gate, (): ReturnType<typeof createT3> | null => t3);
   const runner = createRunner({
-    projects,
     manager: options.manager,
     watching: presence.watching,
     async browserHost(botId) {
@@ -482,7 +479,7 @@ export function createChitti(options: AppOptions) {
     [
       ...handoffTools({ log, gate, tell: runner.deliverInbox, toThread: deliverToThread, newId }),
       serviceHealthTool(options.home, gate),
-      ...t3Tools({ log, gate, t3: () => t3, projects, current: runner.projectTurn }),
+      ...t3Tools({ log, gate, t3: () => t3 }),
       ...ctoTools({
         log,
         gate,
@@ -572,7 +569,6 @@ export function createChitti(options: AppOptions) {
     },
     screenTools.guard,
     runner.origin,
-    (botId, tool) => projects.guard(runner.projectTurn(botId), tool),
   );
 
   const browserStreams = createBrowserStreams({
@@ -986,6 +982,7 @@ export function createChitti(options: AppOptions) {
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();
+      t3?.close();
       clearTimeout(usageTimer);
       ledger.close();
       log.close();

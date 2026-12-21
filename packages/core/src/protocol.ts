@@ -853,8 +853,7 @@ export const Handoff = z.object({
 export type Handoff = z.infer<typeof Handoff>;
 
 export const T3Thread = z.object({
-  expectedRunId: z.string().optional(),
-  queuedBehind: z.string().optional(),
+  runId: z.string().optional(),
   activity: z
     .object({
       callId: z.string(),

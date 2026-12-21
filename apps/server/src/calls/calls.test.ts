@@ -987,18 +987,20 @@ test("a spoken follow-up carries the current call's recent context without priva
   const c = await withBot(port);
   await post(port, "/api/calls", { botId: "school", sdp: OFFER });
   const session = chitti.log.state().bots.school!.sessions.codex!.session;
+  const steer = spyOn(harnesses.claude, "steer");
   voice!.emit(session, { type: "said", role: "you", text: "password: sample-private-value" });
   voice!.emit(session, { type: "said", role: "you", text: "I'm talking about the Atlas project." });
   voice!.emit(session, { type: "said", role: "bot", text: "Should I check its latest build?" });
   voice!.emit(session, { type: "said", role: "you", text: "Yes, check that one.", handoff: {} });
-  await c.until((s) => harnesses.claude.heard.length >= 2 && !s.bots.school!.turn);
-  expect(harnesses.claude.heard).toHaveLength(2);
-  const [correction, brief] = harnesses.claude.heard;
+  await c.until((s) => harnesses.claude.heard.length >= 1 && steer.mock.calls.length >= 1 && !s.bots.school!.turn);
+  expect(harnesses.claude.heard).toHaveLength(1);
+  const [correction] = harnesses.claude.heard;
+  const brief = steer.mock.calls[0]![1];
   expect(correction).toContain("Current request:\nI'm talking about the Atlas project.");
   expect(brief).toContain("Atlas project");
   expect(brief).toContain("latest build");
-  expect(harnesses.claude.heard.join(" ")).not.toContain("sample-private-value");
-  expect(brief!.split("\n").at(-1)).toBe("Yes, check that one.");
+  expect([...harnesses.claude.heard, brief].join(" ")).not.toContain("sample-private-value");
+  expect(brief.split("\n").at(-1)).toBe("Yes, check that one.");
 });
 
 test("worker start reaches a live call when the caller pauses and only the result is saved and spoken", async () => {
