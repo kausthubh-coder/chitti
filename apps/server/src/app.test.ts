@@ -830,7 +830,7 @@ test("review: an Opus fallback worker and its manager are told native Mac work n
   expect(job?.instructions).toContain("You have Chrome. You cannot use native Mac apps.");
   expect(job?.instructions).toContain("tell the manager it needs to wait for a worker with native Mac access");
   const manager = claude.requests.find((request) => request.text.includes("work: check the Finder window"));
-  expect(manager?.instructions).toContain("tell Kausthubh that part is waiting for a worker with native Mac access");
+  expect(manager?.instructions).toContain("tell Kausthubh it needs to wait for a worker with native Mac access");
 });
 
 const reviewNow = Date.UTC(2026, 11, 6, 17);

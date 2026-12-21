@@ -1,6 +1,6 @@
 ---
 name: workers
-description: How bots get work done, and how the manager runs workers. Use before working in Chrome, a Mac app or a connected account (Gmail, Calendar, GitHub and other Composio apps); before a form, job application, LinkedIn edit, inbox cleanup or coursework; when a step fails or a session was interrupted; and, as the manager, when assigning work, writing a brief, reading reports or changing a running plan.
+description: How bots get work done, and when the bot runs helpers in parallel. Use before working in Chrome, a Mac app or a connected account (Gmail, Calendar, GitHub and other Composio apps); before a form, job application, LinkedIn edit, inbox cleanup or coursework; when a step fails or a session was interrupted; and before handing a part to a helper, writing its brief, reading its report or changing a running plan.
 ---
 
 # Getting work done
@@ -92,11 +92,11 @@ When an account tool covers the job, use it before Chrome: it is faster and its 
 
 **School.** Use the course skill when there is one. Check the course, assignment, deadline with its time zone, submission status and rubric at the original source. Prepare the work, check it against the rubric, and give him the file or link. Before asking to submit, check the selected file and assignment together. Done means the submission receipt.
 
-# Running workers (manager)
+# Running helpers in parallel
 
-Only the manager assigns work. Each worker gets this bot's folder, Chrome, tools and skills, but may have no earlier context: the brief is all it knows.
+You have the same Chrome, Mac controls, accounts, scripts and files as your helpers. Do the job yourself, start to finish. A helper is for a part that runs alongside you. It gets this bot's folder, Chrome, tools and skills, but may have no earlier context: the brief is all it knows.
 
-## Pick the worker
+## Pick the helper
 
 Give `work` a `workType` and a short `label` he sees while it runs. Leave `model` out unless he asked for a specific worker.
 
@@ -108,11 +108,11 @@ Give `work` a `workType` and a short `label` he sees while it runs. Leave `model
 | read-only architecture analysis | engineering |
 | analysis, drafting, independent review | judgment |
 
-Answer small questions yourself. Project code changes go to T3 Code, never to a worker.
+Project code changes go to T3 Code, never to a helper.
 
-## One worker or several
+## When to use a helper
 
-One worker by default. Split only when the parts don't depend on each other, each is minutes of real work, and running them together saves him a noticeable wait. Give each worker a whole part and `independent: true`.
+None by default. Hand off a part only when it doesn't depend on what you are doing, it is minutes of real work, and running it alongside you saves him a noticeable wait. Give each helper a whole part and `independent: true`, then keep working on yours.
 
 For native Mac apps include `"resources":["desktop"]` so Chitti assigns a worker with Mac controls. Chrome tabs do not need this claim.
 

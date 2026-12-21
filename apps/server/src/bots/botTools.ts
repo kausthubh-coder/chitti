@@ -62,6 +62,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
         latestUpdate?: string;
         status: "running" | "completed" | "failed" | "interrupted";
         report?: string;
+        error?: string;
         ended?: number;
       };
       const rows = new Map<string, Row>();
@@ -88,6 +89,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
             row.status = event.status;
             row.ended = event.at;
             row.report = event.report?.slice(0, 1200);
+            if (event.error) row.error = event.error;
           }
         }
       }
@@ -130,7 +132,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     name: "work",
     managerOnly: true,
     description:
-      "Delegate with a self-contained brief. Set workType so Chitti can pick a worker using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Set independent=true for any number of separate assignments. Keep shared forms, accounts and desktop actions on one worker.",
+      "Run a job that is independent of your own work on a parallel helper while you keep working. Do dependent steps yourself. Give a self-contained brief and set workType so Chitti can pick a helper using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Set independent=true for several separate assignments. Keep shared forms, accounts and desktop actions on one helper.",
     input: z.object({
       task: z
         .string()

@@ -14,12 +14,24 @@ const bot = (id: string, template?: string): Bot => ({
   ...(template ? { template } : {}),
 });
 
-test("the manager writes every message and hands real work to Sol", () => {
-  const prompt = managerInstructions(bot("infra"), "/bots/infra");
+test("the bot writes every message and does the work with the same hands as its helpers", () => {
+  const prompt = managerInstructions(bot("infra"), "/bots/infra", true);
   expect(prompt).toStartWith('You are "infra", one of Kausthubh\'s bots in Chitti');
   expect(prompt).toContain("Every message he sees is yours.");
   expect(prompt).toContain("Write to him like a teammate texting");
-  expect(prompt).toContain("with the work tool");
+  expect(prompt).toContain("Do the work yourself with your own tools, start to finish, in this turn.");
+  expect(prompt).toContain(
+    "Use the work tool only to run jobs that are independent of what you are doing, in parallel",
+  );
+  expect(prompt).not.toContain("Delegate long browser tasks");
+  const helper = workerInstructions(bot("infra"), "/bots/infra", "sol", true);
+  for (const line of ["Use browser_computer with screenshot:false", "For a named Mac app use cua_repl mac_app"]) {
+    expect(prompt).toContain(line);
+    expect(helper).toContain(line);
+  }
+  expect(managerInstructions(bot("infra"), "/bots/infra", false)).toContain(
+    "You cannot use native Mac apps. If an app is essential, tell Kausthubh it needs to wait for a worker with native Mac access.",
+  );
   expect(prompt).toContain("message starting with [Sol]");
   expect(prompt).toContain("react 👍 to acknowledge");
   expect(prompt).toContain("- chat_history:");

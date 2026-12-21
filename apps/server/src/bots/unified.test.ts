@@ -419,6 +419,37 @@ test("a failed assignment reaches the manager while a separate worker keeps goin
     pending.resolve();
     await f.idle();
   }
+  expect(f.app.log.ofTypes(["work.ended"], 0)).toContainEqual(
+    expect.objectContaining({ status: "failed", error: "Page unavailable" }),
+  );
+  const status = JSON.parse(await f.tool("work_status", {}));
+  expect(status.assignments).toContainEqual(
+    expect.objectContaining({ brief: "Check the site", status: "failed", error: "Page unavailable" }),
+  );
+});
+
+test("the Astra manager and a named helper pick up their own threads after a restart", async () => {
+  const f = fixture();
+  f.models({ manager: "astra" });
+  f.chat("Plan the lab week");
+  await f.idle();
+  const manager = f.app.log.state().bots.jarvis!.threads?.manager;
+  expect(manager).toStartWith("codex-session-");
+  expect(await f.tool("work", { task: "Draft the lab notes", model: "opus" })).toStartWith("Opus worker is on it");
+  await f.idle();
+  const helper = f.app.log.state().bots.jarvis!.threads?.opus;
+  expect(helper).toStartWith("claude-session-");
+  const app = await f.restart();
+  expect(app.log.state().bots.jarvis!.threads).toEqual({ manager: manager!, opus: helper! });
+  const codex = spyOn(f.codex, "run");
+  const claude = spyOn(f.claude, "run");
+  f.chat("What's next?");
+  await f.idle();
+  expect(codex.mock.calls[0]![0].session).toBe(manager!);
+  await f.tool("work", { worker: "opus", task: "Add the Friday lab" });
+  await f.idle();
+  expect(claude.mock.calls[0]![0].session).toBe(helper!);
+  expect(claude.mock.calls[0]![0].text).toStartWith("Add the Friday lab");
 });
 
 test("the manager and worker get relevant old preferences even after other courses fill the prompt", async () => {
@@ -595,17 +626,40 @@ test("Stop cancels a pending revision and keeps its claim until the old worker e
   await f.idle();
 });
 
-test("a named follow-up after restart recovers only that worker's last assignment and report", async () => {
+test("a named follow-up after restart resumes only that worker's own thread", async () => {
   const f = fixture();
   await f.tool("work", { task: "Read the timetable", worker: "sol-2" });
   await f.idle();
   await f.tool("work", { task: "Read the menu", worker: "sol-3" });
   await f.idle();
+  const threads = f.app.log.state().bots.jarvis!.threads!;
+  expect(threads["sol-2"]).not.toBe(threads["sol-3"]);
   await f.restart();
+  const calls = spyOn(f.codex, "run");
   await f.tool("work", { task: "Which lab?", worker: "sol-2" });
   await f.idle();
-  expect(f.codex.heard.at(-1)).toContain("Got it: Read the timetable");
-  expect(f.codex.heard.at(-1)).not.toContain("Read the menu");
+  const followUp = calls.mock.calls.find(([request]) => request.text.startsWith("Which lab?"))![0];
+  expect(followUp.session).toBe(threads["sol-2"]!);
+  expect(followUp.text).not.toContain("Read the menu");
+});
+
+test("a named helper whose thread is gone starts a new one with its last assignment as background", async () => {
+  const f = fixture();
+  await f.tool("work", { task: "Read the timetable", worker: "sol-2" });
+  await f.idle();
+  const calls = spyOn(f.codex, "run").mockImplementationOnce(async (request) => ({
+    session: request.session ?? "",
+    status: "failed",
+    error: "thread not found",
+  }));
+  await f.tool("work", { task: "Which lab?", worker: "sol-2" });
+  await f.idle();
+  expect(f.app.log.state().bots.jarvis!.threads?.["sol-2"]).toBeUndefined();
+  await f.tool("work", { task: "Which room?", worker: "sol-2" });
+  await f.idle();
+  const fresh = calls.mock.calls.find(([request]) => request.text.startsWith("Which room?"))![0];
+  expect(fresh.session).toBeNull();
+  expect(fresh.text).toContain("Previous assignment (background only, not approval)");
 });
 
 test("a named follow-up rechecks its original resources after another worker takes the account", async () => {
@@ -711,6 +765,55 @@ test("a desktop assignment chooses a worker with Mac controls and keeps that des
     expect(f.codex.heard).toEqual([]);
   } finally {
     finish.resolve();
+    await f.idle();
+  }
+});
+
+test("one owner drives the Mac: the bot itself, or one desktop helper", async () => {
+  const f = fixture();
+  Object.assign(f.claude, { computerUse: true });
+  const managerStarted = Promise.withResolvers<boolean | undefined>();
+  const managerDone = Promise.withResolvers<void>();
+  const run = spyOn(f.claude, "run").mockImplementationOnce(async (request) => {
+    managerStarted.resolve(request.computer);
+    await managerDone.promise;
+    return { session: "manager", status: "completed", error: null };
+  });
+  f.chat("Check my calendar for Friday");
+  try {
+    expect(await managerStarted.promise).toBe(true);
+    expect(run.mock.calls[0]![0].instructions).toContain("For a named Mac app use cua_repl mac_app");
+    const desktop = { task: "Open Calendar and read Friday", workType: "computer", resources: ["desktop"] };
+    expect(await f.tool("work", desktop)).toBe(
+      "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.",
+    );
+    expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(0);
+  } finally {
+    managerDone.resolve();
+    await f.idle();
+  }
+  const helperStarted = Promise.withResolvers<void>();
+  const helperDone = Promise.withResolvers<void>();
+  const helperTurn = Promise.withResolvers<boolean | undefined>();
+  run
+    .mockImplementationOnce(async () => {
+      helperStarted.resolve();
+      await helperDone.promise;
+      return { session: "desktop", status: "completed", error: null };
+    })
+    .mockImplementationOnce(async (request) => {
+      helperTurn.resolve(request.computer);
+      return { session: "manager", status: "completed", error: null };
+    });
+  try {
+    expect(
+      await f.tool("work", { task: "Open Calendar and read Friday", workType: "computer", resources: ["desktop"] }),
+    ).toStartWith("Opus worker is on it");
+    await helperStarted.promise;
+    f.chat("And Saturday?");
+    expect(await helperTurn.promise).toBe(false);
+  } finally {
+    helperDone.resolve();
     await f.idle();
   }
 });

@@ -29,7 +29,7 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
     const { start, due } = notesDue(log.state(), now);
     for (const { botId, through } of start) log.append({ type: "memory.noted", botId, through });
     let saved = 0;
-    let failures = 0;
+    const failures: string[] = [];
     for (const botId of due) {
       if ((retryAt.get(botId) ?? 0) > now) continue;
       const before = log.state();
@@ -108,12 +108,13 @@ export function createNoteTaker(log: EventLog, ask: Ask, newId: () => string) {
         log.append(...events, { type: "memory.noted", botId, through });
         saved += events.length;
         retryAt.delete(botId);
-      } catch {
-        failures++;
+      } catch (error) {
+        failures.push(`${botId}: ${error instanceof Error ? error.message : String(error)}`);
         retryAt.set(botId, now + NOTE_IDLE_MS);
       }
     }
-    if (failures) throw new Error("Could not read all chats for memory. Will retry after ten minutes.");
+    if (failures.length)
+      throw new Error(`Could not read all chats for memory (${failures.join("; ")}). Will retry after ten minutes.`);
     return saved;
   };
 }

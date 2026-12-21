@@ -56,6 +56,7 @@ import {
 import {
   freeWorker,
   MAIN_WORKER,
+  MANAGER_THREAD,
   WORKER_HARNESS,
   type WorkerKind,
   type WorkType,
@@ -105,6 +106,7 @@ type Manager = {
   session: string | null;
   controller: AbortController;
   reports: Set<{ text: string; reportId?: string; accepted?: boolean }>;
+  computer?: boolean;
   updates?: Set<QueuedMessage>;
   steering?: Promise<void>;
   reportId?: string;
@@ -229,7 +231,6 @@ export function createRunner(deps: RunnerDeps) {
   const busy = new Map<string, Busy>();
   const limits: LimitsByHarness = {};
   const unavailableUntil: UnavailableUntil = {};
-  const astraSessions = new Map<string, string>();
   const available = Object.keys(harnesses) as HarnessName[];
   for (const harness of available) {
     const saved = deps.availability?.availability(harness);
@@ -241,8 +242,9 @@ export function createRunner(deps: RunnerDeps) {
     selectCrew(limits, unavailableUntil, available, now, log.state().bots[botId]?.bot.models?.manager ?? deps.manager);
   const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, workers = crew(botId).workers) =>
     selectWorker(workers, requested, type, limits, Date.now(), type && log.state().bots[botId]?.bot.models?.[type]);
+  const managerComputer = (harness: HarnessName, bot: Bot) =>
+    harnesses[harness]?.computerUse === true && bot.screenAccess?.mac !== false;
   const paused = new Map<string, Pause>();
-  const sideThreads = new Map<string, Map<string, string>>();
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const seen = new Map<string, Seen>();
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -502,7 +504,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function managerSession(botId: string, harness: HarnessName): string | null {
     return harness === "codex"
-      ? (astraSessions.get(botId) ?? null)
+      ? (log.state().bots[botId]?.threads?.[MANAGER_THREAD] ?? null)
       : (log.state().bots[botId]?.sessions.claude?.session ?? null);
   }
 
@@ -1023,8 +1025,9 @@ export function createRunner(deps: RunnerDeps) {
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
     const reply = timing ?? (source ? startReply(source.id, source.at, nowAtStart, startedAt) : null);
     const signalTurn = typeof message === "string" ? null : message;
-    const singleHarnessBrowser = !harnesses.codex && s.bot.screenAccess?.browser !== false ? deps.browser : undefined;
-    const browser = signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : null;
+    const openBrowser =
+      deps.browser && s.bot.screenAccess?.browser !== false ? () => deps.browser!(botId).catch(() => null) : null;
+    const signalBrowser = signalTurn && openBrowser ? await openBrowser() : null;
     const owner = busy.get(botId)?.manager;
     if (closed || (reserved ? owner !== reserved || reserved.controller.signal.aborted : owner)) {
       releaseReservation();
@@ -1134,14 +1137,16 @@ export function createRunner(deps: RunnerDeps) {
         : voiceRequestId && !workerReport
           ? built.split("\nCurrent request:\n").at(-1)
           : undefined;
-    const turnBrowser =
-      !signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : browser;
+    const browser = signalTurn ? signalBrowser : openBrowser ? await openBrowser() : null;
+    const computer =
+      managerComputer(harness, s.bot) && ![...b.workers.values()].some((worker) => worker.resources.has("desktop"));
+    manager.computer = computer;
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
     const assignments = assignmentContext(stateAtStart, botId);
     const instructions =
-      managerInstructions(currentBot, cwd) +
+      managerInstructions(currentBot, cwd, computer) +
       memoryBlock(stateAtStart, botId) +
       (session ? "" : handoff(earlier)) +
       (session && harness === "codex" ? "" : assignments);
@@ -1174,7 +1179,8 @@ export function createRunner(deps: RunnerDeps) {
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
-        browser: turnBrowser,
+        browser,
+        computer,
         scripts: scriptsOf(currentBot),
         signal: manager.controller.signal,
       },
@@ -1193,7 +1199,7 @@ export function createRunner(deps: RunnerDeps) {
           case "session": {
             manager.session = event.session;
             if (harness === "codex") {
-              astraSessions.set(botId, event.session);
+              keepThread(botId, MANAGER_THREAD, event.session);
               return;
             }
             const reason = sessionReason(log.state().bots[botId]?.sessions[harness]);
@@ -1401,7 +1407,8 @@ export function createRunner(deps: RunnerDeps) {
         {
           session: session.session,
           cwd,
-          instructions: managerInstructions(s.bot, cwd) + memoryBlock(log.state(), botId),
+          instructions:
+            managerInstructions(s.bot, cwd, managerComputer("claude", s.bot)) + memoryBlock(log.state(), botId),
           text: "/compact",
           images: [],
           tools: deps.tools(botId, "manager"),
@@ -1440,7 +1447,7 @@ export function createRunner(deps: RunnerDeps) {
       const current = log.state().bots[botId]?.sessions.codex;
       return current?.voice ? null : (current?.session ?? null);
     }
-    return sideThreads.get(botId)?.get(name) ?? null;
+    return log.state().bots[botId]?.threads?.[name] ?? null;
   }
 
   async function work(botId: string, request: WorkRequest): Promise<string> {
@@ -1457,6 +1464,8 @@ export function createRunner(deps: RunnerDeps) {
     const desktop = resources.has("desktop") || running?.resources.has("desktop");
     if (desktop && log.state().bots[botId]?.bot.screenAccess?.mac === false)
       return "Mac app access is off for this bot. No desktop work started. Continue any independent steps.";
+    if (desktop && b0?.manager?.computer)
+      return "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.";
     const controlsMac = (kind: WorkerKind) => harnesses[WORKER_HARNESS[kind]]?.computerUse === true;
     if (desktop && running && !controlsMac(running.kind))
       return "That worker has no Mac controls. Its assignment is unchanged. Give the desktop step to a separate worker.";
@@ -1691,6 +1700,11 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
+  function keepThread(botId: string, thread: string, session: string | null) {
+    if (!log.state().bots[botId] || (log.state().bots[botId]?.threads?.[thread] ?? null) === session) return;
+    log.append({ type: "thread.changed", botId, thread, session });
+  }
+
   function rememberThread(botId: string, worker: Worker, session: string) {
     worker.session = session;
     if (worker.name === MAIN_WORKER) {
@@ -1698,9 +1712,7 @@ export function createRunner(deps: RunnerDeps) {
       log.append({ type: "session.started", botId, harness: "codex", session, reason });
       return;
     }
-    const threads = sideThreads.get(botId) ?? new Map<string, string>();
-    threads.set(worker.name, session);
-    sideThreads.set(botId, threads);
+    keepThread(botId, worker.name, session);
   }
 
   async function runWorker(botId: string, worker: Worker, followUp: boolean, controller: AbortController) {
@@ -1820,6 +1832,7 @@ export function createRunner(deps: RunnerDeps) {
       tokens,
       failure,
       ...(result.status === "completed" && final && !worker.quiet ? { report: clip(final, 1200) } : {}),
+      ...(result.status === "failed" ? { error: clip(result.error ?? "unknown error", 600) } : {}),
     };
 
     const head = worker.revision
@@ -1838,7 +1851,7 @@ export function createRunner(deps: RunnerDeps) {
       };
     }
     if (worker.session && worker.name !== MAIN_WORKER && lostSession(result.error))
-      sideThreads.get(botId)?.delete(worker.name);
+      keepThread(botId, worker.name, null);
     return { event, report: `${head}\nFailed: ${result.error ?? "unknown error"}`, status };
   }
 
@@ -1989,8 +2002,6 @@ export function createRunner(deps: RunnerDeps) {
       paused.delete(botId);
       cutOffMessages.delete(botId);
       privateNextTurn.delete(botId);
-      astraSessions.delete(botId);
-      sideThreads.delete(botId);
       this.pause(botId);
     },
     pause(botId: string) {

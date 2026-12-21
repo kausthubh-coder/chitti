@@ -1599,6 +1599,12 @@ export const EventBody = z.discriminatedUnion("type", [
     text: z.string().optional(),
   }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
+  z.object({
+    type: z.literal("thread.changed"),
+    botId: z.string(),
+    thread: z.string(),
+    session: z.string().nullable(),
+  }),
   z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
   z.object({
     type: z.literal("work.ended"),
@@ -1606,6 +1612,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     workId: z.string(),
     status: z.enum(["completed", "interrupted", "failed"]),
+    error: z.string().optional(),
     failure: RunFailure.optional(),
     tokens: z.number().optional(),
   }),
@@ -2099,7 +2106,8 @@ export type BotState = {
   harness: HarnessName | null;
   sessions: Partial<Record<HarnessName, SessionState>>;
   works?: WorkState[];
-  recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string })[];
+  recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string; error?: string })[];
+  threads?: Record<string, string>;
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
