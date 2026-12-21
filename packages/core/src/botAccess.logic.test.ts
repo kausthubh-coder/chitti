@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accessCommand, botAccess, botMemory } from "./botAccess.logic.ts";
+import { accessCommand, botAccess, botGrants, botMemory } from "./botAccess.logic.ts";
 import type { Bot, ConnectionsView } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -237,4 +237,31 @@ test("a memory change keeps other sources and never offers the reader itself", (
   });
   const revoke = botMemory(state, state.bots.school!.bot).choices[0]!;
   expect(revoke.command.patch.memoryFrom).toEqual(["inbox"]);
+});
+
+test("permissions list what the bot does without asking, each with the command that takes it back", () => {
+  const state = stateWithBot();
+  expect(botGrants(state, bot, view)).toEqual([]);
+  state.rules = { "school:login:campus:read": "allow" };
+  const formsBot: Bot = { ...bot, screenAccess: { browser: true, mac: true, downloads: "ask", forms: "allow" } };
+  expect(botGrants(state, formsBot, view)).toEqual([
+    {
+      key: "forms",
+      what: "Submit forms and share its own files",
+      where: "Any site. Payments, sends, posts and deletes still ask",
+      remove: {
+        type: "bot.update",
+        botId: "school",
+        patch: { screenAccess: { browser: true, mac: true, downloads: "ask", forms: "ask" } },
+      },
+    },
+    {
+      key: "login:campus",
+      what: "Sign in as student",
+      where: "login.school.edu",
+      remove: { type: "rule.set", botId: "school", app: "login:campus", group: "read", action: "ask" },
+    },
+  ]);
+  state.rules = { "school:login:campus:read": "allow", "site:school.edu:read": "never" };
+  expect(botGrants(state, bot, view)).toEqual([]);
 });

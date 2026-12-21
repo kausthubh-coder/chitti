@@ -3,19 +3,20 @@ import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { BrowserHistory } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
-import { Brain, ChevronRight, Pencil, Pin, Trash2, X } from "lucide-react";
+import { Toggle } from "bubli";
+import { Brain, ChevronRight, History, Pencil, Pin, Star, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Routines } from "../routines/Routines";
-import { SidebarActions } from "../sidebar/SidebarActions";
-import { BotAccess } from "./BotAccess";
+import { saveSidebar, useSidebarPreferences } from "../sidebar/preferences";
+import { botKey, preferBot } from "../sidebar/preferences.logic";
+import { BotAccess, BotPermissions } from "./BotAccess";
 import { BotVoice } from "./BotVoice";
 import { CallHistory } from "./CallHistory";
 import { Models } from "./Models";
-import { BotScreenAccess } from "./ScreenAccess";
 import { Skills } from "./Skills";
 import "./newBot.css";
 
@@ -216,12 +217,16 @@ function ChromeHistory({ botId }: { botId: string }) {
   }, [botId, open]);
   return (
     <div>
-      <button type="button" className="btn ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Chrome recovery history{" "}
-        <ChevronRight className="i s" style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      <button type="button" className="access-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <History className="i" aria-hidden />
+        <span className="grow">
+          <b>Chrome recovery history</b>
+          What Chitti tried when Chrome stopped answering
+        </span>
+        <ChevronRight className="i s" aria-hidden />
       </button>
       {open && (
-        <div className="chrome-history">
+        <div className="access-list chrome-history">
           {!history ? (
             "Checking Chrome history…"
           ) : history === "private" ? (
@@ -251,21 +256,21 @@ function ChromeHistory({ botId }: { botId: string }) {
   );
 }
 
-function PrimaryChoice({ botId }: { botId: string }) {
+const ON = "oklch(62% 0.15 150)";
+
+function SidebarPlace({ botId }: { botId: string }) {
   const { state, status } = useChitti();
+  const prefs = useSidebarPreferences();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const bot = state.bots[botId];
+  const s = state.bots[botId];
   const primary = primaryBot(state);
   const [replace, setReplace] = useState<ReturnType<typeof primaryTarget> | undefined>();
-  if (!bot) return null;
-  if (primary?.bot.id === botId)
-    return (
-      <div className="primary-option">
-        <b>Primary bot</b>
-        <p className="meta">Open this chat from Today to coordinate work. Each bot keeps its own access.</p>
-      </div>
-    );
+  if (!s) return null;
+  const bot = s.bot;
+  const pinned = prefs.pins.includes(botKey(bot));
+  const shown = !prefs.hidden.includes(botKey(bot));
+  const isPrimary = primary?.bot.id === botId;
   const choose = async () => {
     if (busy) return;
     if (primary && replace === undefined) {
@@ -279,7 +284,7 @@ function PrimaryChoice({ botId }: { botId: string }) {
       const receipt = await client.send({
         type: "bot.primary",
         botId,
-        createdSeq: bot.createdSeq ?? 0,
+        createdSeq: s.createdSeq ?? 0,
         previous: replace ?? null,
       });
       if (!receipt.ok) setError(receipt.error);
@@ -288,51 +293,230 @@ function PrimaryChoice({ botId }: { botId: string }) {
       setBusy(false);
     }
   };
-  const confirming = !!replace;
-  const previous = confirming ? state.bots[replace.id] : undefined;
+  const previous = replace ? state.bots[replace.id] : undefined;
   return (
-    <div className="primary-option">
-      {confirming ? (
-        <p>
-          Replace {previous ? botName(previous.bot) : "the current primary bot"} with {botName(bot.bot)}? Both keep
-          their chats, memory and access.
-        </p>
-      ) : null}
-      <div className="row">
-        <button type="button" className="btn ghost" disabled={busy || status !== "online"} onClick={choose}>
-          {confirming ? "Replace primary bot" : "Make primary"}
-        </button>
-        {confirming ? (
-          <button type="button" className="btn ghost" disabled={busy} onClick={() => setReplace(undefined)}>
-            Cancel
-          </button>
-        ) : null}
+    <section className="sec" aria-labelledby={`place-${botId}`}>
+      <h3 id={`place-${botId}`}>Chat</h3>
+      <div className="panel">
+        <div className="prrow setting">
+          <div className="pr">
+            <Pin className="i" aria-hidden />
+            <span className="grow">
+              <b>Pin to the top</b>
+              <span>On this browser</span>
+            </span>
+          </div>
+          <Toggle
+            checked={pinned}
+            color={ON}
+            aria-label="Pin to the top"
+            onCheckedChange={(on) => saveSidebar((latest) => preferBot(latest, bot, on ? "pin" : "normal"))}
+          />
+        </div>
+        <div className="prrow setting">
+          <div className="pr">
+            <Pin className="i hidden-icon" aria-hidden />
+            <span className="grow">
+              <b>Show in the sidebar</b>
+              <span>{shown ? "On this browser" : "Hidden on this browser. It appears when it needs you"}</span>
+            </span>
+          </div>
+          <Toggle
+            checked={shown}
+            color={ON}
+            aria-label="Show in the sidebar"
+            onCheckedChange={(on) => saveSidebar((latest) => preferBot(latest, bot, on ? "normal" : "hide"))}
+          />
+        </div>
+        <div className="prrow setting">
+          <div className="pr">
+            <Star className="i" aria-hidden />
+            <span className="grow">
+              <b>Primary bot</b>
+              <span>
+                {isPrimary
+                  ? "Open this chat from Today to coordinate work. Each bot keeps its own access"
+                  : replace
+                    ? `Replace ${previous ? botName(previous.bot) : "the current primary bot"} with ${botName(bot)}? Both keep their chats, memory and access`
+                    : "The bot you open from Today to coordinate work"}
+              </span>
+            </span>
+          </div>
+          {isPrimary ? (
+            <span className="value">Primary</span>
+          ) : (
+            <span className="row">
+              {replace ? (
+                <button type="button" className="btn sm ghost" disabled={busy} onClick={() => setReplace(undefined)}>
+                  Cancel
+                </button>
+              ) : null}
+              <button type="button" className="btn sm" disabled={busy || status !== "online"} onClick={choose}>
+                {replace ? "Replace" : "Make primary"}
+              </button>
+            </span>
+          )}
+        </div>
       </div>
       {error ? (
         <p className="err" role="alert">
           {error}
         </p>
       ) : null}
-    </div>
+    </section>
+  );
+}
+
+function Instructions({ botId, saved }: { botId: string; saved: string }) {
+  const [instructions, setInstructions] = useState(saved);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  return (
+    <section className="sec" aria-labelledby={`instructions-${botId}`}>
+      <h3 id={`instructions-${botId}`}>Instructions</h3>
+      <textarea
+        className="in ta instructions"
+        rows={3}
+        maxLength={12000}
+        aria-labelledby={`instructions-${botId}`}
+        value={instructions}
+        onChange={(e) => {
+          setInstructions(e.target.value);
+          setDone(false);
+        }}
+        placeholder="How this bot should work, what to check, and when to ask you."
+      />
+      {instructions !== saved ? (
+        <div className="acts">
+          <Bubble
+            type="button"
+            className="btn pri"
+            onClick={async () => {
+              const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
+              setError(receipt.ok ? null : receipt.error);
+              setDone(receipt.ok);
+            }}
+          >
+            Save instructions
+          </Bubble>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => {
+              setInstructions(saved);
+              setError(null);
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : done ? (
+        <p className="meta" role="status">
+          Saved. It uses them from its next message.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function BotMemory({ botId, name }: { botId: string; name: string }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [fact, setFact] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const s = state.bots[botId];
+  if (!s) return null;
+  const memory = botMemory(state, s.bot);
+  return (
+    <section className="sec bot-memory" aria-labelledby={`memory-${botId}`}>
+      <h3 id={`memory-${botId}`}>Memory</h3>
+      <div className="panel">
+        <button type="button" className="access-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Brain className="i" aria-hidden />
+          <span className="grow">
+            <b>What {name} remembers</b>
+            {memory.summary}
+          </span>
+          <ChevronRight className="i s" aria-hidden />
+        </button>
+        {open ? (
+          <div className="access-list facts">
+            <MemorySources memory={memory} />
+            <input
+              className="in"
+              value={fact}
+              aria-label="New fact"
+              maxLength={500}
+              placeholder={`Tell ${name} something`}
+              onChange={(e) => setFact(e.target.value)}
+            />
+            {fact.trim() ? (
+              <Bubble
+                type="button"
+                className="btn pri"
+                onClick={async () => {
+                  const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
+                  if (result.ok) setFact("");
+                  setError(result.ok ? null : result.error);
+                }}
+              >
+                Add fact
+              </Bubble>
+            ) : null}
+            {error ? (
+              <p role="alert" className="err">
+                {error}
+              </p>
+            ) : null}
+            {memory.own.map((f) => (
+              <div key={f.id} className="memory-fact">
+                <span className="grow">
+                  {f.text}
+                  <span className="meta">
+                    {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn ico"
+                  aria-label={`Pin ${f.text}`}
+                  aria-pressed={f.pinned}
+                  onClick={async () => {
+                    const result = await client.send({
+                      type: "fact.update",
+                      factId: f.id,
+                      patch: { pinned: !f.pinned },
+                    });
+                    setError(result.ok ? null : result.error);
+                  }}
+                >
+                  <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
+                </button>
+              </div>
+            ))}
+            <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
+              Manage all memory <ChevronRight className="i s" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
 export function BotDetails({ botId, onClose }: { botId: string; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
-  const [instructions, setInstructions] = useState(s?.bot.instructions ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [showMemory, setShowMemory] = useState(false);
-  const [fact, setFact] = useState("");
-  const [memoryError, setMemoryError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   if (!s) return null;
   const name = botName(s.bot);
   const summary = summarize(s);
-  const memory = botMemory(state, s.bot);
-  const savedInstructions = s.bot.instructions ?? "";
   const remove = async () => {
     const receipt = await client.send({ type: "bot.delete", botId });
     if (receipt.ok) {
@@ -346,7 +530,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
         <button type="button" className="btn ico bp-close" onClick={onClose} aria-label="Close">
           <X className="i" />
         </button>
-        <Avatar bot={s.bot} face={avatarFace(s, summary)} size={72} />
+        <Avatar bot={s.bot} face={avatarFace(s, summary)} size={64} />
         {renaming ? (
           <Rename botId={botId} current={s.bot.name ?? ""} onDone={() => setRenaming(false)} />
         ) : (
@@ -360,164 +544,51 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
             {summary.line ? <span className="bp-status">{summary.line}</span> : null}
           </span>
         )}
-      </div>
-      <section className="bp-group" aria-label="What it's for">
-        <h4>What it's for</h4>
         <About key={s.bot.about} botId={botId} current={s.bot.about} />
-      </section>
-      <SidebarActions bot={s.bot} />
-      <PrimaryChoice key={`${botId}-${s.createdSeq}`} botId={botId} />
-      <BotAccess bot={s.bot} />
-      <BotScreenAccess bot={s.bot} />
-      <div className="bp-group">
-        <h4>Instructions</h4>
-        <textarea
-          className="in ta instructions"
-          rows={3}
-          maxLength={12000}
-          aria-label="Instructions"
-          value={instructions}
-          onChange={(e) => {
-            setInstructions(e.target.value);
-            setSaved(false);
-          }}
-          placeholder="How this bot should work, what to check, and when to ask you."
-        />
-        {instructions !== savedInstructions ? (
-          <div className="acts">
-            <Bubble
-              type="button"
-              className="btn pri"
-              onClick={async () => {
-                const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
-                setError(receipt.ok ? null : receipt.error);
-                setSaved(receipt.ok);
-              }}
-            >
-              Save instructions
-            </Bubble>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                setInstructions(savedInstructions);
-                setError(null);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        ) : saved ? (
-          <p className="meta" role="status">
-            Saved. It uses them from its next message.
-          </p>
-        ) : null}
-        {error ? (
-          <p className="err" role="alert">
-            {error}
-          </p>
-        ) : null}
       </div>
+      <SidebarPlace key={`${botId}-${s.createdSeq}`} botId={botId} />
+      <BotAccess bot={s.bot} />
+      <BotPermissions bot={s.bot} />
+      <Instructions key={`${botId}-${s.bot.instructions ?? ""}`} botId={botId} saved={s.bot.instructions ?? ""} />
       <BotVoice key={`voice-${botId}-${s.createdSeq}`} bot={s.bot} />
       <CallHistory key={`calls-${botId}-${s.createdSeq}`} botId={botId} createdSeq={s.createdSeq} />
-      <div className="bp-card">
-        <div className="bot-memory">
-          <button
-            type="button"
-            className="access-toggle"
-            aria-expanded={showMemory}
-            onClick={() => setShowMemory(!showMemory)}
-          >
-            <Brain className="i" aria-hidden />
-            <span className="grow">
-              <b>Memory</b>
-              {memory.summary}
-            </span>
-            <ChevronRight className="i s" aria-hidden />
-          </button>
-          {showMemory ? (
-            <div className="facts">
-              <MemorySources memory={memory} />
-              <input
-                className="in"
-                value={fact}
-                aria-label="New fact"
-                maxLength={500}
-                placeholder={`Tell ${name} something`}
-                onChange={(e) => setFact(e.target.value)}
-              />
-              {fact.trim() ? (
-                <Bubble
-                  type="button"
-                  className="btn pri"
-                  onClick={async () => {
-                    const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
-                    if (result.ok) setFact("");
-                    setMemoryError(result.ok ? null : result.error);
-                  }}
-                >
-                  Add fact
-                </Bubble>
-              ) : null}
-              {memoryError ? (
-                <p role="alert" className="err">
-                  {memoryError}
-                </p>
-              ) : null}
-              {memory.own.map((f) => (
-                <div key={f.id} className="memory-fact">
-                  <span className="grow">
-                    {f.text}
-                    <span className="meta">
-                      {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="btn ico"
-                    aria-label={`Pin ${f.text}`}
-                    aria-pressed={f.pinned}
-                    onClick={async () => {
-                      const result = await client.send({
-                        type: "fact.update",
-                        factId: f.id,
-                        patch: { pinned: !f.pinned },
-                      });
-                      setMemoryError(result.ok ? null : result.error);
-                    }}
-                  >
-                    <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
-                  </button>
-                </div>
-              ))}
-              <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
-                Manage all memory <ChevronRight className="i s" />
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+      <BotMemory botId={botId} name={name} />
       <Skills key={`${botId}:${s.bot.createdAt}`} bot={s.bot} />
       <Routines botId={botId} />
-      <ChromeHistory key={botId} botId={botId} />
-      <Models key={botId} bot={s.bot} />
-      <div className="danger">
-        {confirming ? (
-          <div className="acts">
-            <Bubble type="button" className="btn pri" onClick={remove}>
-              Delete {name} and its chat
-            </Bubble>
-            <button type="button" className="btn ghost" onClick={() => setConfirming(false)}>
-              Keep it
+      <section className="sec" aria-labelledby={`advanced-${botId}`}>
+        <h3 id={`advanced-${botId}`}>Advanced</h3>
+        <div className="panel">
+          <Models key={botId} bot={s.bot} />
+          <ChromeHistory key={botId} botId={botId} />
+        </div>
+      </section>
+      <section className="sec" aria-label="Delete">
+        <div className="panel">
+          {confirming ? (
+            <div className="prrow setting">
+              <div className="pr">
+                <span className="grow">
+                  <b>Delete {name}?</b>
+                  <span>Its chat, folder and memory go too. This can't be undone</span>
+                </span>
+              </div>
+              <span className="row">
+                <button type="button" className="btn sm ghost" onClick={() => setConfirming(false)}>
+                  Keep it
+                </button>
+                <button type="button" className="btn sm danger" onClick={remove}>
+                  Delete
+                </button>
+              </span>
+            </div>
+          ) : (
+            <button type="button" className="pr del" onClick={() => setConfirming(true)}>
+              <Trash2 className="i" aria-hidden />
+              <b className="grow">Delete bot</b>
             </button>
-          </div>
-        ) : (
-          <button type="button" className="btn ghost del" onClick={() => setConfirming(true)}>
-            <Trash2 className="i s" />
-            Delete bot
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      </section>
     </aside>
   );
 }

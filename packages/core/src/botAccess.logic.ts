@@ -14,6 +14,7 @@ import {
   ToolGroup,
 } from "./protocol.ts";
 import { GROUP_LABELS, loginRuleFor, ruleFor } from "./rules.logic.ts";
+import { screenAccessOf } from "./screenAccess.logic.ts";
 import { githubWebhookTarget, isWatch, readsAutomatically } from "./signals.logic.ts";
 
 export const ruleLabel = { allow: "Allow", ask: "Ask", never: "Never" };
@@ -300,6 +301,32 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
       rows: phoneRows,
     },
   ];
+}
+
+export type Grant = { key: string; what: string; where: string; remove: Command };
+
+export function botGrants(state: AppState, bot: Bot, view: ConnectionsView | null): Grant[] {
+  const access = screenAccessOf(bot);
+  const forms: Grant[] =
+    access.forms === "allow"
+      ? [
+          {
+            key: "forms",
+            what: "Submit forms and share its own files",
+            where: "Any site. Payments, sends, posts and deletes still ask",
+            remove: { type: "bot.update", botId: bot.id, patch: { screenAccess: { ...access, forms: "ask" } } },
+          },
+        ]
+      : [];
+  const logins: Grant[] = (view?.logins ?? [])
+    .filter((login) => loginRuleFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site))
+    .map((login) => ({
+      key: `login:${login.id}`,
+      what: `Sign in${login.account ? ` as ${login.account}` : ""}`,
+      where: login.host,
+      remove: { type: "rule.set", botId: bot.id, app: `login:${login.id}`, group: "read", action: "ask" },
+    }));
+  return [...forms, ...logins];
 }
 
 export function accessCommand(botId: string, row: AccessRow, action?: RuleAction): Command | null {

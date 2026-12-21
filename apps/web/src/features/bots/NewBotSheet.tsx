@@ -9,7 +9,7 @@ import { useRestView } from "../../lib/useRestView";
 import { Avatar, BlobFace } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
 import { Bubble, Pane } from "../../ui/bubbles";
-import { ScreenAccessRows } from "./ScreenAccess";
+import { ScreenAccessRows } from "./BotAccess";
 import "./newBot.css";
 
 const SHAPES = ["Round", "Soft square", "Pebble"] as const;

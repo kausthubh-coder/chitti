@@ -3,8 +3,8 @@
   --font-msg: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --t-msg: 400 15px / 21px var(--font-msg);
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
-  --t-meta: 400 12px / 16px var(--font);
-  --t-cap: 500 12px / 16px var(--font);
+  --t-meta: 400 13px / 18px var(--font);
+  --t-cap: 500 13px / 18px var(--font);
   --t-body: 400 15px / 22px var(--font);
   --t-label: 500 15px / 22px var(--font);
   --t-sub: 600 16px / 22px var(--font);
@@ -511,6 +511,11 @@
 }
 .cx.desk.wide {
   grid-template-columns: 300px 1fr;
+}
+@media (min-width: 1280px) {
+  .cx.desk {
+    grid-template-columns: 300px 1fr 400px;
+  }
 }
 .cx .side {
   background: var(--side);
@@ -1354,14 +1359,18 @@
 }
 .cx .sec > h3 {
   font: var(--t-cap);
-  color: var(--ink3);
+  color: var(--ink2);
+  padding-inline: 4px;
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
+.cx .sec > .meta {
+  padding-inline: 4px;
+}
 .cx .panel {
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line2);
+  border-radius: 16px;
+  background: var(--card);
   overflow: hidden;
 }
 .cx .pr {
@@ -1369,7 +1378,7 @@
   align-items: center;
   gap: 12px;
   min-height: 56px;
-  padding: 10px 16px;
+  padding: 12px 16px;
   width: 100%;
 }
 .cx .panel > * + * {
@@ -1384,7 +1393,6 @@
 .cx .pr .grow > b {
   display: block;
   font: var(--t-label);
-  font-size: 14px;
 }
 .cx .pr .grow > span {
   display: block;
@@ -1397,8 +1405,8 @@
   gap: 10px;
 }
 .cx .tile {
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line2);
+  border-radius: 16px;
+  background: var(--card);
   padding: 12px 14px;
   display: grid;
   gap: 2px;
@@ -1972,8 +1980,8 @@
   --t-body: 400 16px / 23px var(--font);
   --t-msg: 400 17px / 22px var(--font-msg);
   --t-label: 500 16px / 22px var(--font);
-  --t-meta: 400 13px / 18px var(--font);
-  --t-cap: 500 13px / 18px var(--font);
+  --t-meta: 400 14px / 19px var(--font);
+  --t-cap: 500 14px / 19px var(--font);
 }
 .cx.phone .pscreen {
   position: absolute;

@@ -8,6 +8,7 @@ export const TOKENS = {
     "onMe": "#f9f8f6",
     "field": "#ffffff",
     "sunken": "#f4f3f1",
+    "card": "#f8f6f4",
     "ink": "#181613",
     "ink2": "#45423e",
     "ink3": "#66625e",
@@ -27,7 +28,9 @@ export const TOKENS = {
     "pink": "#c35c9b",
     "olive": "#a4932e",
     "answer": "#006e30",
-    "decline": "#c2181d"
+    "decline": "#c2181d",
+    "good": "#0f6a31",
+    "bad": "#b7191c"
   },
   "dark": {
     "bg": "#0c0b09",
@@ -38,6 +41,7 @@ export const TOKENS = {
     "onMe": "#f4f1ed",
     "field": "#191715",
     "sunken": "#070605",
+    "card": "#161513",
     "ink": "#eeebe5",
     "ink2": "#bbb7b0",
     "ink3": "#97918a",
@@ -57,7 +61,9 @@ export const TOKENS = {
     "pink": "#e08bbc",
     "olive": "#b9ac5f",
     "answer": "#21763c",
-    "decline": "#c53732"
+    "decline": "#c53732",
+    "good": "#7ccd8e",
+    "bad": "#f6857a"
   }
 } as const;
 

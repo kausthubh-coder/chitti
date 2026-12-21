@@ -1,9 +1,10 @@
-import { Brain, Gauge, KeyRound, Plug, ShieldCheck, Zap } from "lucide-react";
+import { Brain, Gauge, KeyRound, Plug, ShieldCheck, Smartphone, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Route } from "../lib/router";
 import { ApprovalsPage } from "./approvals/ApprovalsPage";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { PasswordsPage } from "./connections/PasswordsPage";
+import { DevicesPage } from "./devices/DevicesPage";
 import { MemoryPage } from "./memory/MemoryPage";
 import { RoutinesPage } from "./routines/RoutinesPage";
 import { UsagePage } from "./usage/UsagePage";
@@ -17,6 +18,13 @@ export const PAGES: {
   icon: ComponentType<{ className?: string }>;
   Page: ComponentType<{ phone: boolean }>;
 }[] = [
+  {
+    name: "devices",
+    label: "Devices",
+    line: "Phones and browsers signed in to this Mac",
+    icon: Smartphone,
+    Page: DevicesPage,
+  },
   {
     name: "connections",
     label: "Connections",

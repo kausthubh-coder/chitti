@@ -41,20 +41,9 @@ test("the summary names what the bot can use", () => {
   expect(screenSummary({ browser: false, mac: false, downloads: "deny" })).toBe("No screen access");
 });
 
-test("the forms control keeps asking until he allows it, and says what still asks", () => {
-  const forms = screenControls(NEW_BOT_SCREEN_ACCESS)[3]!;
-  expect([forms.label, forms.value, forms.detail]).toEqual([
-    "Forms and uploads",
-    "ask",
-    "Asks before it submits a form or shares a file",
-  ]);
-  expect(forms.options.map((o) => o.label)).toEqual(["Ask", "Allow"]);
-  const allowed = forms.pick("allow");
-  expect(allowed).toEqual({ browser: true, mac: true, downloads: "ask", forms: "allow" });
-  expect(screenControls(allowed)[3]!.detail).toBe(
-    "Submits forms and shares its files itself. Payments, sends, posts and deletes still ask",
-  );
-  expect(screenControls(allowed)[3]!.pick("ask")).toEqual({ browser: true, mac: true, downloads: "ask", forms: "ask" });
+test("forms are not a setting row; a bot he always allowed still says so in its summary", () => {
+  const allowed: ScreenAccess = { ...NEW_BOT_SCREEN_ACCESS, forms: "allow" };
+  expect(screenControls(allowed).map((control) => control.key)).toEqual(["browser", "mac", "downloads", "internet"]);
   expect(screenSummary(allowed)).toBe("Chrome, Mac apps, downloads ask first, forms without asking");
 });
 
@@ -134,8 +123,8 @@ test("an approval offers Always allow only where the Forms setting would have ap
 
 test("script internet flips both ways, and the folders row shows only while folders are allowed", () => {
   const keys = (access: ScreenAccess) => screenControls(access).map((control) => control.key);
-  expect(keys(NEW_BOT_SCREEN_ACCESS)).toEqual(["browser", "mac", "downloads", "forms", "internet"]);
-  const internet = screenControls(NEW_BOT_SCREEN_ACCESS)[4]!;
+  expect(keys(NEW_BOT_SCREEN_ACCESS)).toEqual(["browser", "mac", "downloads", "internet"]);
+  const internet = screenControls(NEW_BOT_SCREEN_ACCESS)[3]!;
   expect([internet.label, internet.value, internet.detail]).toEqual([
     "Script internet",
     "off",
@@ -144,14 +133,14 @@ test("script internet flips both ways, and the folders row shows only while fold
   expect(internet.options.map((o) => o.label)).toEqual(["Off", "On"]);
   const online = internet.pick("on");
   expect(online).toEqual({ ...NEW_BOT_SCREEN_ACCESS, scripts: { internet: true } });
-  expect(screenControls(online)[4]!.detail).toBe("Its scripts can reach any site");
-  expect(screenControls(online)[4]!.pick("off")).toEqual(NEW_BOT_SCREEN_ACCESS);
+  expect(screenControls(online)[3]!.detail).toBe("Its scripts can reach any site");
+  expect(screenControls(online)[3]!.pick("off")).toEqual(NEW_BOT_SCREEN_ACCESS);
 
   const granted: ScreenAccess = {
     ...NEW_BOT_SCREEN_ACCESS,
     scripts: { internet: true, folders: ["/Users/k/dev/career-ops", "/Users/k/dev/notes"] },
   };
-  const folders = screenControls(granted)[5]!;
+  const folders = screenControls(granted)[4]!;
   expect([folders.key, folders.label, folders.value, folders.detail]).toEqual([
     "folders",
     "Script folders",
@@ -160,8 +149,8 @@ test("script internet flips both ways, and the folders row shows only while fold
   ]);
   expect(folders.options.map((o) => o.label)).toEqual(["Allowed", "Remove"]);
   expect(folders.pick("remove")).toEqual({ ...NEW_BOT_SCREEN_ACCESS, scripts: { internet: true } });
-  expect(keys(folders.pick("remove"))).toEqual(["browser", "mac", "downloads", "forms", "internet"]);
-  expect(screenControls(granted)[4]!.pick("off")).toEqual({
+  expect(keys(folders.pick("remove"))).toEqual(["browser", "mac", "downloads", "internet"]);
+  expect(screenControls(granted)[3]!.pick("off")).toEqual({
     ...NEW_BOT_SCREEN_ACCESS,
     scripts: { folders: ["/Users/k/dev/career-ops", "/Users/k/dev/notes"] },
   });

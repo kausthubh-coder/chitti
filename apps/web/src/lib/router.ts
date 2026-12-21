@@ -10,6 +10,7 @@ export type Route =
   | { name: "memory"; importId?: string }
   | { name: "usage" }
   | { name: "approvals" }
+  | { name: "devices" }
   | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
@@ -29,6 +30,7 @@ export function parse(pathname: string): Route {
   if (memoryImport) return { name: "memory", importId: memoryImport[1]! };
   if (pathname === "/usage") return { name: "usage" };
   if (pathname === "/approvals") return { name: "approvals" };
+  if (pathname === "/devices") return { name: "devices" };
   return { name: "home" };
 }
 

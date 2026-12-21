@@ -2,26 +2,6 @@
   outline-offset: -2px;
 }
 
-.cx .sidebar-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.cx .sidebar-actions .btn {
-  font-size: 13px;
-  padding-inline: 10px;
-  gap: 6px;
-}
-.cx .sidebar-actions .btn[aria-pressed="true"] {
-  background: var(--bubble);
-}
-.cx .sidebar-settings .meta {
-  margin-top: 6px;
-}
-.cx.phone .sidebar-settings {
-  display: none;
-}
 .cx .sidepin {
   flex: none;
   color: var(--ink2);

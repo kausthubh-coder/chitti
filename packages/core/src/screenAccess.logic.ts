@@ -9,7 +9,7 @@ export const screenAccessOf = (bot: Pick<Bot, "screenAccess">): ScreenAccess =>
 type Option = { value: string; label: string };
 
 export type ScreenControl = {
-  key: Exclude<keyof ScreenAccess, "scripts"> | "internet" | "folders";
+  key: Exclude<keyof ScreenAccess, "scripts" | "forms"> | "internet" | "folders";
   label: string;
   detail: string;
   options: Option[];
@@ -60,20 +60,6 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
       options: DOWNLOADS,
       value: access.downloads,
       pick: (value) => ({ ...access, downloads: value === "allow" ? "allow" : value === "deny" ? "deny" : "ask" }),
-    },
-    {
-      key: "forms",
-      label: "Forms and uploads",
-      detail:
-        access.forms === "allow"
-          ? "Submits forms and shares its files itself. Payments, sends, posts and deletes still ask"
-          : "Asks before it submits a form or shares a file",
-      options: [
-        { value: "ask", label: "Ask" },
-        { value: "allow", label: "Allow" },
-      ],
-      value: access.forms === "allow" ? "allow" : "ask",
-      pick: (value) => ({ ...access, forms: value === "allow" ? "allow" : "ask" }),
     },
     {
       key: "internet",
