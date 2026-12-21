@@ -1289,6 +1289,105 @@ try {
   console.log(
     "ok: a project form with a description, a checked box in a role wrapper and unset date menus was saved with its cover from the card Jobs wrote, with no answer from him",
   );
+  const postText = "This year I built a browser that runs at 300 FPS.";
+  const postBox = (
+    separate = false,
+  ) => `<div id=root><dialog id=box aria-labelledby=dialog-header></dialog><dialog id=stage aria-labelledby=stage-header></dialog></div>
+    <script>
+      const box = document.getElementById("box");
+      const stage = ${separate} ? document.getElementById("stage") : box;
+      const heading = ${separate} ? "stage-header" : "dialog-header";
+      let chosen;
+      const show = (next) => {
+        const other = next === box ? stage : box;
+        if (other !== next && other.open) other.close();
+        if (!next.open) next.showModal();
+      };
+      const compose = () => {
+        show(box);
+        box.innerHTML = '<h2 id=dialog-header>Create a post</h2><div role=textbox contenteditable=true aria-label="Text editor"><p>${postText}</p></div>' +
+          (chosen ? '<img alt="" width=200 height=120 src="' + URL.createObjectURL(chosen) + '">' : "") +
+          '<button type=button id=media aria-label=Media aria-expanded=false><svg width=24 height=24></svg></button>' +
+          '<button type=button id=celebrate aria-label=Celebration><svg width=24 height=24></svg></button>' +
+          '<button type=button id=post>Post</button><div role=status aria-live=polite></div>';
+        document.getElementById("media").onclick = editor;
+        document.getElementById("post").onclick = () => { fetch("/media", { method: "POST", body: chosen ?? "no file" }); box.close(); };
+        box.querySelector("[role=textbox]").focus();
+      };
+      const editor = () => {
+        show(stage);
+        stage.innerHTML = '<h2 id=' + heading + '>Editor</h2><p>Select files to begin</p><button type=button id=pick disabled>Loading</button>';
+        const pick = document.getElementById("pick");
+        const field = document.createElement("input");
+        field.type = "file";
+        field.accept = "image/*,video/*";
+        field.style.display = "none";
+        field.onchange = () => { chosen = field.files[0]; field.remove(); preview(); };
+        field.addEventListener("cancel", () => { field.remove(); pick.disabled = false; pick.textContent = "Upload from computer"; pick.focus(); });
+        pick.onclick = () => { pick.disabled = true; pick.textContent = "Loading"; document.body.append(field); field.click(); };
+        document.body.append(field);
+        field.click();
+      };
+      const preview = () => {
+        stage.innerHTML = '<h2 id=' + heading + '>Editor</h2><img alt="" width=400 height=240 src="' + URL.createObjectURL(chosen) + '"><button type=button id=next>Next</button>';
+        document.getElementById("next").onclick = compose;
+        document.getElementById("next").focus();
+      };
+      compose();
+    </script>`;
+  const askPost = () =>
+    tool("request_approval", {
+      action: "submit",
+      title: "Post this on LinkedIn?",
+      confirm: "Post",
+      details: [{ label: "Post", value: postText }],
+      screen_action: {
+        kind: "tab",
+        origin,
+        control: "Post",
+        file: { id: banner, step: "submit", transfer: "immediate" },
+      },
+    });
+  let posts: number = media.length;
+  for (const separate of [false, true]) {
+    await open(postBox(separate));
+    await page.locator("#media").waitFor({ timeout: 3000 });
+    await act(await tapped(editorStep("Media", "select")));
+    await page.locator("#next").waitFor({ timeout: 3000 });
+    if (separate) await page.locator("#next").click();
+    else assert.match(await act(await tapped(editorStep("Next", "confirm"))), /Clicked "Next"/);
+    await page.locator("#post").waitFor({ timeout: 3000 });
+    assert.match(await act(await tapped(askPost())), /Clicked "Post"/);
+    await received(++posts);
+    assert.deepEqual(media.at(-1), png);
+    release(true);
+  }
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
+  const tapsBeforePost = answeredByHim();
+  await open(postBox());
+  await page.locator("#media").waitFor({ timeout: 3000 });
+  await assert.rejects(editorStep("Celebration", "select"), /needs an upload name/);
+  const postView = await visual({ type: "look" });
+  const mediaButton = postView.controls.find((control: { name: string }) => control.name === "Media");
+  assert.match(
+    await tool("browser_computer", { action: { type: "click", ref: mediaButton.ref }, frame: postView.frame }),
+    /^No file selected/,
+  );
+  await page.getByRole("button", { name: "Upload from computer" }).waitFor({ timeout: 3000 });
+  await act(allowedId(await editorStep("Upload from computer", "select")));
+  await page.locator("#next").waitFor({ timeout: 3000 });
+  await page.locator("#next").click();
+  await page.locator("#post").waitFor({ timeout: 3000 });
+  assert.equal(answeredByHim(), tapsBeforePost);
+  assert.match(await act(await tapped(askPost())), /Clicked "Post"/);
+  await received(++posts);
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  assert.equal(answeredByHim(), tapsBeforePost + 1);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  console.log(
+    "ok: an icon-only Media button opened the site's editor and its file picker for the approved image, also when the editor is a second dialog, a stray click on Media left the editor usable, and Post still waited for him on a bot he lets submit forms",
+  );
   const before: number = media.length;
   for (const click of [
     "const field = make(); field.style.display = ''; field.click()",
