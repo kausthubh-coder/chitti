@@ -1171,6 +1171,7 @@ try {
   );
   const projectWizard = (
     afterTitle = "editView()",
+    fields = "",
   ) => `<div id=root><dialog id=box aria-labelledby=dialog-header></dialog></div>
     <script>
       const box = document.getElementById("box");
@@ -1197,6 +1198,7 @@ try {
       };
       const editView = () => {
         box.innerHTML = '<h2 id=dialog-header>Edit project</h2><label>Project name<input id=name value="Project ' + number + '"></label>' +
+          ${JSON.stringify(fields)} +
           '<div><button type=button id=trigger aria-haspopup=true aria-expanded=false>Add media</button></div>' +
           '<button type=button id=save>Save</button>';
         document.getElementById("trigger").onclick = openMenu;
@@ -1259,6 +1261,33 @@ try {
   assert.equal(media.length, projectsBefore + 2);
   console.log(
     "ok: two project covers in a row went through a site's Add media step and its second Save on one page load, and a plain Save was reviewed after them, while a second Save on an unchanged step was refused",
+  );
+  const about = "Dictation for any Windows app, written in Rust. It idles at about 14 MB of RAM and 0% CPU.";
+  const current = "I am currently working on this project";
+  const linkedInFields = `<p aria-live=polite>9/255</p><label for=about>Description</label><textarea id=about aria-label="Description, maximum 2,000 characters">${about}</textarea><p aria-live=polite>${about.length}/2,000</p><div role=checkbox aria-checked=true tabindex=0><div><input id=now tabindex=-1 type=checkbox checked><label for=now></label></div><div>${current}</div></div><label for=month>Month</label><select id=month><option value="">Month</option><option value=11>November</option></select><label for=year>Year</label><select id=year><option value="">Year</option><option value=2026 selected>2026</option></select><label for=with>Associated with</label><select id=with><option value="">Please select</option><option value=1>A school</option></select><button type=button>Add skill</button><button type=button>Add contributor</button><button type=button>Delete project</button><div role=status aria-live=assertive></div>`;
+  const projectCard = (choice = current) => [
+    { label: "Project name", value: "Project 1" },
+    { label: "Description", value: about },
+    { label: "Currently working", value: choice },
+    { label: "Start date month", value: "Month" },
+    { label: "Start date year", value: "2026" },
+    { label: "Associated with", value: "Please select" },
+  ];
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "allow" } } });
+  const tapsBeforeProject = answeredByHim();
+  await open(projectWizard("editView()", linkedInFields));
+  await act(allowedId(await editorStep("Add an image", "select", [], "Add media")));
+  await act(allowedId(await editorStep("Save", "confirm", mediaTitle)));
+  await page.getByText("Edit project").waitFor({ timeout: 3000 });
+  await assert.rejects(editorStep("Save", "submit", projectCard("Currently working")), /checked choice label/);
+  assert.match(await act(allowedId(await editorStep("Save", "submit", projectCard()))), /dialog closed/);
+  await received(projectsBefore + 3);
+  assert.deepEqual(media.at(-1), png);
+  release(true);
+  assert.equal(answeredByHim(), tapsBeforeProject);
+  send({ type: "bot.update", botId, patch: { screenAccess: { ...access, forms: "ask" } } });
+  console.log(
+    "ok: a project form with a description, a checked box in a role wrapper and unset date menus was saved with its cover from the card Jobs wrote, with no answer from him",
   );
   const before: number = media.length;
   for (const click of [
