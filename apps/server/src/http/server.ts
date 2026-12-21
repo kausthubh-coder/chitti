@@ -197,7 +197,7 @@ export function startHttp(opts: {
     route: TimingRoute | undefined,
   ): Receipt | Promise<Receipt> {
     if (command.type === "card.answer" && command.answer.type === "secret")
-      return { commandId, ok: false, error: "A sign-in card is answered through its private form." };
+      return { commandId, ok: false, error: "Secrets are never sent as a card answer." };
     if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
     if (command.type === "memory.import.read") return chitti.readMemoryImport(commandId, command);
     if (command.type === "device.approve" || command.type === "device.deny") {

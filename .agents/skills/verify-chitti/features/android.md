@@ -44,7 +44,8 @@ Make a card from the Mac side with the fake harness: `curl -s -XPOST 127.0.0.1:$
 - The emulator has no fingerprint enrolled, so approval falls through to approve; on his phone it shows BiometricPrompt.
 - Android freezes background apps within seconds. Alerts while the app is in the background only arrive while bots are active (the foreground service), until FCM's service-account key is in place.
 - No alert posts for the bot whose chat is open; go Home first. Alerts come from cards that arrive while the app is connected, so start the app before making cards; a card older than a minute at reconnect posts none.
-- When another server replaces the one on the app's port (the sign-in proof), relaunch the app; until then it keeps the old state. The sign-in proof's cards: start `CHITTI_PROOF_HOLD=1 bun run e2e:signin`, relaunch the app within seconds, go Home, and the password, code and stuck alerts post during the run.
+- When another server replaces the one on the app's port, relaunch the app; until then it keeps the old state.
+- The Sign in needed card comes from the real-model sign-in proof (Sign-in in SKILL.md). On Android it shows Take over and Not now, and its alert says "I need you to sign in." without the site.
 - Phone-access alerts need that plugin turned on in the app (Settings, Phone) and the bot not yet allowed: `phone: phone_alarms {"action":"set","at":"2026-10-30T07:30","label":"Test"}`.
 - After a reinstall, the app's notifications are cleared; the server address in Settings survives `install -r`.
 - Build debug APKs with `CHITTI_SERVER=http://localhost:$PORT` (prebuild and gradle). The address is baked in at build time, not read from Metro. Without it a fresh install has no server and opens Settings; only `bun run android:release` defaults to production. On 2026-10-25 a debug build that still defaulted to production registered two emulator devices in production's event log on first launch.

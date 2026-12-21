@@ -377,6 +377,8 @@ export function loginTools(deps: {
         if (!look)
           return `Chitti filled the saved login${login?.account ? ` for ${login.account}` : ""} and the sign-in form is gone. Look at the page: continue if you're signed in; if it waits for something only he can do, call need_you.`;
         action.close();
+        cdp.close();
+        permit.close();
         return await handOver(botId, host, reason, done.size > 0, look.sentTo, signal);
       } catch (error) {
         if (error instanceof LoginRevoked) return DECLINED;
