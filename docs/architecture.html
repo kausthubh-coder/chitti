@@ -308,7 +308,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>The app sends <code>chat.send</code>. <code>forModel()</code> tags your message <code>[msg 1a2b3c4d]</code> and adds any replies, reactions and images.</li>
 <li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn, THEN it steers your message into that turn instead.</li>
-<li>The runner builds the prompt: shared text, manager role, memory block. It adds a recap only for a brand-new session.</li>
+<li>The runner builds the prompt: shared text, manager role, memory block. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
 <li>Describe the job or send a first request. Edit the suggested name and appearance. Review accounts, screen access and memory sharing. The new profile starts blank. Changing the primary bot preserves both bots’ chats, facts, grants and inbox rules.</li>
@@ -384,12 +384,13 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M560 82C540 120 470 135 422 136" class="ln" marker-end="url(#a4)"/><text x="530" y="125" text-anchor="middle" class="m" font-size="12">same id, smaller</text>
 <rect x="520" y="196" width="220" height="62" rx="31" class="nd"/><text x="630" y="223" text-anchor="middle" font-weight="600" font-size="14">Resume failed</text><text x="630" y="242" text-anchor="middle" class="m" font-size="12">"No conversation found"</text>
 <path d="M410 166C460 200 480 220 518 225" class="ln" marker-end="url(#a4)"/>
-<path d="M520 245C430 285 300 280 290 180" class="ln" marker-end="url(#a4)"/><text x="380" y="292" text-anchor="middle" font-size="12">new session + recap of the last 30 items ("lost")</text>
+<path d="M520 245C430 285 300 280 290 180" class="ln" marker-end="url(#a4)"/><text x="380" y="292" text-anchor="middle" font-size="12">new session + a record of the old one ("lost")</text>
 </svg></div>
 <ul class="rules">
 <li>Claude turns resume on the profile that owns the session. <code>CHITTI_CLAUDE_CONFIG_DIR</code> and <code>CHITTI_CLAUDE_FALLBACK_CONFIG_DIR</code> select distinct signed-in directories. On a quota rejection before work starts, the next available profile gets a new session and recap. A previously accepted card answer stays consumed. A progress step alone cannot acknowledge a card answer. Individual profile cooldowns live in memory.</li>
 <li>Claude compacts a full session on its own and keeps the id.</li>
-<li><span class="if">IF</span> a bot sits idle 55 minutes with at least 50k tokens, <span class="if">THEN</span> Chitti sends <code>/compact</code> before the 1-hour prompt cache expires (<code>IDLE_COMPACT_MS</code>). A message that arrives cancels it.</li>
+<li><span class="if">IF</span> a bot sits idle 55 minutes with at least 50k tokens, <span class="if">THEN</span> Chitti sends <code>/compact</code> before the 1-hour prompt cache expires (<code>IDLE_COMPACT_MS</code>). A message that arrives cancels it. It never does this while a job is open: a card waiting for you, queued messages, a running worker, a question to another bot or a T3 thread (<code>jobOpen</code>). In production 41 of 81 compactions had cut a bot's memory while a card waited.</li>
+<li>A fresh session gets a record of the earlier one (<code>bots/handoff.logic.ts</code>): your messages in full, what each tool returned, open tab IDs, files in its folder, cards, and actions nobody confirmed. Tool results come from the old session's own history (<code>Harness.history</code>). It may use 5% of the model's window, newest first, with secrets removed. <code>chat_history</code> has the rest.</li>
 <li>If Sol's thread can't resume, Codex starts a new one with no recap. Each task is a full brief anyway.</li>
 <li>Since #107: after Homebrew upgrades Codex, Chitti restarts <code>codex app-server</code> before the next turn, so workers don't call a deleted binary.</li>
 </ul>
@@ -428,10 +429,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Before adding a shared skill on the web, review its text filenames. The server checks the list and file metadata again when you confirm. The bot gets a link to the whole live folder, including files omitted from the preview and future edits. Adding a skill neither runs it nor changes its app permissions.</li>
 <li>Adding or removing a skill from this view changes just that entry. A display name belongs to one bot. The server rejects a rename if another tab changed the same name first. Search accepts the chosen display name or the original command. Only the original command runs the skill.</li>
 <li>Start a chat message with <code>/skill-name</code> or <code>$skill-name</code> to ask the manager to read and follow an installed skill. The web composer lists these skills when you type <code>/</code>. Unknown names go through as ordinary chat.</li>
-<li>Each resumed turn ends with a catch-up: new memory, changed instructions, call transcripts.</li>
+<li>Each resumed turn ends with a catch-up: new memory, changed instructions, changed assignments and open decisions, call transcripts. The first turn after a restart also gets the current standing instructions, so a deploy reaches old sessions.</li>
 <li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's own files and skills.</li>
 </ul>
-<div class="warn"><b>Known limit.</b> A resumed session keeps its first system prompt. An edit to layers 1 to 3 reaches a running bot only through a catch-up note.</div>
+<div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>catchUp</code>), never only in the system prompt.</div>
 <p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (<code>catchUp</code>).</p>
 
 <!-- 6 -->

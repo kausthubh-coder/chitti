@@ -10,7 +10,6 @@ export type TurnRequest = {
   session: string | null;
   cwd: string;
   instructions: string;
-  workContext?: string;
   text: string;
   images: string[];
   tools: ToolServer;
@@ -41,11 +40,14 @@ export type HarnessEvent =
 
 export type TurnResult = { session: string; status: "completed" | "interrupted" | "failed"; error: string | null };
 
+export type PastStep = { at: number; text: string } & ({ tool?: undefined } | { tool: string; input: string });
+
 export interface Harness {
   readonly name: HarnessName;
   readonly computerUse?: boolean;
   run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult>;
   steer(session: string, text: string, images: string[]): Promise<boolean>;
+  history(session: string): Promise<PastStep[]>;
   limits(): Promise<Limits | null>;
   close(): Promise<void>;
 }

@@ -648,7 +648,7 @@ clockTest("review: a report steered into a failed manager reaches its replacemen
   const run = codex.run.bind(codex);
   codex.run = async (request, emit) => {
     if (request.text === "read the backup") await releaseWorker.promise;
-    if (request.text.endsWith("Has it finished?")) {
+    if (/^\[msg \w+\] Has it finished\?/.test(request.text)) {
       emit({ type: "session", session: "astra-review" });
       releaseWorker.resolve();
       await reportSteered.promise;
@@ -1910,6 +1910,39 @@ test("an idle Opus session with a big context compacts once before its cache exp
   c.close();
 });
 
+test("an idle Opus session keeps everything while a card still waits for his answer", async () => {
+  const { port, harnesses, chitti } = boot(0, 5, 100);
+  harnesses.claude.contextTokens = 80_000;
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.inbox));
+  const card = {
+    type: "approval" as const,
+    action: "send" as const,
+    title: "Send the reply?",
+    rows: [],
+    confirm: "Send",
+    decline: "Not now",
+  };
+  chitti.log.append({
+    type: "item.added",
+    item: {
+      kind: "card",
+      id: "waiting",
+      botId: "inbox",
+      at: Date.now(),
+      card,
+      answer: null,
+      waiter: { kind: "message" },
+    },
+  });
+  c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
+  await c.until(idle("inbox"));
+  await Bun.sleep(400);
+  expect(harnesses.claude.heard).not.toContain("/compact");
+  c.close();
+});
+
 test("an idle Opus session with a small context is left alone", async () => {
   const { port, harnesses } = boot(0, 5, 100);
   harnesses.claude.contextTokens = 20_000;
@@ -2611,6 +2644,7 @@ function finishesWhenStopped(text: string): Heard {
       return { session: "t1", status: "completed", error: null };
     },
     steer: async () => false,
+    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };
@@ -2630,6 +2664,7 @@ function writesAroundATool(): Heard {
       return { session: "m1", status: "completed", error: null };
     },
     steer: async () => false,
+    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };
