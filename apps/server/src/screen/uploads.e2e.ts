@@ -590,16 +590,19 @@ try {
   await act(await approved("Résumé", resume, "select", "form"));
   await page.locator("input").evaluate((node) => node.remove());
   await assert.rejects(ask("Apply", resume, "submit", "form"), /does not match/);
-  await assert.rejects(
-    tool("request_approval", {
+  assert.match(
+    await tool("request_approval", {
       action: "submit",
       title: "Apply?",
       confirm: "Apply",
       details: [],
       screen_action: { kind: "tab", origin, control: "Apply" },
     }),
-    /file chosen/,
+    /^Approval requested\./,
   );
+  assert.ok(!newestRows().some(([label]) => label === "File"));
+  declineNewest();
+  await waitForManager();
   await open(documentForm);
   await act(await approved("Résumé", resume, "select", "form"));
   const submit = await approved("Apply", resume, "submit", "form");
@@ -1598,19 +1601,21 @@ try {
   assert.match(await status(save), /may have happened/);
   await assert.rejects(act(save), /may have happened/);
   await assert.rejects(ask("Save", image, "submit", "form"), /does not match/);
-  await assert.rejects(
-    tool("request_approval", {
+  assert.match(
+    await tool("request_approval", {
       action: "submit",
       title: "Save the picture?",
       confirm: "Save",
       details: [],
       screen_action: { kind: "tab", origin, control: "Save" },
     }),
-    /file chosen for upload/,
+    /^Approval requested\./,
   );
+  assert.ok(newestRows().some(([label]) => label === "File"));
+  declineNewest();
   assert.deepEqual(pictures, [png]);
   console.log(
-    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file was refused",
+    "ok: interrupted image submission stayed uncertain, status and retries sent no second request, and a plain Save on the form that still holds the file showed that file on his card",
   );
   await browser.close();
 } finally {
