@@ -1,13 +1,18 @@
 import {
   approvalFlag,
   approvalOrigin,
+  approvalScreen,
   checksSummary,
+  grantDetail,
+  grantOffered,
   isMeetingApproval,
   meetLink,
   previewCaption,
   shortLink,
+  siteLabel,
 } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
+import { formatBytes } from "@chitti/core/files.logic";
 import { phonePlugin } from "@chitti/core/phone.logic";
 import {
   type ApprovalCard,
@@ -17,10 +22,10 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { FORMS_ALWAYS_DETAIL, formsAlwaysOffered, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import {
   ExternalLink,
+  FileText,
   GitMerge,
   Hand,
   KeyRound,
@@ -208,7 +213,7 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
       </div>
     );
   if (c.type === "approval")
-    return <Approval card={c} botId={item.botId} busy={busy} answer={answer} err={err} approvalRef={approvalRef} />;
+    return <Approval card={c} item={item} busy={busy} answer={answer} err={err} approvalRef={approvalRef} />;
   if (c.type === "phone-access")
     return (
       <div className="msg card">
@@ -237,6 +242,19 @@ export function Card({ item, working }: { item: CardItem; working: boolean }) {
   return <TakeOverCard item={item} card={c} />;
 }
 
+function HeldActions({ botId, screen, itemId }: { botId: string; screen: "tab" | "desktop"; itemId: string }) {
+  return (
+    <>
+      <Bubble type="button" className="btn pri press" onClick={() => giveBack(false, { botId, screen })}>
+        Give back
+      </Bubble>
+      <Bubble type="button" className="btn press" onClick={() => watch(botId, screen, itemId)}>
+        Open screen
+      </Bubble>
+    </>
+  );
+}
+
 export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedCard }) {
   const { busy, error, answer } = useAnswer(item);
   const { state } = useChitti();
@@ -260,18 +278,7 @@ export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedC
   ) : null;
   const acts =
     holder?.kind === "you" ? (
-      <>
-        <Bubble
-          type="button"
-          className="btn pri press"
-          onClick={() => giveBack(false, { botId: item.botId, screen: card.screen })}
-        >
-          Give back
-        </Bubble>
-        <Bubble type="button" className="btn press" onClick={onOpen}>
-          Open screen
-        </Bubble>
-      </>
+      <HeldActions botId={item.botId} screen={card.screen} itemId={item.id} />
     ) : holder?.kind === "other" ? (
       <>
         <Bubble type="button" className="btn press" onClick={onOpen}>
@@ -351,14 +358,14 @@ function RowValue({ value }: { value: string }) {
 
 function Approval({
   card,
-  botId,
+  item,
   busy,
   answer,
   err,
   approvalRef,
 }: {
   card: ApprovalCard;
-  botId: string;
+  item: CardItem;
   busy: string | null;
   answer: (key: string, value: CardAnswer) => void;
   err: ReactNode;
@@ -369,8 +376,10 @@ function Approval({
   const { state } = useChitti();
   const [lasting, setLasting] = useState(false);
   const lastingActions = useRef<HTMLDivElement>(null);
-  const bot = state.bots[botId]?.bot;
-  const always = !expired && !!bot && formsAlwaysOffered(screenAccessOf(bot), card);
+  const { botId } = item;
+  const always = !expired && grantOffered(card) !== null;
+  const screen = approvalScreen(card);
+  const holding = screen !== null && screenHolder(state, botId, screen)?.kind === "you";
   useEffect(() => {
     if (lasting) lastingActions.current?.scrollIntoView({ block: "nearest" });
   }, [lasting]);
@@ -386,16 +395,24 @@ function Approval({
       <span className="flag">
         <Icon className="i s" />
         {approvalFlag(card)}
+        {card.site ? <bdi className="where">{siteLabel(card.site)}</bdi> : null}
       </span>
       <p className="t">{card.title}</p>
-      <ApprovalBody card={card} />
-      {always && lasting ? (
+      <ApprovalBody card={card} botId={botId} itemId={item.id} />
+      {screen && holding ? (
+        <>
+          <p className="d">{nameOf(state, botId)} is paused until you give it back.</p>
+          <div className="acts">
+            <HeldActions botId={botId} screen={screen} itemId={item.id} />
+          </div>
+        </>
+      ) : always && lasting ? (
         <>
           <div className="review-scope">
             <KeyRound size={16} aria-hidden="true" />
             <div>
               <strong>Always allow {nameOf(state, botId)}?</strong>
-              <p>{FORMS_ALWAYS_DETAIL}</p>
+              <p>{grantDetail(card, nameOf(state, botId))}</p>
             </div>
           </div>
           <div className="acts permission-actions" ref={lastingActions}>
@@ -422,6 +439,11 @@ function Approval({
           >
             {expired ? "Expired" : busy === "yes" ? "Approving…" : card.confirm}
           </Bubble>
+          {always ? (
+            <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setLasting(true)}>
+              Always allow
+            </Bubble>
+          ) : null}
           <Bubble
             type="button"
             className="btn press"
@@ -430,9 +452,15 @@ function Approval({
           >
             {busy === "no" ? "Declining…" : card.decline}
           </Bubble>
-          {always ? (
-            <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setLasting(true)}>
-              Always
+          {screen ? (
+            <Bubble
+              className="btn ghost press"
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={() => takeOver(botId, item.id, screen)}
+            >
+              <Hand className="i s" />
+              Take over
             </Bubble>
           ) : null}
           {about?.kind === "pr" ? (
@@ -448,7 +476,7 @@ function Approval({
   );
 }
 
-export function ApprovalBody({ card }: { card: ApprovalCard }) {
+export function ApprovalBody({ card, botId, itemId }: { card: ApprovalCard; botId: string; itemId: string }) {
   const { state } = useChitti();
   const about = card.about;
   const facts = card.rows;
@@ -456,6 +484,15 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
   return (
     <>
       {origin ? <p className="d small origin">{origin}</p> : null}
+      {card.shot ? (
+        <button type="button" className="screen" onClick={() => watch(botId, "tab", itemId)}>
+          <img className="shot" src={card.shot} alt={`${card.site ? siteLabel(card.site) : "The page"} when it asked`} />
+          <span className="go">
+            <Maximize2 className="i s" />
+            Open live
+          </span>
+        </button>
+      ) : null}
       {card.goal ? <p className="d">{card.goal}</p> : null}
       {about?.kind === "email" ? (
         <div className="rows email">
@@ -504,7 +541,18 @@ export function ApprovalBody({ card }: { card: ApprovalCard }) {
           </dl>
         </div>
       ) : null}
-      <ReviewScope card={card} />
+      {card.file ? (
+        <div className="file">
+          <span className="fi">
+            <FileText className="i s" />
+          </span>
+          <span>
+            <b>{card.file.name}</b>
+            <small>{formatBytes(card.file.size)}</small>
+          </span>
+        </div>
+      ) : null}
+      {card.site ? null : <ReviewScope card={card} />}
       {card.preview ? (
         <div className="preview">
           <span className="cap">{previewCaption(card)}</span>

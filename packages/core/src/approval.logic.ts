@@ -21,7 +21,7 @@ export function shortLink(value: string): { href: string; text: string } | null 
 export const isWebSite = (site: string) => /^https?:\/\//.test(site);
 
 export function approvalScreen(card: ApprovalCard): "tab" | "desktop" | null {
-  return card.site ? (isWebSite(card.site) ? "tab" : "desktop") : null;
+  return card.site && card.action !== "use" ? (isWebSite(card.site) ? "tab" : "desktop") : null;
 }
 
 export const siteLabel = (site: string) => (isWebSite(site) ? new URL(site).host : site);

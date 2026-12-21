@@ -122,7 +122,7 @@ export function ApprovalGroupCard({
                 <span className="n">{index + 1}</span>
                 <p className="gt">{card.title}</p>
               </div>
-              <ApprovalBody card={card} />
+              <ApprovalBody card={card} botId={group.botId} itemId={cardState.id} />
               <div className="acts">
                 <Bubble
                   type="button"
