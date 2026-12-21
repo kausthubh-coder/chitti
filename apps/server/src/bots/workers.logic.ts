@@ -9,6 +9,7 @@ export type WorkType = (typeof WORK_TYPES)[number];
 const UNCLASSIFIED_WORKERS = 3;
 
 export const MAIN_WORKER = "sol";
+export const MANAGER_THREAD = "manager";
 
 export const WORKER_HARNESS: Record<WorkerKind, HarnessName> = { sol: "codex", opus: "claude", astra: "codex" };
 

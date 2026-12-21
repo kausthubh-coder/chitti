@@ -904,6 +904,12 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ? next
         : mapItem(next, itemId, (item) => (item.kind === "bot" ? { ...item, text } : item));
     }
+    case "thread.changed": {
+      const { [event.thread]: _previous, ...others } = s.threads ?? {};
+      const threads = event.session === null ? others : { ...others, [event.thread]: event.session };
+      const { threads: _threads, ...rest } = s;
+      return Object.keys(threads).length ? { ...rest, threads } : rest;
+    }
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;
       return event.tasks.length ? { ...rest, cutOff: event.tasks } : rest;
@@ -1077,7 +1083,12 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "work.ended": {
       const work = s.works?.find((w) => w.id === event.workId);
       if (!work) return s;
-      const completed = { ...work, status: event.status, report: event.report };
+      const completed = {
+        ...work,
+        status: event.status,
+        report: event.report,
+        ...(event.error ? { error: event.error } : {}),
+      };
       return {
         ...s,
         ...callResult(s, event),

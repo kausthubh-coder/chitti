@@ -25,7 +25,7 @@ export function claudeFailure(text: string, status?: number | null, hint?: SDKAs
   if (
     status === 401 ||
     hint === "authentication_failed" ||
-    /API Error: 401\b|authentication_failed|not logged in|please run \/login|(?:oauth|access|refresh) token (?:has |is )?expired/i.test(
+    /API Error: 401\b|authentication_failed|not logged in|failed to authenticate|please run \/login|(?:oauth|access|refresh) token (?:has |is )?expired/i.test(
       text,
     )
   )

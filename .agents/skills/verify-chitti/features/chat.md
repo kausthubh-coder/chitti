@@ -7,7 +7,7 @@
 - Typing dots while a turn runs with no text yet; live text streams in.
 - Look on a phone: the bot's face centered above a name pill; content fades and blurs under the header and input bar; message text in Inter (bubbles, input, time headers, receipts); his photos show bare above his text bubble, a photo-only message has no bubble at all.
 - Composer: Enter sends, Shift+Enter is a new line, mic dictates (Chrome), the stop square interrupts a turn. "+" (web: one or more files; Android: the photo picker) and pasting an image on the web upload into the bot's `files/` and show a tray above the composer; Send carries them as `attachments`, and image files reach the model as images. A message can be only attachments.
-- The manager writes chat replies and delegates real work with `work`. Worker steps appear on their own line. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
+- The manager writes chat replies and does the work itself. It uses `work` for parts that run in parallel. Worker steps appear on their own line. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
 - Tapbacks: hover a bubble for React and Reply (desktop), right-click or long-press for the tapback bar plus Reply and Copy; the badge sits on the bubble's corner. Replies show a quote above the bubble; tapping it scrolls to the original and flashes it.
 - Bots react and reply through the `react` and `reply` tools; the model sees `[msg <8 chars>]` tags and "Kausthubh reacted/replied ..." lines.
 - "New" divider where he stopped reading (localStorage `chitti-read:<bot>`) and Jump to latest when scrolled up 400px. Open the bot's details to see its routines.

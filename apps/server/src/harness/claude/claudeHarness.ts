@@ -149,6 +149,53 @@ export class ClaudeHarness implements Harness {
     return !!this.cuaRepl && !!computerServer(this.cuaRepl);
   }
 
+  async ask(prompt: string, cwd: string): Promise<string> {
+    const now = Date.now();
+    const ready = this.profiles.filter((profile) => profile.readyAt(now) <= now);
+    let failure: ClaudeFailure = "quota";
+    for (const profile of ready.length ? ready : this.profiles) {
+      const answer = await this.askProfile(profile, prompt, cwd);
+      if (!answer.failure) return answer.text;
+      failure = answer.failure;
+      if (failure !== "quota" && failure !== "login") break;
+    }
+    throw new Error(CLAUDE_ERRORS[failure]);
+  }
+
+  private async askProfile(profile: ClaudeProfile, prompt: string, cwd: string) {
+    let text = "";
+    let hint: SDKAssistantMessageError | undefined;
+    let failure: ClaudeFailure | null = null;
+    try {
+      for await (const m of query({
+        prompt,
+        options: {
+          model: CLAUDE_MODEL,
+          cwd,
+          tools: [],
+          settingSources: [],
+          settings: { claudeMdExcludes: parentInstructionFiles(cwd) },
+          skills: [],
+          strictMcpConfig: true,
+          persistSession: false,
+          env: {
+            ...profile.environment(),
+            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+            ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+          },
+          stderr: () => {},
+        },
+      }) as AsyncIterable<SDKMessage>) {
+        if (m.type === "assistant") hint = m.error;
+        if (m.type === "result") failure = resultFailure(m, hint);
+        if (m.type === "result" && m.subtype === "success") text = m.result ?? "";
+      }
+    } catch (error) {
+      failure ??= claudeFailure(error instanceof Error ? error.message : String(error), null, hint);
+    }
+    return { text, failure };
+  }
+
   async run(
     request: TurnRequest & { profileHandoff?: () => string },
     emit: (event: HarnessEvent) => void,
@@ -483,36 +530,4 @@ export class ClaudeHarness implements Harness {
       } else emit({ type: "step", itemId, step });
     }
   }
-}
-
-export async function askClaude(prompt: string, cwd: string): Promise<string> {
-  let text = "";
-  let hint: SDKAssistantMessageError | undefined;
-  try {
-    for await (const m of query({
-      prompt,
-      options: {
-        model: CLAUDE_MODEL,
-        cwd,
-        tools: [],
-        settingSources: [],
-        settings: { claudeMdExcludes: parentInstructionFiles(cwd) },
-        skills: [],
-        strictMcpConfig: true,
-        persistSession: false,
-        env: {
-          ...new ClaudeProfile().environment(),
-          CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-          ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-        },
-        stderr: () => {},
-      },
-    }) as AsyncIterable<SDKMessage>) {
-      if (m.type === "assistant") hint = m.error;
-      if (m.type === "result" && m.subtype === "success" && !resultFailure(m, hint)) text = m.result ?? "";
-    }
-  } catch {
-    throw new Error(CLAUDE_ERRORS.failed);
-  }
-  return text;
 }
