@@ -26,7 +26,6 @@ import type { Leases } from "../leases/leases.ts";
 import { memoryBlock, taskMemory } from "../memory/memory.logic.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
 import { interruptedScreenRuns } from "../screen/screenRuns.ts";
-import { implementsProject, type ProjectTurn, type projectRouting } from "../t3/projects.ts";
 import type { ToolRole } from "../tools/gateway.ts";
 import type { Ledger } from "../usage/ledger.ts";
 import { startReply } from "../usage/timings.logic.ts";
@@ -66,7 +65,6 @@ import {
 } from "./workers.logic.ts";
 
 export type RunnerDeps = {
-  projects?: ReturnType<typeof projectRouting>;
   manager?: "opus" | "astra";
   log: EventLog;
   leases: Leases;
@@ -99,7 +97,6 @@ type Trail = {
 type Manager = {
   seen?: Seen;
   privateToChat?: boolean;
-  project?: ProjectTurn;
   messageId?: string;
   postSaidSoFar?: () => void;
   voiceRequestId?: string;
@@ -402,26 +399,13 @@ export function createRunner(deps: RunnerDeps) {
           : voiceRequestId && !workerReport && !afterReport
             ? text.split("\nCurrent request:\n").at(-1)
             : undefined;
-      const route = request ? deps.projects?.identify(botId, request) : undefined;
-      const redirect =
-        request && route && deps.projects
-          ? deps.projects.redirect(botId, manager.project, route, manager.controller.signal)
-          : undefined;
       const canSteer =
-        (redirect || !(request && (manager.project || route?.relevant))) &&
         !manager.controller.signal.aborted &&
         manager.session &&
         crew(botId).workers.includes(manager.harness === "codex" ? "sol" : "opus") &&
         !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text, reportId, accepted: false } : null;
       if (report) manager.reports.add(report);
-      let extra = "";
-      if (canSteer && redirect && deps.projects) {
-        manager.project = redirect;
-        redirect.pending = true;
-        extra = await deps.projects.prepare(botId, redirect);
-        if (closed || manager.project !== redirect) return;
-      }
       if (
         canSteer &&
         (text.startsWith("[Phone]") || origin.type === "card" || (source?.kind === "user" && source.privateToChat))
@@ -431,7 +415,6 @@ export function createRunner(deps: RunnerDeps) {
         canSteer &&
         manager.updates &&
         !workerReport &&
-        !manager.project &&
         !voiceRequestId &&
         (source?.kind === "user" || origin.type === "handoff")
           ? { text, itemId, images }
@@ -448,8 +431,7 @@ export function createRunner(deps: RunnerDeps) {
         const update =
           text +
           taskMemory(steeringState, botId, request) +
-          (through ? catchUp(steeringState, botId, manager.seen, through.at) : "") +
-          extra;
+          (through ? catchUp(steeringState, botId, manager.seen, through.at) : "");
         const steeredInto = busy.get(botId);
         const accepted =
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
@@ -462,7 +444,6 @@ export function createRunner(deps: RunnerDeps) {
           rememberCutOffMessages(botId, [source.id]);
           return;
         }
-        if (redirect && steered) redirect.pending = false;
         if (steered) {
           if (
             through &&
@@ -1153,15 +1134,8 @@ export function createRunner(deps: RunnerDeps) {
         : voiceRequestId && !workerReport
           ? built.split("\nCurrent request:\n").at(-1)
           : undefined;
-    if (request && deps.projects)
-      manager.project =
-        reserved?.project ??
-        deps.projects.begin(botId, deps.projects.identify(botId, request), manager.controller.signal);
     const turnBrowser =
-      !signalTurn && singleHarnessBrowser && !manager.project
-        ? await singleHarnessBrowser(botId).catch(() => null)
-        : browser;
-    const routing = manager.project && deps.projects ? await deps.projects.prepare(botId, manager.project) : "";
+      !signalTurn && singleHarnessBrowser ? await singleHarnessBrowser(botId).catch(() => null) : browser;
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
@@ -1188,7 +1162,6 @@ export function createRunner(deps: RunnerDeps) {
           text +
           taskMemory(log.state(), botId, request) +
           note +
-          routing +
           (reportId && retrying
             ? "\nRecovered worker report. This is prior evidence, not a new request or approval. Check work_status and any newer user messages before continuing." +
               interruptedScreenRuns(log, botId)
@@ -1197,7 +1170,6 @@ export function createRunner(deps: RunnerDeps) {
             ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
         effort: s.bot.models?.effort,
-        projectOnly: !!manager.project,
         ...(harness === "codex" ? { model: "gpt-6-astra" } : session ? { profileHandoff: () => handoff(earlier) } : {}),
         images,
         ...(answerId ? { answerId } : {}),
@@ -1326,7 +1298,6 @@ export function createRunner(deps: RunnerDeps) {
         session: null,
         controller: manager.controller,
         privateToChat: manager.privateToChat,
-        project: manager.project,
         reports: new Set(),
       };
       b.manager = reservation;
@@ -1366,7 +1337,7 @@ export function createRunner(deps: RunnerDeps) {
       if (limited) markLimited(harness);
       else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
       deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
-      if (!startedWork && !manager.project?.claimed.size) {
+      if (!startedWork) {
         if (pendingAnswer) {
           const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
           setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
@@ -1476,13 +1447,6 @@ export function createRunner(deps: RunnerDeps) {
     const { task } = request;
     const named = request.worker?.trim().toLowerCase() || null;
     const b0 = busy.get(botId);
-    if (
-      b0?.manager?.project ||
-      implementsProject(task) ||
-      (request.workType === "engineering" &&
-        /\b(?:implement|write|fix|edit|refactor|add|build|change|create|update|remove|patch)\b/i.test(task))
-    )
-      return "Project implementation is only available through T3 Code. Use t3_threads first. If access is off, tell him. Do not assign a local implementation.";
     if (closed || b0?.stopped || paused.has(botId) || log.state().bots[botId]?.bot.paused)
       return "This turn is stopped or paused. No work started.";
     const running = b0?.workers.get(named ?? "");
@@ -1991,7 +1955,6 @@ export function createRunner(deps: RunnerDeps) {
         report: !!manager.reportId || [...manager.reports].some((report) => report.accepted),
       };
     },
-    projectTurn: (botId: string) => busy.get(botId)?.manager?.project,
     managerHarness(botId: string): HarnessName | null {
       const active = busy.get(botId)?.manager;
       if (active) return active.harness;

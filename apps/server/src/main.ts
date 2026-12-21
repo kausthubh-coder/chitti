@@ -101,7 +101,6 @@ chitti.phone.onWake(push.wakePhone);
 const sampleLimits = () => chitti.runner.refreshLimits().catch(() => {});
 sampleLimits();
 const sampler = setInterval(sampleLimits, 120_000);
-const t3Poller = setInterval(() => void chitti.t3?.poll(Date.now()), 5_000);
 const stopAccountWatch = accounts
   ? watchAccounts(
       chitti.log,
@@ -132,7 +131,6 @@ const shutdown = async (restarting: boolean) => {
   scheduler.stop();
   stopAccountWatch();
   clearInterval(sampler);
-  clearInterval(t3Poller);
   await server.stop(true);
   devices?.close();
   await chitti.close({ restarting });

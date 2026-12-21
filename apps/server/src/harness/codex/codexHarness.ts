@@ -163,8 +163,7 @@ export class CodexHarness implements Harness {
         : (request.model ?? (models?.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
     if (models && !models.has(model)) throw new CodexRejection("model");
     const cuaRepl = this.home?.cuaRepl;
-    const pinned =
-      request.browser && !request.projectOnly && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
+    const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const screenConfig = (surface: "browser" | "computer") => {
       const enabled = Array.isArray(cuaRepl?.enabled_tools) ? cuaRepl.enabled_tools : ["js", "js_reset", "turn_ended"];
       const added = surface === "computer" ? ["mac_app", "screen_steps"] : ["screen_steps"];
@@ -178,11 +177,11 @@ export class CodexHarness implements Harness {
       };
     };
     const browser = pinned && { ...screenConfig("browser"), ...withScreenLease(pinned, request.tools, "browser") };
-    const computer = request.computer && !request.projectOnly && cuaRepl ? computerServer(cuaRepl) : null;
-    const sandbox = request.projectOnly ? "read-only" : "workspace-write";
+    const computer = request.computer && cuaRepl ? computerServer(cuaRepl) : null;
+    const sandbox = "workspace-write";
     const config = {
       "features.apps": false,
-      "features.shell_tool": !request.projectOnly,
+      "features.shell_tool": true,
       "features.multi_agent": false,
       model_reasoning_effort: request.effort ?? (model.endsWith("-astra") ? "high" : CODEX_EFFORT),
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
@@ -211,7 +210,7 @@ export class CodexHarness implements Harness {
       pinned ? request.browser!.socket : null,
       request.tools.url,
       Bun.hash(request.tools.token).toString(),
-      request.projectOnly ? [] : (request.scripts?.folders ?? []),
+      request.scripts?.folders ?? [],
     ]);
     const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== binding;
     if (threadId && refreshing) {
@@ -305,15 +304,13 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: session,
-        sandboxPolicy: request.projectOnly
-          ? { type: "readOnly", networkAccess: false }
-          : {
-              type: "workspaceWrite",
-              writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
-              networkAccess: false,
-              excludeSlashTmp: true,
-              excludeTmpdirEnvVar: true,
-            },
+        sandboxPolicy: {
+          type: "workspaceWrite",
+          writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
+          networkAccess: false,
+          excludeSlashTmp: true,
+          excludeTmpdirEnvVar: true,
+        },
         input: codexInput(answerInput(request) + (request.workContext ?? ""), request.images),
         ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });

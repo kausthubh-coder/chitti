@@ -233,6 +233,18 @@ export const ApprovalGrant = z.strictObject({
 });
 export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
 
+export const GrantAction = z.enum(["submit", "send", "post", "delete", "other"]);
+export type GrantAction = z.infer<typeof GrantAction>;
+
+export const ApprovalGrant = z.strictObject({
+  id: z.uuid(),
+  site: z.string().min(1).max(300),
+  action: GrantAction,
+  grantedAt: z.number().int(),
+  cardId: z.string().nullable(),
+});
+export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
+
 export const RunOrigin = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat") }),
   z.object({ type: z.literal("routine"), routineId: z.string(), title: z.string().optional() }),
@@ -803,8 +815,7 @@ export const Handoff = z.object({
 export type Handoff = z.infer<typeof Handoff>;
 
 export const T3Thread = z.object({
-  expectedRunId: z.string().optional(),
-  queuedBehind: z.string().optional(),
+  runId: z.string().optional(),
   activity: z
     .object({
       callId: z.string(),

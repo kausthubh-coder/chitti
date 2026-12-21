@@ -405,10 +405,6 @@ test("Claude can use only registered Chitti servers and refuses additional provi
   try {
     const job = request(null, new AbortController().signal);
     await harness.run({ ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" } }, () => {});
-    await harness.run(
-      { ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" }, projectOnly: true },
-      () => {},
-    );
     const permission = jobs[0]!.canUseTool!;
     const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
     for (const name of ["mcp__chitti__chat_history", "mcp__chitti_chrome__js", "mcp__cua_repl__mac_app", "WebSearch"])
@@ -427,9 +423,6 @@ test("Claude can use only registered Chitti servers and refuses additional provi
     ).toMatchObject({ behavior: "deny" });
     expect(jobs[0]?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: true });
     expect(jobs[0]?.permissionMode).toBe("acceptEdits");
-    expect(jobs[1]?.permissionMode).toBe("dontAsk");
-    expect(jobs[1]?.allowedTools).toEqual(["mcp__chitti__*"]);
-    expect(jobs[1]?.tools).toEqual([]);
     expect(jobs[0]?.allowDangerouslySkipPermissions).toBeUndefined();
     expect(
       await jobs[0]?.canUseTool?.(
@@ -444,7 +437,7 @@ test("Claude can use only registered Chitti servers and refuses additional provi
   }
 });
 
-test("a Claude worker gets leased Mac control even without Chrome and project work stays isolated", async () => {
+test("a Claude worker gets leased Mac control even without Chrome", async () => {
   const configs: Options["mcpServers"][] = [];
   const harness = new ClaudeHarness(undefined, { command: "desktop-runtime", args: ["launch"] });
   profileScript = (options) => {
@@ -462,7 +455,6 @@ test("a Claude worker gets leased Mac control even without Chrome and project wo
   const events: HarnessEvent[] = [];
   try {
     await harness.run({ ...job, computer: true }, (event) => events.push(event));
-    await harness.run({ ...job, computer: true, projectOnly: true }, () => {});
     await harness.run(job, () => {});
     expect(configs[0]?.cua_repl).toMatchObject({
       type: "stdio",
@@ -475,11 +467,7 @@ test("a Claude worker gets leased Mac control even without Chrome and project wo
         CHITTI_SCREEN_URL: job.tools.url,
       },
     });
-    expect(configs.map((config) => Object.keys(config ?? {}))).toEqual([
-      ["chitti", "cua_repl"],
-      ["chitti"],
-      ["chitti"],
-    ]);
+    expect(configs.map((config) => Object.keys(config ?? {}))).toEqual([["chitti", "cua_repl"], ["chitti"]]);
     expect(events).toContainEqual({
       type: "step",
       itemId: "calculator",

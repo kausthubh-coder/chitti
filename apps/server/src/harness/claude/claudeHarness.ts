@@ -208,11 +208,8 @@ export class ClaudeHarness implements Harness {
     let failure: ClaudeFailure | null = null;
     let status: TurnResult["status"] = "failed";
 
-    const computer = request.computer && !request.projectOnly && this.cuaRepl ? computerServer(this.cuaRepl) : null;
-    const pinned =
-      request.browser && !request.projectOnly && this.cuaRepl
-        ? browserServer(this.cuaRepl, request.browser.socket)
-        : null;
+    const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
+    const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
     const browser = pinned
       ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser", true) }
       : null;
@@ -222,43 +219,35 @@ export class ClaudeHarness implements Harness {
         prompt: inbox,
         options: {
           model: CLAUDE_MODEL,
-          tools: request.projectOnly
-            ? []
-            : ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "ToolSearch", "WebSearch"],
+          tools: ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "ToolSearch", "WebSearch"],
           effort: request.effort ?? CLAUDE_EFFORT,
           cwd: request.cwd,
           ...(request.session ? { resume: request.session.slice(profile.prefix.length) } : {}),
           abortController,
           includePartialMessages: true,
-          permissionMode: request.projectOnly ? "dontAsk" : "acceptEdits",
-          allowedTools: request.projectOnly ? [`mcp__${CHITTI_TOOL_SERVER}__*`] : [],
-          canUseTool: request.projectOnly
-            ? undefined
-            : async (name, input, context) => {
-                const registered = [
-                  CHITTI_TOOL_SERVER,
-                  browser && BROWSER_TOOL_SERVER,
-                  computer && COMPUTER_USE_SERVER,
-                ];
-                if (
-                  !context.signal.aborted &&
-                  !context.blockedPath &&
-                  !context.matchedAskRule &&
-                  (name === "WebSearch" ||
-                    (name === "Bash" && hasScriptGrant(request.scripts) && !input.dangerouslyDisableSandbox) ||
-                    registered.some(
-                      (server) =>
-                        server &&
-                        name.startsWith(`mcp__${server}__`) &&
-                        (!context.mcpServer || context.mcpServer.name === server),
-                    ))
-                )
-                  return { behavior: "allow", updatedInput: input };
-                return {
-                  behavior: "deny",
-                  message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
-                };
-              },
+          permissionMode: "acceptEdits",
+          allowedTools: [],
+          canUseTool: async (name, input, context) => {
+            const registered = [CHITTI_TOOL_SERVER, browser && BROWSER_TOOL_SERVER, computer && COMPUTER_USE_SERVER];
+            if (
+              !context.signal.aborted &&
+              !context.blockedPath &&
+              !context.matchedAskRule &&
+              (name === "WebSearch" ||
+                (name === "Bash" && hasScriptGrant(request.scripts) && !input.dangerouslyDisableSandbox) ||
+                registered.some(
+                  (server) =>
+                    server &&
+                    name.startsWith(`mcp__${server}__`) &&
+                    (!context.mcpServer || context.mcpServer.name === server),
+                ))
+            )
+              return { behavior: "allow", updatedInput: input };
+            return {
+              behavior: "deny",
+              message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
+            };
+          },
           sandbox: claudeSandbox(request.scripts, this.denyRead),
           ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
           settingSources: ["project"],
