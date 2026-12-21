@@ -4495,7 +4495,7 @@ test("closing while a manager is responding discards late output and cannot star
   expect(claude.heard).toHaveLength(0);
 });
 
-test("the same phone opening the app again keeps one device, and this Mac's Chitti never keeps emulators or test builds", async () => {
+test("the same phone opening the app again keeps one device, and this Mac's Chitti clears old emulators once and refuses new ones", async () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
   const old = openEventLog(join(home, "events.sqlite"));
   const emulator = { name: "sdk_gphone64_arm64", platform: "android", pushToken: "e", at: 1 } as const;
@@ -4536,5 +4536,19 @@ test("the same phone opening the app again keeps one device, and this Mac's Chit
     ).toHaveLength(2);
   } finally {
     await close();
+  }
+  const later = openEventLog(join(home, "events.sqlite"));
+  later.append({ type: "device.registered", device: { id: "android-emulator-later", ...emulator } });
+  later.close();
+  const again = bootWith(
+    { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
+    undefined,
+    undefined,
+    home,
+  );
+  try {
+    expect(Object.keys(again.chitti.log.state().devices)).toEqual(["pixel-123456", "android-emulator-later"]);
+  } finally {
+    await again.close();
   }
 });

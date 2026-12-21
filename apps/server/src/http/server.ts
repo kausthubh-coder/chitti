@@ -192,8 +192,11 @@ export function startHttp(opts: {
 
   for (const { id } of devices?.removedNativeIds() ?? []) unregisterPhone(id);
   if (!opts.trustLocal)
-    for (const device of Object.values(chitti.log.state().devices))
-      if (isTestDevice(device)) unregisterPhone(device.id);
+    chitti.log.commit("remove-emulators-registered-before-2026-12-22", ({ devices }) =>
+      Object.values(devices)
+        .filter(isTestDevice)
+        .map(({ id }) => ({ type: "device.removed", deviceId: id, reason: "removed" })),
+    );
 
   function dispatchFromClient(
     commandId: string,
