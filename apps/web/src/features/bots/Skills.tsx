@@ -332,8 +332,8 @@ export function Skills({ bot }: { bot: Bot }) {
   };
   const mine = (all ?? []).filter((skill) => chosen.includes(skill.name));
   return (
-    <div className="skillset">
-      <h4>
+    <section className="sec skillset" aria-label="Skills">
+      <h3>
         Skills
         {all?.length ? (
           <button
@@ -349,7 +349,7 @@ export function Skills({ bot }: { bot: Bot }) {
             {picking ? "Done" : <Plus className="i s" />}
           </button>
         ) : null}
-      </h4>
+      </h3>
       <p className="meta">Adding a skill leaves app permissions unchanged.</p>
       {issue ? (
         <p className="meta" role="alert">
@@ -392,6 +392,6 @@ export function Skills({ bot }: { bot: Bot }) {
       ) : (
         <p className="meta">No skills on this Mac.</p>
       )}
-    </div>
+    </section>
   );
 }

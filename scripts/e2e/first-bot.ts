@@ -10,7 +10,7 @@ await checkChat(
     const open = async () => {
       await page.goto(`${base}/`);
       if (touch) await button("Bots").click();
-      await button("New bot").click();
+      await page.locator('.fab[aria-label="New bot"]').click();
       await form.waitFor();
     };
     await open();
@@ -79,11 +79,11 @@ await checkChat(
     assert.deepEqual(rail().bot.apps, []);
     await button("Rail: details").click();
     await button("Make primary").click();
-    await button("Replace primary bot").waitFor();
+    await button("Replace").waitFor();
     assert.equal(trip().bot.primary, true);
     await shot("replace");
-    await button("Replace primary bot").click();
-    await page.locator(".primary-option b").filter({ hasText: "Primary bot" }).waitFor();
+    await button("Replace").click();
+    await page.locator(".bot-profile .value").filter({ hasText: "Primary" }).waitFor();
     assert.equal(trip().bot.primary, false);
     assert.equal(rail().bot.primary, true);
     assert.equal(rail().items.filter((i) => i.kind === "user").length, 1);

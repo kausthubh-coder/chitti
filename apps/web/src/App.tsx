@@ -14,7 +14,7 @@ import { PhoneHome } from "./features/phone/PhoneHome";
 import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
-import { SettingsPage } from "./features/settings/SettingsPage";
+import { SettingsPage, SettingsShell } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
@@ -150,7 +150,9 @@ function Main() {
       ) : page ? (
         <div className="col">
           <div className="scroll">
-            <page.Page phone={false} />
+            <SettingsShell active={route.name}>
+              <page.Page phone={false} />
+            </SettingsShell>
           </div>
         </div>
       ) : (

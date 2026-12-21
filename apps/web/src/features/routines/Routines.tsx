@@ -217,70 +217,76 @@ export function Routines({ botId }: { botId: string }) {
   const [editing, setEditing] = useState<string | null>(null);
   const mine = Object.values(state.routines).filter((r) => r.botId === botId);
   return (
-    <div>
-      <h4>
+    <section className="sec bot-routines" aria-label="Routines">
+      <h3>
         Routines
         <button type="button" className="btn ico" aria-label="Add routine" onClick={() => setAdding(true)}>
           <Plus className="i s" />
         </button>
-      </h4>
-      {mine.map((r) => {
-        const why = watchStopReason(state, state.bots[botId]?.bot.apps ?? [], r.schedule);
-        return editing === r.id ? (
-          <EditRoutine key={r.id} routine={r} onDone={() => setEditing(null)} />
-        ) : (
-          <div key={r.id} className={r.enabled ? "lrow routine" : "lrow routine off"}>
-            <TriggerIcon trigger={r.schedule} />
-            <div className="grow">
-              <button type="button" className="what" onClick={() => setEditing(r.id)}>
-                {r.title}
-                <span>
-                  {r.enabled ? "" : "Paused · "}
-                  {describeTrigger(r.schedule)}
-                </span>
-              </button>
-              {r.enabled && why ? (
-                <button type="button" className="why" onClick={() => navigate({ name: "connections" })}>
-                  {why.text}
+      </h3>
+      {mine.length ? (
+        <div className="panel">
+          {mine.map((r) => {
+            const why = watchStopReason(state, state.bots[botId]?.bot.apps ?? [], r.schedule);
+            return editing === r.id ? (
+              <EditRoutine key={r.id} routine={r} onDone={() => setEditing(null)} />
+            ) : (
+              <div key={r.id} className={r.enabled ? "lrow routine" : "lrow routine off"}>
+                <TriggerIcon trigger={r.schedule} />
+                <div className="grow">
+                  <button type="button" className="what" onClick={() => setEditing(r.id)}>
+                    {r.title}
+                    <span>
+                      {r.enabled ? "" : "Paused · "}
+                      {describeTrigger(r.schedule)}
+                    </span>
+                  </button>
+                  {r.enabled && why ? (
+                    <button type="button" className="why" onClick={() => navigate({ name: "connections" })}>
+                      {why.text}
+                    </button>
+                  ) : null}
+                </div>
+                {r.schedule.kind === "webhook" || isWatch(r.schedule) ? null : (
+                  <button
+                    type="button"
+                    className="btn ico"
+                    aria-label={`Run ${r.title} now`}
+                    title="Run now"
+                    onClick={() => client.send({ type: "routine.run", routineId: r.id })}
+                  >
+                    <Play className="i s" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn ico"
+                  aria-label={r.enabled ? `Pause ${r.title}` : `Resume ${r.title}`}
+                  title={r.enabled ? "Pause" : "Resume"}
+                  onClick={() =>
+                    client.send({ type: "routine.update", routineId: r.id, patch: { enabled: !r.enabled } })
+                  }
+                >
+                  {r.enabled ? <Pause className="i s" /> : <CirclePlay className="i s" />}
                 </button>
-              ) : null}
-            </div>
-            {r.schedule.kind === "webhook" || isWatch(r.schedule) ? null : (
-              <button
-                type="button"
-                className="btn ico"
-                aria-label={`Run ${r.title} now`}
-                title="Run now"
-                onClick={() => client.send({ type: "routine.run", routineId: r.id })}
-              >
-                <Play className="i s" />
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn ico"
-              aria-label={r.enabled ? `Pause ${r.title}` : `Resume ${r.title}`}
-              title={r.enabled ? "Pause" : "Resume"}
-              onClick={() => client.send({ type: "routine.update", routineId: r.id, patch: { enabled: !r.enabled } })}
-            >
-              {r.enabled ? <Pause className="i s" /> : <CirclePlay className="i s" />}
-            </button>
-            <button
-              type="button"
-              className="btn ico"
-              aria-label={`Edit ${r.title}`}
-              title="Edit"
-              onClick={() => setEditing(r.id)}
-            >
-              <Pencil className="i s" />
-            </button>
-          </div>
-        );
-      })}
+                <button
+                  type="button"
+                  className="btn ico"
+                  aria-label={`Edit ${r.title}`}
+                  title="Edit"
+                  onClick={() => setEditing(r.id)}
+                >
+                  <Pencil className="i s" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       {!mine.length && !adding ? (
         <p className="meta">None yet. Ask in chat ("every morning at 7…") or add one.</p>
       ) : null}
       {adding ? <AddRoutine botId={botId} onDone={() => setAdding(false)} /> : null}
-    </div>
+    </section>
   );
 }

@@ -641,6 +641,20 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       },
     },
     { at: ago(6), body: { type: "lease.changed", resource: "browser:school", holder: "school", epoch: 1 } },
+    {
+      at: ago(240),
+      body: {
+        type: "grant.added",
+        botId: "school",
+        grant: {
+          id: "4b0e6c1a-2f8d-4e3b-9a51-7c6d2e1f0a93",
+          site: "moodle.school.edu",
+          action: "submit",
+          grantedAt: ago(240),
+          cardId: null,
+        },
+      },
+    },
   ];
   return [
     ...bots.map((bot) => ({ at: now, body: { type: "bot.created" as const, bot } })),
