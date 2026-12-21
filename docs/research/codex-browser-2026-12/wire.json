@@ -1,0 +1,493 @@
+[
+  {
+    "label": "browsers.list",
+    "command": {
+      "type": "list_browsers"
+    }
+  },
+  {
+    "label": "browsers.getDefault",
+    "command": {
+      "type": "get_default_browser"
+    }
+  },
+  {
+    "label": "browsers.getForUrl",
+    "command": {
+      "type": "get_browser_for_url",
+      "url": "https://example.invalid"
+    }
+  },
+  {
+    "label": "browsers.get",
+    "command": {
+      "type": "get_browser",
+      "id": "iab"
+    }
+  },
+  {
+    "label": "tabs.list",
+    "command": {
+      "type": "list_tabs",
+      "browser_id": "iab"
+    }
+  },
+  {
+    "label": "tabs.selected",
+    "command": {
+      "type": "selected_tab",
+      "browser_id": "iab"
+    }
+  },
+  {
+    "label": "tabs.new",
+    "command": {
+      "type": "create_tab",
+      "browser_id": "iab"
+    }
+  },
+  {
+    "label": "tabs.get",
+    "command": {
+      "type": "get_tab",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "tab.goto",
+    "command": {
+      "type": "navigate_tab_url",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "url": "https://example.invalid"
+    }
+  },
+  {
+    "label": "playwright.domSnapshot",
+    "command": {
+      "type": "playwright_dom_snapshot",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "role.click",
+    "command": {
+      "type": "playwright_locator_click",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]",
+      "timeout_ms": 1500,
+      "playwright_timeout_option": "timeoutMs",
+      "client_timeout_ms": 1500
+    }
+  },
+  {
+    "label": "role.count",
+    "command": {
+      "type": "playwright_locator_count",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]"
+    }
+  },
+  {
+    "label": "role.waitFor",
+    "command": {
+      "type": "playwright_locator_wait_for",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]",
+      "state": "visible"
+    }
+  },
+  {
+    "label": "frame.label.fill",
+    "command": {
+      "type": "playwright_locator_fill",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "iframe >> internal:control=enter-frame >> internal:label=\"City\"i",
+      "value": "Raleigh",
+      "replace": true
+    }
+  },
+  {
+    "label": "text.innerText",
+    "command": {
+      "type": "playwright_locator_inner_text",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:text=\"Welcome\"i"
+    }
+  },
+  {
+    "label": "locator.press",
+    "command": {
+      "type": "playwright_locator_press",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "input",
+      "value": "Tab"
+    }
+  },
+  {
+    "label": "tab.screenshot",
+    "command": {
+      "type": "tab_screenshot",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "cropX": 10,
+      "cropY": 20,
+      "cropWidth": 100,
+      "cropHeight": 60
+    }
+  },
+  {
+    "label": "cua.click",
+    "command": {
+      "type": "cua_click",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "x": 40,
+      "y": 50
+    }
+  },
+  {
+    "label": "dom_cua.get_visible_dom",
+    "command": {
+      "type": "dom_cua_get_visible_dom",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "tab.getJsDialog",
+    "command": {
+      "type": "tab_get_js_dialog",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "playwright.waitForEvent.download",
+    "command": {
+      "type": "playwright_wait_for_download",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "timeout_ms": 2000,
+      "playwright_timeout_option": "timeoutMs",
+      "client_timeout_ms": 2000
+    }
+  },
+  {
+    "label": "download.path",
+    "command": {
+      "type": "playwright_download_path",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "download_id": "dl"
+    }
+  },
+  {
+    "label": "playwright.waitForEvent.filechooser",
+    "command": {
+      "type": "playwright_wait_for_file_chooser",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "filechooser.setFiles",
+    "command": {
+      "type": "playwright_file_chooser_set_files",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "file_chooser_id": "fc",
+      "files": [
+        "fixture.txt"
+      ]
+    }
+  },
+  {
+    "label": "tab.back",
+    "command": {
+      "type": "navigate_tab_back",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "tab.forward",
+    "command": {
+      "type": "navigate_tab_forward",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "tab.reload",
+    "command": {
+      "type": "navigate_tab_reload",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "tab.url",
+    "command": {
+      "type": "get_tab",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "playwright.waitForURL",
+    "command": {
+      "type": "playwright_wait_for_url",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "url": "https://example.invalid"
+    }
+  },
+  {
+    "label": "playwright.waitForLoadState",
+    "command": {
+      "type": "playwright_wait_for_load_state",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "state": "domcontentloaded"
+    }
+  },
+  {
+    "label": "clipboard.readText",
+    "command": {
+      "type": "tab_clipboard_read_text",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "clipboard.writeText",
+    "command": {
+      "type": "tab_clipboard_write_text",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "text": "fixture"
+    }
+  },
+  {
+    "label": "role.isVisible",
+    "command": {
+      "type": "playwright_locator_is_visible",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]"
+    }
+  },
+  {
+    "label": "role.isEnabled",
+    "command": {
+      "type": "playwright_locator_is_enabled",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]"
+    }
+  },
+  {
+    "label": "role.getAttribute",
+    "command": {
+      "type": "playwright_locator_get_attribute",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]",
+      "name": "title"
+    }
+  },
+  {
+    "label": "role.nth.click",
+    "command": {
+      "type": "playwright_locator_click",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s] >> nth=1"
+    }
+  },
+  {
+    "label": "locator.selectOption",
+    "command": {
+      "type": "playwright_locator_select_option",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "select",
+      "selections": [
+        {
+          "label": "Blue"
+        }
+      ]
+    }
+  },
+  {
+    "label": "locator.check",
+    "command": {
+      "type": "playwright_locator_set_checked",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "#toggle",
+      "checked": true
+    }
+  },
+  {
+    "label": "locator.type",
+    "command": {
+      "type": "playwright_locator_fill",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "#city",
+      "value": "Raleigh",
+      "replace": false
+    }
+  },
+  {
+    "label": "dom.click",
+    "command": {
+      "type": "dom_cua_click",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "node_id": "17"
+    }
+  },
+  {
+    "label": "cua.keypress",
+    "command": {
+      "type": "cua_keypress",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "keys": [
+        "Tab"
+      ]
+    }
+  },
+  {
+    "label": "failed role.click",
+    "command": {
+      "type": "playwright_locator_click",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]"
+    }
+  },
+  {
+    "label": "failed role.click",
+    "command": {
+      "type": "playwright_locator_count",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "selector": "internal:role=button[name=\"Continue\"s]",
+      "include_diagnostics": true,
+      "timeout_ms": 1000,
+      "client_timeout_ms": 1000
+    }
+  },
+  {
+    "label": "tab.markDeliverable",
+    "command": {
+      "type": "mark_tab",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "status": "deliverable"
+    }
+  },
+  {
+    "label": "tab.markHandoff",
+    "command": {
+      "type": "mark_tab",
+      "browser_id": "iab",
+      "tab_id": "7",
+      "status": "handoff"
+    }
+  },
+  {
+    "label": "auth.request.qr",
+    "command": {
+      "type": "tab_browser_auth_handoff",
+      "origin": "https://example.invalid",
+      "fields": [],
+      "qr_code": true,
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "auth.request.fields",
+    "command": {
+      "type": "tab_browser_auth_handoff",
+      "origin": "https://example.invalid",
+      "fields": [
+        {
+          "id": "name",
+          "label": "User",
+          "type": "username",
+          "required": true,
+          "selector": "#user"
+        }
+      ],
+      "submit": {
+        "action": "click",
+        "selector": "internal:role=button[name=\"Continue\"s]"
+      },
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  },
+  {
+    "label": "other tab",
+    "command": {
+      "type": "get_tab",
+      "browser_id": "iab",
+      "tab_id": "8"
+    }
+  },
+  {
+    "label": "extension",
+    "command": {
+      "type": "get_browser",
+      "id": "fixture"
+    }
+  },
+  {
+    "label": "user.openTabs",
+    "command": {
+      "type": "browser_user_open_tabs",
+      "browser_id": "fixture"
+    }
+  },
+  {
+    "label": "user.claimTab",
+    "command": {
+      "type": "browser_user_claim_tab",
+      "browser_id": "fixture",
+      "tab_id": "9"
+    }
+  },
+  {
+    "label": "browser.history",
+    "command": {
+      "type": "browser_user_history",
+      "browser_id": "fixture",
+      "queries": [
+        "example"
+      ],
+      "limit": 3
+    }
+  },
+  {
+    "label": "tab.close",
+    "command": {
+      "type": "close_tab",
+      "browser_id": "iab",
+      "tab_id": "7"
+    }
+  }
+]
