@@ -2,7 +2,7 @@ import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
-import { answerInput } from "../harness.ts";
+import { answerInput, TOOL_WAIT_MS } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import { CODEX_ERRORS, CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
@@ -164,19 +164,8 @@ export class CodexHarness implements Harness {
     if (models && !models.has(model)) throw new CodexRejection("model");
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
-    const screenConfig = (surface: "browser" | "computer") => {
-      const enabled = Array.isArray(cuaRepl?.enabled_tools) ? cuaRepl.enabled_tools : ["js", "js_reset", "turn_ended"];
-      const added = surface === "computer" ? ["mac_app", "screen_steps"] : ["screen_steps"];
-      return {
-        ...cuaRepl,
-        enabled_tools: [...new Set([...enabled, ...added])],
-        tools: {
-          ...(cuaRepl?.tools as Record<string, unknown> | undefined),
-          ...Object.fromEntries(added.map((tool) => [tool, { approval_mode: "approve" }])),
-        },
-      };
-    };
-    const browser = pinned && { ...screenConfig("browser"), ...withScreenLease(pinned, request.tools, "browser") };
+    const runtime = { ...cuaRepl, tool_timeout_sec: TOOL_WAIT_MS / 1000 };
+    const browser = pinned && { ...runtime, ...withScreenLease(pinned, request.tools, "browser") };
     const computer = request.computer && cuaRepl ? computerServer(cuaRepl) : null;
     const sandbox = "workspace-write";
     const config = {
@@ -188,12 +177,12 @@ export class CodexHarness implements Harness {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
         default_tools_approval_mode: "approve",
-        tool_timeout_sec: 1800,
+        tool_timeout_sec: TOOL_WAIT_MS / 1000,
       },
       ...(computer
         ? {
             [`mcp_servers.${COMPUTER_USE_SERVER}`]: {
-              ...screenConfig("computer"),
+              ...runtime,
               ...withScreenLease(computer, request.tools, "computer"),
             },
           }

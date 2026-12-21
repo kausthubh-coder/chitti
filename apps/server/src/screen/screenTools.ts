@@ -1,329 +1,107 @@
-import { APPS, browserResource, CHAT_ORIGIN, HUMAN, type RunOrigin } from "@chitti/core/protocol";
-import { ruleForOrigin } from "@chitti/core/rules.logic";
-import type { Approvals } from "../approvals/approvals.ts";
-import type { Cards } from "../cards/cards.ts";
-import { actionDigest } from "../cards/execution.ts";
-import { closeCard } from "../cards/ledger.ts";
+import { APPS, browserResource, DESKTOP, HUMAN, type RunOrigin } from "@chitti/core/protocol";
+import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Leases } from "../leases/leases.ts";
-import type { ChittiChrome } from "../logins/chittiChrome.ts";
-import { browserComputer } from "./browserComputer.ts";
-import type { BrowserDiagnostics } from "./browserDiagnostics.ts";
-import { createBrowserRecovery } from "./browserRecovery.ts";
-import { type Observe, screenObserver } from "./screenObservation.ts";
-import { screenPrompts } from "./screenPrompts.ts";
-import { ScreenTransition, screenRuns } from "./screenRuns.ts";
+import type { Leases, Permit } from "../leases/leases.ts";
+import { type ScreenCall, ScreenOutcome } from "../usage/ledger.ts";
+import type { ScreenPrompts, ScreenSurface } from "./screenPrompts.ts";
+
+export type ScreenEvent =
+  | { type: "held"; seq: number }
+  | { type: "taken"; seq: number }
+  | { type: "note"; seq: number; text: string }
+  | { type: "refused"; text: string };
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
 
-type BlockedTab = {
-  botId: string;
-  failures: number;
-  retryAt: number;
-  reason: string;
-  targetId?: string;
-  cardId: string;
-  turnId?: string;
-  answered: AbortController;
-};
+export type GuardRequest = { surface?: unknown; since?: unknown; prompt?: unknown; done?: unknown };
+
+const Done = z.object({ tool: z.string().max(60), outcome: ScreenOutcome, ms: z.number().int().nonnegative() });
+
+const HEARTBEAT_MS = 20_000;
 
 export function createScreenTools(
   log: EventLog,
   leases: Leases,
-  cards: Cards,
-  approvals: Approvals,
-  chromeFor: (botId: string) => Promise<ChittiChrome>,
-  report?: (line: string) => void,
-  diagnostics?: BrowserDiagnostics,
-  connectBrowser?: (botId: string) => Promise<string>,
-  hostName = "This Mac",
-  observe: Observe = screenObserver(chromeFor),
+  prompts: ScreenPrompts,
+  record: (call: ScreenCall) => void,
+  connectBrowser?: (botId: string) => Promise<unknown>,
 ) {
-  const runs = screenRuns(log, observe);
-  const consent = screenPrompts(log, approvals, runs, hostName);
-  let lastMacRun: { id: string; botId: string } | undefined;
-  const lifetimes = new Map<AbortController, { botId: string; surface: "computer" | "browser" }>();
-  const visual = browserComputer(leases, chromeFor, approvals.file);
-  const recovery = createBrowserRecovery(log, report, diagnostics);
-
-  const blocked = new Set<BlockedTab>();
-  const handoffs = new Set<string>();
-  const checks = new Map<string, ReturnType<typeof recovery.check>>();
-  const unsubscribe = log.subscribe((event, before) => {
-    if (event.type === "lease.changed" && event.holder === HUMAN) lastMacRun = undefined;
-    if (event.type === "bot.updated" && event.patch.screenAccess) {
-      const {
-        botId,
-        patch: { screenAccess },
-      } = event;
-      const previous = before.bots[botId]?.bot.screenAccess;
-      if (!screenAccess.mac) {
-        if (lastMacRun?.botId === botId) lastMacRun = undefined;
-        consent.forget(botId, "computer");
-      }
-      if (!screenAccess.browser || screenAccess.downloads !== previous?.downloads) consent.forget(botId, "browser");
-      if (!screenAccess.browser) {
-        visual.forget(botId);
-        recovery.forget(botId);
-        for (const stuck of blocked) if (stuck.botId === botId) stuck.answered.abort();
-      }
-      for (const [controller, current] of lifetimes) {
-        if (current.botId === botId && !(current.surface === "browser" ? screenAccess.browser : screenAccess.mac)) {
-          controller.abort(new Error("Screen access was turned off for this bot."));
-        }
-      }
-      return;
-    }
-    if (event.type === "lease.changed" && event.holder === HUMAN && event.resource.startsWith("browser:")) {
-      visual.forget(event.resource.slice("browser:".length));
-      handoffs.add(event.resource);
-      return;
-    }
-    if (event.type !== "turn.ended" && event.type !== "turn.stopped" && event.type !== "bot.deleted") return;
-    if (lastMacRun?.botId === event.botId) lastMacRun = undefined;
-    visual.forget(event.botId);
-    consent.forget(event.botId);
-    for (const [controller, current] of lifetimes)
-      if (current.botId === event.botId)
-        controller.abort(new Error(event.type === "turn.stopped" ? "This bot is stopped." : "This turn ended."));
-    if (event.type === "bot.deleted") {
-      handoffs.delete(browserResource(event.botId));
-      recovery.forget(event.botId);
-    }
-    for (const stuck of blocked) {
-      if (stuck.botId !== event.botId || (event.type !== "bot.deleted" && stuck.turnId !== event.turnId)) continue;
-      blocked.delete(stuck);
-      if (event.type === "turn.ended") {
-        const card = log.state().cards[stuck.cardId];
-        if (card?.heldBy) continue;
-        if (card?.status === "open")
-          closeCard(log, stuck.cardId, { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" });
-      }
-      stuck.answered.abort();
-    }
+  const givenBack = new Map<string, { seq: number; text: string }>();
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type !== "takeover.ended") return;
+    const said =
+      event.outcome === "finished"
+        ? " He says he finished the step."
+        : event.outcome === "stuck"
+          ? " He says he couldn't finish the step."
+          : "";
+    const what = event.resource === DESKTOP ? "the Mac" : "your Chrome";
+    givenBack.set(event.resource, {
+      seq: event.seq,
+      text: `Kausthubh used ${what} for ${Math.round(event.heldMs / 1000)} seconds and gave it back.${said}`,
+    });
   });
-  const reportBlocked = (botId: string, reason: string, targetId?: string, turnId?: string) => {
-    if ([...blocked].some((tab) => tab.botId === botId && tab.targetId === targetId)) return;
-    const answered = new AbortController();
-    const cardId = crypto.randomUUID();
-    const tab = { botId, reason, targetId, cardId, turnId, answered, failures: 0, retryAt: 0 };
-    blocked.add(tab);
-    void cards
-      .ask(botId, { type: "blocked", reason, screen: "tab", target: null }, answered.signal, null, cardId)
-      .finally(() => {
-        blocked.delete(tab);
-      });
-  };
-
-  async function recheck(
-    botId: string,
-    chrome: ChittiChrome,
-    permit: ReturnType<Leases["holdScreen"]>,
-    stuck: BlockedTab,
-  ) {
-    if (Date.now() < stuck.retryAt)
-      return {
-        status: "blocked" as const,
-        reason:
-          "The same tab is still waiting for Take over. Stop retrying. Continue independent work and report what remains.",
-      };
-    const ready = await recovery.responds(botId, chrome, permit.signal, stuck.targetId);
-    permit.check();
-    if (!ready) {
-      if (++stuck.failures >= 2) stuck.retryAt = Date.now() + Math.min(15000, 2000 * 2 ** (stuck.failures - 2));
-      return { status: "blocked" as const, reason: stuck.reason };
-    }
-    blocked.delete(stuck);
-    stuck.answered.abort();
-    return { status: "recovered" as const, reason: "Chrome is answering again. Look at the page before acting." };
-  }
-
-  async function browserHealth(
-    botId: string,
-    chrome: ChittiChrome,
-    permit: ReturnType<Leases["holdScreen"]>,
-    targetId?: string,
-  ) {
-    const turnId = log.state().bots[botId]?.turn?.id;
-    const waiting = [...blocked].filter((tab) => tab.botId === botId);
-    const stuck = waiting.find((tab) => !targetId || !tab.targetId || targetId === tab.targetId);
-    for (const tab of waiting) {
-      if (tab === stuck || Date.now() < tab.retryAt) continue;
-      const otherKey = JSON.stringify([botId, turnId, tab.cardId]);
-      if (checks.has(otherKey)) continue;
-      const background = leases.holdScreen(browserResource(botId), botId, tab.answered.signal);
-      const probe = recheck(botId, chrome, background, tab).finally(() => {
-        background.close();
-        checks.delete(otherKey);
-      });
-      checks.set(otherKey, probe);
-      void probe.catch(() => {});
-    }
-    const key = JSON.stringify([botId, turnId, stuck?.cardId ?? targetId]);
-    const pending = checks.get(key);
-    if (pending) {
-      const result = await pending;
-      permit.check();
-      return result;
-    }
-    const check = (async () => {
-      if (handoffs.delete(browserResource(botId))) {
-        if (stuck) stuck.retryAt = 0;
-        else if (await recovery.responds(botId, chrome, permit.signal, targetId)) {
-          permit.check();
-          return { status: "ready" as const };
-        }
-        permit.check();
-      }
-      if (stuck) return recheck(botId, chrome, permit, stuck);
-      const health = await recovery.check(botId, chrome, permit.signal, permit.check, targetId);
-      permit.check();
-      if (health.status === "blocked" && log.state().bots[botId]?.turn?.id === turnId)
-        reportBlocked(botId, health.reason!, health.targetId, turnId);
-      return health;
-    })().finally(() => checks.delete(key));
-    checks.set(key, check);
-    return check;
-  }
 
   return {
-    browserHealth,
-    runStatus: runs.status,
-    computer: visual.tool,
-    async guard(
-      botId: string,
-      surface: unknown,
-      wait: boolean,
-      signal: AbortSignal,
-      origin: RunOrigin = CHAT_ORIGIN,
-      prompt?: unknown,
-      progress?: unknown,
-    ) {
+    async guard(botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) {
+      const surface = request.surface as ScreenSurface;
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
-      let permit: ReturnType<Leases["holdScreen"]> | undefined;
-      let lifetime: AbortController | undefined;
-      let session: { id: string; close: () => void } | undefined;
-      const done = () => {
-        if (lifetime) lifetimes.delete(lifetime);
-        session?.close();
-        permit?.close();
+      if (request.done !== undefined) {
+        record({ botId, surface, ...Done.parse(request.done) });
+        return Response.json({ ok: true });
+      }
+      if (request.prompt !== undefined)
+        return Response.json({ ok: await prompts.decide(botId, surface, origin, request.prompt, signal) });
+      const [resource, his] =
+        surface === "computer" ? [APPS, DESKTOP] : [browserResource(botId), browserResource(botId)];
+      const usedSince = (seq: number) => {
+        const last = givenBack.get(his);
+        return last && last.seq > seq ? last.text : null;
       };
-      try {
-        const resource = surface === "computer" ? APPS : browserResource(botId);
-        leases.checkAccess(resource, botId);
-        const transition = ScreenTransition.optional().parse(progress);
-        if (transition && (prompt !== undefined || wait !== (transition.action === "start")))
-          throw new Error("Invalid screen step.");
-        if (transition && transition.action !== "start") {
-          const receipt = await runs.advance(botId, surface, transition);
-          return Response.json({ receipt });
-        }
-        const sequence = transition?.sequence;
-        if (transition) {
-          if (
-            sequence &&
-            surface === "computer" &&
-            (sequence.changes.some(Boolean) ||
-              !consent.approvedApp(botId, origin, sequence.target) ||
-              ruleForOrigin(origin, "allow", "mac-apps") === "ask")
-          )
-            throw new Error("Use one Mac tool call at a time until this app is approved for the turn.");
-          lifetime = new AbortController();
-          lifetimes.set(lifetime, { botId, surface });
-          signal = AbortSignal.any([signal, lifetime.signal]);
-        }
-        if (prompt !== undefined) {
-          if (wait) throw new Error("Invalid screen prompt.");
-          return Response.json({ ok: await consent.decide(botId, surface, origin, prompt, signal) });
-        }
-        if (surface === "computer" && ruleForOrigin(origin, "allow", "mac-apps") === "ask") {
-          const approvalSignal = cards.approvalSignal(botId, signal);
-          const { answer } = await cards.askApproval(
-            botId,
-            {
-              type: "approval",
-              action: "other",
-              origin,
-              title: `Let ${botId} use the Mac's apps?`,
-              rows: [
-                ["Computer", hostName],
-                ["Screen", "Mac apps"],
-              ],
-              confirm: "Allow once",
-              decline: "Don't",
-            },
-            actionDigest({ resource: APPS, botId, origin, hostName }),
-            approvalSignal,
-          );
-          if (answer?.type !== "approve" || approvalSignal.aborted)
-            throw new Error("Using the Mac's apps needs Kausthubh's approval.");
-          signal = approvalSignal;
-        }
-        permit = wait ? await leases.holdAction(resource, botId, signal) : leases.holdScreen(resource, botId, signal);
-        if (surface === "browser") {
-          if (wait) visual.forget(botId);
-          const health = await browserHealth(botId, await chromeFor(botId), permit);
-          if (health.status !== "ready") throw new Error(health.reason);
-          if (wait && connectBrowser) {
-            permit.check();
-            try {
-              await connectBrowser(botId);
-            } catch {
+      const encoder = new TextEncoder();
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            const write = (text: string) => {
+              if (!signal.aborted) stream.enqueue(encoder.encode(`${text}\n`));
+            };
+            const send = (event: ScreenEvent) => write(JSON.stringify(event));
+            const heartbeat = setInterval(() => write(""), HEARTBEAT_MS);
+            const note = (text: string) => send({ type: "note", seq: log.state().seq, text });
+            let permit: Permit | undefined;
+            const run = async () => {
+              const since = typeof request.since === "number" ? request.since : log.state().seq;
+              permit = await leases.waitForScreen(resource, botId, signal);
+              const used = usedSince(since);
+              if (used) return note(`${used} This call did not run. Look again, then continue.`);
+              if (surface === "browser") await connectBrowser?.(botId);
               permit.check();
-              throw new Error(
-                `Chrome extension unavailable. Use browser_computer with action {type:"look"} on this tab. No input was sent.`,
+              const started = log.state().seq;
+              send({ type: "held", seq: started });
+              await new Promise<void>((resolve) => {
+                permit!.signal.addEventListener("abort", () => resolve(), { once: true });
+              });
+              if (signal.aborted) return;
+              if (log.state().leases[his]?.holder !== HUMAN) throw permit.signal.reason;
+              send({ type: "taken", seq: log.state().seq });
+              permit.close();
+              permit = await leases.waitForScreen(resource, botId, signal);
+              note(
+                `${usedSince(started)} He took over in the middle of this call, so part of it may have happened and its variables are gone. Look again, then continue.`,
               );
-            }
-          }
-        }
-        permit.check();
-        if (!wait) {
-          permit.close();
-          return Response.json({ ok: true });
-        }
-        const held = permit;
-        if (transition) session = runs.start(botId, surface, held, sequence);
-        const previous = surface === "computer" && lastMacRun?.botId === botId ? lastMacRun.id : undefined;
-        if (surface === "computer") lastMacRun = session ? { id: session.id, botId } : undefined;
-        const encoder = new TextEncoder();
-        let detach: (() => void) | undefined;
-        return new Response(
-          new ReadableStream({
-            start(stream) {
-              const send = (value: object) => stream.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
-              const revoke = (reason: string) => {
-                detach?.();
-                done();
-                send({ error: reason });
-                stream.close();
-              };
-              const onAbort = () => revoke((held.signal.reason as Error)?.message ?? "The screen lease ended.");
-              detach = () => held.signal.removeEventListener("abort", onAbort);
-              send({ ok: true, runId: session?.id, previous });
-              held.signal.addEventListener("abort", onAbort, { once: true });
-            },
-            cancel() {
-              detach?.();
-              done();
-            },
-          }),
-          { headers: { "content-type": "application/x-ndjson" } },
-        );
-      } catch (error) {
-        done();
-        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
-      }
+            };
+            void run()
+              .catch((error) => send({ type: "refused", text: error instanceof Error ? error.message : String(error) }))
+              .finally(() => {
+                clearInterval(heartbeat);
+                permit?.close();
+                if (!signal.aborted) stream.close();
+              });
+          },
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      );
     },
-    close() {
-      unsubscribe();
-      for (const controller of lifetimes.keys()) controller.abort(new Error("The server is closing."));
-      runs.stop();
-      for (const stuck of blocked) {
-        cards.stopApprovals(stuck.botId);
-        stuck.answered.abort();
-      }
-      blocked.clear();
-      recovery.close();
-    },
+    close: unsubscribe,
   };
 }

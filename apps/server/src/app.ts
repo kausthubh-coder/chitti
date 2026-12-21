@@ -90,8 +90,9 @@ import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
+import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
-import { interruptedScreenRuns } from "./screen/screenRuns.ts";
+import { screenPrompts } from "./screen/screenPrompts.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -191,7 +192,6 @@ export function createChitti(options: AppOptions) {
         status: s.call.status === "live" ? "ended" : incoming ? "missed" : "failed",
       });
     }
-    if (s.paused) log.append({ type: "bot.resumed", botId: s.bot.id });
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
   const captionListeners = new Set<(caption: Caption) => void>();
@@ -217,7 +217,9 @@ export function createChitti(options: AppOptions) {
   };
   const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
+  const dialogs = createPageDialogs();
   const browsers = createBrowsers({
+    opened: dialogs.watch,
     pendingApproval: (botId) =>
       Object.values(log.state().cards).some(
         (item) => item.botId === botId && item.status === "open" && item.card.type === "approval" && !!item.card.shot,
@@ -262,21 +264,22 @@ export function createChitti(options: AppOptions) {
     cards,
     newId,
     botsHome: options.home,
-    shoot: async (botId, cardId, site, tabId) => {
+    shoot: async (botId, cardId, site, address) => {
       const chrome = await browsers.peek(botId);
-      return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, tabId) : null;
+      return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, address) : null;
     },
   });
+  const prompts = screenPrompts(log, approvals, options.hostName ?? "This Mac");
   const screenTools = createScreenTools(
     log,
     leases,
-    cards,
-    approvals,
-    async (botId) => (await browsers.peek(botId)) ?? browsers.chromeFor(botId),
-    options.report,
-    browsers.diagnostics,
+    prompts,
+    (call) => {
+      ledger.addScreenCall(call);
+      if (call.outcome === "no-browser")
+        options.report?.(`${call.botId}: Chrome is running but the browser runtime lists no browser`);
+    },
     browserUse?.socketFor,
-    options.hostName,
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
@@ -412,7 +415,6 @@ export function createChitti(options: AppOptions) {
     ? loginTools({
         chromeFor: browsers.chromeFor,
         leases,
-        browserHealth: screenTools.browserHealth,
         report: options.report,
         vault: options.logins.source,
         passkeys: options.logins.passkeys,
@@ -475,10 +477,9 @@ export function createChitti(options: AppOptions) {
       }),
       ...cards.tools,
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
+      ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       approvals.tool,
-      screenTools.computer,
-      screenTools.runStatus,
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       ...memoryTools(log),
@@ -530,7 +531,7 @@ export function createChitti(options: AppOptions) {
             kriyan: options.kriyan.client,
             auth: options.kriyan.auth,
             openSignIn: async (url, { botId, signal }) => {
-              const permit = await leases.holdBrowser(botId, signal);
+              const permit = await leases.waitForScreen(browserResource(botId), botId, signal);
               try {
                 const chrome = await browsers.chromeFor(botId);
                 await chrome.open(url, permit.check);
@@ -557,6 +558,7 @@ export function createChitti(options: AppOptions) {
 
   const browserStreams = createBrowserStreams({
     browsers,
+    dialogs,
     log,
     giveBack: (botId, heldMs, epoch, takeoverSeq) =>
       dispatch(randomUUID(), { type: "screen.give", botId, heldMs, epoch, takeoverSeq, cancel: true }),
@@ -567,7 +569,6 @@ export function createChitti(options: AppOptions) {
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
       calls.forget(event.botId);
-      browsers.diagnostics.forget(event.botId);
       runner.forget(event.botId);
     }
     if (event.type === "bot.created" || event.type === "bot.updated") {
@@ -600,10 +601,7 @@ export function createChitti(options: AppOptions) {
       closeWatchCards(log, event.botId, event.turnId);
     }
     if (event.type === "takeover.started")
-      for (const botId of event.botIds) {
-        if (event.resource === browserResource(botId)) meetings.stop(botId);
-        runner.pauseForHuman(botId, event.resource);
-      }
+      for (const botId of event.botIds) if (event.resource === browserResource(botId)) meetings.stop(botId);
     if (event.type === "card.closed") {
       const state = log.state();
       const card = state.cards[event.itemId];
@@ -832,20 +830,10 @@ export function createChitti(options: AppOptions) {
     const pending = log
       .state()
       .bots[botId]?.queue?.some(
-        (m) =>
-          (m.answerId?.startsWith("browser:") || (m.reportId && m.resume && !m.routineRunIds)) &&
-          originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
+        (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
       );
     if (pending) continue;
-    void runner.send(
-      botId,
-      RESUME_AFTER_RESTART + interruptedScreenRuns(log, botId),
-      null,
-      [],
-      false,
-      undefined,
-      origin,
-    );
+    void runner.send(botId, RESUME_AFTER_RESTART, null, [], false, undefined, origin);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
@@ -965,9 +953,11 @@ export function createChitti(options: AppOptions) {
       await meetings.close();
       await runner.close();
       screenTools.close();
+      prompts.close();
       await browserUse?.close();
       siteSessions.close();
       browserStreams.close();
+      dialogs.close();
       await browsers.close({ restarting });
       for (const harness of Object.values(options.harnesses)) await harness?.close();
       stopPasskeyWatch?.();

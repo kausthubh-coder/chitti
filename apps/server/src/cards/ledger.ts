@@ -84,7 +84,6 @@ export function assignmentLabel(waiter: CardWaiter) {
 export function routeClose(card: CardState, close: CardClose) {
   const answer = close.status === "answered" ? close.answer : undefined;
   if (!answer || close.by === "chitti") return { kind: "none" } as const;
-  if (close.why === "took-over" && answer.type === "handled" && answer.outcome) return { kind: "none" } as const;
   switch (card.waiter.kind) {
     case "tool":
     case "routine-webhook":

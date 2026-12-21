@@ -508,13 +508,6 @@ export function startHttp(opts: {
       if (!bytes) return new Response("no picture", { status: 404, headers: NO_STORE });
       return new Response(bytes, { headers: { "content-type": "image/jpeg", ...NO_STORE } });
     }
-    const diagnostics = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/diagnostics$/.exec(url.pathname);
-    if (diagnostics && req.method === "GET") {
-      const id = diagnostics[1]!;
-      if (!Object.hasOwn(chitti.log.state().bots, id))
-        return new Response("no such bot", { status: 404, headers: NO_STORE });
-      return Response.json(chitti.browsers.diagnostics.history(id), { headers: NO_STORE });
-    }
     const browserCdp = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/cdp\/json\/version\/?$/.exec(url.pathname);
     if (browserCdp) {
       const botId = browserCdp[1]!;
@@ -1236,7 +1229,7 @@ function privateIngressRoute(path: string) {
     path === "/api/health" ||
     path === "/api/kriyan/connect" ||
     path === KRIYAN_CALLBACK ||
-    /^\/api\/browsers\/[^/]+\/(?:cdp|diagnostics)(?:\/|$)/.test(path)
+    /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
   );
 }
 

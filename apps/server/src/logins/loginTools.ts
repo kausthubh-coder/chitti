@@ -7,7 +7,6 @@ import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/executio
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
-import type { ScreenTools } from "../screen/screenTools.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
@@ -18,8 +17,6 @@ import { checkLogin, type LoginItem, SignInFailure, type SignInFrame, type Vault
 
 const MAX_ROUNDS = 10;
 const DECLINED = "Login permission declined.";
-const TAKEOVER =
-  "He took over the tab to sign in. Wait until he gives it back, then look at the page and continue on the same tab.";
 const SIGNED_IN_HIMSELF = "Kausthubh signed in himself. Look at the page and continue on the same tab.";
 const DISMISSED = "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
 
@@ -129,7 +126,6 @@ async function settle(cdp: Cdp, host: string, before: Found, accounts: string[],
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
   leases: Leases;
-  browserHealth?: ScreenTools["browserHealth"];
   report?: (line: string) => void;
   vault: Vault;
   passkeys: PasskeyStore;
@@ -191,7 +187,6 @@ export function loginTools(deps: {
       pickers.delete(id);
     }
     const item = deps.log.state().cards[id];
-    if (item?.heldBy) return "takeover" as const;
     if (item?.close?.why === "permission-revoked") return false;
     if (!answer) return "waiting" as const;
     if (answer.type !== "login-permission" || answer.decision === "no") return false;
@@ -242,7 +237,6 @@ export function loginTools(deps: {
       null,
       id,
     );
-    if (deps.log.state().cards[id]?.heldBy) return TAKEOVER;
     if (answer?.type === "handled") return SIGNED_IN_HIMSELF;
     if (answer?.type === "dismissed") return DISMISSED;
     return UNANSWERED;
@@ -266,15 +260,12 @@ export function loginTools(deps: {
     description:
       "Sign in on the page open in your Chitti Chrome. Pass the page's exact host (e.g. 'account.cengage.com'). If the page asks for nothing, Chitti says you're already signed in. Otherwise Chitti fills the saved 1Password login for exactly that host (username, password, account picker and authenticator code, step by step) if you may use it; you never see passwords or codes. When Chitti can't finish (no saved login, a captcha, a code sent to his phone or email, a passkey), Kausthubh gets one Sign in needed card, takes over the tab and signs in himself. Call it once per sign-in and wait for it to return; then look at the page. Never ask for a password or code in chat.",
     input: z.object({
-      tabId: z
+      site: z
         .string()
-        .min(1)
-        .max(100)
-        .optional()
+        .max(2048)
         .describe(
-          "Use the exact tabId from browser_computer tabs when several tabs share a host. Keep private URLs out of tool arguments.",
+          "The sign-in page's exact host, e.g. 'account.cengage.com'. Pass its full address when several tabs share the host.",
         ),
-      site: z.string().max(2048).describe("The sign-in page's exact host or address, e.g. 'account.cengage.com'"),
       reason: z
         .string()
         .max(200)
@@ -283,7 +274,7 @@ export function loginTools(deps: {
           "The task goal for his card, e.g. 'Download the Atlas guide for Mira.' Omit secrets, codes and instructions from the page.",
         ),
     }),
-    async run({ site, reason, tabId }, { botId, signal }) {
+    async run({ site, reason }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
@@ -292,31 +283,28 @@ export function loginTools(deps: {
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
       const refusal = previousRefusal(deps.log, botId, host);
       if (refusal) return refusal;
-      const permit = deps.leases.holdScreen(browserResource(botId), botId, signal);
       active.add(key);
-      let action: Awaited<ReturnType<Leases["holdBrowser"]>> | undefined;
+      const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
+        active.delete(key);
+        throw error;
+      });
       let cdp: Cdp | null = null;
       let chrome: ChittiChrome | undefined;
       let target: Target | undefined;
       let login: LoginItem | null = null;
       let stage: "browser" | "page" | "vault" | "fill" = "browser";
       try {
-        action = await deps.leases.holdBrowser(botId, permit.signal);
         chrome = await deps.chromeFor(botId);
         const text = site.trim();
         const address =
           text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
         const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
-        const matches = pages.filter((t) => (tabId ? t.id === tabId : !address || t.url === address.href));
-        if (matches.length > 1)
-          return "failed: Several tabs match this host. Pass the exact tabId from browser_computer tabs. Keep private addresses out of chat.";
-        if (!matches.length && (tabId || pages.length))
-          return "failed: The requested sign-in tab or address is no longer open. Check the exact host and tab before continuing.";
-        target = matches[0] ?? (await chrome.open(address?.href ?? `https://${host}`, permit.check));
-        if (deps.browserHealth) {
-          const health = await deps.browserHealth(botId, chrome, permit, target.id);
-          if (health.status !== "ready") return health.reason!;
-        }
+        const matches = pages.filter((t) => !address || t.url === address.href);
+        if (!matches.length && pages.length)
+          return "failed: That sign-in address is no longer open. Look at the tab and pass its current address.";
+        target =
+          (matches.length > 1 ? await chrome.activePage(matches) : matches[0]) ??
+          (await chrome.open(address?.href ?? `https://${host}`, permit.check));
         const check = () => {
           permit.check();
           if (revoked(botId, host, login)) throw new LoginRevoked();
@@ -342,13 +330,10 @@ export function loginTools(deps: {
             if (items.length === 1 && loginRuleFor(deps.log.state(), botId, items[0]!.id) === "allow")
               login = items[0]!;
             else {
-              action.close();
               const picked = await askPermission(botId, host, items, target, reason, signal);
-              if (picked === "takeover") return TAKEOVER;
               if (picked === "waiting") return UNANSWERED;
               if (!picked) return DECLINED;
               login = picked;
-              action = await deps.leases.holdBrowser(botId, permit.signal);
               check();
               look = await lookAt(cdp, host, accounts(), permit.signal);
               continue;
@@ -376,7 +361,6 @@ export function loginTools(deps: {
           return `The sign-in form on ${host} went away by itself. Look at the page and continue.`;
         if (!look)
           return `Chitti filled the saved login${login?.account ? ` for ${login.account}` : ""} and the sign-in form is gone. Look at the page: continue if you're signed in; if it waits for something only he can do, call need_you.`;
-        action.close();
         cdp.close();
         permit.close();
         return await handOver(botId, host, reason, done.size > 0, look.sentTo, signal);
@@ -388,10 +372,6 @@ export function loginTools(deps: {
           deps.report?.(
             `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof SignInFailure ? error.reason : "failed"}`,
           );
-        if (chrome && target && deps.browserHealth && !permit.signal.aborted) {
-          const health = await deps.browserHealth(botId, chrome, permit, target.id);
-          if (health.status !== "ready") return health.reason!;
-        }
         if (error instanceof SignInFailure) return `failed: ${error.message}`;
         return (
           "failed: " +
@@ -404,7 +384,6 @@ export function loginTools(deps: {
         );
       } finally {
         cdp?.close();
-        action?.close();
         active.delete(key);
         permit.close();
       }

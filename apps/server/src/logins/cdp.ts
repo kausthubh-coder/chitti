@@ -4,7 +4,7 @@ export class Cdp {
   private ws: WebSocket;
   private next = 1;
   private pending = new Map<number, Pending>();
-  private handlers = new Map<string, Set<(params: Record<string, unknown>) => void>>();
+  private handlers = new Map<string, Set<(params: Record<string, unknown>, sessionId?: string) => void>>();
   readonly ready: Promise<void>;
 
   constructor(
@@ -40,6 +40,7 @@ export class Cdp {
         id?: number;
         method?: string;
         params?: Record<string, unknown>;
+        sessionId?: string;
         result?: unknown;
         error?: { message: string };
       };
@@ -48,7 +49,7 @@ export class Cdp {
         this.pending.delete(m.id);
         if (m.error) p?.reject(new Error(m.error.message));
         else p?.resolve(m.result);
-      } else if (m.method) for (const h of this.handlers.get(m.method) ?? []) h(m.params ?? {});
+      } else if (m.method) for (const h of this.handlers.get(m.method) ?? []) h(m.params ?? {}, m.sessionId);
     };
     this.ws.onclose = () => {
       for (const p of this.pending.values()) p.reject(new Error("Chrome closed the connection"));
@@ -89,7 +90,7 @@ export class Cdp {
     });
   }
 
-  on(method: string, handler: (params: Record<string, unknown>) => void) {
+  on(method: string, handler: (params: Record<string, unknown>, sessionId?: string) => void) {
     const set = this.handlers.get(method) ?? new Set();
     set.add(handler);
     this.handlers.set(method, set);

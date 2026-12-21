@@ -20,6 +20,8 @@ export type TurnRequest = {
   signal: AbortSignal;
 };
 
+export const TOOL_WAIT_MS = 24 * 60 * 60_000;
+
 export type LimitWindow = { id: string; label: string; usedPercent: number; resetsAt: number | null };
 
 export type Limits = { harness: HarnessName; windows: LimitWindow[]; blocked: boolean; at: number; resetsAt?: number };

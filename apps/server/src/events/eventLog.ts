@@ -11,7 +11,6 @@ import type {
 } from "@chitti/core/protocol";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { applyEvent, emptyState, replayCall, withTurnOutcome } from "@chitti/core/state.logic";
-import { openScreenJournal } from "../screen/screenJournal.ts";
 import { toolOrigin } from "../tools/runContext.ts";
 
 export type EventLog = ReturnType<typeof openEventLog>;
@@ -90,7 +89,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const bindUpload = db.prepare(
     "UPDATE chat_uploads SET message=?, position=? WHERE bot_id=? AND path=? AND message IS NULL",
   );
-  const screenRuns = openScreenJournal(db);
+  db.run("DROP TABLE IF EXISTS screen_runs");
   const startApproval = db.prepare("INSERT OR IGNORE INTO approval_runs (item_id, request_digest) VALUES (?, ?)");
   const finishApproval = db.prepare("UPDATE approval_runs SET result = ?, error = ? WHERE item_id = ?");
   const approvalRun = db.prepare<
@@ -283,7 +282,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
               ? (body.botId ?? null)
               : null;
       if (body.type === "bot.deleted") {
-        screenRuns.clear(body.botId);
         db.run("DELETE FROM chat_uploads WHERE bot_id=?", [body.botId]);
         db.run("DELETE FROM workspace_uploads WHERE bot_id=?", [body.botId]);
       }
@@ -422,7 +420,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     },
     registerWorkspaceUpload: (botId: string, path: string, digest: string, size: number) =>
       registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
-    screenRuns,
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>
       startApproval.run(itemId, requestDigest ?? null).changes === 1,

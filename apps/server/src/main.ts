@@ -25,23 +25,17 @@ import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
-const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
+const denyRead = scriptReadDenials({
+  chittiHome: config.home,
+  secretsDir: config.secretsDir,
+  userHome: homedir(),
+  claudeProfiles: config.claudeProfiles,
+});
+const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"), homedir(), denyRead);
 if (codexHome && !codexHome.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
-const claude = codexHome
-  ? new ClaudeHarness(
-      report,
-      codexHome.cuaRepl,
-      config.claudeProfiles,
-      scriptReadDenials({
-        chittiHome: config.home,
-        secretsDir: config.secretsDir,
-        userHome: homedir(),
-        claudeProfiles: config.claudeProfiles,
-      }),
-    )
-  : null;
+const claude = codexHome ? new ClaudeHarness(report, codexHome.cuaRepl, config.claudeProfiles, denyRead) : null;
 const harnesses =
   codex && claude
     ? { codex, claude }

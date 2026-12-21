@@ -77,7 +77,7 @@ export function callActivity(
     (i) => i.kind === "card" && i.answer === null && (i.card.type === "blocked" || i.card.type.startsWith("login")),
   );
   const stopped = s.turn?.stopped;
-  const paused = s.paused || s.bot.paused;
+  const paused = s.bot.paused;
   const works = s.works ?? [];
   const step = s.items.findLast(
     (i): i is ChatItemOf<"steps"> =>

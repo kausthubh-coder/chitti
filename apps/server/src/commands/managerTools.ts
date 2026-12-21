@@ -63,13 +63,13 @@ function routineDefinition({ lastRunAt: _, upcoming: _upcoming, ...definition }:
   return definition;
 }
 
-function botMetadata({ bot, paused, turn }: BotState) {
+function botMetadata({ bot, turn }: BotState) {
   return {
     id: bot.id,
     name: botName(bot),
     apps: bot.apps,
     skills: bot.skills,
-    status: bot.paused || paused ? "paused" : turn ? "working" : "idle",
+    status: bot.paused ? "paused" : turn ? "working" : "idle",
   };
 }
 

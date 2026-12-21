@@ -11,7 +11,7 @@ import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "../harness.ts";
-import { answerInput } from "../harness.ts";
+import { answerInput, TOOL_WAIT_MS } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 import { CLAUDE_ERRORS, type ClaudeFailure, claudeFailure, resultFailure } from "./claudeFailure.logic.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
@@ -257,9 +257,7 @@ export class ClaudeHarness implements Harness {
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
-    const browser = pinned
-      ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser", true) }
-      : null;
+    const browser = pinned ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser") } : null;
 
     try {
       const run = query({
@@ -274,6 +272,7 @@ export class ClaudeHarness implements Harness {
           includePartialMessages: true,
           permissionMode: "acceptEdits",
           allowedTools: [],
+          disallowedTools: [BROWSER_TOOL_SERVER, COMPUTER_USE_SERVER].map((server) => `mcp__${server}__turn_ended`),
           canUseTool: async (name, input, context) => {
             const registered = [CHITTI_TOOL_SERVER, browser && BROWSER_TOOL_SERVER, computer && COMPUTER_USE_SERVER];
             if (
@@ -314,13 +313,13 @@ export class ClaudeHarness implements Harness {
               type: "http",
               url: request.tools.url,
               headers: { Authorization: `Bearer ${request.tools.token}` },
-              timeout: 1_800_000,
+              timeout: TOOL_WAIT_MS,
             },
             ...(computer
               ? {
                   [COMPUTER_USE_SERVER]: {
                     type: "stdio" as const,
-                    ...withScreenLease(computer, request.tools, "computer", true),
+                    ...withScreenLease(computer, request.tools, "computer"),
                   },
                 }
               : {}),

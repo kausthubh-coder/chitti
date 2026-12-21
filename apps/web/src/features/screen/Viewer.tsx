@@ -1,19 +1,29 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { type BrowserHold, giveBackOptions } from "@chitti/core/browserViewer.logic";
-import { type BotState, BrowserInput, HUMAN } from "@chitti/core/protocol";
-import { FIT, fitSize, type Point, pagePoint, type Size, viewerLine, type Zoom } from "@chitti/core/screen.logic";
+import type { BrowserHold } from "@chitti/core/browserViewer.logic";
+import { type BotState, BrowserInput, HUMAN, type PageDialog } from "@chitti/core/protocol";
+import {
+  addressOf,
+  DIALOG_CHOICES,
+  FIT,
+  fitSize,
+  type Point,
+  pagePoint,
+  type Size,
+  viewerLine,
+  viewerNeed,
+  type Zoom,
+} from "@chitti/core/screen.logic";
 import type RFB from "@novnc/novnc";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ClipboardPaste,
   CornerDownLeft,
-  Ellipsis,
   Hand,
   Keyboard,
   MessageCircle,
-  Undo2,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -171,6 +181,7 @@ function Viewer({
                 tab: stream.targetId,
                 onTab: (targetId) => stream.input({ type: "tab", targetId }),
                 onBack: () => stream.input({ type: "back" }),
+                onGo: (typed) => stream.input({ type: "goto", url: addressOf(typed) }),
               }}
               zoom={stream.zoomControl}
               keys={stream.keys}
@@ -246,12 +257,14 @@ function Chrome({
     tab: string | undefined;
     onTab: (id: string) => void;
     onBack: () => void;
+    onGo: (typed: string) => void;
   };
   zoom?: React.ReactNode;
   keys: Keys;
   hint: string;
 }) {
   const name = botName(s.bot);
+  const need = viewerNeed(s);
   const [tabsOpen, setTabsOpen] = useState(false);
   const leave = standalone ? closeScreen : minimize;
   return (
@@ -326,11 +339,39 @@ function Chrome({
               <ArrowLeft className="i s" />
             </button>
           ) : null}
-          <b>{address.title || "Browser"}</b>
-          <span>{host(address.url) || "Waiting for a page"}</span>
+          {driving ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const field = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
+                if (!field.value.trim()) return;
+                address.onGo(field.value);
+                field.blur();
+              }}
+            >
+              <input
+                key={address.url}
+                name="address"
+                aria-label="Address"
+                defaultValue={address.url === "about:blank" ? "" : address.url}
+                placeholder="Search or type an address"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </form>
+          ) : (
+            <>
+              <b>{address.title || "Browser"}</b>
+              <span>{host(address.url) || "Waiting for a page"}</span>
+            </>
+          )}
         </div>
       ) : null}
       {zoom}
+      {need ? <p className="vneed">{need}</p> : null}
       <div className="vbottom">
         {driving ? (
           <>
@@ -358,36 +399,21 @@ function Chrome({
             <Bubble
               type="button"
               className="btn pri vmain press"
-              aria-label={`Give back to ${name}`}
+              aria-label={`I'm done, give it back to ${name}`}
               onClick={() => giveBack(false, view)}
             >
-              <Undo2 className="i s" />
-              {phone && address ? "Give back" : `Give back to ${name}`}
+              <Check className="i s" />
+              I'm done
             </Bubble>
             {address ? (
-              <div className="vkeys vreturn">
-                <Bubble
-                  type="button"
-                  className="btn press"
-                  aria-label="More ways to return control"
-                  popoverTarget="return-options"
-                >
-                  <Ellipsis className="i s" />
-                </Bubble>
-                <div className="vmenu" popover="auto" id="return-options" key={view.control?.claimId}>
-                  <p>Give back to {name}</p>
-                  {giveBackOptions.map(({ label, outcome }) => (
-                    <button type="button" key={outcome} onClick={() => giveBack(false, view, outcome)}>
-                      <b>{label}</b>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <Bubble type="button" className="btn vstuck press" onClick={() => giveBack(false, view, "stuck")}>
+                I'm stuck
+              </Bubble>
             ) : null}
           </>
         ) : (
           <>
-            <p className="vhint">{hint}</p>
+            {need ? null : <p className="vhint">{hint}</p>}
             <div className="vrow">
               {standalone ? null : (
                 <Bubble type="button" className="fab press" onClick={minimize} aria-label="Back to the chat">
@@ -513,8 +539,11 @@ function BrowserStage({
             </span>
           </div>
         ) : (
-          <p className="vwait">{stream.message}</p>
+          <p className="vwait">{stream.dialog ? null : stream.message}</p>
         )}
+        {stream.dialog && full ? (
+          <DialogCard key={stream.dialog.id} dialog={stream.dialog} driving={hold !== undefined} input={stream.input} />
+        ) : null}
       </div>
       {full
         ? children({
@@ -558,6 +587,57 @@ function BrowserStage({
         }}
       />
     </>
+  );
+}
+
+function DialogCard({
+  dialog,
+  driving,
+  input,
+}: {
+  dialog: PageDialog;
+  driving: boolean;
+  input: (event: BrowserInput) => void;
+}) {
+  const choices = DIALOG_CHOICES[dialog.kind];
+  const [text, setText] = useState(dialog.value ?? "");
+  const answer = (accept: boolean) =>
+    input({ type: "dialog", id: dialog.id, accept, ...(dialog.kind === "prompt" ? { text } : {}) });
+  return (
+    <form
+      className="vdialog"
+      aria-label={choices.title}
+      onPointerDown={(event) => event.stopPropagation()}
+      onSubmit={(event) => {
+        event.preventDefault();
+        answer(true);
+      }}
+    >
+      <b>{choices.title}</b>
+      {dialog.message ? <p>{dialog.message}</p> : null}
+      {dialog.kind === "prompt" ? (
+        <input
+          aria-label="Your answer"
+          value={text}
+          disabled={!driving}
+          onChange={(event) => setText(event.target.value)}
+        />
+      ) : null}
+      {driving ? (
+        <div className="acts">
+          {choices.dismiss ? (
+            <Bubble type="button" className="btn press" onClick={() => answer(false)}>
+              {choices.dismiss}
+            </Bubble>
+          ) : null}
+          <Bubble type="submit" className="btn pri press">
+            {choices.accept}
+          </Bubble>
+        </div>
+      ) : (
+        <span>Take over to answer it.</span>
+      )}
+    </form>
   );
 }
 

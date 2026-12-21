@@ -246,7 +246,7 @@ function HeldActions({ botId, screen, itemId }: { botId: string; screen: "tab" |
   return (
     <>
       <Bubble type="button" className="btn pri press" onClick={() => giveBack(false, { botId, screen })}>
-        Give back
+        I'm done
       </Bubble>
       <Bubble type="button" className="btn press" onClick={() => watch(botId, screen, itemId)}>
         Open screen

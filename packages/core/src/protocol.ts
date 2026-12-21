@@ -1518,8 +1518,6 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("takeover.started"),
     resource: z.string(),
-    focusCardId: z.string().nullable().optional(),
-    origin: RunOrigin.optional(),
     epoch: z.number().int(),
     botIds: z.array(z.string()),
     cards: z.array(z.string()),
@@ -1588,8 +1586,6 @@ export const EventBody = z.discriminatedUnion("type", [
     revision: z.number().int().nonnegative(),
   }),
   z.object({ type: z.literal("work.updated"), botId: z.string(), workId: z.string(), update: z.string() }),
-  z.object({ type: z.literal("bot.paused"), botId: z.string(), reason: z.string() }),
-  z.object({ type: z.literal("bot.resumed"), botId: z.string() }),
   z.object({ type: z.literal("queue.changed"), botId: z.string(), queue: z.array(QueuedMessage) }),
   z.object({
     type: z.literal("manager.notice"),
@@ -2109,7 +2105,6 @@ export type BotState = {
   recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string; error?: string })[];
   threads?: Record<string, string>;
   heardAt?: number;
-  paused?: string;
   queue?: QueuedMessage[];
   managerNotice?: string;
   cutOff?: string[];
@@ -2177,8 +2172,6 @@ export type AppState = {
       since: number;
       botIds: string[];
       cards: string[];
-      focusCardId?: string | null;
-      origin?: RunOrigin;
     }
   >;
   rules: Record<string, RuleAction>;
@@ -2254,6 +2247,13 @@ export const BrowserInput = z
       key: z.enum(["Enter", "Backspace", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Delete"]),
     }),
     z.object({ type: z.literal("back") }),
+    z.object({ type: z.literal("goto"), url: z.url({ protocol: /^https?$/ }).max(2048) }),
+    z.object({
+      type: z.literal("dialog"),
+      id: z.uuid(),
+      accept: z.boolean(),
+      text: z.string().max(2000).optional(),
+    }),
     z.object({ type: z.literal("tab"), targetId: z.string().max(100) }),
   ])
   .and(
@@ -2267,7 +2267,17 @@ export type BrowserInput = z.infer<typeof BrowserInput>;
 
 export const BrowserClientMessage = z.union([BrowserInput, z.object({ type: z.literal("frame.received") })]);
 
+export const PageDialog = z.object({
+  id: z.uuid(),
+  targetId: z.string(),
+  kind: z.enum(["alert", "confirm", "prompt", "beforeunload"]),
+  message: z.string(),
+  value: z.string().optional(),
+});
+export type PageDialog = z.infer<typeof PageDialog>;
+
 export const BrowserMessage = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("dialog"), dialog: PageDialog.nullable() }),
   z.object({
     type: z.literal("frame"),
     acknowledge: z.literal(true).optional(),

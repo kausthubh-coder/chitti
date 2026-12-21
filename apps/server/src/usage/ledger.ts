@@ -1,8 +1,21 @@
 import { Database } from "bun:sqlite";
 import type { HarnessName, TimingReport, TimingRoute } from "@chitti/core/protocol";
+import { z } from "zod";
 import type { Limits } from "../harness/harness.ts";
 import type { Sample } from "./attribution.logic.ts";
 import { DAY_MS, type RecordedTiming, summarizeTimings } from "./timings.logic.ts";
+
+export const ScreenOutcome = z.enum([
+  "ok",
+  "script-error",
+  "timed-out",
+  "no-browser",
+  "taken-over",
+  "refused",
+  "cancelled",
+]);
+export type ScreenOutcome = z.infer<typeof ScreenOutcome>;
+export type ScreenCall = { botId: string; surface: string; tool: string; outcome: ScreenOutcome; ms: number };
 
 export type Ledger = ReturnType<typeof openLedger>;
 
@@ -54,6 +67,15 @@ export function openLedger(path: string, changed?: () => void) {
   const recentTimings = db.prepare<RecordedTiming, [number, number]>(
     "SELECT at, client, route, span, ms FROM timings WHERE at BETWEEN ? AND ?",
   );
+  db.run(`CREATE TABLE IF NOT EXISTS screen_calls (
+    at INTEGER NOT NULL,
+    bot_id TEXT NOT NULL,
+    surface TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    ms INTEGER NOT NULL
+  )`);
+  const insertScreenCall = db.prepare("INSERT INTO screen_calls VALUES (?, ?, ?, ?, ?, ?)");
   const pruneTimings = db.prepare("DELETE FROM timings WHERE at < ?");
   let prunedAt = 0;
   const addTimings = db.transaction((report: TimingReport, route: TimingRoute, now: number) => {
@@ -97,6 +119,9 @@ export function openLedger(path: string, changed?: () => void) {
     addTimings(report: TimingReport, route: TimingRoute, now = Date.now()) {
       addTimings(report, route, now);
       changed?.();
+    },
+    addScreenCall({ botId, surface, tool, outcome, ms }: ScreenCall) {
+      insertScreenCall.run(Date.now(), botId, surface, tool, outcome, ms);
     },
     timings: (now: number) => summarizeTimings(recentTimings.all(now - 7 * DAY_MS, now), now),
     close: () => db.close(true),

@@ -381,35 +381,118 @@
   font-size: 15px;
 }
 
+.cx .viewer .vstuck {
+  height: 52px;
+  border-radius: 26px;
+}
+.cx .viewer.onphone .vstuck {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+}
 @media (max-width: 370px) {
-  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) {
+  .cx .viewer.onphone:is(.driving, .connecting) .vbottom {
     padding-inline: 8px;
     gap: 4px;
   }
-  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) .vmain {
-    padding-inline: 10px;
-  }
-  .cx .viewer.onphone:is(.driving, .connecting) .vbottom:has(.vreturn) .vmain svg {
+  .cx .viewer.onphone:is(.driving, .connecting) .vmain svg {
     display: none;
   }
 }
 
-.cx .viewer .vreturn .vmenu {
-  position: fixed;
-  inset: auto 16px calc(env(safe-area-inset-bottom, 0px) + 82px) auto;
-  margin: 0;
-  width: min(240px, calc(100vw - 32px));
-  color: var(--ink);
+.cx .viewer .vneed {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--foot) - 24px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  max-height: 4.5em;
+  overflow: auto;
+  font: var(--t-label);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
+  z-index: 2;
+}
+.cx .viewer:has(.vneed) {
+  --foot: 148px;
+}
+.cx .viewer.onphone:has(.vneed) {
+  --foot: calc(env(safe-area-inset-bottom, 0px) + 156px);
+}
+.cx .viewer.onphone .vneed {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+}
+
+.cx .viewer .vaddr form {
+  flex: 1;
+  min-width: 0;
+}
+.cx .viewer .vaddr input {
+  width: 100%;
+  height: 34px;
   border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--t-meta);
+  font-size: 16px;
+  text-overflow: ellipsis;
 }
-.cx .viewer .vreturn .vmenu:not(:popover-open) {
-  display: none;
+.cx .viewer:not(.onphone) .vaddr input {
+  font-size: 14px;
 }
-.cx .viewer .vreturn .vmenu button:hover {
-  background: var(--hover);
+.cx .viewer .vaddr:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
 }
-.cx .viewer:not(.onphone) .vreturn .vmenu {
-  right: max(16px, calc(50% - 252px));
+
+.cx .viewer .vdialog {
+  position: absolute;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100% - 32px));
+  padding: 18px;
+  border-radius: 22px;
+  background: var(--bubble-2);
+  box-shadow: var(--pop);
+  cursor: default;
+  touch-action: auto;
+  animation: cx-viewer-in 160ms var(--out);
+}
+.cx .viewer .vdialog b {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .viewer .vdialog p {
+  font: var(--t-body);
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cx .viewer .vdialog > span {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .viewer .vdialog input {
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink);
+  font: var(--t-body);
+  font-size: 16px;
+}
+.cx .viewer .vdialog .acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cx .viewer .vdialog .acts .btn {
+  min-height: 44px;
+  min-width: 72px;
 }
 
 .cx .viewer .vnote {

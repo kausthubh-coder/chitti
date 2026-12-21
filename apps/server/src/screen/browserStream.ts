@@ -5,16 +5,18 @@ import type { Target } from "../logins/chittiChrome.ts";
 import { browserPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
 import { drivePage } from "./drivePage.ts";
+import type { PageDialogs } from "./pageDialogs.ts";
 
 type Viewer = { ready: boolean; width: number; send: (message: BrowserMessage) => void };
 
 type StreamDeps = {
   browsers: Browsers;
+  dialogs: PageDialogs;
   log: Pick<EventLog, "subscribe" | "state">;
   giveBack: (botId: string, heldMs: number, epoch: number, takeoverSeq: number) => void;
 };
 
-export const CONTROL_GRACE_MS = 10_000;
+export const CONTROL_GRACE_MS = 10 * 60_000;
 const CONTROL_FRAME_MS = 33;
 const WATCH_FRAME_MS = 80;
 const PREVIEW_FRAME_MS = 150;
@@ -41,12 +43,14 @@ export function createBrowserStreams(deps: StreamDeps) {
       streams.delete(resource);
     }
   });
+  const stopDialogs = deps.dialogs.onChange((botId) => streams.get(browserResource(botId))?.dialogChanged());
   return {
     watch(botId: string, width: number, send: Viewer["send"]) {
       return forBot(botId).watch({ width, send, ready: false });
     },
     close() {
       unsubscribe();
+      stopDialogs();
       for (const stream of streams.values()) stream.close();
       streams.clear();
     },
@@ -69,6 +73,7 @@ function botStream(deps: StreamDeps, botId: string) {
   let previousIds = new Set<string>();
   let cdp: Cdp | null = null;
   let target: Target | null = null;
+  let dialogShown = "null";
   let width = 0;
   let pinned: string | null = null;
   let unwatch: (() => void) | null = null;
@@ -117,14 +122,27 @@ function botStream(deps: StreamDeps, botId: string) {
     releaseTimer.unref();
   }
 
+  const dialogOn = (targetId: string | undefined) =>
+    deps.dialogs.open(botId).find((dialog) => dialog.targetId === targetId) ?? null;
+
+  function showDialog(targetId: string | undefined) {
+    const dialog = dialogOn(targetId);
+    const next = JSON.stringify(dialog);
+    if (next === dialogShown) return;
+    dialogShown = next;
+    broadcast({ type: "dialog", dialog });
+  }
+
   function detach() {
     generation++;
     invalidate();
     const previous = cdp;
+    const blocked = dialogOn(target?.id);
     cdp = null;
     target = null;
     disconnecting = disconnecting.then(async () => {
       if (!previous) return;
+      if (blocked) return previous.close();
       await previous.send("Page.stopScreencast").catch(() => {});
       await previous.send("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
       previous.close();
@@ -251,7 +269,8 @@ function botStream(deps: StreamDeps, botId: string) {
     try {
       await disconnecting;
       const current = revision;
-      const chrome = await deps.browsers.peek(botId);
+      const his = deps.log.state().leases[resource]?.holder === HUMAN;
+      const chrome = await (his ? deps.browsers.chromeFor(botId) : deps.browsers.peek(botId));
       const pages = (await chrome?.pages()) ?? [];
       if (!viewers.size || current !== revision) return;
       const tabs = pages.map(({ id, title, url }) => ({ id, title, url }));
@@ -262,18 +281,27 @@ function botStream(deps: StreamDeps, botId: string) {
       }
       if (controllerLease !== deps.log.state().leases[resource] || !pages.some((page) => page.id === pinned))
         pinned = null;
-      const probe = pages.length > 1 && !pinned && (!controlling() || !target);
+      const asking = deps.dialogs.open(botId).find(({ targetId }) => pages.some((page) => page.id === targetId));
+      const blockedPage = asking && (!pinned || pinned === asking.targetId) ? asking.targetId : null;
+      const probe = pages.length > 1 && !pinned && !asking && (!controlling() || !target);
       if (cdp && probe) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       const active = chrome && probe ? await chrome.activePage(pages) : null;
       if (!viewers.size || current !== revision) return;
-      const next = browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
+      const next = blockedPage
+        ? pages.find((page) => page.id === blockedPage)
+        : browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
       previousIds = seenPageIds(pages);
       if (!chrome || !next) {
         await detach();
-        broadcast({ type: "status", message: "The browser opens when this bot needs it." });
+        broadcast({ type: "status", message: "Its Chrome is closed. Take over to open it." });
         return;
       }
       unwatch ??= deps.browsers.watch(botId);
+      showDialog(next.id);
+      if (blockedPage) {
+        if (target?.id !== next.id) await detach();
+        return;
+      }
       const wanted = Math.max(...[...viewers].map((v) => v.width));
       if (cdp && next.id === target?.id && width === wanted) {
         target = next;
@@ -296,7 +324,7 @@ function botStream(deps: StreamDeps, botId: string) {
     }
   }
 
-  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" }>, viewer: Viewer) {
+  async function drive(event: Exclude<BrowserInput, { type: "hold" | "tab" | "dialog" }>, viewer: Viewer) {
     const connection = cdp;
     if (!connection) return false;
     const send = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => {
@@ -333,11 +361,15 @@ function botStream(deps: StreamDeps, botId: string) {
     unwatch = null;
     previousIds.clear();
     tabList = "";
+    dialogShown = "null";
     pinned = null;
     detach();
   }
 
   return {
+    dialogChanged() {
+      void poll();
+    },
     handoff() {
       controller = null;
       controllerLease = null;
@@ -358,6 +390,7 @@ function botStream(deps: StreamDeps, botId: string) {
       viewers.add(viewer);
 
       if (tabList) viewer.send({ type: "tabs", tabs: JSON.parse(tabList) });
+      if (dialogShown !== "null") viewer.send({ type: "dialog", dialog: JSON.parse(dialogShown) });
       timer ??= setInterval(poll, 1000);
       poll();
       let attached = true;
@@ -395,6 +428,14 @@ function botStream(deps: StreamDeps, botId: string) {
             controllerLease = lease;
             if (releaseTimer) clearTimeout(releaseTimer);
             void poll();
+            return;
+          }
+          if (event.type === "dialog") {
+            if (controller !== viewer || !controlling()) return;
+            deps.dialogs.answer(botId, event.id, event.accept, event.text).catch(() => {
+              dialogShown = "";
+              void poll();
+            });
             return;
           }
           if (!viewId || event.viewId !== viewId || controller !== viewer || !lease || controllerLease !== lease)

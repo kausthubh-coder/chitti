@@ -1,6 +1,6 @@
 import { botName } from "./bots.logic.ts";
 import { activity } from "./chat.logic.ts";
-import type { BotState } from "./protocol.ts";
+import type { BotState, PageDialog } from "./protocol.ts";
 import { openCard } from "./state.logic.ts";
 
 export type Size = { width: number; height: number };
@@ -69,11 +69,31 @@ export function swipePage(current: Zoom, delta: Point, page: Size, box: Size) {
   return { next, deltaX: scroll(remainingX), deltaY: scroll(remainingY) };
 }
 
+export function addressOf(typed: string): string {
+  const text = typed.trim();
+  if (/^https?:\/\/\S+$/i.test(text)) return text;
+  if (/^(localhost|\d+(\.\d+){3})(:\d+)?(\/\S*)?$/i.test(text)) return `http://${text}`;
+  if (/^[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/.test(text)) return `https://${text}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+}
+
+export function viewerNeed(s: BotState): string | null {
+  const card = openCard(s)?.card;
+  if (card?.type === "blocked") return card.reason;
+  return card?.type === "approval" ? card.title : null;
+}
+
+export const DIALOG_CHOICES: Record<PageDialog["kind"], { title: string; accept: string; dismiss?: string }> = {
+  alert: { title: "The page says", accept: "OK" },
+  confirm: { title: "The page asks", accept: "OK", dismiss: "Cancel" },
+  prompt: { title: "The page asks", accept: "OK", dismiss: "Cancel" },
+  beforeunload: { title: "Leave this page?", accept: "Leave", dismiss: "Stay" },
+};
+
 export function viewerLine(s: BotState, driving: boolean): string {
   const name = botName(s.bot);
   if (driving) return `${name} is paused while you drive`;
   const card = openCard(s);
-  if (card?.card.type === "blocked") return `Waiting for you · ${card.card.reason}`;
   if (card) return "Waiting for you";
   const doing = activity(s, false);
   if (!doing) return `${name} isn't using it right now`;

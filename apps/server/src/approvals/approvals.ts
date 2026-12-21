@@ -10,7 +10,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
 
-export type Shoot = (botId: string, cardId: string, site: string, tabId?: string) => Promise<string | null>;
+export type Shoot = (botId: string, cardId: string, site: string, address: string) => Promise<string | null>;
 
 export type ApprovalRequest = {
   action: ApprovalAction;
@@ -21,7 +21,7 @@ export type ApprovalRequest = {
   preview?: string;
   email?: EmailDraft;
   file?: { name: string; size: number };
-  tabId?: string;
+  address?: string;
   answerOnCard?: true;
   confirm?: string;
 };
@@ -45,12 +45,12 @@ export function createApprovals(deps: {
     const generation = log.state().bots[botId]?.createdSeq;
     const id = newId();
     const shot = isWebSite(request.site)
-      ? await deps.shoot?.(botId, id, request.site, request.tabId).catch(() => null)
+      ? await deps.shoot?.(botId, id, request.site, request.address ?? request.site).catch(() => null)
       : null;
     signal.throwIfAborted();
     if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
-    const { tabId: _, email, confirm, ...shown } = request;
+    const { address: _, email, confirm, ...shown } = request;
     const card: ApprovalCard = {
       type: "approval",
       ...shown,
@@ -114,8 +114,9 @@ export function createApprovals(deps: {
         .trim()
         .min(1)
         .max(2048)
-        .describe("Where it happens: the page's address (https://jobs.lever.co/acme/...) or the Mac app's bundle ID"),
-      tab_id: z.string().min(1).max(100).optional().describe("The Chrome tab to show on the card, if several are open"),
+        .describe(
+          "Where it happens: the open page's full address (https://jobs.lever.co/acme/...), so the card shows that tab, or the Mac app's bundle ID",
+        ),
       details: z
         .array(z.object({ label: z.string().trim().min(1).max(80), value: z.string().max(2000) }))
         .max(20)
@@ -142,7 +143,7 @@ export function createApprovals(deps: {
         .optional()
         .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
     }),
-    async run({ why, action, title, site, tab_id, details, preview, email, file }, ctx) {
+    async run({ why, action, title, site, details, preview, email, file }, ctx) {
       const where = grantSite(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const work = cards.assignment(ctx.botId);
@@ -158,7 +159,7 @@ export function createApprovals(deps: {
           ...(preview ? { preview } : {}),
           ...(email ? { email: { ...email, from: email.from ?? null } } : {}),
           ...(attached ? { file: { name: basename(attached.path), size: attached.size } } : {}),
-          ...(tab_id ? { tabId: tab_id } : {}),
+          address: site,
         },
         ctx.origin ?? CHAT_ORIGIN,
         ctx.signal,

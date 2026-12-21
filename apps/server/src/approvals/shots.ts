@@ -14,13 +14,15 @@ export async function captureApprovalShot(
   botId: string,
   cardId: string,
   site: string,
-  tabId?: string,
+  address: string,
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(SHOT_MS);
   const pages = await chrome.pages();
-  const onSite = pages.filter((page) => (tabId ? page.id === tabId : URL.parse(page.url)?.origin === site));
-  const page = onSite.length > 1 ? await chrome.activePage(onSite) : onSite[0];
-  if (!page || URL.parse(page.url)?.origin !== site) return null;
+  const onSite = pages.filter((page) => URL.parse(page.url)?.origin === site);
+  const page =
+    onSite.find((page) => page.url === URL.parse(address)?.href) ??
+    (onSite.length > 1 ? await chrome.activePage(onSite) : onSite[0]);
+  if (!page) return null;
   const cdp = await chrome.connect(page, signal);
   try {
     const { data } = await cdp.send<{ data: string }>(

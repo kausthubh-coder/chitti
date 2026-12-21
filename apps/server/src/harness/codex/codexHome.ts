@@ -40,7 +40,7 @@ export function readComputerUse(realHome: string): ComputerUse | null {
   }
 }
 
-export function prepareCodexHome(dir: string, realHome = homedir()): CodexHome {
+export function prepareCodexHome(dir: string, realHome = homedir(), denyRead: readonly string[] = []): CodexHome {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   const computerUse = readComputerUse(realHome);
@@ -59,7 +59,7 @@ export function prepareCodexHome(dir: string, realHome = homedir()): CodexHome {
     dir,
     home,
     computerUse: Boolean(computerUse),
-    cuaRepl: computerUse ? { ...computerUse.server, env: macAppsEnv(computerUse.server, realHome) } : null,
+    cuaRepl: computerUse ? { ...computerUse.server, env: macAppsEnv(computerUse.server, realHome, denyRead) } : null,
   };
 }
 

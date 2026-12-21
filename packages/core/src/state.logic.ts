@@ -477,7 +477,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const cards = { ...state.cards };
       for (const id of event.cards) {
         const card = cards[id];
-        if (card?.status === "open") cards[id] = { ...card, heldBy: event.resource, waiter: { kind: "message" } };
+        if (card?.status === "open") cards[id] = { ...card, heldBy: event.resource };
       }
       return {
         ...next,
@@ -490,8 +490,6 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             since: event.at,
             botIds: event.botIds,
             cards: event.cards,
-            ...(event.focusCardId !== undefined ? { focusCardId: event.focusCardId } : {}),
-            ...(event.origin ? { origin: event.origin } : {}),
           },
         },
       };
@@ -883,12 +881,6 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       if (!routine) return appendChatItem(s, item);
       const { routineRan: _ran, ...rest } = s;
       return appendChatItem(rest, item);
-    }
-    case "bot.paused":
-      return { ...s, paused: event.reason };
-    case "bot.resumed": {
-      const { paused: _paused, ...rest } = s;
-      return rest;
     }
     case "queue.changed": {
       const { queue: _queue, ...rest } = s;
