@@ -4494,3 +4494,61 @@ test("closing while a manager is responding discards late output and cannot star
   expect(signal.aborted).toBe(true);
   expect(claude.heard).toHaveLength(0);
 });
+
+test("the same phone opening the app again keeps one device, and this Mac's Chitti clears old emulators once and refuses new ones", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chitti-app-"));
+  const old = openEventLog(join(home, "events.sqlite"));
+  const emulator = { name: "sdk_gphone64_arm64", platform: "android", pushToken: "e", at: 1 } as const;
+  old.append({ type: "device.registered", device: { id: "android-emulator-old-1", ...emulator } });
+  old.append({ type: "device.registered", device: { id: "android-emulator-old-2", ...emulator } });
+  old.close();
+  const { port, chitti, close } = bootWith(
+    { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
+    undefined,
+    undefined,
+    home,
+  );
+  try {
+    expect(Object.keys(chitti.log.state().devices)).toEqual([]);
+    const pixel = { id: "pixel-123456", name: "Pixel 9 Pro", platform: "android", pushToken: "p1", plugins: [] };
+    for (let launch = 0; launch < 3; launch++)
+      expect(await dispatchOverHttp(port, { type: "device.register", device: pixel })).toMatchObject({ ok: true });
+    expect(
+      await dispatchOverHttp(port, { type: "device.register", device: { ...pixel, pushToken: "p2" } }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await dispatchOverHttp(port, {
+        type: "device.register",
+        device: { ...pixel, id: "android-debug-build", test: true },
+      }),
+    ).toMatchObject({ ok: false, error: "Emulators and test builds only register with a dev Chitti." });
+    expect(
+      await dispatchOverHttp(port, {
+        type: "device.register",
+        device: { ...pixel, id: "android-emulator-new", name: "sdk_gphone64_arm64" },
+      }),
+    ).toMatchObject({ ok: false });
+    expect(Object.values(chitti.log.state().devices).map(({ id, pushToken }) => [id, pushToken])).toEqual([
+      ["pixel-123456", "p2"],
+    ]);
+    expect(
+      chitti.log.since(0).filter((event) => event.type === "device.registered" && event.device.id === "pixel-123456"),
+    ).toHaveLength(2);
+  } finally {
+    await close();
+  }
+  const later = openEventLog(join(home, "events.sqlite"));
+  later.append({ type: "device.registered", device: { id: "android-emulator-later", ...emulator } });
+  later.close();
+  const again = bootWith(
+    { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
+    undefined,
+    undefined,
+    home,
+  );
+  try {
+    expect(Object.keys(again.chitti.log.state().devices)).toEqual(["pixel-123456", "android-emulator-later"]);
+  } finally {
+    await again.close();
+  }
+});

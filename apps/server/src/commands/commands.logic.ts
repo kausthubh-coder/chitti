@@ -3,6 +3,7 @@ import { memoryGuard } from "@chitti/core/botAccess.logic";
 import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/core/chat.logic";
+import { sameRegistration } from "@chitti/core/devices.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
@@ -616,8 +617,11 @@ export function decide(
       const github = routine.webhook?.github;
       return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
     }
-    case "device.register":
+    case "device.register": {
+      const known = state.devices[command.device.id];
+      if (known && sameRegistration(known, command.device, now)) return [];
       return [{ type: "device.registered", device: { ...command.device, at: now } }];
+    }
     case "device.remove":
       if (!state.devices[command.deviceId]) throw new Rejected("That device is gone.");
       return [{ type: "device.removed", deviceId: command.deviceId, reason: "removed" }];
