@@ -1032,7 +1032,58 @@ try {
   assert.deepEqual(media.at(-1), png);
   release(true);
   await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+  const coverDialog = (click: string) => `<dialog aria-label="Add a cover image">
+    <button type=button id=upload><span>Upload single photo</span></button>
+    <output role=status></output>
+    <button type=button onclick="this.closest('dialog').close()">Save</button></dialog>
+    <form id=elsewhere></form>
+    <script>document.querySelector("dialog").showModal();
+      const make = () => {
+        const field = document.createElement("input");
+        field.type = "file";
+        field.accept = "image/jpeg,image/png,image/gif";
+        field.style.display = "none";
+        field.onchange = async () => {
+          const out = document.querySelector("output");
+          out.textContent = "Uploading";
+          const r = await fetch("/media", { method: "POST", body: field.files[0] });
+          out.textContent = r.ok ? "Upload complete" : "Upload failed";
+        };
+        document.body.append(field);
+        return field;
+      };
+      document.getElementById("upload").onclick = () => { ${click} };
+    </script>`;
+  for (const [html, leftover] of [
+    [coverDialog("make().click()"), false],
+    [coverDialog('(document.querySelector("body > input") ?? make()).click()'), false],
+    [`${coverDialog("make().click()")}<script>make()</script>`, true],
+  ] as const) {
+    await open(html);
+    const sent: number = media.length;
+    const cover = await approved("Upload single photo", banner);
+    assert.match(await act(cover), /in progress/);
+    await page.getByText("Uploading").waitFor({ timeout: 3000 });
+    assert.equal(media.length, sent + 1);
+    assert.deepEqual(media.at(-1), png);
+    release(true);
+    await page.getByText("Upload complete").waitFor({ timeout: 3000 });
+    await assert.rejects(act(cover), /already used/);
+    if (leftover) await assert.rejects(ask("Save", banner, "submit"), /unverified/);
+    else assert.match(await act(await approved("Save", banner, "submit")), /dialog closed/);
+  }
   const before: number = media.length;
+  for (const click of [
+    "const field = make(); field.style.display = ''; field.click()",
+    "const field = make(); field.setAttribute('form', 'elsewhere'); field.click()",
+    "const field = make(); document.getElementById('elsewhere').append(field); field.click()",
+  ]) {
+    await open(coverDialog(click));
+    const refused = reports.length;
+    await assert.rejects(act(await approved("Upload single photo", banner)), /changed/);
+    assert.deepEqual(reports.slice(refused), ["chrome bot=jobs stage=dispatch outcome=picker-changed-place"]);
+    assert.equal(await page.locator("input").evaluate((el) => (el as HTMLInputElement).files?.length), 0);
+  }
   await open(picker("Add an image"));
   const swappedButton = await approved("Add an image", banner);
   await page
@@ -1058,7 +1109,7 @@ try {
   assert.equal(await page.locator("input[name=other]").evaluate((el) => (el as HTMLInputElement).files?.length), 0);
   assert.equal(media.length, before);
   console.log(
-    "ok: upload buttons opened the reviewed picker, changed, ambiguous, submit and incompatible targets were blocked",
+    "ok: upload buttons opened the reviewed picker, also a hidden one the site put on the page body outside the dialog, while changed, ambiguous, submit, incompatible, visible and other-form targets were blocked",
   );
   const picture = await app.saveFile(botId, "portrait.png", Uint8Array.from(png).buffer);
   assert.ok(picture);
