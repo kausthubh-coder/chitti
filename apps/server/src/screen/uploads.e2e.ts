@@ -539,7 +539,9 @@ try {
   assert.match(await act(await approved("Confirm", clip, "confirm")), /dialog closed/);
   assert.equal(schedules, 0);
   await page.locator("input:not([type=file])").evaluate((node) => ((node as HTMLInputElement).value = "Tomorrow"));
-  await assert.rejects(ask("Schedule", clip, "submit"), /does not match/);
+  answer(await ask("Schedule", clip, "submit"), "decline");
+  assert.ok(newestRows().some(([, value]) => value === "Tomorrow"));
+  await waitForManager();
   await page
     .locator("input:not([type=file])")
     .evaluate((node) => ((node as HTMLInputElement).value = "Dec 20, 9 AM ET"));
