@@ -65,8 +65,8 @@ function fixture() {
   } as unknown as BrowserAttachments;
   const cards = createCards(log, () => crypto.randomUUID(), undefined, {
     leaving: async () => null,
-    review: (bot, action, signal, shown, skills, trusted, posts) =>
-      reviewTab(leases, async () => chrome, bot, action, signal, shown, skills, trusted, posts, attachments),
+    review: (bot, action, signal, shown, skills, posts) =>
+      reviewTab(leases, async () => chrome, bot, action, signal, shown, skills, posts, attachments),
   });
   const gateway = createToolGateway("http://localhost", [
     ...cards.tools,

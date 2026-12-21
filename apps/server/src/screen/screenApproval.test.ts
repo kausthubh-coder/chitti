@@ -172,8 +172,8 @@ test("a native action runs once under the bot's desktop lease", async () => {
   }
 });
 
-test("a page that turns unreadable between review and click uses up the approval as changed, not as a maybe-click", async () => {
-  for (const reason of ["frame", "canvas", "secret", "file", "destination", "hidden", "insecure"]) {
+test("a page that turns unsafe between review and click uses up the approval as changed, not as a maybe-click", async () => {
+  for (const reason of ["secret", "destination", "hidden", "insecure"]) {
     const f = fixture();
     try {
       const item = await f.ask();

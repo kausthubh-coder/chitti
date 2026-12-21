@@ -20,8 +20,6 @@ type Selection = {
   submitted?: boolean;
   initial: string[];
   named: boolean;
-  confirmedValues?: string;
-  confirmedOutside?: string;
   confirmedTitle?: string;
   failed?: boolean;
   drawn: WeakSet<Element>;
@@ -38,7 +36,6 @@ export function checkFile(
   control: string,
   picker = false,
   section?: Element | null,
-  trusted = false,
 ) {
   const world = globalThis as typeof globalThis & {
     selected?: Selection;
@@ -128,23 +125,16 @@ export function checkFile(
       !selected.submitted &&
       (!form || !selected.form || form === selected.form || !selected.input.isConnected)
     ) {
-      const finished = finishedBySite(selected);
-      if (finished) return finished === "uploaded" ? null : finished;
-      if (selected.input.isConnected && !selected.failed && selected.input.files?.[0] === selected.file)
-        return "file-context";
-      return "file";
+      const finished = selected.failed ? "failed" : ready(selected);
+      if (finished === "failed" || finished === "progress") return finished;
     }
-    return inputs().some(
-      (field) => field.files?.length && (!spent(field) || (form && field.form === form) || dialog?.contains(field)),
-    )
-      ? "file"
-      : null;
+    return null;
   }
   if (!choosing && selected && takenBySite(selected)) {
     if (selected.id !== action.id || selected.transfer !== action.transfer || selected.form !== form)
       return "attachment";
     const finished = finishedBySite(selected);
-    return finished === "uploaded" ? null : finished || "attachment";
+    return finished === "failed" || finished === "progress" ? finished : finished ? null : "attachment";
   }
   const input = choosing ? el : selected?.input;
   if (
@@ -222,12 +212,6 @@ export function checkFile(
       input.matches(":disabled"),
       input.form && identity(input.form),
     ]);
-  const formValues = (outside?: Element) =>
-    JSON.stringify(
-      [...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea")]
-        .filter((node) => !outside?.contains(node))
-        .map((node) => [node.name, node.value, node instanceof HTMLInputElement && node.checked]),
-    );
   const title = (box: Element | null) =>
     box instanceof HTMLElement
       ? (box.ariaLabelledByElements ?? []).map(renderedText).join(" ").trim() || (box.getAttribute("aria-label") ?? "")
@@ -237,12 +221,6 @@ export function checkFile(
     (record.confirmControl === el ||
       (!!record.confirmDialog && record.confirmDialog === dialog) ||
       record.confirmed === control);
-  const editedSinceConfirm = (record: Selection) =>
-    !trusted &&
-    record.confirmedValues !== undefined &&
-    (record.confirmDialog && (!visible(record.confirmDialog) || title(record.confirmDialog) !== record.confirmedTitle)
-      ? formValues(record.confirmDialog) !== record.confirmedOutside
-      : formValues() !== record.confirmedValues);
   const feedback =
     (choosing ? undefined : selected?.feedback) ??
     (region && inputs().filter((node) => node.form === form).length > 1 ? region : scope);
@@ -270,12 +248,11 @@ export function checkFile(
       !selected ||
       !matches(selected) ||
       (selected.confirmed !== undefined && sameStep(selected)) ||
-      editedSinceConfirm(selected) ||
       (action.step === "confirm" && selected.confirmed)
     )
       return "attachment";
     const result = ready(selected);
-    return result === "selected" || result === "uploaded" ? null : result;
+    return result === "failed" || result === "progress" ? result : null;
   };
   const problem = check();
   if (problem) return problem;
@@ -290,11 +267,6 @@ export function checkFile(
       selected?.confirmed,
       check(),
     ],
-    preview: (node: Element) =>
-      !choosing &&
-      node instanceof HTMLCanvasElement &&
-      !!selected?.file.type.startsWith("image/") &&
-      !selected.drawn.has(node),
     async prepare() {
       if (!choosing) return;
       const chunks = world.chunks;
@@ -345,8 +317,6 @@ export function checkFile(
         selected.confirmed = control;
         selected.confirmControl = el;
         selected.confirmDialog = dialog ?? undefined;
-        selected.confirmedValues = formValues();
-        selected.confirmedOutside = formValues(dialog ?? undefined);
         selected.confirmedTitle = title(dialog);
       } else {
         selected.submitted = true;

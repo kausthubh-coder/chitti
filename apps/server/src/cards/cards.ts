@@ -69,7 +69,6 @@ export type CardWatch = {
     signal: AbortSignal,
     shown: string[],
     profileSkills?: ProfileSkills,
-    trusted?: boolean,
     scheduledPosts?: { tabId: string; file: string; when: string }[],
   ) => Promise<
     | (Required<Pick<ApprovalBinding, "review" | "requestDigest">> & {
@@ -439,7 +438,6 @@ export function createCards(
                 ...(email ? [email.from ?? "", ...email.to, ...email.cc, email.subject, email.body] : []),
               ],
               profile_skills,
-              trusted,
               posts,
             )
           : screenAction
