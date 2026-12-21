@@ -12,7 +12,17 @@ import { GlassFace } from "../../ui/Glass";
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
 
-export function Sheet({ children, top = false, footer }: { children: ReactNode; top?: boolean; footer?: ReactNode }) {
+export function Sheet({
+  children,
+  top = false,
+  grouped = false,
+  footer,
+}: {
+  children: ReactNode;
+  top?: boolean;
+  grouped?: boolean;
+  footer?: ReactNode;
+}) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const drag = useSharedValue(0);
@@ -39,7 +49,7 @@ export function Sheet({ children, top = false, footer }: { children: ReactNode; 
       <Animated.View
         style={[
           {
-            backgroundColor: c.field,
+            backgroundColor: grouped ? c.bg : c.field,
             borderRadius: 28,
             borderBottomLeftRadius: top ? 28 : 0,
             borderBottomRightRadius: top ? 28 : 0,

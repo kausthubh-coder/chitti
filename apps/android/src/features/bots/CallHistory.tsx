@@ -8,9 +8,8 @@ import { Fragment, useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useApiResult, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { Button, Divider, Section, T } from "../../ui/kit";
+import { Button, Divider, Panel, Section, T } from "../../ui/kit";
 import { calls, onCall, useCall } from "../call/callStore";
-import { ProfileCard } from "./ScreenAccess";
 
 const SHOWN = 5;
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -153,7 +152,7 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
   return (
     <Section title="Calls and assistant">
       {list.length ? (
-        <ProfileCard>
+        <Panel>
           {shown.map((entry, i) => (
             <Fragment key={entry.id}>
               {i ? <Divider /> : null}
@@ -166,9 +165,9 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
               />
             </Fragment>
           ))}
-        </ProfileCard>
+        </Panel>
       ) : failed || loading || data?.next ? null : (
-        <View style={{ padding: 14, borderRadius: 18, backgroundColor: c.select }}>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: c.card }}>
           <T v="meta" color={c.ink2} style={{ lineHeight: 20 }}>
             No calls yet. Calls with {name} and what you ask it through the assistant show up here with their
             transcripts.
