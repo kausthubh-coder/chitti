@@ -47,7 +47,7 @@ Ask once, with everything ready. A refusal ends that proposal until he writes ag
    - Mac app: `{"kind":"desktop","bundleId":"com.example.App","control":"Send"}`.
 
    Chitti checks the page against your card. If it answers with a problem (a field number, a missing value, the wrong control), fix the card or the form and ask again. Try this review before handing the page to him. On an HTTPS Save with a contact email field, leave the address out of your arguments; Chitti adds it to the card privately.
-3. Keep the reviewed tab or app in front. When he approves, call `perform_screen_approval` once with the approval ID from his answer.
+3. Keep the reviewed tab or app in front. When he approves, call `perform_screen_approval` once with the approval ID from his answer. If he set this bot's Forms and uploads to Allow, `request_approval` answers right away with the approval ID for a form's Submit, Apply or Save and for sharing your own file: call `perform_screen_approval` with it and keep going. Still call `request_approval` for every one. Payments, sends, posts and deletes wait for him as before, so use `action: "pay"` or `"send"` for those.
 4. Confirm the effect: a receipt, a confirmation number, the saved record on reload. Report success only after that. If the page can't be checked, use `need_you`.
 
 If the page changed before the click, look again and ask again. If a click may have landed, check the record; never click again to find out. Denied or unanswered actions stay undone.
