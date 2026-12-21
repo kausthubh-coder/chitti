@@ -211,7 +211,7 @@ test("the bot hears what he allowed, and its instructions say what scripts may d
   const bot = { id: "jobs", color: "blue" as const, blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };
   const closed = screenInstructions(bot);
   expect(closed).toContain(
-    "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet. A script can't start a browser of its own, such as Playwright's Chromium: the sandbox stops it, so say so when a job needs one.",
+    "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet. A script can't start a browser of its own, such as Playwright's Chromium: the sandbox stops it. To turn an HTML file into a PDF, call make_pdf instead; for any other job that needs a script's own browser, say so.",
   );
   expect(closed.some((line) => line.startsWith("He lets this bot's scripts"))).toBe(false);
   expect(

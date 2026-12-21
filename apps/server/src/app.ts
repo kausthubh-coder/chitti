@@ -70,6 +70,7 @@ import { createNoteTaker } from "./memory/notes.ts";
 import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
 import { createFiles } from "./pages/files.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
+import { makePdfTool } from "./pdf/makePdf.ts";
 import { createPhone } from "./phone/phone.ts";
 import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
@@ -491,6 +492,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...cards.tools,
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
+      makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       attachments.list,
       screenTools.computer,
       screenApprovalTool(log, leases, browsers.peek, undefined, attachments, options.report),
