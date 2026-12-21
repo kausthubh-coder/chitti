@@ -321,11 +321,12 @@ async function inspectControl(
       for (const link of editor.querySelectorAll<HTMLAnchorElement>("a[href]")) add("Link", link.href);
     }
     for (const field of fields()) {
-      if (!relevant(field) || field.disabled || !visible(field)) continue;
+      if (!relevant(field) || field.disabled) continue;
       if (field instanceof HTMLInputElement && field.type === "file") {
         for (const chosen of field.files ?? []) if (chosen.name !== file?.name) add("File", chosen.name);
         continue;
       }
+      if (!visible(field)) continue;
       if (field instanceof HTMLInputElement && ["button", "reset", "submit", "image", "hidden"].includes(field.type))
         continue;
       if (field instanceof HTMLInputElement && (field.type === "radio" || field.type === "checkbox")) {
