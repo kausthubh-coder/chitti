@@ -6,8 +6,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
-import { Button, Section, T } from "../../ui/kit";
-import { ProfileCard } from "./ScreenAccess";
+import { Button, Panel, Section, T } from "../../ui/kit";
 
 export function BotVoice({ bot }: { bot: Bot }) {
   const { c } = useTheme();
@@ -52,7 +51,7 @@ export function BotVoice({ bot }: { bot: Bot }) {
         : note;
   return (
     <Section title="Voice">
-      <ProfileCard>
+      <Panel>
         <View style={{ padding: 14, gap: 16 }}>
           <View style={{ gap: 10 }} accessibilityRole="radiogroup" accessibilityLabel={`How ${name} sounds`}>
             <T v="label" style={{ fontSize: 15 }}>
@@ -130,7 +129,7 @@ export function BotVoice({ bot }: { bot: Bot }) {
             </View>
           </View>
         </View>
-      </ProfileCard>
+      </Panel>
       {check.changed ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Button

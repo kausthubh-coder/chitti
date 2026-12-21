@@ -5,15 +5,15 @@ import { router, useIsFocused } from "expo-router";
 import { Brain, Check, ChevronRight, Layers, MessagesSquare, Plug, Plus, Star } from "lucide-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
+import { ScreenAccessRows } from "../features/bots/BotAccess";
 import { SenderChoices } from "../features/bots/InboxAccess";
 import { NewBotIdentity } from "../features/bots/NewBotIdentity";
-import { ProfileCard, RowIcon, ScreenAccessRows } from "../features/bots/ScreenAccess";
 import { Sheet } from "../features/sheet/Sheet";
 import { useApiResult, useChitti, useClient } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
 import { Avatar, BlobFace } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
-import { Button, Divider, T } from "../ui/kit";
+import { Button, Divider, Panel, T } from "../ui/kit";
 
 function ChoiceRow({
   on,
@@ -102,15 +102,15 @@ function Disclosure({
         onPress={onToggle}
         style={({ pressed }) => ({
           minHeight: 56,
-          paddingHorizontal: 14,
-          paddingVertical: 10,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
           backgroundColor: pressed || open ? c.hover : "transparent",
         })}
       >
-        <RowIcon>{icon}</RowIcon>
+        {icon}
         <View style={{ flex: 1 }}>
           <T v="label" style={{ fontSize: 15 }}>
             {title}
@@ -121,7 +121,7 @@ function Disclosure({
         </View>
         <ChevronRight size={18} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
       </Pressable>
-      {open ? <View style={{ paddingLeft: 50, paddingRight: 8, paddingBottom: 10, gap: 2 }}>{children}</View> : null}
+      {open ? <View style={{ paddingLeft: 46, paddingRight: 16, paddingBottom: 12, gap: 2 }}>{children}</View> : null}
     </View>
   );
 }
@@ -239,6 +239,7 @@ export default function NewBot() {
     : "Its own facts and Everyone's";
   return (
     <Sheet
+      grouped
       footer={
         <>
           {setup.stale ? (
@@ -336,17 +337,17 @@ export default function NewBot() {
             backgroundColor: pressed ? c.hover : "transparent",
           })}
         >
-          <Plus size={16} color={c.ink2} />
+          <Plus size={18} color={c.ink2} strokeWidth={1.75} />
           <T v="label" color={c.ink2} style={{ fontSize: 14 }}>
             Add a first request
           </T>
         </Pressable>
       )}
       <View style={{ gap: 8 }}>
-        <T v="cap" color={c.ink3} style={{ paddingHorizontal: 4 }}>
+        <T v="cap" color={c.ink2} style={{ paddingHorizontal: 4 }}>
           Access
         </T>
-        <ProfileCard>
+        <Panel>
           {setup.groups.map(({ title, choices, hint, retry: canRetry }, i) => {
             const on = choices.filter((row) => selected.includes(row.choice));
             return (
@@ -354,7 +355,13 @@ export default function NewBot() {
                 {i ? <Divider /> : null}
                 <Disclosure
                   title={title}
-                  icon={title === "Accounts" ? <Layers size={16} color={c.ink2} /> : <Plug size={16} color={c.ink2} />}
+                  icon={
+                    title === "Accounts" ? (
+                      <Layers size={18} color={c.ink2} strokeWidth={1.75} />
+                    ) : (
+                      <Plug size={18} color={c.ink2} strokeWidth={1.75} />
+                    )
+                  }
                   summary={
                     on.length
                       ? on.map((row) => (title === "Accounts" ? `${row.title} · ${row.detail}` : row.title)).join(", ")
@@ -395,7 +402,7 @@ export default function NewBot() {
           <Disclosure
             title="Memory"
             summary={memoryLabel}
-            icon={<Brain size={16} color={c.ink2} />}
+            icon={<Brain size={18} color={c.ink2} strokeWidth={1.75} />}
             open={open === "Memory"}
             onToggle={() => toggle("Memory")}
           >
@@ -426,7 +433,7 @@ export default function NewBot() {
               <Disclosure
                 title="Inbox"
                 summary={inboxLabel}
-                icon={<MessagesSquare size={16} color={c.ink2} />}
+                icon={<MessagesSquare size={18} color={c.ink2} strokeWidth={1.75} />}
                 open={open === "Inbox"}
                 onToggle={() => toggle("Inbox")}
               >
@@ -438,7 +445,7 @@ export default function NewBot() {
               </Disclosure>
             </>
           ) : null}
-        </ProfileCard>
+        </Panel>
         <T v="meta" color={c.ink2} style={{ paddingHorizontal: 4 }}>
           Payments and submissions always wait for your OK.
         </T>

@@ -1,4 +1,5 @@
 import { TOKENS } from "@chitti/core/tokens.gen";
+import { ChevronRight } from "lucide-react-native";
 import { type ReactNode, useContext } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
@@ -205,11 +206,7 @@ export function Chip({ children, need = false }: { children: ReactNode; need?: b
 
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
-  return (
-    <View style={[{ borderRadius: 14, borderWidth: 1, borderColor: c.line2, overflow: "hidden" }, style]}>
-      {children}
-    </View>
-  );
+  return <View style={[{ borderRadius: 16, backgroundColor: c.card, overflow: "hidden" }, style]}>{children}</View>;
 }
 
 export function Divider() {
@@ -217,12 +214,30 @@ export function Divider() {
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />;
 }
 
-export function Section({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
+export function Section({
+  title,
+  aside,
+  action,
+  children,
+}: {
+  title: string;
+  aside?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   const { c } = useTheme();
   return (
-    <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <T v="cap" color={c.ink3}>
+    <View style={{ gap: 8 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+          paddingHorizontal: 4,
+          minHeight: action ? 40 : undefined,
+        }}
+      >
+        <T v="cap" color={c.ink2}>
           {title}
         </T>
         {aside ? (
@@ -230,8 +245,102 @@ export function Section({ title, aside, children }: { title: string; aside?: str
             {aside}
           </T>
         ) : null}
+        {action}
       </View>
       {children}
     </View>
+  );
+}
+
+export function SettingRow({
+  icon,
+  title,
+  line,
+  children,
+  stack = false,
+}: {
+  icon?: ReactNode;
+  title: string;
+  line?: string;
+  children?: ReactNode;
+  stack?: boolean;
+}) {
+  const { c } = useTheme();
+  return (
+    <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, minHeight: 56, justifyContent: "center" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        {icon}
+        <View style={{ flex: 1 }}>
+          <T v="label">{title}</T>
+          {line ? (
+            <T v="meta" color={c.ink3}>
+              {line}
+            </T>
+          ) : null}
+        </View>
+        {stack ? null : children}
+      </View>
+      {stack ? <View style={{ marginLeft: icon ? 30 : 0, alignSelf: "flex-start" }}>{children}</View> : null}
+    </View>
+  );
+}
+
+export function NavRow({
+  icon,
+  title,
+  line,
+  value,
+  expanded,
+  onPress,
+  accessibilityLabel,
+}: {
+  icon?: ReactNode;
+  title: string;
+  line?: string;
+  value?: string;
+  expanded?: boolean;
+  onPress: () => void;
+  accessibilityLabel?: string;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      android_ripple={{ color: c.line2 }}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: 56,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        backgroundColor: pressed || expanded ? c.hover : "transparent",
+      })}
+    >
+      {icon}
+      <View style={{ flex: 1 }}>
+        <T v="label">{title}</T>
+        {line ? (
+          <T v="meta" color={c.ink3}>
+            {line}
+          </T>
+        ) : null}
+      </View>
+      {value ? (
+        <T v="meta" color={c.ink2} lines={1} style={{ maxWidth: "45%" }}>
+          {value}
+        </T>
+      ) : null}
+      <ChevronRight
+        size={17}
+        color={c.ink3}
+        strokeWidth={1.75}
+        style={expanded ? { transform: [{ rotate: "90deg" }] } : undefined}
+      />
+    </Pressable>
   );
 }

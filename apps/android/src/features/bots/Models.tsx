@@ -1,12 +1,12 @@
 import { modelOptions } from "@chitti/core/modelSettings.logic";
 import type { Bot, ModelSettings } from "@chitti/core/protocol";
-import { ChevronRight, SlidersHorizontal } from "lucide-react-native";
+import { SlidersHorizontal } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { Button, T } from "../../ui/kit";
+import { Button, NavRow, T } from "../../ui/kit";
 
 export function Models({ bot }: { bot: Bot }) {
   const { state, status } = useChitti();
@@ -25,24 +25,16 @@ export function Models({ bot }: { bot: Bot }) {
     setBusy(false);
   };
   return (
-    <View style={{ gap: 10 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52 }}
+    <View>
+      <NavRow
+        icon={<SlidersHorizontal size={18} color={c.ink2} strokeWidth={1.75} />}
+        title="Models"
+        line={custom ? "Custom" : "Automatic"}
+        expanded={open}
         onPress={() => setOpen(!open)}
-      >
-        <SlidersHorizontal size={18} color={c.ink2} />
-        <View style={{ flex: 1 }}>
-          <T v="label">Models</T>
-          <T v="meta" color={c.ink2}>
-            {custom ? "Custom" : "Automatic"}
-          </T>
-        </View>
-        <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
-      </Pressable>
+      />
       {open && (
-        <>
+        <View style={{ gap: 10, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14 }}>
           <T v="meta" color={c.ink2}>
             Changes apply to the next turn in chat and voice. Active work keeps its settings.
           </T>
@@ -66,7 +58,7 @@ export function Models({ bot }: { bot: Bot }) {
                       disabled={disabled}
                       onPress={() => save(field.change(value))}
                       style={{
-                        backgroundColor: selected ? c.ink : c.bubble,
+                        backgroundColor: selected ? c.ink : c.field,
                         borderRadius: 16,
                         minHeight: 44,
                         paddingHorizontal: 12,
@@ -92,7 +84,7 @@ export function Models({ bot }: { bot: Bot }) {
             </T>
           )}
           {custom && <Button title="Reset to defaults" onPress={() => save({})} />}
-        </>
+        </View>
       )}
     </View>
   );
