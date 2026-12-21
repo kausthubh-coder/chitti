@@ -121,7 +121,7 @@ export function GlassSegments<V extends string>({
               <SoapPaint x={0} y={0} width={size.w} height={size.h} uniforms={film} />
             </>
           ) : (
-            <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={c.bg} />
+            <RoundedRect x={rx} y={ry} width={rw} height={rh} r={radius} color={dark ? c.me : c.bg} />
           )}
           <Group transform={[{ scale: 1 / dpr }]}>
             <Group

@@ -3,14 +3,14 @@ import { botName } from "@chitti/core/bots.logic";
 import { inboxCommand } from "@chitti/core/handoffs.logic";
 import { botMayUsePlugin, pluginOn } from "@chitti/core/plugins.logic";
 import type { Bot } from "@chitti/core/protocol";
-import { Check, ChevronRight, MessagesSquare } from "lucide-react-native";
+import { Check, MessagesSquare } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { T } from "../../ui/kit";
+import { Divider, NavRow, T } from "../../ui/kit";
 
 export function SenderChoices({
   senders,
@@ -152,45 +152,42 @@ export function InboxAccess({ bot }: { bot: Bot }) {
     }
   };
   return (
-    <View style={{ gap: 8 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+    <View>
+      <Divider />
+      <NavRow
+        icon={<MessagesSquare size={18} color={c.ink2} strokeWidth={1.75} />}
+        title="Bot inbox"
+        value={summary}
+        expanded={open}
         onPress={() => setOpen(!open)}
-        style={{ minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10 }}
-      >
-        <MessagesSquare size={18} color={c.ink2} />
-        <T v="label" style={{ flex: 1 }}>
-          Bot inbox
-        </T>
-        <T v="meta" color={c.ink2} style={{ maxWidth: "50%" }}>
-          {summary}
-        </T>
-        <ChevronRight size={16} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
-      </Pressable>
-      {open ? (
-        <>
-          <SenderChoices
-            allowed={allowed}
-            senders={senders}
-            initial={active}
-            onChange={save}
-            disabled={busy || status !== "online"}
-          />
-          <T v="meta" color={c.ink2}>
-            Bots can still answer existing requests.
-          </T>
-          {status !== "online" || busy ? (
-            <T v="meta" color={c.ink2}>
-              {status !== "online" ? "Reconnect to change senders." : "Saving…"}
+      />
+      {open || error ? (
+        <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+          {open ? (
+            <>
+              <SenderChoices
+                allowed={allowed}
+                senders={senders}
+                initial={active}
+                onChange={save}
+                disabled={busy || status !== "online"}
+              />
+              <T v="meta" color={c.ink2}>
+                Bots can still answer existing requests.
+              </T>
+              {status !== "online" || busy ? (
+                <T v="meta" color={c.ink2}>
+                  {status !== "online" ? "Reconnect to change senders." : "Saving…"}
+                </T>
+              ) : null}
+            </>
+          ) : null}
+          {error ? (
+            <T v="meta" color={c.need}>
+              {error}
             </T>
           ) : null}
-        </>
-      ) : null}
-      {error ? (
-        <T v="meta" color={c.need}>
-          {error}
-        </T>
+        </View>
       ) : null}
     </View>
   );

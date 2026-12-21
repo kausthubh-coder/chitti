@@ -1,17 +1,9 @@
 import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import {
-  AudioLines,
-  ChevronRight,
-  Gauge,
-  KeyRound,
-  type LucideIcon,
-  ShieldCheck,
-  Smartphone,
-} from "lucide-react-native";
+import { AudioLines, BellRing, Gauge, KeyRound, type LucideIcon, ShieldCheck, Smartphone } from "lucide-react-native";
 import { useContext } from "react";
-import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import { Alert, Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { TheMac, ThisPhone } from "../../features/devices/TheMac";
@@ -22,7 +14,7 @@ import { checkForUpdate, updateAction, useUpdate } from "../../lib/update";
 import { DOCK_SPACE } from "../../ui/Dock";
 import { GlassSwitch } from "../../ui/Glass";
 import { GlassSegments } from "../../ui/GlassSegments";
-import { Button, Divider, Panel, Section, T } from "../../ui/kit";
+import { Button, Divider, NavRow, Panel, Section, SettingRow, T } from "../../ui/kit";
 
 function AppVersion() {
   const { c } = useTheme();
@@ -75,6 +67,12 @@ const PLACES: {
   },
 ];
 
+const THEMES: { value: ThemeChoice; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
 function openAssistantSettings() {
   Linking.sendIntent("android.settings.VOICE_INPUT_SETTINGS").catch(() =>
     Alert.alert("Digital assistant app", "In Android Settings, go to Apps, Default apps, Digital assistant app."),
@@ -88,37 +86,16 @@ function Places() {
       {PLACES.map(({ path, label, line, Icon }, i) => (
         <View key={path}>
           {i ? <Divider /> : null}
-          <Pressable
+          <NavRow
+            icon={<Icon size={18} color={c.ink2} strokeWidth={1.75} />}
+            title={label}
+            line={line}
             onPress={() => {
               feel.toggle();
               if (path === "assistant") openAssistantSettings();
               else router.push(path);
             }}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            android_ripple={{ color: c.line2 }}
-            style={{ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64, paddingHorizontal: 16 }}
-          >
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 12,
-                backgroundColor: c.bubble,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Icon size={19} color={c.ink} strokeWidth={1.75} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T v="label">{label}</T>
-              <T v="meta" color={c.ink3} lines={1}>
-                {line}
-              </T>
-            </View>
-            <ChevronRight size={18} color={c.ink3} strokeWidth={1.75} />
-          </Pressable>
+          />
         </View>
       ))}
     </Panel>
@@ -144,51 +121,27 @@ export default function Settings() {
       {serverChosen() ? <Places /> : null}
       <Section title="Appearance">
         <Panel>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-            }}
-          >
-            <T v="label">Theme</T>
-            <GlassSegments
-              value={choice}
-              onPick={setChoice}
-              role="radio"
-              height={36}
-              segments={(["light", "dark", "system"] as ThemeChoice[]).map((t) => ({
-                value: t,
-                label: t[0]!.toUpperCase() + t.slice(1),
-              }))}
-            />
-          </View>
+          <SettingRow title="Theme" line="Follow this device, or pick one" stack>
+            <GlassSegments value={choice} onPick={setChoice} role="radio" height={36} segments={THEMES} />
+          </SettingRow>
           <Divider />
-          <View
-            style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14 }}
-          >
-            <View style={{ flex: 1 }}>
-              <T v="label">Bubble glass (Beta)</T>
-              <T v="meta" color={c.ink3}>
-                Controls and menus become soap bubbles, on this phone
-              </T>
-            </View>
+          <SettingRow title="Bubble glass" line="Beta. Controls and menus become soap bubbles on this device">
             <GlassSwitch on={glass.bubbles} label="Bubble glass" onChange={glass.setBubbles} />
-          </View>
+          </SettingRow>
         </Panel>
       </Section>
       <TheMac />
       <ThisPhone />
       <AppVersion />
       <Section title="Notifications">
-        <Button title="Live status on the lock screen" onPress={() => ChittiNotifications?.openLiveUpdateSettings()} />
-        <T v="meta" color={c.ink3}>
-          Chitti keeps one quiet live-status notification while bots work, and alerts you when one needs you. Approvals
-          ask for your fingerprint.
-        </T>
+        <Panel>
+          <NavRow
+            icon={<BellRing size={18} color={c.ink2} strokeWidth={1.75} />}
+            title="Live status on the lock screen"
+            line="One quiet live-status notification while bots work, and an alert when one needs you. Approvals ask for your fingerprint"
+            onPress={() => ChittiNotifications?.openLiveUpdateSettings()}
+          />
+        </Panel>
       </Section>
     </ScrollView>
   );
