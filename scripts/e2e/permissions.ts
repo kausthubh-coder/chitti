@@ -170,7 +170,7 @@ try {
         assert(await action("review", "Expired").isDisabled());
         await action("review", "Skip").click();
         await page.locator("#request-review .card").waitFor({ state: "detached" });
-        const form = (id: string) =>
+        const formApproval = (id: string) =>
           post(id, {
             type: "approval",
             action: "submit",
@@ -182,7 +182,7 @@ try {
             decline: "Don't save",
             execution: binding(120000),
           });
-        form("forms");
+        formApproval("forms");
         await action("forms", "Always").click();
         await page
           .locator("#request-forms")
@@ -201,7 +201,7 @@ try {
         await page.locator(".work-toggle").click();
         await page.getByText(/always allowed from now on/).waitFor();
         await page.keyboard.press("Escape");
-        form("formsAgain");
+        formApproval("formsAgain");
         await action("formsAgain", "Don't save").waitFor();
         assert.equal(await action("formsAgain", "Always").count(), 0);
         await action("formsAgain", "Don't save").click();
