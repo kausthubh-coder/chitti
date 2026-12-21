@@ -175,7 +175,7 @@ test("the note-taker skips rules about using AI and is told not to pick them", a
   log.close();
 });
 
-test("an unavailable note-taker retries a preference without rereading on every scheduler tick", async () => {
+test("an unavailable note-taker names each bot's error and retries a preference without rereading on every scheduler tick", async () => {
   const { log, say, id, takeNotes } = fixture([]);
   say("bot", "Welcome", T0);
   await takeNotes(T0);
@@ -193,11 +193,13 @@ test("an unavailable note-taker retries a preference without rereading on every 
     id,
   );
   const due = T0 + NOTE_IDLE_MS + 1;
-  await retry(due).catch(() => {});
+  await expect(retry(due)).rejects.toThrow(
+    "Could not read all chats for memory (school: quota). Will retry after ten minutes.",
+  );
   expect(log.state().notedAt.school).toBe(T0);
   await retry(due + 30_000);
   expect(prompts).toHaveLength(1);
-  await retry(due + NOTE_IDLE_MS).catch(() => {});
+  await expect(retry(due + NOTE_IDLE_MS)).rejects.toThrow(/\(school: .+\)/);
   expect(log.state().notedAt.school).toBe(T0);
   expect(await retry(due + 2 * NOTE_IDLE_MS)).toBe(1);
   expect(prompts.every((p) => p.includes(text))).toBe(true);

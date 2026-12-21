@@ -9,7 +9,7 @@ import { createLeases } from "../../leases/leases.ts";
 import { FakeHarness } from "../fakeHarness.ts";
 import type { HarnessEvent, Limits, TurnRequest } from "../harness.ts";
 
-type Prompt = AsyncIterable<{ message: { content: unknown } }>;
+type Prompt = string | AsyncIterable<{ message: { content: unknown } }>;
 type Call = { resume: string | undefined; prompts: unknown[] };
 
 const calls: Call[] = [];
@@ -25,7 +25,7 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
       const call: Call = { resume: options.resume, prompts: [] };
       calls.push(call);
       const session = options.resume ?? "fresh-session";
-      for await (const m of prompt) {
+      for await (const m of typeof prompt === "string" ? [{ message: { content: prompt } }] : prompt) {
         call.prompts.push(m.message.content);
         yield { type: "system", subtype: "init", session_id: session };
         if (profileScript) {
@@ -95,6 +95,41 @@ test("an update reaches a resumed Claude session while its turn runs", async () 
   go();
   expect(await turn).toEqual({ session: "opus-worker-session", status: "completed", error: null });
   expect(calls).toEqual([{ resume: "opus-worker-session", prompts: ["Draft the email", "Also cc his advisor"] }]);
+});
+
+test("a note-taking request that fails tries the next login, then names the reason instead of returning an empty answer", async () => {
+  onTestFinished(() => {
+    profileScript = undefined;
+  });
+  const failing = (text: string) => () =>
+    (function* () {
+      yield { type: "result", subtype: "success", session_id: "notes", is_error: true, result: text };
+      throw new Error(`Claude Code returned an error result: ${text}`);
+    })() as unknown as unknown[];
+  const cases = [
+    ["You've hit your weekly limit · resets 4pm (America/New_York)", "Claude usage limit reached."],
+    [
+      "Failed to authenticate: OAuth session expired and could not be refreshed",
+      "Claude service unavailable. The subscription needs sign-in.",
+    ],
+  ] as const;
+  for (const [text, reason] of cases) {
+    profileScript = failing(text);
+    await expect(new ClaudeHarness().ask("Read this chat", tmpdir())).rejects.toThrow(reason);
+  }
+  profileScript = () => [{ type: "result", subtype: "success", session_id: "notes", result: '{"facts":[]}' }];
+  expect(await new ClaudeHarness().ask("Read this chat", tmpdir())).toBe('{"facts":[]}');
+  const limited = failing(cases[0][0]);
+  const asked: (string | undefined)[] = [];
+  profileScript = (options) => {
+    asked.push(options.env?.CLAUDE_CONFIG_DIR);
+    return options.env?.CLAUDE_CONFIG_DIR === "/first"
+      ? limited()
+      : [{ type: "result", subtype: "success", session_id: "notes", result: "second login" }];
+  };
+  const two = new ClaudeHarness(undefined, null, ["/first", "/second"]);
+  expect(await two.ask("Read this chat", tmpdir())).toBe("second login");
+  expect(asked).toEqual(["/first", "/second"]);
 });
 
 test("a turn stopped before it starts never reaches Claude", async () => {

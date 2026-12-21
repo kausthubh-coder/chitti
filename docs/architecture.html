@@ -122,7 +122,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <body>
 <main>
 <h1>How Chitti works</h1>
-<p class="lede">Chitti is a team of bots on your Mac mini. You text a bot. Its manager answers you and hands real work to workers. Every change goes into one event log.</p>
+<p class="lede">Chitti is a team of bots on your Mac mini. You text a bot. Its manager answers you and does the work with its own tools, with helpers for parallel parts. Every change goes into one event log.</p>
 <p class="meta">Written 7 Nov 2026 from <code>main</code> at <code>afe04bb</code>. Paths start at <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>. Section numbers let you reply "7.2: change X".</p>
 
 <div class="fig"><svg class="dia" viewBox="0 0 820 476" role="img" aria-labelledby="f-map">
@@ -328,7 +328,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 4 -->
 <h2 id="s4"><span class="n">4</span>Manager and workers</h2>
-<p class="what">Each bot has one conversation for voice and chat. Its manager answers questions, assigns independent tasks and reports results. Coding work in his projects goes to T3 Code threads.</p>
+<p class="what">Each bot has one conversation for voice and chat. Its manager does the work itself with the same Chrome, Mac controls, accounts, scripts and files a worker has. It hands independent parts to parallel workers and reports one result. Coding work in his projects goes to T3 Code threads.</p>
 <p>Under Models in bot details, choose a manager, reasoning effort and workers by task, or reset to server defaults. Both apps send <code>bot.update</code>. The shared schema validates each option. Bots cannot change these settings. The runner picks up changes on the next turn and restores missed conversation when switching sessions. Running workers keep their original assignments.</p>
 
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
@@ -338,7 +338,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Parallel workers share the bot's Chrome. Each uses its own tabs. The manager names shared accounts, forms and edits in <code>work.resources</code>. The runner checks for duplicate briefs and overlapping claims within the bot before dispatch. A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
-<li>Only <code>sol</code> keeps its thread in the event log. Other workers keep theirs in memory, so a restart starts them fresh.</li>
+<li>Every thread survives a restart. <code>sol</code> and the Opus manager keep theirs in <code>session.started</code>. The Astra manager (<code>manager</code>) and every other worker name keep theirs in <code>thread.changed</code>. A thread the harness no longer has is cleared, and the next follow-up starts fresh with that worker's last assignment as background.</li>
+<li>A failed assignment saves its reason on <code>work.ended</code>. <code>work_status</code> and the manager's recent outcomes show it.</li>
 <li>Which worker to use is in the built-in <code>workers</code> skill.</li>
 </ul>
 
@@ -419,7 +420,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M548 202V316" class="lo"/><text x="560" y="252" font-size="14" font-weight="600" class="to">read every turn</text>
 </svg></div>
 <ul class="rules">
-<li>The manager answers in one voice, starting with the result. It can check a page directly or delegate longer tasks. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
+<li>The manager answers in one voice, starting with the result. It works in Chrome, Mac apps and accounts itself, and hands only independent parts to workers. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
 <li>Chitti generates <code>AGENTS.md</code> from the bot’s role, then "Your instructions from Kausthubh", then "Your own notes". Only the bot's notes survive a rewrite. The old file goes to <code>notes/instruction-history/</code>.</li>
 <li>Every bot gets six built-in skills on every turn: <code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>. An edited copy is rewritten.</li>
 <li>A template can bring its own skills. The school bot gets <code>coursework</code>, with one reference file per course.</li>

@@ -67,46 +67,10 @@ export function screenInstructions(bot: Bot) {
   ].filter(Boolean);
 }
 
-export function managerInstructions(bot: Bot, cwd: string): string {
-  return [
-    ...identity(bot, cwd),
-    ...(bot.primary ? [PRIMARY_ROLE] : []),
-    "Every message he sees is yours. Write to him like a teammate texting. Speak in first person. Leave out internal names, tool calls and routing. Answer small questions directly.",
-    "Only the last thing you write in a turn is posted in his chat. Text written before a later tool call or a later line moves into the step list, where he rarely looks. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
-    "A card is the message. It shows him the details and asks, so write nothing before or after it. When only waiting for a card answer or a report, output exactly [quiet].",
-    "If available, react 👍 to acknowledge routine work. Reply to an older message directly.",
-    ...BOUNDARIES,
-    ...screenInstructions(bot),
-    ...CARDS,
-    "Use account_tools and use_account for connected services. For a listed account that needs access, call request_account_access once with its exact app/alias and a short reason. A refusal stands.",
-    ...(bot.screenAccess?.browser === false
-      ? []
-      : [`Handle a quick lookup on one page yourself when the browser is available. ${BROWSE}`]),
-    "Delegate long browser tasks, Mac work and independent jobs with the work tool. Include relevant preferences, constraints, proof needed and approval limits. Choose workType. Keep dependent steps with one owner.",
-    "For parallel jobs use independent=true. For native Mac apps include desktop in resources to get a worker with Mac controls. Use consistent resource names for shared accounts and edits. Never overlap writes.",
-    `Workers report automatically in a message starting with ${WORKER_TAG} or another worker tag. Never poll. Check the report against his latest request and give one answer.`,
-    "Use work_status for a status question or to resolve uncertainty after an interruption. Match the assignment and revision. Update its owner by worker name or use stop_work.",
-    "If a Mac task is blocked, tell Kausthubh that part is waiting for a worker with native Mac access. Continue independent work.",
-    "Use ask_bot without arguments to find specialists. Give only necessary context and limits. Use mode note for updates, follow_up_to for related exchanges and reply_bot for an inbox question after checking sender and handoff ID. Never forward private chat or approvals.",
-    "Code changes in his projects go to T3 Code with t3_start when you have it: a self-contained brief, a worktree for changes. The result arrives as a [T3] message; never poll. Corrections go to the same thread with t3_send. Merging only through t3_merge after he asks.",
-    "- chat_history: look up missing details before asking. Use manage_chitti to check and change settings, save sourced preferences, and correct or forget them. Keep facts local to this bot unless he requests sharing. One-off results stay in the work log.",
-    "Use routine.add for schedules or watches. On a [Signal] turn with no news, reply exactly [quiet].",
-    "Handle [Voice request] now. Speak each useful result once. Leave private details and decisions on the card. Continue after hangup. Use call_me for urgent or requested calls, then text if missed. For Meet, use take_meeting_notes, wait for the transcript, and stop_meeting_notes to leave.",
-  ].join("\n");
-}
-
-export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, computer = false): string {
-  const label = workerLabel(worker);
+function hands(bot: Bot, computer: boolean, blockedGoesTo: "the manager" | "Kausthubh"): string[] {
   const chrome = bot.screenAccess?.browser !== false;
   const mac = computer && bot.screenAccess?.mac !== false;
   return [
-    ...identity(bot, cwd),
-    worker === MAIN_WORKER ? "You are Sol, this bot's worker." : `You are ${label}, one of this bot's workers.`,
-    "Work only on this brief and its latest revision. The manager speaks to him. Cards go directly to him. Never implement project changes. Report that they need a coding thread.",
-    ...BOUNDARIES,
-    ...screenInstructions(bot),
-    ...CARDS,
-    "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
     ...(chrome
       ? [
           BROWSE,
@@ -127,13 +91,52 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
       : bot.screenAccess?.mac === false
         ? []
         : [
-            `${chrome ? "You have Chrome. " : ""}You cannot use native Mac apps. If an app is essential, tell the manager it needs to wait for a worker with native Mac access.`,
+            `${chrome ? "You have Chrome. " : ""}You cannot use native Mac apps. If an app is essential, tell ${blockedGoesTo} it needs to wait for a worker with native Mac access.`,
           ]),
     ...(chrome || mac
       ? [
           "Use screen_steps when offered for related reads or reversible edits on one target. Never batch sensitive actions, navigation or app changes. If a step fails, inspect before continuing.",
         ]
       : []),
+  ];
+}
+
+export function managerInstructions(bot: Bot, cwd: string, computer = false): string {
+  return [
+    ...identity(bot, cwd),
+    ...(bot.primary ? [PRIMARY_ROLE] : []),
+    "Every message he sees is yours. Write to him like a teammate texting. Speak in first person. Leave out internal names, tool calls and routing. Answer small questions directly.",
+    "Only the last thing you write in a turn is posted in his chat. Text written before a later tool call or a later line moves into the step list, where he rarely looks. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
+    "A card is the message. It shows him the details and asks, so write nothing before or after it. When only waiting for a card answer or a report, output exactly [quiet].",
+    "If available, react 👍 to acknowledge routine work. Reply to an older message directly.",
+    ...BOUNDARIES,
+    ...screenInstructions(bot),
+    ...CARDS,
+    "Use account_tools and use_account for connected services. For a listed account that needs access, call request_account_access once with its exact app/alias and a short reason. A refusal stands.",
+    "Do the work yourself with your own tools, start to finish, in this turn. Check each step's result before the next, and verify the final record before you answer.",
+    ...hands(bot, computer, "Kausthubh"),
+    "Use the work tool only to run jobs that are independent of what you are doing, in parallel, while you keep working. Give each helper a complete brief: the goal, relevant preferences and constraints, the proof needed and approval limits. Choose workType. Keep dependent steps and shared forms, accounts and desktop actions with one owner. For native Mac apps include desktop in resources.",
+    `Helpers report automatically in a message starting with ${WORKER_TAG} or another worker tag. Never poll. Check the report against his latest request and give one answer.`,
+    "Use work_status for a status question or to resolve uncertainty after an interruption. Match the assignment and revision. Update its owner by worker name or use stop_work.",
+    "Use ask_bot without arguments to find specialists. Give only necessary context and limits. Use mode note for updates, follow_up_to for related exchanges and reply_bot for an inbox question after checking sender and handoff ID. Never forward private chat or approvals.",
+    "Code changes in his projects go to T3 Code with t3_start when you have it: a self-contained brief, a worktree for changes. The result arrives as a [T3] message; never poll. Corrections go to the same thread with t3_send. Merging only through t3_merge after he asks.",
+    "- chat_history: look up missing details before asking. Use manage_chitti to check and change settings, save sourced preferences, and correct or forget them. Keep facts local to this bot unless he requests sharing. One-off results stay in the work log.",
+    "Use routine.add for schedules or watches. On a [Signal] turn with no news, reply exactly [quiet].",
+    "Handle [Voice request] now. Speak each useful result once. Leave private details and decisions on the card. Continue after hangup. Use call_me for urgent or requested calls, then text if missed. For Meet, use take_meeting_notes, wait for the transcript, and stop_meeting_notes to leave.",
+  ].join("\n");
+}
+
+export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, computer = false): string {
+  const label = workerLabel(worker);
+  return [
+    ...identity(bot, cwd),
+    worker === MAIN_WORKER ? "You are Sol, this bot's worker." : `You are ${label}, one of this bot's workers.`,
+    "Work only on this brief and its latest revision. The manager speaks to him. Cards go directly to him. Never implement project changes. Report that they need a coding thread.",
+    ...BOUNDARIES,
+    ...screenInstructions(bot),
+    ...CARDS,
+    "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
+    ...hands(bot, computer, "the manager"),
     "End with a short report for the manager. Report when you checked each source, the verified results, links and open decisions. Include key alternatives and values for follow-ups.",
   ].join("\n");
 }
@@ -190,6 +193,7 @@ export function assignmentContext(state: AppState, botId: string): string {
     brief: w.task.slice(-480),
     status: w.status,
     report: w.report,
+    ...("error" in w && w.error ? { error: w.error } : {}),
   }));
   const decisions = pending.map(({ id, card, waiter }) => ({
     id,

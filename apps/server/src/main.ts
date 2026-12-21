@@ -7,7 +7,7 @@ import { watchAccounts } from "./connections/health.ts";
 import { labComposio } from "./connections/labComposio.ts";
 import { invalidateConnections } from "./connections/view.ts";
 import { openDeviceStore } from "./devices/deviceStore.ts";
-import { askClaude, ClaudeHarness } from "./harness/claude/claudeHarness.ts";
+import { ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { scriptReadDenials } from "./harness/claude/scriptSandbox.logic.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
@@ -29,22 +29,22 @@ const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(confi
 if (codexHome && !codexHome.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
+const claude = codexHome
+  ? new ClaudeHarness(
+      report,
+      codexHome.cuaRepl,
+      config.claudeProfiles,
+      scriptReadDenials({
+        chittiHome: config.home,
+        secretsDir: config.secretsDir,
+        userHome: homedir(),
+        claudeProfiles: config.claudeProfiles,
+      }),
+    )
+  : null;
 const harnesses =
-  codex && codexHome
-    ? {
-        codex,
-        claude: new ClaudeHarness(
-          report,
-          codexHome.cuaRepl,
-          config.claudeProfiles,
-          scriptReadDenials({
-            chittiHome: config.home,
-            secretsDir: config.secretsDir,
-            userHome: homedir(),
-            claudeProfiles: config.claudeProfiles,
-          }),
-        ),
-      }
+  codex && claude
+    ? { codex, claude }
     : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
@@ -70,7 +70,7 @@ const chitti = createChitti({
   },
   browse: config.harness === "real",
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
-  ask: config.harness === "fake" ? fakeAsk : (prompt) => askClaude(prompt, config.home),
+  ask: claude ? (prompt) => claude.ask(prompt, config.home) : fakeAsk,
   watchGmail: config.seed !== "lab",
   webhookOrigin: config.publicOrigin ?? undefined,
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
