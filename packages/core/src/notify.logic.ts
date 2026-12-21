@@ -17,7 +17,6 @@ export type Face = { color: BotColor; blob: number; mood: Mood };
 export type NotifyAction =
   | { type: "open"; label: string; path: string }
   | { type: "answer"; label: string; answer: CardAnswer }
-  | { type: "texted-code" }
   | { type: "app"; label: string; app: string; path: string };
 
 export type AlertPayload = {
@@ -49,11 +48,6 @@ export type ActivityPayload = {
 };
 
 const clip = (text: string, max = 80) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
-const APPS: { match: RegExp; app: string; label: string }[] = [
-  { match: /duo/i, app: "com.duosecurity.duomobile", label: "Open Duo" },
-  { match: /microsoft|microsoftonline|login\.live/i, app: "com.azure.authenticator", label: "Open Authenticator" },
-];
 
 const DECISIONS = [
   ["Once", "once"],
@@ -135,7 +129,7 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
       };
     case "blocked": {
       return {
-        badge: "✋",
+        badge: c.signIn ? "🔑" : "✋",
         title,
         body,
         actions: [
@@ -145,34 +139,9 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
       };
     }
     case "login":
-      return {
-        badge: "🔑",
-        title,
-        body: "Only you can enter your login.",
-        actions: [open("Sign in", `/sign-in/${s.bot.id}/${item.id}`), notNow],
-      };
     case "login-code":
-      return {
-        badge: "🔢",
-        title,
-        body,
-        actions: [
-          ...(c.sentTo && !c.sentTo.includes("@") ? [{ type: "texted-code" as const }] : []),
-          open("Type it", sheet),
-          notNow,
-        ],
-      };
-    case "login-phone": {
-      const app = APPS.find((a) => a.match.test(`${c.host} ${c.reason ?? ""}`));
-      return {
-        badge: "📱",
-        title,
-        body,
-        actions: app
-          ? [{ type: "app", label: app.label, app: app.app, path: chat }, open("Open chat")]
-          : [open("Open chat")],
-      };
-    }
+    case "login-phone":
+      return { badge: "🔑", title, body, actions: [open("Open chat")] };
     case "login-permission":
       return {
         badge: "🔐",

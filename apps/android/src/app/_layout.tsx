@@ -87,7 +87,6 @@ function Shell() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
-          <Stack.Screen name="sign-in/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />

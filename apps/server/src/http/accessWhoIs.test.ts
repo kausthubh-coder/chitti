@@ -358,7 +358,7 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
   } finally {
     unsubscribe();
   }
-  const form = await fetch(new URL("/api/sign-in/secret", server.url), {
+  const form = await fetch(new URL("/api/sign-ins/sign-out", server.url), {
     method: "POST",
     headers: {
       ...publicHeaders,
@@ -369,7 +369,7 @@ test("the public host authenticates the chat API, checks the HTTPS origin and pr
     body: "{}",
   });
   expect(form.status).toBe(400);
-  expect(await form.json()).toEqual({ ok: false, error: "Check the sign-in fields." });
+  expect(await form.json()).toEqual({ ok: false, error: "Pick a bot and a site." });
 });
 
 test("Access blocks MCP, internal health, Kriyan setup and CDP while local bot MCP still works", async () => {

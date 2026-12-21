@@ -227,15 +227,9 @@ function CardBody({ item, working, wide = false }: CardProps) {
   if (card.type === "dynamic")
     return <DynamicCardView item={item} card={card} busy={busy} error={error} answer={answer} wide={wide} />;
   if (item.answer) return null;
-  if (
-    card.type === "login" ||
-    card.type === "login-code" ||
-    card.type === "login-phone" ||
-    card.type === "login-permission"
-  )
-    return (
-      <SignInCard item={item} take={() => openScreen("take")} busy={busy} error={error} answer={answer} wide={wide} />
-    );
+  if (card.type === "login" || card.type === "login-code" || card.type === "login-phone") return null;
+  if (card.type === "login-permission")
+    return <SignInCard item={item} busy={busy} error={error} answer={answer} wide={wide} />;
   if (card.type === "question")
     return (
       <View style={box}>
@@ -371,7 +365,9 @@ function CardBody({ item, working, wide = false }: CardProps) {
   const bot = state.bots[item.botId]?.bot;
   const holder = screenHolder(state, item.botId, card.screen);
   const holderDot = !holder ? c.ok : holder.kind === "you" ? c.need : holder.kind === "bot" ? c.ok : c.ink3;
-  const approvedIt = (
+  const approvedIt = card.signIn ? (
+    <Button small title="Not now" disabled={Boolean(busy)} onPress={() => answer("dismiss", { type: "dismissed" })} />
+  ) : (
     <Button
       small
       title="I approved it"
@@ -397,6 +393,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
         onPress={() => openScreen("watch")}
         holder={holder ? { text: holderLine(state, holder), dot: holderDot } : null}
       />
+      {card.signIn ? <T v="sub">Sign in needed</T> : null}
       <T color={c.ink2}>{card.reason}</T>
       {card.goal ? <T color={c.ink2}>{card.goal}</T> : null}
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>

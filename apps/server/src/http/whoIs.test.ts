@@ -89,11 +89,11 @@ const command = (base: string, command: unknown, headers: Record<string, string>
     body: JSON.stringify({ commandId: crypto.randomUUID(), command }),
   });
 
-const secret = (base: string, headers: Record<string, string> = {}) =>
-  fetch(`${base}/api/sign-in/secret`, {
+const signOut = (base: string, headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/sign-ins/sign-out`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-chitti": "1", ...headers },
-    body: JSON.stringify({ type: "login", botId: "infra", itemId: "x" }),
+    body: JSON.stringify({ botId: "infra" }),
   });
 
 test("a program on this Mac can't act as him, with or without a forged Tailscale header; Tailscale's proxy can", async () => {
@@ -115,7 +115,7 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
     expect(answered.status).toBe(403);
     expect(await answered.text()).toBe("Chitti only answers to you on the tailnet.");
     expect((await command(direct, rule, headers)).status).toBe(403);
-    expect((await secret(direct, headers)).status).toBe(403);
+    expect((await signOut(direct, headers)).status).toBe(403);
     expect((await fetch(`${direct}/api/state`, { headers })).status).toBe(403);
     expect((await fetch(`${direct}/api/me`, { headers })).status).toBe(403);
     expect((await fetch(`${direct}/ws`, { headers })).status).toBe(403);
@@ -128,7 +128,7 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
   ).toEqual({
     user: HIM,
   });
-  expect(await (await secret(proxy)).json()).toEqual({ ok: false, error: "Check the sign-in fields." });
+  expect(await (await signOut(proxy)).json()).toEqual({ ok: false, error: "Pick a bot and a site." });
   expect(await (await command(proxy, rule)).json()).toMatchObject({ ok: true });
   expect(chitti.log.state().rules).toEqual({ "infra:gmail:send": "allow" });
   expect(await (await command(proxy, approve)).json()).toMatchObject({ ok: true });

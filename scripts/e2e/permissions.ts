@@ -135,14 +135,20 @@ try {
         await action("temporary", "No").click();
         await page.locator("#request-temporary .card").waitFor({ state: "detached" });
         assert.deepEqual(chitti.log.state().cards.temporary?.close?.answer, { type: "access", decision: "no" });
-        post("private", { type: "login", ...site, reason: "Check loyalty points." });
-        await action("private", "Open").click();
-        const form = page.getByRole("form", { name: /Rail rewards/ });
-        await form.getByText(/this sign-in only/).waitFor();
-        await shot("private");
-        await form.getByRole("button", { name: "Close", exact: true }).click();
-        await form.waitFor({ state: "detached" });
-        assert.equal(chitti.log.state().cards.private?.status, "open");
+        post("signin", {
+          type: "blocked",
+          signIn: true,
+          reason: `Take over and sign in to ${site.host}, then give the tab back.`,
+          goal: "Check loyalty points.",
+          screen: "tab",
+          target: site.host,
+        });
+        await page.locator("#request-signin").getByText("Sign in needed").waitFor();
+        await action("signin", "Take over").waitFor();
+        await shot("signin");
+        await action("signin", "Not now").click();
+        await page.locator("#request-signin .card").waitFor({ state: "detached" });
+        assert.deepEqual(chitti.log.state().cards.signin?.close?.answer, { type: "dismissed" });
         post("review", {
           type: "approval",
           action: "send",

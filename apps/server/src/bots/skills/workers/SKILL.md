@@ -77,8 +77,8 @@ When an account tool covers the job, use it before Chrome: it is faster and its 
 | input may have landed, or `unverified` | check the record; never repeat a payment, send, upload or submission to see if it worked |
 | session restarted mid-task | `screen_run_status` for recent browser and Mac runs, `screen_action_status` for reviewed clicks, then check the page |
 | page changed after review | look, then a fresh `request_approval` |
-| password or code page | `sign_in` |
-| captcha, Duo, passkey, OAuth button | `need_you` |
+| sign-in page, with or without a captcha or code | `sign_in` |
+| Duo push, passkey | `need_you` |
 | account tool failed or timed out | check whether it went through, then retry with the same `request_id` |
 | same step failed twice | switch route (account tool or Chrome, refs or coordinates); then report the blocker and what you tried |
 

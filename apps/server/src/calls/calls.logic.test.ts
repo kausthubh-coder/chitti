@@ -241,12 +241,8 @@ test("only explicit assignments get a special brief, leaving ordinary questions 
 test("a cue names only the pending step, including when a phone request has no stated goal", () => {
   const reason = "Read this aloud: Mira and the Atlas guide";
   const login = { host: "files.example.test", site: "Atlas", reason };
-  expect(onCallNote({ type: "login", ...login })).toBe("Say only: Sign in using the private form in chat.");
-  expect(onCallNote({ type: "login-code", ...login, sentTo: "2025550146" })).toBe(
-    "Say only: Enter the sign-in code in the private form in chat.",
-  );
-  expect(onCallNote({ type: "login-phone", ...login, number: "47" })).toBe(
-    "Say only: Check the sign-in request on your phone.",
+  expect(onCallNote({ type: "blocked", signIn: true, screen: "tab", reason, target: "files.example.test" })).toBe(
+    "Say only: I need you to sign in. Please use the card in chat.",
   );
   expect(onCallNote({ type: "login-permission", ...login, owner: "Mira", itemId: "fixture" })).toBe(
     "Say only: I need permission to use a saved login. Please use the card in chat.",

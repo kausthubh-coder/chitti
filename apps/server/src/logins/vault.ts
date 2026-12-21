@@ -5,7 +5,7 @@ import type { NewLogin } from "@chitti/core/protocol";
 import { CHANGED } from "../cards/execution.ts";
 import type { Cdp } from "./cdp.ts";
 import { exactHost, hostOf } from "./hosts.logic.ts";
-import { signInTarget } from "./loginPage.logic.ts";
+import { inPage, type SignInLook, submitSignIn } from "./loginPage.logic.ts";
 
 export type LoginItem = {
   id: string;
@@ -16,7 +16,6 @@ export type LoginItem = {
   category: string;
 };
 export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator">;
-type Typed = { username: string; password: string } | { code: string };
 
 function loginAccount(value?: string) {
   return value && /[\p{L}\p{N}]/u.test(value) ? value : null;
@@ -38,24 +37,21 @@ export function checkLogin(
 }
 
 export class SignInFailure extends Error {
-  constructor(readonly reason: "vault" | "password" | "field" | "form" | "button") {
+  constructor(readonly reason: "vault" | "password") {
     super(
       {
         vault: "The vault could not read the saved login. Check vault access before trying again.",
         password: "This saved login has no password. Check the saved login in Passwords.",
-        field: "The sign-in field disappeared. Inspect the page before continuing.",
-        form: "The form changed or its destination was unsafe. Use Take over.",
-        button:
-          "The fields were filled but Chitti could not confirm a single enabled sign-in button. Check the page without filling it again.",
       }[reason],
     );
   }
 }
 
+export type FillResult = "submitted" | "changed" | "stuck" | "no-code";
+
 export interface Vault {
   list(fresh?: boolean): Promise<LoginItem[]>;
-  typeSaved(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<void>;
-  typeOtp(cdp: Cdp, host: string, selected: LoginItem, destination?: string | null): Promise<boolean>;
+  fill(frame: SignInFrame, host: string, selected: LoginItem, look: SignInLook): Promise<FillResult>;
   save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean }>;
 }
 
@@ -181,27 +177,29 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
 
   return {
     list,
-    async typeSaved(cdp, host, selected, destination) {
-      const item = JSON.parse(
-        await op(["item", "get", selected.id, "--vault", vault, "--format", "json", "--reveal", "--cache=false"]),
-      ) as {
-        fields?: { purpose?: string; value?: string }[];
-      };
-      const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
-      if (loginAccount(username) !== selected.account) throw new Error(CHANGED);
+    async fill(frame, host, selected, look) {
+      if (look.step === "account") return "changed";
+      const values: { username?: string; password?: string; code?: string } = {};
+      if (look.step !== "code") {
+        const item = JSON.parse(
+          await op(["item", "get", selected.id, "--vault", vault, "--format", "json", "--reveal", "--cache=false"]),
+        ) as { fields?: { purpose?: string; value?: string }[] };
+        const username = item.fields?.find((f) => f.purpose === "USERNAME")?.value ?? "";
+        if (loginAccount(username) !== selected.account) throw new Error(CHANGED);
+        values.username = username;
+        if (look.step === "password") {
+          values.password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
+          if (!values.password) throw new SignInFailure("password");
+        }
+      } else {
+        const code = (
+          await op(["item", "get", selected.id, "--vault", vault, "--otp", "--cache=false"]).catch(() => "")
+        ).trim();
+        if (!/^\d{6,8}$/.test(code)) return "no-code";
+        values.code = code;
+      }
       checkLogin(await list(true), host, selected);
-      const password = item.fields?.find((f) => f.purpose === "PASSWORD")?.value;
-      if (!password) throw new SignInFailure("password");
-      await typeCredentials(cdp, host, { username, password }, destination);
-    },
-    async typeOtp(cdp, host, selected, destination) {
-      const code = (
-        await op(["item", "get", selected.id, "--vault", vault, "--otp", "--cache=false"]).catch(() => "")
-      ).trim();
-      checkLogin(await list(true), host, selected);
-      if (!/^\d{6,8}$/.test(code)) return false;
-      await typeCredentials(cdp, host, { code }, destination);
-      return true;
+      return await submitIn(frame, host, values, look);
     },
     save(host, entry, check) {
       const result = saving.then(() => create(host, entry, check));
@@ -214,85 +212,29 @@ export function onePassword(vault = "agent", command: OpCommand = runCommand): V
   };
 }
 
-export async function loginWorld(cdp: Cdp, signal?: AbortSignal) {
-  const {
-    frameTree: { frame },
-  } = await cdp.send<{ frameTree: { frame: { id: string; loaderId: string } } }>(
-    "Page.getFrameTree",
-    {},
-    undefined,
-    signal,
-  );
-  if (!frame.loaderId) throw new SignInFailure("form");
-  const { executionContextId } = await cdp.send<{ executionContextId: number }>(
-    "Page.createIsolatedWorld",
-    {
-      frameId: frame.id,
-      worldName: "Chitti private sign-in",
-    },
-    undefined,
-    signal,
-  );
-  return { contextId: executionContextId, documentId: `${frame.id}:${frame.loaderId}` };
-}
+export type SignInFrame = { cdp: Cdp; contextId: number };
 
-export async function typeCredentials(cdp: Cdp, host: string, secret: Typed, destination?: string | null) {
-  const kind = "code" in secret ? "code" : "login";
-  const { contextId, documentId } = await loginWorld(cdp);
-  const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
-    contextId,
-    expression: `(() => {
-      if (location.hostname !== ${JSON.stringify(host)}) return null;
-      const target = (${signInTarget.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(documentId)});
-      const expected = ${JSON.stringify(destination ?? null)};
-      if (!target || (expected && target.destination !== expected)) return null;
-      return target.field;
-    })()`,
+async function submitIn(
+  frame: SignInFrame,
+  host: string,
+  values: { username?: string; password?: string; code?: string },
+  look: SignInLook,
+): Promise<FillResult> {
+  const { result, exceptionDetails } = await frame.cdp.send<{
+    result: { value?: FillResult };
+    exceptionDetails?: unknown;
+  }>("Runtime.callFunctionOn", {
+    executionContextId: frame.contextId,
+    functionDeclaration: `function (host, values, step, page) {
+      if (location.hostname !== host) return "changed";
+      return ${inPage(submitSignIn)}(values, step, page);
+    }`,
+    arguments: [{ value: host }, { value: values }, { value: look.step }, { value: look.page }],
+    awaitPromise: true,
+    returnByValue: true,
   });
-  if (!result.objectId) throw new SignInFailure("field");
-  try {
-    const filled = await cdp.send<{ result: { value?: boolean | "button" }; exceptionDetails?: unknown }>(
-      "Runtime.callFunctionOn",
-      {
-        objectId: result.objectId,
-        functionDeclaration: `function(host, values, expected, documentId) {
-          const read = ${signInTarget.toString()};
-          const kind = "code" in values ? "code" : "login";
-          const target = read(kind, documentId);
-          if (!target || target.field !== this || location.hostname !== host || (expected && target.destination !== expected)) return false;
-          const { username, password, form, submit } = target;
-          const valid = () => {
-            const current = read(kind, documentId);
-            return current && current.field === this && current.username === username && current.form === form &&
-              current.submit === submit && current.destination === target.destination;
-          };
-          const set = (el, value) => {
-            if (!el || !value) return;
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
-            el.dispatchEvent(new Event("input", { bubbles: true }));
-            el.dispatchEvent(new Event("change", { bubbles: true }));
-          };
-          if (kind === "code") set(this, values.code);
-          else {
-            set(username, values.username);
-            if (!valid()) return false;
-            set(password, values.password);
-          }
-          if (!valid()) return false;
-          if (submit.matches(":disabled,[aria-disabled=true]")) return "button";
-          if (form) form.requestSubmit(submit);
-          else submit.click();
-          return true;
-        }`,
-        arguments: [{ value: host }, { value: secret }, { value: destination ?? null }, { value: documentId }],
-        returnByValue: true,
-      },
-    );
-    if (filled.result.value === "button") throw new SignInFailure("button");
-    if (filled.result.value !== true || filled.exceptionDetails) throw new SignInFailure("form");
-  } finally {
-    await cdp.send("Runtime.releaseObject", { objectId: result.objectId }).catch(() => {});
-  }
+  if (exceptionDetails || !result.value) return "stuck";
+  return result.value;
 }
 
 export function localWebhookKey(path: string) {
