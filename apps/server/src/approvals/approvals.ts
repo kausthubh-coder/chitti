@@ -120,7 +120,9 @@ export function createApprovals(deps: {
         .array(z.object({ label: z.string().trim().min(1).max(80), value: z.string().max(2000) }))
         .max(20)
         .default([])
-        .describe("The values he should check, one per row: amount, recipient, job, answers that matter. Leave out the file and anything in email or preview"),
+        .describe(
+          "The values he should check, one per row: amount, recipient, job, answers that matter. Leave out the file and anything in email or preview",
+        ),
       preview: z
         .string()
         .max(12000)
