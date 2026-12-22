@@ -61,7 +61,7 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
           if ((await spot.getAttribute("data-row")) === "infra") {
             await page.waitForTimeout(150);
             assert.deepEqual(await spot.locator(".answers button").allTextContents(), ["Don't pay", "Pay $12.20"]);
-            assert.deepEqual((await spot.locator(".facts").innerText()).split("\n"), [
+            assert.deepEqual((await spot.locator(".facts").textContent()).split("\n"), [
               "$12.20 · Visa 4242",
               "dash.cloudflare.com",
               "Started by routine Renewals",
