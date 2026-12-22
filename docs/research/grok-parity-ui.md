@@ -186,3 +186,107 @@ Worth adding on the web, in this order: Ctrl+1 to 9 for the first nine bots, Alt
 ## Point and Chat
 
 A small window over any app: point at something, click, ask. Alt+Space, up to 440 px wide, Tab switches bot. Off in the build. Chitti has "Point and chat: pick part of a window" in the + menu. A global shortcut needs a desktop app, which Chitti doesn't have, so this isn't worth chasing now.
+
+## Cards
+
+Offsets for every line: `C:\Users\kaust\.t3\reference\grok-bot\ui\notes\cards-computer-calls-onboarding.md`. Grok claims here are **[code]** unless marked.
+
+### All cards
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Look | White card, 24 px corners, a hairline and a soft shadow. A small icon and the source at the top ("Terminal", "Mail", the app's name). Buttons at the bottom right. | Grey card in the bubble colour, 18 px corners, 14 px padding, buttons at the bottom left. White panels inside. [seen] | Equal. Chitti's sits in the chat like a message. |
+| After you answer | The card folds to one line: icon, source, result ("Terminal · Allowed once"). A click opens the whole card again. | The card disappears. A small centred line stays ("You approved $12.20"), or his choice becomes his bubble ("A. Medium Daily Digest"). [seen] | Grok, for approvals: he can check what he agreed to, in place. Chitti, for questions: a bubble reads like a reply. |
+| The answer didn't arrive | "Your answer didn't go through. Check your connection and try again." The buttons come back. | An error line under the card | Equal |
+| Too late | "Expired. No answer in time, so {bot} didn't do this", and still offers "Always allow next time" | An expired approval is marked | Grok, for the second half |
+| Did it happen? | Every failure says so: "nothing was sent", "Nothing was charged", "May have been sent. Check Messages before sending it again." | Plain errors | Grok. Cheap, and it matters most for bots that act for him. |
+
+### Approvals
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Buttons | Two: Deny and Allow once. "Always allow" sits in a small menu on the Allow button. | Allow once, Always allow, Deny, sometimes Take over. The new design may show two and fold the rest. | Grok. Two choices, one of them quiet. |
+| Always allow | Shows the rule that will be saved before you agree, with "Edit rule" after | Saves for that bot, site and kind of action, listed under Approvals | Grok, for showing the rule in words first |
+| Several at once | One card with a pager, "‹ 1 of 3 ›". Answering moves to the next. "Allow all" exists but is off in the build. | One tall card listing all, each with its own buttons, then "Allow all 3" and "Deny all" [seen] | Split. Chitti's "Allow all 3" is safer than it sounds, because a changed one drops out. But three emails fill more than a phone screen, so the choice at the bottom is off screen from the text it covers. A pager fixes that. |
+| Risk | One line: "This can't be undone", "This shares your data outside this chat" | A row with an icon: "Shares outside this chat", "Payment" [seen] | Equal |
+| Commands | "Details" opens the exact command, shortened in the middle | The review shows the exact text | Equal |
+
+### Questions
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Rows | Letters A to E. Click a row to answer. | Same look, same behaviour [seen] | Equal |
+| Keys | **Press the letter** | Letters are drawn, but pressing one types it into the composer. Arrows move, Enter picks. [seen] | Grok |
+| None of these | The last row is a text field: "Something else". Meanwhile the composer says "Type your answer, or talk about something else". | Type in the composer. Nothing says you can. | Grok |
+| Several questions | Steps in one card that keeps its height, with dots, Back, Skip, Next. Picking moves on by itself. | A form card with all fields | Equal for one person |
+
+### Drafts
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Email | Looks like the email. Subject, To, Cc, Bcc and text are edited in place. Discard, Save draft, Send, and Ctrl+Enter sends. | The email inside an approval card with Send and Not now. The text can't be changed there. [seen, code] | Grok. Fixing one word shouldn't take a message to the bot. |
+| What the bot changed | Highlighted, "Changed in this revision" | None | Grok |
+| Not sure it went | "The send was interrupted. Check your mailbox to see whether it went out." | None | Grok |
+
+### Payments
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| The button | "Pay {total}", next to Cancel, equal widths | "Pay $12.20" and Not now, moving to a bottom sheet that shows amount, site and card, with a warning when the amount is wrong [decided] | Chitti. The sheet, the fingerprint and "never always allow a payment" are stronger. |
+| Afterwards | A receipt with total, card and confirmation code | "You approved $12.20" [seen] | Grok. A payment deserves a receipt in the chat. |
+| Price changed | "The total changed from {a} to {b} since you asked, so I need your OK" | The approval no longer matches and asks again | Grok, for the sentence |
+| Shopping, flights, hotels | Dozens of cards | None | Not worth copying. A browser and one payment card do the job. |
+
+### Sign-in and accounts
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Saved login | "Saved login · {username}", Deny and Allow once, then "Filling…", "Filled" | "Let "cto" use your Vercel login?", why, and "Neither the bot nor the thread sees the password" [seen] | Chitti. It says why and what the bot can't see. |
+| A lookalike site | "Also use {login} on {domain}? A lookalike site could take your password." | Exact host only | Equal |
+| Reconnect | "Reconnect" with the reason. Still waiting: "Still signing in? Click to reopen." | "Sign in to Google Calendar again", what stopped, which bots are affected [seen] | Chitti for the text, Grok for the nudge when it takes long |
+
+## Computer view and Take over
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| In the chat | The live screen fills the card, with Skip, I'm done, Take over. "I'm done" is on the card, so a step done on your phone needs no viewer. | The live screen with Open or Watch, then Take over and "I approved it" [seen] | Equal. Same idea. "I'm done" fits more cases than "I approved it". |
+| Who has control | Always shown: an eye and "Watching", or a pointer and "You're in control" | "school has the screen" with a green dot, then "You have it" [seen, code] | Equal |
+| Clicking while only watching | "Take control to click and type", and the button pulses twice | One hint line: "Pinch to zoom · Take over to tap and type" | Grok. It answers the click. |
+| Leaving | Esc goes to the remote computer while you're in control, so leaving is a double-tap of Alt, with a hint if you press Esc | Esc minimises | Grok, on the desktop |
+| Waiting for a picture | The last frame at 40%, then words: "Waking up…", "Computer is asleep", "Can't reach the screen" with Try again | An empty grey box with a monitor icon and "The browser opens when this bot needs it." [seen] | Grok. Chitti's box takes 200 px to say nothing yet. Show a face or fold it to one line until there is a picture. |
+| The bot's cursor | Drawn on top and glides for 500 ms, so you can follow it | None found | Grok |
+| Several screens | Thumbnails, a yellow dot on the one that needs you | One browser per bot, and the Mac | Equal |
+| Handing back | "Stop", or "I'm done" when the bot asked | "Give back", plus "I finished this step" and "I'm stuck" | Chitti. "I'm stuck" is useful and Grok lacks it. |
+
+## Calls
+
+The call card is being rebuilt now, so this compares Grok with those pictures (`C:\Users\kaust\.t3\reference\chitti-calls`).
+
+| What | Grok Bot 1.14.0 | Chitti, being built | Better |
+| --- | --- | --- | --- |
+| Phone | A white card drops under the header, the chat dims. Face, sound bars, settings, mute, red X in one row. A thin bar while connecting. His words grey on the right, the bot's black on the left. [web] frames in `grok-bot\calls` | The same layout, in the bot's colour, with a green timer in the header [seen in pictures] | Equal. The face with a moving mouth is better than Grok's. |
+| Desktop | The bot's name pill grows into the call in 300 ms, 34 px corners | A 320 px floating card, 28 px corners | Equal |
+| Elsewhere in the app | A capsule in other chats' headers, a green chip in the chat list with the time | "On a call" in the list row [seen in pictures] | Grok, for getting back to the call from another chat |
+| Sounds | Short tones: connected, ended, sent, result, **needs a decision**, error | None in the web app | Grok. "Needs a decision" and "ended" are the two he'd miss with the phone at his ear. |
+| Settings card | Voice, speed, language | The same, plus "How it's running": which service speaks, limits, where the sound goes | Grok. That last block is for a developer. Fold it into Settings. |
+| Afterwards | A pill with a summary and length, opens to the transcript | "Voice call 0:05", the summary, Transcript [seen in pictures] | Equal |
+| When it can't | One plain line with the fix: "No microphone found. Connect a microphone and try again." | "Calls are off. Codex is at its limit until Dec 26. Claude voice isn't available yet. ElevenLabs is out of credits." | Grok. One reason and one button. |
+| Screen sharing | Not found in the code | None | Equal |
+
+## Voice memos and dictation
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Dictating | Tap the mic or hold Ctrl+D. The button widens to a stop square, a timer and moving bars. Words appear as you speak. Send works straight away. Stops at 5 minutes. | Tap the mic; words appear | Grok |
+| Where it works | Everywhere in its own app | **Not in Zen or Firefox.** Chitti uses the browser's speech recognition, and in Firefox's engine the mic isn't shown at all. [seen, in Firefox] | Grok. The browser open on his laptop is Zen. |
+| Voice memos | Recording is switched off in this build. It plays the bot's replies with a waveform, speed and lit-up words. | Reads replies aloud from the message menu | Equal |
+
+## First run and empty screens
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Sign-in | "Your team of always-on Bots that you can give real work to". Then "Continue in your browser", "Reopen link · Copy link · Cancel", and "Wrong browser? Copy the link…" **[app]** | Tailscale or a passkey | Chitti for one person. The "Wrong browser?" line is good. |
+| Tour | Four screens and two surveys | None: "No bots yet. Make your first one: it gets its own chat, folder and memory." | Chitti |
+| First bots | Made for you from your job, out of about 40 ready ones with a one-line job each | Empty form | Grok, for the ready-made jobs. "Inbox Manager: triages email, surfaces urgent threads, drafts replies for your approval" is easier than a blank box. |
+| An empty chat | A greeting exists in the wording, "Hi, I'm {name}". I didn't see where it shows. | The bot's face, its name, its job, and two buttons: "Set a goal" and "Set a rule" [seen] | Chitti |
+| Updating | "Update ready. Restart to finish. It takes a few seconds." One button, the whole window. **[app]** | A quiet banner on Android | Chitti. Grok's blocks everything, for months-old versions at least. |
