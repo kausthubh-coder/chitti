@@ -86,7 +86,7 @@ export function Spot({
         Skip
       </button>
       <div className={`answers${choices && fits ? " choices" : ""}`}>
-        {fits && ask.answers.length ? (
+        {fits && ask.answers.length && !state.cards[card.id]?.editing ? (
           ask.answers.map(({ key, label, yes, answer: value }) => (
             <button
               key={key}

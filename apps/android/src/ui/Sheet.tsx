@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { Check, X } from "lucide-react-native";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -9,10 +9,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { OnSheet, useTheme } from "../lib/theme";
 import { Round, T } from "./kit";
+import { ScrollBy, useTypingInCard } from "./TypingBar";
 
 export const SHEET_SLIDE_MS = 260;
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
+const BAR_ROOM = 58;
 
 type SheetProps = {
   title?: string;
@@ -28,6 +30,9 @@ export function Sheet({ title, action, file, onClose = () => router.back(), tall
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const drag = useSharedValue(height);
+  const scroll = useRef<ScrollView>(null);
+  const y = useRef(0);
+  const typing = useTypingInCard();
   useEffect(() => {
     drag.value = withTiming(0, { duration: SHEET_SLIDE_MS });
   }, [drag]);
@@ -112,10 +117,24 @@ export function Sheet({ title, action, file, onClose = () => router.back(), tall
           <OnSheet value={true}>{children}</OnSheet>
         ) : (
           <ScrollView
+            ref={scroll}
+            onScroll={(e) => {
+              y.current = e.nativeEvent.contentOffset.y;
+            }}
+            scrollEventThrottle={16}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingTop: 2,
+              paddingBottom: insets.bottom + 24 + (typing ? BAR_ROOM : 0),
+              gap: 18,
+            }}
           >
-            <OnSheet value={true}>{children}</OnSheet>
+            <ScrollBy.Provider
+              value={(dy) => scroll.current?.scrollTo({ y: Math.max(0, y.current + dy), animated: true })}
+            >
+              <OnSheet value={true}>{children}</OnSheet>
+            </ScrollBy.Provider>
           </ScrollView>
         )}
       </Animated.View>

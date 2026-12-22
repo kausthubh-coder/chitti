@@ -93,7 +93,7 @@ try {
   assert.ok(rows >= 7, `history lists the seeded and new decisions (${rows})`);
   await page.screenshot({ path: join(out, `${prefix}-4-history.png`) });
   await answers.first().click();
-  await page.locator(".kept .ctext").waitFor();
+  await page.locator(".kept .cletter").waitFor();
   await page.screenshot({ path: join(out, `${prefix}-5-history-open.png`) });
 
   assert.deepEqual(errors, []);

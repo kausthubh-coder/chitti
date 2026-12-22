@@ -1,5 +1,6 @@
 import { spokenItem } from "@chitti/core/call.logic";
 import { displayedAnswer } from "@chitti/core/cards.logic";
+import { cardAsSent } from "@chitti/core/emailEdit.logic";
 import type { CardAnswer, ChatItem, EventBody } from "@chitti/core/protocol";
 
 export type HistoryEntry = { item: ChatItem; answer: CardAnswer | null };
@@ -37,6 +38,7 @@ export function chatHistory(botId: string) {
       const found = byId.get(e.itemId);
       if (found?.item.kind !== "card" || found.answer) return [];
       found.answer = e.type === "card.closed" ? displayedAnswer(e.close) : e.answer;
+      found.item = { ...found.item, card: cardAsSent(found.item.card, found.answer) };
       return [e.itemId];
     }
     if (e.type === "call.started") {

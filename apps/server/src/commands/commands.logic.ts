@@ -6,6 +6,7 @@ import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/c
 import { NEW_CODING_ACCESS } from "@chitti/core/coding.logic";
 import { sameRegistration } from "@chitti/core/devices.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
+import { cardAsSent, editableEmail, editProblem, emailWords, sameEmail } from "@chitti/core/emailEdit.logic";
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
 import { phoneApp } from "@chitti/core/phone.logic";
 import { botCanUsePlugin, botMayUsePlugin, pluginApp, pluginOn } from "@chitti/core/plugins.logic";
@@ -14,8 +15,12 @@ import {
   type AppState,
   type BotState,
   browserResource,
+  type CardAnswer,
+  type CardState,
+  type CloseSurface,
   type Command,
   DESKTOP,
+  type EmailEdit,
   type EventBody,
   HUMAN,
   JOB_MAX,
@@ -79,6 +84,22 @@ export function saveRule(state: AppState, draft: RuleDraft, id: string, now: num
 }
 
 const sameRule = (a: Rule, b: Rule) => a.id === b.id && a.says === b.says && sameScope(a, b);
+
+const sameAnswer = (a: CardAnswer, b: CardAnswer) =>
+  a.type !== "approve" ||
+  b.type !== "approve" ||
+  (a.email && b.email ? sameEmail(a.email, b.email) : a.email === b.email);
+
+function checkEdit({ card, waiter }: CardState, edit: EmailEdit, via: CloseSurface | undefined) {
+  const about = editableEmail(card);
+  if (!about) throw new Rejected("This email can't be changed on its card.");
+  if (via === "notification" || via === "call") throw new Rejected("Open the chat to send your changed email.");
+  const problem = editProblem(about, edit);
+  if (problem) throw new Rejected(problem);
+  const chittiSends = waiter.kind === "message" && waiter.runs;
+  if (!chittiSends && sensitiveText(emailWords(edit)) && !sensitiveText(emailWords(about.email)))
+    throw new Rejected("The bot types this one, so it can't hold codes, passwords or card numbers.");
+}
 
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
@@ -324,7 +345,8 @@ export function decide(
           card.card.type === "approval" &&
           card.card.execution &&
           (command.answer.type === "approve" || command.answer.type === "decline") &&
-          card.close?.answer?.type === command.answer.type
+          card.close?.answer?.type === command.answer.type &&
+          sameAnswer(card.close.answer, command.answer)
         )
           return [];
         throw new Rejected("That card was already answered.");
@@ -366,6 +388,9 @@ export function decide(
       const written = c.type === "approval" ? (c.written?.length ?? 0) : 0;
       if (a.type === "approve" && a.written && (!written || a.written.length !== written))
         throw new Rejected("That answer does not belong to this card.");
+      if (a.type === "approve" && a.email) checkEdit(card, a.email, command.via);
+      if (a.type === "approve" && card.editing && (command.via === "notification" || command.via === "call"))
+        throw new Rejected("You're changing this email. Open the chat to send it.");
       if (a.type === "approve" && a.rule && !change?.draft)
         throw new Rejected("That answer does not belong to this card.");
       const was = change?.was;
@@ -410,7 +435,7 @@ export function decide(
         if (typedAnswers(c, a.values).some(sensitiveText))
           throw new Rejected("This goes to the bot, so it can't hold codes, passwords or card numbers.");
       }
-      const echo = answerItem(c, a, command.botId, newId(), now);
+      const echo = answerItem(cardAsSent(c, a), a, command.botId, newId(), now);
       return [
         ...decideClose(
           state,
@@ -450,16 +475,21 @@ export function decide(
       if (!cards.length) throw new Rejected("Those approvals were already answered.");
       if (command.answer === "approve" && cards.some(({ card }) => (bindingOf(card)?.expiresAt ?? Infinity) <= now))
         throw new Rejected(EXPIRED);
-      const answer = { type: command.answer };
+      const { emails = {} } = command;
+      if (Object.keys(emails).some((id) => command.answer !== "approve" || !cards.some((card) => card.id === id)))
+        throw new Rejected("That answer does not belong to this card.");
+      const answerTo = ({ id }: CardState): CardAnswer =>
+        emails[id] ? { type: "approve", email: emails[id] } : { type: command.answer };
+      for (const card of cards) if (emails[card.id]) checkEdit(card, emails[card.id]!, command.via);
       const closes = decideCloses(
         state,
         cards,
-        () => ({
+        (card) => ({
           status: "answered",
           why: "answer",
           by: "you",
           via: command.via ?? "web",
-          answer,
+          answer: answerTo(card),
           together: cards.length,
         }),
         commandId,
@@ -468,10 +498,17 @@ export function decide(
       return [
         ...closes,
         ...cards.flatMap((card): EventBody[] => {
-          const item = answerItem(card.card, answer, card.botId, newId(), now);
+          const answer = answerTo(card);
+          const item = answerItem(cardAsSent(card.card, answer), answer, card.botId, newId(), now);
           return item ? [{ type: "item.added", item }] : [];
         }),
       ];
+    }
+    case "card.editing": {
+      const card = state.cards[command.itemId];
+      if (card?.botId !== command.botId || card.status !== "open") throw new Rejected("That card is gone.");
+      if (command.on && !editableEmail(card.card)) throw new Rejected("This card can't be changed.");
+      return Boolean(card.editing) === command.on ? [] : [command];
     }
     case "card.always": {
       const s = bot(command.botId);

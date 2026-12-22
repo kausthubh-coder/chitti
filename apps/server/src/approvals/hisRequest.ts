@@ -103,6 +103,14 @@ export function requestSpent(
   );
 }
 
+export function isEditing(state: AppState, botId: string, card: ApprovalCard): boolean {
+  const target = targetOf(card);
+  return Object.values(state.cards).some(
+    ({ botId: owner, editing, card: open }) =>
+      editing && owner === botId && open.type === "approval" && sameTarget(targetOf(open), target),
+  );
+}
+
 const isFrom = ({ allowedBy: by }: ApprovalCard, message: string) =>
   by !== undefined && "message" in by && by.message === message;
 
@@ -152,7 +160,8 @@ export function createHisRequests(log: EventLog, ask: AskQuick) {
           return seq ? [{ id: item.id, seq, text: withoutScreen(item.text) }] : [];
         });
       const upTo = messages.at(-1)?.seq;
-      if (!upTo || messages.every((message) => requestSpent(state, botId, toRequest(message), card))) return null;
+      if (!upTo || isEditing(state, botId, card)) return null;
+      if (messages.every((message) => requestSpent(state, botId, toRequest(message), card))) return null;
       const known = contacts.get(botId) ?? [];
       const sendIt = await saidSendIt(state, botId, card, messages.at(-1)!, known, signal);
       if (sendIt) return requestSpent(log.state(), botId, sendIt, card) ? null : sendIt;

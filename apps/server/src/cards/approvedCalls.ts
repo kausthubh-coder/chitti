@@ -2,7 +2,7 @@ import { type ApprovalCard, type CardState, CHAT_ORIGIN } from "@chitti/core/pro
 import { threadIdOf } from "../cto/cto.logic.ts";
 import type { EventLog, WaitingCall } from "../events/eventLog.ts";
 import type { ToolGateway } from "../tools/gateway.ts";
-import { answerForModel } from "./answers.logic.ts";
+import { answerForModel, hisEmail } from "./answers.logic.ts";
 import type { Cards } from "./cards.ts";
 import { approvalResult, bindingOf } from "./execution.ts";
 import { answerTo, assignmentLabel, closeCard } from "./ledger.ts";
@@ -47,6 +47,7 @@ export function approvedCalls(deps: {
   async function run(card: CardState, call: WaitingCall) {
     const { id, botId } = card;
     const { title, origin = CHAT_ORIGIN } = card.card as ApprovalCard;
+    const changed = hisEmail(card.close?.answer) || " ";
     await Promise.resolve();
     const stopped = deps.cards.approvalSignal(botId);
     const signal = AbortSignal.any([stopped, closing.signal]);
@@ -60,13 +61,13 @@ export function approvedCalls(deps: {
         if (closing.signal.aborted) return;
       }
       if (stopped.aborted || call.quiet || call.caller !== botId) log.dropCall(id);
-      else tell(card, call, `Kausthubh allowed "${title}". Result: ${result}`);
+      else tell(card, call, `Kausthubh allowed "${title}".${changed}Result: ${result}`);
     } catch (error) {
       if (closing.signal.aborted) return;
       const reason = error instanceof Error ? error.message : String(error);
       log.finishApproval(id, null, reason);
       if (stopped.aborted) log.dropCall(id);
-      else tell(card, call, `Kausthubh allowed "${title}". Problem: ${reason}`);
+      else tell(card, call, `Kausthubh allowed "${title}".${changed}Problem: ${reason}`);
     }
   }
 

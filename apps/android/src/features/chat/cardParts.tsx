@@ -68,6 +68,7 @@ export function Problem({ error }: { error: string | null }) {
 export function CardButton({
   title,
   yes = false,
+  quiet = false,
   danger = false,
   busy = false,
   off = false,
@@ -76,6 +77,7 @@ export function CardButton({
 }: {
   title: string;
   yes?: boolean;
+  quiet?: boolean;
   danger?: boolean;
   busy?: boolean;
   off?: boolean;
@@ -83,7 +85,7 @@ export function CardButton({
   onPress?: () => void;
 }) {
   const { c } = useTheme();
-  const color = danger ? "#fff" : yes ? c.onMe : c.ink;
+  const color = danger ? "#fff" : yes ? c.onMe : quiet ? c.ink2 : c.ink;
   return (
     <Pressable
       disabled={busy || off}
@@ -109,6 +111,7 @@ export function CardButton({
           opacity: off ? 0.4 : 1,
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
+        quiet && { marginRight: "auto", paddingHorizontal: 0, backgroundColor: "transparent" },
         style,
       ]}
     >
@@ -141,11 +144,13 @@ export function Buttons({
   busy = false,
   off = false,
   danger = false,
+  edit,
   onNo,
   onYes,
 }: {
   no?: string;
   yes: string;
+  edit?: (() => void) | null;
   busy?: boolean;
   off?: boolean;
   danger?: boolean;
@@ -154,7 +159,8 @@ export function Buttons({
 }) {
   return (
     <ButtonRow>
-      {no && !busy ? <CardButton title={no} onPress={onNo} /> : null}
+      {no && !busy ? <CardButton title={no} quiet={Boolean(edit)} onPress={onNo} /> : null}
+      {edit && !busy ? <CardButton title="Edit" onPress={edit} /> : null}
       <CardButton yes title={yes} busy={busy} off={off} danger={danger} onPress={onYes} />
     </ButtonRow>
   );

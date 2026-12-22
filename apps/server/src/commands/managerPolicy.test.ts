@@ -50,6 +50,7 @@ const examples: Examples = {
     { type: "card.answerGroup", botId: "manager", key: "k", itemIds: ["a", "b"], answer: "approve" },
     "refused",
   ],
+  "card.editing": [{ type: "card.editing", botId: "manager", itemId: "card", on: true }, "refused"],
   "card.always": [{ type: "card.always", botId: "manager", itemId: "card" }, "refused"],
   "work.stop": [{ type: "work.stop", botId: "desk", workId: "assignment", revision: 0 }, "refused"],
   "chat.reset": [{ type: "chat.reset", botId: "manager" }, "refused"],

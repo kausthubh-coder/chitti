@@ -83,7 +83,7 @@ function approvalText(card: ApprovalCard) {
 
 const YES = { send: "Send", post: "Post", delete: "Delete", use: "Allow", merge: "Merge", other: "Approve" };
 
-function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
+function approvalAsk(card: ApprovalCard, { botId, id: itemId, editing }: CardState): Ask {
   const text = approvalText(card).filter(Boolean).join("\n");
   const decline = { label: "Not now", itemId, answer: { type: "decline" as const } };
   const open = (label: string, path = `/b/${botId}`) => ({
@@ -93,6 +93,7 @@ function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
   });
   const isPrivate = card.about?.kind === "email" ? looksSecret(text) : card.about?.kind !== "pr" && mayHoldCode(text);
   if (isPrivate) return { ...open("Read it"), text: PRIVATE_MESSAGE };
+  if (editing) return { ...open("Finish it"), text: "You started changing this email. Open the chat to send it." };
   if (card.action === "pay") return open("Review payment", `/card/${botId}/${itemId}`);
   if (card.action === "submit") return open("Review submission", `/approve/${botId}/${itemId}`);
   if (card.reviewInChat || card.answerOnCard || card.scriptAccess) return open("Review in chat");
@@ -104,7 +105,8 @@ function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
   };
 }
 
-function askOf({ id, botId, card, fromThread }: CardState): Ask {
+function askOf(asked: CardState): Ask {
+  const { id, botId, card, fromThread } = asked;
   const answer = (label: string, value: CardAnswer) => ({ label, itemId: id, answer: value });
   const open = (label: string, path = `/b/${botId}`) => ({ label, path });
   const notNow = answer("Not now", { type: "dismissed" });
@@ -117,7 +119,7 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
     mayHoldCode(text) ? plain(PRIVATE_MESSAGE, undefined, open("Read it"), notNow) : plain(text, undefined, ...actions);
   switch (card.type) {
     case "approval":
-      return approvalAsk(card, botId, id);
+      return approvalAsk(card, asked);
     case "question": {
       const short = card.options.length <= 3 && card.options.every(({ label }) => label.length <= 24);
       const listed = short ? [] : card.options.map(({ key, label }) => `${key}. ${label}`);

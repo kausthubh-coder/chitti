@@ -145,7 +145,7 @@ export function Spot({
           if (choices && e.nativeEvent.layout.height > CHOICES_HEIGHT) spill();
         }}
       >
-        {fits && ask.answers.length ? (
+        {fits && ask.answers.length && !state.cards[card.id]?.editing ? (
           ask.answers.map(({ key, label, yes, answer: value, fingerprint }) => (
             <Button
               key={key}

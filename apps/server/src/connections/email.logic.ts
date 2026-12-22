@@ -1,4 +1,5 @@
-import { EmailDraft } from "@chitti/core/protocol";
+import { addressOf } from "@chitti/core/emailEdit.logic";
+import { EmailDraft, type EmailEdit } from "@chitti/core/protocol";
 
 type GmailSend =
   | { draftId: string }
@@ -43,19 +44,98 @@ export function gmailSendOf(method: string, args: Record<string, unknown>): Gmai
   };
 }
 
-export function rawOfDraft(value: unknown): string | null {
+export function editableIn(method: string): (keyof EmailEdit)[] {
+  return method === "GMAIL_SEND_EMAIL" || method === "GMAIL_SEND_DRAFT"
+    ? ["to", "cc", "subject", "body"]
+    : ["to", "cc", "body"];
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function changedArgs(method: string, was: EmailEdit, now: EmailEdit): Record<string, unknown> {
+  const forward = method === "GMAIL_FORWARD_MESSAGE";
+  const body = forward ? "additional_text" : method === "GMAIL_REPLY_TO_THREAD" ? "message_body" : "body";
+  const [first, ...others] = now.to;
+  return {
+    ...(same(was.to, now.to)
+      ? {}
+      : forward
+        ? { recipients: now.to }
+        : { recipient_email: first, extra_recipients: others, to: undefined }),
+    ...(same(was.cc, now.cc) ? {} : { cc: now.cc }),
+    ...(was.subject === now.subject ? {} : { subject: now.subject }),
+    ...(was.body === now.body ? {} : { [body]: now.body, ...(forward ? {} : { is_html: false }) }),
+  };
+}
+
+export function editedSend(method: string, args: Record<string, unknown>, email: EmailDraft, edit: EmailEdit) {
+  const changed = { ...args, ...changedArgs(method, email, edit) };
+  const built = Object.fromEntries(Object.entries(changed).filter(([, value]) => value !== undefined));
+  const goesOut = gmailSendOf(method, built);
+  const wanted = gmailSendOf(method, args);
+  return goesOut &&
+    wanted &&
+    "email" in goesOut &&
+    "email" in wanted &&
+    wanted.email &&
+    same(goesOut.email, { ...wanted.email, ...edit }) &&
+    same(goesOut.attachments, wanted.attachments)
+    ? built
+    : null;
+}
+
+export function draftUpdate(
+  { draftId, mailbox, raw, thread }: { draftId: string; mailbox: string; raw: string; thread: string | null },
+  email: EmailDraft,
+  edit: EmailEdit,
+): Record<string, unknown> {
+  const changed = changedArgs("GMAIL_SEND_DRAFT", email, edit);
+  return {
+    user_id: mailbox,
+    draft_id: draftId,
+    ...Object.fromEntries(Object.entries(changed).filter(([, value]) => value !== undefined)),
+    ...(thread && contentsOf(raw)?.repliesTo ? { thread_id: thread } : {}),
+    include_signature: false,
+  };
+}
+
+const words = (text: string) => text.replace(/\s+/g, " ").trim();
+const people = (list: readonly string[] = []) => list.map(addressOf);
+
+export function draftHolds(before: string, after: string, shown: EmailDraft, edit: EmailEdit): boolean {
+  const [was, now] = [contentsOf(before), contentsOf(after)];
+  const email = emailFromRaw(after);
+  if (!was || !now || !email) return false;
+  const sender = email.from === null || !shown.from?.includes("@") || addressOf(email.from) === addressOf(shown.from);
+  const texts = edit.body === shown.body ? was.texts : now.texts.map(() => words(edit.body));
+  return (
+    sender &&
+    same(people(email.to), people(edit.to)) &&
+    same(people(email.cc), people(edit.cc)) &&
+    same(people(email.bcc), people(shown.bcc)) &&
+    words(email.subject) === words(edit.subject) &&
+    now.texts.length > 0 &&
+    now.texts.every((text) => texts.includes(text)) &&
+    same(now.files, was.files) &&
+    now.repliesTo === was.repliesTo
+  );
+}
+
+type Draft = { raw?: unknown; threadId?: unknown; message?: Draft; draft?: Draft };
+
+export function savedDraftOf(value: unknown): { raw: string; thread: string | null } | null {
   try {
-    type Draft = { raw?: unknown; message?: { raw?: unknown }; draft?: Draft };
-    const result = (typeof value === "string" ? JSON.parse(value) : value) as
-      | (Draft & { ok?: boolean; data?: Draft })
-      | null;
+    const result = (typeof value === "string" ? JSON.parse(value) : value) as Draft | null;
     const draft = result?.draft ?? result;
     const raw = draft?.message?.raw ?? draft?.raw;
-    return typeof raw === "string" ? raw : null;
+    const thread = draft?.message?.threadId ?? draft?.threadId;
+    return typeof raw === "string" ? { raw, thread: typeof thread === "string" ? thread : null } : null;
   } catch {
     return null;
   }
 }
+
+export const rawOfDraft = (value: unknown) => savedDraftOf(value)?.raw ?? null;
 
 export function emailFromRaw(raw: string): EmailDraft | null {
   const message = Buffer.from(raw, "base64").toString("latin1");
@@ -138,6 +218,24 @@ export function emailAttachments(raw: string): string[] {
   return root ? collect(root) : [];
 }
 
+function contentsOf(raw: string) {
+  const root = parsePart(Buffer.from(raw, "base64").toString("latin1"));
+  if (!root) return null;
+  const texts: string[] = [];
+  const files: string[] = [];
+  function collect(part: Part) {
+    const name = attachmentOf(part);
+    const children = name ? [] : partsOf(part);
+    if (name) {
+      const bytes = decodedBytes(part.body.replace(/\r?\n$/, ""), part.headers.get("content-transfer-encoding") ?? "");
+      files.push(`${name} ${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`);
+    } else if (children.length) children.forEach(collect);
+    else texts.push(words(textOf(part) ?? ""));
+  }
+  collect(root);
+  return { texts, files: files.sort(), repliesTo: root.headers.get("in-reply-to") ?? null };
+}
+
 function textOf(part: Part): string | null {
   if (attachmentOf(part)) return null;
   const type = part.headers.get("content-type") ?? "text/plain";
@@ -159,14 +257,13 @@ function textOf(part: Part): string | null {
 }
 
 function decodeBody(body: string, encoding: string, charset: string | null): string {
+  return decodeCharset(decodedBytes(body, encoding), charset);
+}
+
+function decodedBytes(body: string, encoding: string): Buffer {
   const how = encoding.trim().toLowerCase();
-  const bytes =
-    how === "base64"
-      ? Buffer.from(body.replace(/\s+/g, ""), "base64")
-      : how === "quoted-printable"
-        ? quotedPrintable(body)
-        : Buffer.from(body, "latin1");
-  return decodeCharset(bytes, charset);
+  if (how === "base64") return Buffer.from(body.replace(/\s+/g, ""), "base64");
+  return how === "quoted-printable" ? quotedPrintable(body) : Buffer.from(body, "latin1");
 }
 
 function decodeCharset(bytes: Uint8Array, charset: string | null): string {
@@ -230,7 +327,9 @@ function htmlToText(html: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#(\d{1,6});|&#x([\da-f]{1,5});/gi, (_, decimal?: string, hex?: string) =>
+      String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex!, 16)),
+    )
     .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n");
 }

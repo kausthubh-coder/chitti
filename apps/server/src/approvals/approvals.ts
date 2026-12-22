@@ -1,9 +1,11 @@
 import { basename } from "node:path";
 import { isWebSite } from "@chitti/core/approval.logic";
+import { EMAIL_FIELDS } from "@chitti/core/emailEdit.logic";
 import {
   type ApprovalCard,
   CHAT_ORIGIN,
   EmailDraft,
+  type EmailEdit,
   PaymentFacts,
   type RunOrigin,
   WrittenAnswer,
@@ -31,6 +33,7 @@ export type ApprovalRequest = {
   payment?: PaymentFacts;
   preview?: string;
   email?: EmailDraft;
+  editable?: (keyof EmailEdit)[];
   file?: { name: string; size: number };
   written?: WrittenAnswer[];
   address?: string;
@@ -64,7 +67,7 @@ export function createApprovals(deps: {
     signal.throwIfAborted();
     if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
-    const { address: _, email, confirm, ...shown } = request;
+    const { address: _, email, editable, confirm, ...shown } = request;
     const { payment } = request;
     const pageTotal = payment && shot?.total && !saysAmount([payment.amount], shot.total) ? shot.total : null;
     const card: ApprovalCard = {
@@ -72,7 +75,7 @@ export function createApprovals(deps: {
       ...shown,
       ...(payment && pageTotal ? { payment: { ...payment, pageTotal } } : {}),
       origin,
-      ...(email ? { about: { kind: "email" as const, email } } : {}),
+      ...(email ? { about: { kind: "email" as const, email, ...(editable ? { editable } : {}) } } : {}),
       ...(shot ? { shot: shot.url } : {}),
       confirm: confirm ?? "Allow once",
       decline: "Deny",
@@ -194,7 +197,7 @@ export function createApprovals(deps: {
           ...(why ? { goal: why } : {}),
           ...(action === "pay" && payment ? { payment } : {}),
           ...(preview ? { preview } : {}),
-          ...(email ? { email: { ...email, from: email.from ?? null } } : {}),
+          ...(email ? { email: { ...email, from: email.from ?? null }, editable: [...EMAIL_FIELDS] } : {}),
           ...(written?.length ? { written } : {}),
           ...(attached ? { file: { name: basename(attached.path), size: attached.size } } : {}),
           address: site,

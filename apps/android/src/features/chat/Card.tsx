@@ -12,6 +12,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { foldAbout } from "@chitti/core/cardFacts.logic";
 import { cardAsked, needsFingerprint } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
+import { answerAll } from "@chitti/core/emailEdit.logic";
 import { formatBytes } from "@chitti/core/files.logic";
 import {
   type ApprovalCard,
@@ -27,7 +28,16 @@ import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
-import { Clipboard, Linking, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Clipboard,
+  Keyboard,
+  Linking,
+  Pressable,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, postPrivate, useApiResult, useChitti } from "../../lib/store";
@@ -35,6 +45,7 @@ import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, TYPE, useTheme } fro
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { useTypingBar, useTypingInCard } from "../../ui/TypingBar";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { screens } from "../screen/screenStore";
@@ -43,6 +54,7 @@ import { Clip, MoreFacts, ShownFacts } from "./CardFacts";
 import { ConnectAsk } from "./ConnectCard";
 import { Buttons, Choice, Choices, confirmWithFingerprint, Frame, More, Problem, Quiet, useAnswer } from "./cardParts";
 import { DynamicForm } from "./DynamicCard";
+import { EmailBody, type EmailEditor, EmailHead, EmailRows, useEmailEditor } from "./EmailCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 
 type CardItem = ChatItemOf<"card">;
@@ -76,15 +88,52 @@ function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) 
   );
 }
 
-function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard }) {
+function ApprovalButtons({ asked, card, email }: { asked: CardState; card: ApprovalCard; email?: EmailEditor }) {
   const { state } = useChitti();
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
   const [changing, setChanging] = useState(false);
   const [texts, setTexts] = useState<string[] | null>(null);
+  const { payment, written = [] } = card;
+  const warnings = (
+    <>
+      {expired ? (
+        <Problem error={`This waited too long to use. Say no, then ask ${nameOf(state, asked.botId)} to try again.`} />
+      ) : null}
+      <Problem error={email?.problem ?? refused(error)} />
+    </>
+  );
+  const buttons = (
+    <Buttons
+      no={email?.text ? "Cancel" : declineLabel(card)}
+      yes={acceptLabel(card)}
+      busy={busy}
+      off={expired || texts?.some((text) => !text.trim())}
+      danger={card.action === "delete"}
+      edit={email?.start}
+      onNo={() => (email?.text ? email.cancel() : answer({ type: "decline" }))}
+      onYes={async () => {
+        if (payment?.pageTotal)
+          return answer(
+            { type: "decline" },
+            `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
+          );
+        const yes = email ? email.ready() : approveWith(card, texts);
+        if (yes && (!needsFingerprint(card) || (await confirmWithFingerprint(card.title)))) await answer(yes);
+      }}
+    />
+  );
+  const typing = email?.typing ?? false;
+  useTypingBar(
+    typing ? (
+      <>
+        {warnings}
+        {buttons}
+      </>
+    ) : null,
+  );
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
-  const { payment, written = [] } = card;
   return (
     <>
       {texts ? (
@@ -93,27 +142,12 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         <WrittenAnswers card={card} botId={asked.botId} />
       )}
       <MoreFacts card={card} open />
-      {expired ? (
-        <Problem error={`This waited too long to use. Say no, then ask ${nameOf(state, asked.botId)} to try again.`} />
-      ) : null}
-      <Problem error={refused(error)} />
-      <Buttons
-        no={declineLabel(card)}
-        yes={acceptLabel(card)}
-        busy={busy}
-        off={expired || texts?.some((text) => !text.trim())}
-        danger={card.action === "delete"}
-        onNo={() => answer({ type: "decline" })}
-        onYes={async () => {
-          if (payment?.pageTotal)
-            await answer(
-              { type: "decline" },
-              `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
-            );
-          else if (!needsFingerprint(card) || (await confirmWithFingerprint(card.title)))
-            await answer(approveWith(card, texts));
-        }}
-      />
+      {typing ? null : (
+        <>
+          {warnings}
+          {buttons}
+        </>
+      )}
       {card.ruleChange?.draft && !busy ? <More onPress={() => setChanging(true)}>Change it first</More> : null}
       {changing && card.ruleChange?.draft ? (
         <RuleSheet
@@ -235,6 +269,18 @@ function AccessButtons({ asked, choice }: { asked: CardState; choice?: string })
         onNo={() => decide("no")}
         onYes={() => decide("once")}
       />
+    </>
+  );
+}
+
+function EmailAsk({ asked, card }: { asked: CardState; card: ApprovalCard }) {
+  const openScreen = useOpenScreen(asked.botId);
+  const email = useEmailEditor(asked);
+  return (
+    <>
+      <EmailHead card={card} />
+      <ApprovalBody card={card} email={email} onShot={() => openScreen("watch", "tab", asked.id)} />
+      <ApprovalButtons asked={asked} card={card} email={email} />
     </>
   );
 }
@@ -477,25 +523,120 @@ export function OpenCard({ card: asked, wide }: { card: CardState; wide?: boolea
       ) : (
         <Frame label={askTitle(card)} wide={wide}>
           <WhoAsked asked={asked} />
-          <CardBody asked={asked} />
-          <CardButtons asked={asked} />
+          {card.type === "approval" && card.about?.kind === "email" ? (
+            <EmailAsk asked={asked} card={card} />
+          ) : (
+            <>
+              <CardBody asked={asked} />
+              <CardButtons asked={asked} />
+            </>
+          )}
         </Frame>
       )}
     </View>
   );
 }
 
-export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
+function ListItem({
+  asked,
+  card,
+  on,
+  bar,
+  onToggle,
+  onChange,
+}: {
+  asked: CardState;
+  card: ApprovalCard;
+  on: boolean;
+  bar: ReactNode;
+  onToggle: () => void;
+  onChange: () => void;
+}) {
   const { c } = useTheme();
+  const { botId, id } = asked;
+  const openScreen = useOpenScreen(botId);
+  const email = useEmailEditor(asked);
+  useTypingBar(email.typing ? bar : null);
+  return (
+    <View
+      style={{
+        marginHorizontal: -14,
+        paddingHorizontal: 14,
+        paddingTop: 10,
+        gap: 6,
+        borderTopWidth: 1,
+        borderTopColor: c.line,
+      }}
+    >
+      <Pressable
+        onPress={() => {
+          feel.toggle();
+          onToggle();
+        }}
+        accessibilityRole="checkbox"
+        accessibilityLabel={card.title}
+        accessibilityState={{ checked: on }}
+        hitSlop={10}
+        style={{ flexDirection: "row", gap: 12 }}
+      >
+        <T style={{ flex: 1, fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 }}>{card.title}</T>
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: on ? c.me : "transparent",
+            borderWidth: on ? 0 : 1.5,
+            borderColor: c.line2,
+          }}
+        >
+          {on ? <Check size={15} color={c.onMe} strokeWidth={2.2} /> : null}
+        </View>
+      </Pressable>
+      <View style={{ gap: 6, opacity: on ? 1 : 0.5 }}>
+        <WhoAsked asked={asked} />
+        <ApprovalBody
+          card={card}
+          email={{
+            ...email,
+            change: (text) => {
+              email.change(text);
+              onChange();
+            },
+          }}
+          onShot={() => openScreen("watch", "tab", id)}
+        />
+        <WrittenAnswers card={card} botId={botId} />
+        <MoreFacts card={card} open />
+        {email.start || email.text ? (
+          <More
+            left
+            onPress={() => {
+              onChange();
+              (email.start ?? email.cancel)();
+            }}
+          >
+            {email.start ? "Edit" : "Undo my changes"}
+          </More>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   const { state } = useChitti();
-  const openScreen = useOpenScreen(ask.cards[0]?.botId ?? "");
   const { cards, key } = ask;
+  const typing = useTypingInCard();
   const [on, setOn] = useState(() => {
     const ids = cards.map((card) => card.id);
     return ids.some((id) => shownAsks.has(id)) ? ids.filter((id) => shownAsks.has(id)) : ids;
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
   useShown(cards.map((card) => card.id).join(" "));
   const chosen = cards.filter((card) => on.includes(card.id));
   const soonest = Math.min(
@@ -507,14 +648,15 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   const { botId } = first;
   const title = groupTitle(cards, nameOf(state, botId));
   const send = async (list: readonly CardState[], answer: "approve" | "decline") => {
+    const { command, problem } = answerAll({ botId, key }, list, answer, getClient().emails.read);
+    setWrong(problem);
+    if (problem) return;
+    Keyboard.dismiss();
     feel.commit();
     setBusy(true);
     setError(null);
-    const itemIds = list.map((card) => card.id);
     const receipt = await getClient().send(
-      itemIds.length > 1
-        ? { type: "card.answerGroup", botId, key, itemIds, answer, via: "android" }
-        : { type: "card.answer", botId, itemId: itemIds[0]!, answer: { type: answer } },
+      command.type === "card.answerGroup" ? { ...command, via: "android" } : command,
     );
     setBusy(false);
     if (!receipt.ok) setError(receipt.error);
@@ -522,6 +664,18 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   };
   const verbs = new Set(cards.map(({ card }) => (card.type === "approval" ? card.confirm : "")));
   const verb = verbs.size === 1 ? [...verbs][0] : "Approve";
+  const warnings = <Problem error={wrong ?? refused(error)} />;
+  const buttons = (no: string, onNo: () => void) => (
+    <Buttons
+      no={no}
+      yes={`${verb} ${chosen.length}`}
+      busy={busy}
+      off={!chosen.length || expired}
+      danger={cards.some(({ card }) => card.type === "approval" && card.action === "delete")}
+      onNo={onNo}
+      onYes={() => send(chosen, "approve")}
+    />
+  );
   return (
     <Frame label={title}>
       <T v="sub">{title}</T>
@@ -530,63 +684,28 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
         if (card.type !== "approval") return null;
         const checked = on.includes(id);
         return (
-          <View
+          <ListItem
             key={id}
-            style={{
-              marginHorizontal: -14,
-              paddingHorizontal: 14,
-              paddingTop: 10,
-              gap: 6,
-              borderTopWidth: 1,
-              borderTopColor: c.line,
-            }}
-          >
-            <Pressable
-              onPress={() => {
-                feel.toggle();
-                setOn(checked ? on.filter((other) => other !== id) : [...on, id]);
-              }}
-              accessibilityRole="checkbox"
-              accessibilityLabel={card.title}
-              accessibilityState={{ checked }}
-              hitSlop={10}
-              style={{ flexDirection: "row", gap: 12 }}
-            >
-              <T style={{ flex: 1, fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 }}>{card.title}</T>
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: checked ? c.me : "transparent",
-                  borderWidth: checked ? 0 : 1.5,
-                  borderColor: c.line2,
-                }}
-              >
-                {checked ? <Check size={15} color={c.onMe} strokeWidth={2.2} /> : null}
-              </View>
-            </Pressable>
-            <View style={{ gap: 6, opacity: checked ? 1 : 0.5 }}>
-              <WhoAsked asked={asked} />
-              <ApprovalBody card={card} onShot={() => openScreen("watch", "tab", id)} />
-              <WrittenAnswers card={card} botId={botId} />
-              <MoreFacts card={card} open />
-            </View>
-          </View>
+            asked={asked}
+            card={card}
+            on={checked}
+            bar={
+              <>
+                {warnings}
+                {buttons("Done", () => Keyboard.dismiss())}
+              </>
+            }
+            onToggle={() => setOn(checked ? on.filter((other) => other !== id) : [...on, id])}
+            onChange={() => setWrong(null)}
+          />
         );
       })}
-      <Problem error={refused(error)} />
-      <Buttons
-        no={first.card.type === "approval" ? declineLabel(first.card) : "Not now"}
-        yes={`${verb} ${chosen.length}`}
-        busy={busy}
-        off={!chosen.length || expired}
-        danger={cards.some(({ card }) => card.type === "approval" && card.action === "delete")}
-        onNo={() => send(cards, "decline")}
-        onYes={() => send(chosen, "approve")}
-      />
+      {typing ? null : (
+        <>
+          {warnings}
+          {buttons(first.card.type === "approval" ? declineLabel(first.card) : "Not now", () => send(cards, "decline"))}
+        </>
+      )}
     </Frame>
   );
 }
@@ -638,7 +757,15 @@ function WholeShot({ path }: { path: string }) {
   );
 }
 
-export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
+export function ApprovalBody({
+  card,
+  email,
+  onShot,
+}: {
+  card: ApprovalCard;
+  email?: EmailEditor;
+  onShot?: () => void;
+}) {
   const { c } = useTheme();
   const { about } = card;
   return (
@@ -657,19 +784,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
           <ChittiImage path={card.shot} resizeMode="cover" style={{ width: "100%", aspectRatio: 16 / 9 }} />
         </Pressable>
       ) : null}
-      {about?.kind === "email" ? (
-        <Quiet>
-          {[
-            `To ${about.email.to.join(", ")}`,
-            about.email.cc.length ? `Cc ${about.email.cc.join(", ")}` : "",
-            about.email.bcc?.length ? `Bcc ${about.email.bcc.join(", ")}` : "",
-            about.email.from ? `From ${about.email.from}` : "",
-            about.email.subject || "No subject",
-          ]
-            .filter(Boolean)
-            .join("\n")}
-        </Quiet>
-      ) : null}
+      <EmailRows card={card} editor={email} />
       {about?.kind === "pr" ? (
         <Quiet>
           <T
@@ -683,13 +798,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
         </Quiet>
       ) : null}
       <ShownFacts card={card} open={Boolean(onShot)} />
-      {about?.kind === "email" ? (
-        <FullText>
-          <Clip text={about.email.body}>
-            <T style={{ fontSize: 15, lineHeight: 21 }}>{about.email.body}</T>
-          </Clip>
-        </FullText>
-      ) : null}
+      <EmailBody card={card} editor={email} />
       {card.file ? (
         <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.bubble2 }}>
           <T style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 21 }}>{card.file.name}</T>

@@ -39,6 +39,7 @@ export function Composer({
   part,
   onCancelPart,
   above,
+  hidden = false,
 }: {
   bot: Bot;
   onHeight: (height: number) => void;
@@ -48,6 +49,7 @@ export function Composer({
   part?: PagePart | null;
   onCancelPart?: () => void;
   above?: ReactNode;
+  hidden?: boolean;
 }) {
   const { id: botId } = bot;
   const name = botName(bot);
@@ -117,8 +119,8 @@ export function Composer({
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
-      style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-      pointerEvents="box-none"
+      style={{ position: "absolute", left: 0, right: 0, bottom: 0, opacity: hidden ? 0 : 1 }}
+      pointerEvents={hidden ? "none" : "box-none"}
     >
       <EdgeFade edge="bottom" />
       <View
@@ -289,6 +291,7 @@ export function Composer({
             ref={input}
             value={text}
             onChangeText={update}
+            editable={!hidden}
             placeholder={`Message ${name}`}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}

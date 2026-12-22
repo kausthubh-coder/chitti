@@ -10,7 +10,7 @@ import {
 import type { ActKind } from "@chitti/core/rules.logic";
 import { settled, whyAllowed } from "@chitti/core/settled.logic";
 import { appRule, saved } from "@chitti/core/testRules";
-import { postCard } from "../cards/ledger.ts";
+import { closeCard, postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { testPermissions } from "./testPermissions.ts";
 
@@ -377,4 +377,34 @@ test("one of several requests is judged again on its own words", async () => {
     TWO,
     "Email Priya that I'm in",
   ]);
+});
+
+test("while he is changing an email on its card, words in the chat never send the old version", async () => {
+  using f = fixture();
+  postCard(f.log, "inbox", "open", card(), { kind: "message" });
+  f.log.append({ type: "card.editing", botId: "inbox", itemId: "open", on: true });
+  f.says("Email Priya that I'm in");
+  expect((await f.send()).ruling.says).toBe("asks");
+  f.log.append({ type: "card.editing", botId: "inbox", itemId: "open", on: false });
+  f.during.run = () => f.log.append({ type: "card.editing", botId: "inbox", itemId: "open", on: true });
+  expect((await f.send()).went).toBeNull();
+  f.during.run = undefined;
+  f.log.append({ type: "card.editing", botId: "inbox", itemId: "open", on: false });
+  expect((await f.send()).went).toBeString();
+});
+
+test("a request he answered by sending it to someone else is used up for the first person too", async () => {
+  using f = fixture();
+  f.says("Email Priya that I'm in");
+  postCard(f.log, "inbox", "sent", card(), { kind: "message" });
+  const email = { to: ["sam@ncsu.edu"], cc: [], subject: "Count me in", body: "Hi Sam, I'm in!" };
+  closeCard(f.log, "sent", {
+    status: "answered",
+    why: "answer",
+    by: "you",
+    via: "web",
+    answer: { type: "approve", email },
+  });
+  expect((await f.send()).ruling.says).toBe("asks");
+  expect(f.questions).toEqual([]);
 });

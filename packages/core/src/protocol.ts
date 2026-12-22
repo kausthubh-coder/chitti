@@ -181,6 +181,8 @@ export const EmailDraft = z.object({
   body: z.string().max(12000),
 });
 export type EmailDraft = z.infer<typeof EmailDraft>;
+export const EmailEdit = EmailDraft.pick({ to: true, cc: true, subject: true, body: true }).strict();
+export type EmailEdit = z.infer<typeof EmailEdit>;
 
 export const PullRequestFacts = z.object({
   repo: z.string(),
@@ -259,7 +261,12 @@ const RoutineWebhookApproval = z.object({
 });
 
 export const ApprovalAbout = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("email"), email: EmailDraft }),
+  z.object({
+    kind: z.literal("email"),
+    email: EmailDraft,
+    editable: z.array(EmailEdit.keyof()).optional(),
+    before: EmailEdit.optional(),
+  }),
   z.object({ kind: z.literal("pr"), pr: PullRequestFacts, thread: z.string() }),
 ]);
 export type ApprovalAbout = z.infer<typeof ApprovalAbout>;
@@ -836,6 +843,7 @@ export const CardAnswer = z.discriminatedUnion("type", [
     always: z.literal(true).optional(),
     rule: RuleDraft.optional(),
     written: z.array(WrittenAnswer.shape.text).optional(),
+    email: EmailEdit.optional(),
   }),
   z.object({ type: z.literal("decline") }),
   z.object({
@@ -936,6 +944,7 @@ export type CardState = {
   fromThread?: { id: string; title: string };
   routineId?: string;
   remindedAt?: number;
+  editing?: true;
   turnId: string | null;
   waiter: CardWaiter;
   heldBy: string | null;
@@ -1767,6 +1776,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
   z.object({ type: z.literal("card.failed"), botId: z.string(), itemId: z.string() }),
+  z.object({ type: z.literal("card.editing"), botId: z.string(), itemId: z.string(), on: z.boolean() }),
   z.object({ type: z.literal("card.login"), botId: z.string(), itemId: z.string(), login: z.string() }),
   z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number() }),
@@ -2157,8 +2167,10 @@ export const Command = z.discriminatedUnion("type", [
     key: z.string(),
     itemIds: z.array(z.string()).min(1).max(50),
     answer: z.enum(["approve", "decline"]),
+    emails: z.record(z.string(), EmailEdit).optional(),
     via: CloseSurface.optional(),
   }),
+  z.object({ type: z.literal("card.editing"), botId: z.string(), itemId: z.string(), on: z.boolean() }),
   z.object({ type: z.literal("card.always"), botId: z.string(), itemId: z.string(), rule: RuleDraft.optional() }),
   z.object({
     type: z.literal("work.stop"),

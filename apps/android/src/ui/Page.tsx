@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
   interpolate,
+  useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -14,6 +15,7 @@ import { useTheme } from "../lib/theme";
 import { EdgeFade, FADE } from "./EdgeFade";
 import { Round, T, usePill } from "./kit";
 import { Offline } from "./Offline";
+import { ScrollBy, useTypingInCard } from "./TypingBar";
 
 const BAR = 58;
 const SHRINK_FROM = 84;
@@ -35,6 +37,8 @@ export function Page({
   const pill = usePill();
   const insets = useSafeAreaInsets();
   const y = useSharedValue(0);
+  const scroll = useAnimatedRef<Animated.ScrollView>();
+  const typing = useTypingInCard();
   const onScroll = useAnimatedScrollHandler((e) => {
     y.value = e.contentOffset.y;
   });
@@ -46,13 +50,14 @@ export function Page({
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }}>
       <Animated.ScrollView
+        ref={scroll}
         onScroll={onScroll}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingTop: bar + FADE,
           paddingHorizontal: 16,
-          paddingBottom: insets.bottom + 40,
+          paddingBottom: insets.bottom + 40 + (typing ? BAR : 0),
           gap: 24,
         }}
       >
@@ -62,7 +67,9 @@ export function Page({
             <T v="large">{title}</T>
           </View>
         )}
-        {children}
+        <ScrollBy.Provider value={(dy) => scroll.current?.scrollTo({ y: Math.max(0, y.value + dy), animated: true })}>
+          {children}
+        </ScrollBy.Provider>
       </Animated.ScrollView>
       <View
         pointerEvents="box-none"

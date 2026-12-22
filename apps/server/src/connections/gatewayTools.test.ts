@@ -383,6 +383,7 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
         subject: "PS4 extension",
         body: "Could I have until Friday?",
       },
+      editable: ["to", "cc", "subject", "body"],
     },
     confirm: "Send",
     decline: "Don't",
@@ -406,6 +407,7 @@ test("sending a saved draft reads the draft first so the card shows what goes ou
       subject: "Lab section swap",
       body: "Can I move to Thursday's lab?",
     },
+    editable: ["to", "cc", "subject", "body"],
   });
   closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
   expect(await pending).toBe(
