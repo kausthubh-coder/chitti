@@ -22,7 +22,6 @@ import {
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
-import { Toggle } from "bubli";
 import { Check } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { pathOf } from "../../lib/router";
@@ -345,7 +344,20 @@ function Control({
     case "date_range":
       return <DateRange field={field} value={value} id={id} onChange={onChange} />;
     case "toggle":
-      return <Toggle checked={value === true} aria-label={field.label} onCheckedChange={onChange} />;
+      return (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={value === true}
+          aria-label={field.label}
+          className="switch"
+          onClick={() => onChange(value !== true)}
+        >
+          <span className="sw" aria-hidden="true">
+            <i />
+          </span>
+        </button>
+      );
     case "time_input":
       return (
         <select id={id} className="in" value={text} onChange={(e) => onChange(e.target.value)}>
@@ -475,14 +487,14 @@ export function DynamicForm({ asked, card }: { asked: CardState; card: DynamicCa
     <section className="acard" id={`request-${asked.id}`} aria-label={card.title} ref={root}>
       <p className="ct">{card.title}</p>
       <Blocks card={card} botId={asked.botId} />
-      {page ? (
+      {page && (page.review || page.total > 1) ? (
         <div className="cstep">
           {page.index > 0 && !busy ? (
             <button type="button" onClick={() => move(page.index - 1)}>
               Back
             </button>
           ) : null}
-          {page.review ? "Check your answers" : page.total > 1 ? `${page.index + 1} of ${page.total}` : null}
+          {page.review ? "Check your answers" : `${page.index + 1} of ${page.total}`}
         </div>
       ) : null}
       {field ? (

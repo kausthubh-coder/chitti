@@ -45,7 +45,7 @@ export function deviceAuth(devices: DeviceStore) {
         if (!parsed.success) return limitInvalid(invalid());
         const code = devices.beginEnrollment(parsed.data.code);
         if (!code)
-          return limitInvalid(refused("That code is invalid or expired. Get a new one in Settings → Devices."));
+          return limitInvalid(refused("That code is invalid or expired. Get a new one in Settings, Mac and devices."));
         if (code.limited) return codeAttemptLimit();
         const options = await generateRegistrationOptions({
           rpName: "Chitti",
@@ -67,7 +67,8 @@ export function deviceAuth(devices: DeviceStore) {
       }
       if (path === SIGN_IN_OPTIONS) {
         const allowCredentials = email ? devices.credentials(email) : undefined;
-        if (allowCredentials?.length === 0) return refused("Add this device with a code from Settings → Devices.");
+        if (allowCredentials?.length === 0)
+          return refused("Add this device with a code from Settings, Mac and devices.");
         const options = await generateAuthenticationOptions({
           rpID,
           allowCredentials,

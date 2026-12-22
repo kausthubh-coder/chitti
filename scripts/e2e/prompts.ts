@@ -8,7 +8,6 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   const guided = DynamicCard.parse({
     type: "dynamic",
     title: "Weekend by rail",
-    presentation: "steps",
     submit: "Send preferences",
     blocks: [
       { type: "text", text: "I’ll use these for a short list. No bookings." },

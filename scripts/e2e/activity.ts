@@ -67,8 +67,7 @@ try {
         const works = () => chitti.log.state().bots[botId]!.works ?? [];
         while (works().length < 2) await Bun.sleep(100);
         const [first, second] = works();
-        await page.getByRole("button", { name: /: details$/ }).click();
-        await page.getByRole("button", { name: /^Activity/ }).click();
+        await line.click();
         const steps = page.locator(".steps").last();
         await steps.locator(".hp").nth(1).waitFor();
         await page.screenshot({ path: join(out, `${prefix}-helpers.png`) });

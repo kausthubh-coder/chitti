@@ -9,7 +9,6 @@ import {
 } from "@chitti/core/threadView.logic";
 import { Check } from "lucide-react";
 import { useState } from "react";
-import { Bubble } from "../../ui/bubbles";
 
 type Ask = NonNullable<ThreadDetail["ask"]>;
 
@@ -31,22 +30,22 @@ function Approval({ ask, busy, act }: { ask: Ask; busy: boolean; act: ThreadAct 
       <b>{ask.text}?</b>
       {ask.command ? <pre>{ask.command}</pre> : null}
       <div className="acts">
-        <Bubble
+        <button
           type="button"
           className="btn press"
           disabled={busy}
           onClick={() => act("answer", { ask: ask.id, decision: "decline" })}
         >
           Don't allow
-        </Bubble>
-        <Bubble
+        </button>
+        <button
           type="button"
           className="btn pri press"
           disabled={busy}
           onClick={() => act("answer", { ask: ask.id, decision: "accept" })}
         >
           Allow
-        </Bubble>
+        </button>
       </div>
     </>
   );
@@ -99,9 +98,9 @@ function Questions({ ask, busy, act }: { ask: Ask; busy: boolean; act: ThreadAct
       ))}
       {!only || answers ? (
         <div className="acts">
-          <Bubble type="submit" className="btn pri press" disabled={busy || !answers}>
+          <button type="submit" className="btn pri press" disabled={busy || !answers}>
             {busy ? "Sending…" : "Send answer"}
-          </Bubble>
+          </button>
         </div>
       ) : null}
     </form>

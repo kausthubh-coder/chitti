@@ -407,7 +407,7 @@
     background: var(--bubble-2);
     font: 400 16px / 22px var(--font);
   }
-  > :is(.in, .cunit, .crange, .bubli-toggle) {
+  > :is(.in, .cunit, .crange) {
     margin-top: 8px;
   }
   select.in {

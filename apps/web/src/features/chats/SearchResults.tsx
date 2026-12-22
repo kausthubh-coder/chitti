@@ -11,7 +11,7 @@ import { navigate } from "../../lib/router";
 import { client, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { draftFor } from "../chat/drafts";
-import { PAGES } from "../pages";
+import { PAGES } from "../settings/pages";
 import { rememberSearch, useSearches } from "./saved";
 
 const TYPING_PAUSE_MS = 120;

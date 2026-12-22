@@ -33,14 +33,3 @@ export function sameBotPair(state: AppState, record: Handoff) {
 export function pendingHandoff(record: Handoff): boolean {
   return !record.messageOnly && record.answer === null && record.closed === null;
 }
-
-export function exchangeWith(state: AppState, selected: Handoff) {
-  if (!sameBotPair(state, selected)) return [selected];
-  return Object.values(state.handoffs)
-    .filter(
-      (h) =>
-        sameBotPair(state, h) &&
-        ((h.from === selected.from && h.to === selected.to) || (h.to === selected.from && h.from === selected.to)),
-    )
-    .sort((a, b) => a.askedAt - b.askedAt);
-}

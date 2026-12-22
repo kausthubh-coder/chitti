@@ -1,23 +1,16 @@
-# Bubble glass (Beta)
+# Bubble glass (Beta), Android only
 
 ## Sub-features
 
-- Solid is the default. "Bubble glass (Beta)" is a switch in Settings under Appearance, stored per device: localStorage `chitti-glass` on web, SecureStore `chitti-glass` on Android. The value `bubble` turns it on.
-- Web runs on the bubli kit, vendored at `apps/web/vendor/bubli-*.tgz`. `apps/web/src/ui/bubbles.tsx` holds Chitti's fit: `ChittiBubbles` (provider and per-family `TUNE`), `Film` and `Bubble` (a film on any button), `Pane` (a frosted panel), `Grow` (a menu that grows out of its button), `toneMaterial`. `ui/bubbles.css` maps `--bubli-*` to Chitti's tokens. `lib/glass.ts` holds the setting and sets `data-surfaces` on `<html>`.
-- bubli gives each visible bubble a film clock that draws about 32 times a second. Chitti pauses it once, through `material` on `BubliTheme` in `ChittiBubbles`, and with `filmMoves: false` on every family, so a resting page draws nothing.
-- Android can't run bubli. It keeps the Skia soap film: `apps/android/src/ui/soap/` (`soap.sksl.ts`, `tables.gen.ts`), `ui/BubbleControls.tsx` (the switch), `ui/GlassSegments.tsx`, `features/chats/ListBar.tsx`, and `ui/Glass.tsx` (`LiquidFill`, `GlassSheen`, `GlassFace`, `useGlassPress`). All of them read `useBubbles()` from `lib/theme.ts`. In Bubble the chat's messages scroll under the header and composer, which blur them with `modules/chitti-glass` (`GlassBackdrop`).
-- The web chat has no glass: messages, cards, the composer and the menus look the same with the switch on or off (`features/chat/*.css`). The header and composer fades paint the page's own `--bg`.
+- Solid is the default. "Bubble glass (Beta)" is a switch in the Android app's Settings under Appearance, kept in SecureStore `chitti-glass`. The value `bubble` turns it on. The web app has no glass.
+- It is a Skia soap film: `apps/android/src/ui/soap/` (`soap.sksl.ts`, `tables.gen.ts`), `ui/BubbleControls.tsx` (the switch), `ui/GlassSegments.tsx`, `features/chats/ListBar.tsx`, and `ui/Glass.tsx` (`LiquidFill`, `GlassSheen`, `GlassFace`, `useGlassPress`). All of them read `useBubbles()` from `lib/theme.ts`. In Bubble the chat's messages scroll under the header and composer, which blur them with `modules/chitti-glass` (`GlassBackdrop`).
 - The saved values `critly` and `plain` from before the redo also mean Bubble (`savedBubbles` in `packages/core/src/glass.logic.ts`), so a device that had glass on keeps it.
-- On Android in Bubble, message bodies come from `useMessageBody` in `ui/kit.tsx`. Inside a card the two surface colours swap (`CardSurface`).
+- Message bodies use `useMessageBody` in `ui/kit.tsx`. Inside a card the two surface colours swap (`CardSurface`).
 - The tapback's emoji bar is live glass over the chat (`GlassFace live`); its Reply menu and sheets stay solid so text never shows through.
 - At rest in light mode a bubble is a pale body, a thin rim and a soft shadow, with no rainbow, judged against iMessage. The colour comes from touch and fades as the wobble settles. Cards and big panels never get a rainbow, and text under a panel must not show through.
 
 ## Prove it
 
-- Web, with the lab seed and a production build:
-  - `node scripts/e2e/bubble-lifecycle.mjs <url> <out>`: switching on and off leaves nothing new, 0 draws at rest, a lost context and no WebGL cause no page errors.
-  - `node scripts/e2e/bubble-a11y.mjs <url>`: keyboard, focus rings, roles, hit areas, reduced motion, contrast in both modes and themes. It measures contrast on `/b/cto`, so don't answer that bot's card first.
-  - `node scripts/e2e/chat-fades.mjs <url> [bot]`: in Bubble, the header and composer fades paint the same colour as the chat behind them, and the list scrolls under the composer, at 2000 and 390 wide in Firefox and Chrome. A fade that paints a different colour shows as a band.
 - Android, on `chitti-pixel-9-pro`: Settings, turn the switch on, then look at the list, a chat, the tapback, the New bot sheet, a profile and Search in light and dark. Then turn it off and look again. `node scripts/e2e/bubble-android.mjs` measures cold start and frames.
 - A long-press or tap on a card button answers the card. Restart the server on fresh data before checking cards again.
 - The call card needs real Codex. With fake harnesses it only shows "Calls need the real Codex harness".

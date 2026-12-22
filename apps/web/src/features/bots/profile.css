@@ -1,0 +1,213 @@
+.cx .pane.bot-profile {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.cx.phone .pane.bot-profile {
+  z-index: 12;
+  box-shadow: none;
+  animation: cx-push 280ms var(--out);
+}
+@keyframes cx-push {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+.cx .bot-profile .arriving {
+  animation: cx-push 200ms var(--out);
+}
+.cx .bot-profile .lpbar {
+  gap: 8px;
+}
+.cx .bot-profile .large {
+  font-size: 26px;
+  line-height: 32px;
+  text-wrap: balance;
+}
+.cx .bot-profile .scroll {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+}
+.cx .bighead {
+  display: grid;
+  justify-items: center;
+  padding: 26px 12px 22px;
+  text-align: center;
+}
+.cx .bighead h1 {
+  max-width: 100%;
+  margin-top: 12px;
+  font: 700 30px / 36px var(--font);
+  letter-spacing: -0.022em;
+  overflow-wrap: anywhere;
+}
+.cx .bighead > p {
+  font: 400 15px / 21px var(--font);
+  color: var(--ink3);
+}
+.cx .namein {
+  width: 100%;
+  margin: 16px 0 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 30px / 40px var(--font);
+  letter-spacing: -0.022em;
+  text-align: center;
+}
+.cx .namein::placeholder {
+  color: var(--ink3);
+  opacity: 0.6;
+}
+.cx .roundacts {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 18px;
+}
+.cx .roundacts button {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  min-width: 60px;
+  font: 500 13px / 18px var(--font);
+  color: var(--ink2);
+}
+.cx .roundacts .kround {
+  width: 52px;
+  height: 52px;
+}
+.cx .roundacts button:hover:not(:disabled) .kround {
+  background: var(--card);
+}
+.cx .roundacts button:active:not(:disabled) .kround {
+  transform: scale(0.95);
+}
+.cx .roundacts button:disabled {
+  color: var(--ink3);
+  cursor: default;
+}
+.cx .roundacts button:disabled svg {
+  opacity: 0.4;
+}
+.cx .usesmarks {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cx .modelrow {
+  align-self: center;
+  display: block;
+  margin: 14px auto 0;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .modelrow span {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--ink2);
+}
+.cx .modelrow:hover {
+  background: var(--hover);
+}
+.cx .thinghead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -6px 0 20px;
+  padding: 0 4px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink2);
+}
+
+.cx .lookpick {
+  display: grid;
+}
+.cx .lookpick fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 14px 16px;
+}
+.cx .lookpick button {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.cx .lookpick .swatches {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+}
+.cx .swatches button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.cx .lookpick .shapes {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+.cx .lookpick .wears {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.cx :is(.shapes, .wears) button {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  scroll-snap-align: center;
+}
+.cx .lookpick button[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px var(--card),
+    0 0 0 5px var(--ink);
+}
+.cx :is(.shapes, .wears) button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.cx .gcard > .days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  border: 0;
+  padding: 4px 14px 14px;
+}
+.cx .gcard > .days::before {
+  display: none;
+}
+.cx .days button {
+  height: 40px;
+  border-radius: 13px;
+  background: var(--bubble);
+  color: var(--ink2);
+  font: 600 14px / 20px var(--font);
+  text-align: center;
+}
+.cx .days button[aria-pressed="true"] {
+  background: var(--me);
+  color: var(--on-me);
+}
+.cx .timein {
+  flex: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--bubble);
+  color: var(--ink);
+  font: 600 16px / 22px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.cx .ksheet .bighead {
+  padding-top: 32px;
+}

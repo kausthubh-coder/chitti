@@ -144,33 +144,6 @@
   color: var(--ink);
   background: var(--hover);
 }
-.cx .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 12px;
-  background: var(--bubble);
-  font: var(--t-cap);
-  color: var(--ink3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 150px;
-}
-.cx .chip.need {
-  color: var(--need);
-  background: color-mix(in oklch, var(--need) 12%, transparent);
-}
-.cx .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--c, var(--ink3));
-  flex: none;
-  display: inline-block;
-}
 
 /* Avatars: the face shows the state */
 .cx .av {
@@ -336,16 +309,6 @@
     background-position: 0 0;
   }
 }
-.cx .rows {
-  display: grid;
-  background: var(--bubble-2);
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
-}
-.cx .rows > * + * {
-  box-shadow: 0 -1px 0 var(--line);
-}
 .cx .file {
   display: flex;
   align-items: center;
@@ -434,18 +397,6 @@
   align-items: center;
   margin-bottom: 6px;
 }
-.cx .lrow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  font-size: 14px;
-}
-.cx .lrow .grow > span {
-  display: block;
-  font: var(--t-meta);
-  color: var(--ink3);
-}
 
 /* Composer: + circle and a pill input floating over the chat, Grok-style */
 .cx .model {
@@ -517,39 +468,6 @@
   gap: 32px;
   align-content: start;
 }
-.cx .ph1 {
-  display: grid;
-  gap: 4px;
-}
-.cx .ph1 h2 {
-  font: var(--t-title);
-  letter-spacing: -0.015em;
-}
-.cx .ph1 p {
-  color: var(--ink3);
-  font-size: 14px;
-}
-.cx .sec {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.cx .sec > h3 {
-  font: var(--t-cap);
-  color: var(--ink2);
-  padding-inline: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.cx .sec > .meta {
-  padding-inline: 4px;
-}
-.cx .panel {
-  border-radius: 16px;
-  background: var(--card);
-  overflow: hidden;
-}
 .cx .pr {
   display: flex;
   align-items: center;
@@ -557,9 +475,6 @@
   min-height: 56px;
   padding: 12px 16px;
   width: 100%;
-}
-.cx .panel > * + * {
-  box-shadow: 0 -1px 0 var(--line);
 }
 .cx button.pr:hover {
   background: var(--hover);
@@ -606,17 +521,6 @@
   box-shadow: none;
   color: var(--ink2);
 }
-.cx .stack {
-  display: inline-flex;
-}
-.cx .stack .av {
-  margin-left: -6px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--bg);
-}
-.cx .stack .av:first-child {
-  margin-left: 0;
-}
 .cx .status {
   display: inline-flex;
   align-items: center;
@@ -625,61 +529,8 @@
   color: var(--ink3);
   white-space: nowrap;
 }
-.cx .status .dot {
-  --c: var(--ok);
-}
 .cx .status.bad {
   color: var(--need);
-}
-.cx .status.bad .dot {
-  --c: var(--need);
-}
-.cx .detail {
-  padding: 6px 16px 14px 60px;
-  display: grid;
-  gap: 4px;
-  background: var(--hover);
-}
-.cx .detail .who {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 8px;
-}
-.cx .pol {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 14px;
-}
-.cx .pol + .pol {
-  box-shadow: 0 -1px 0 var(--line);
-}
-.cx .pol code {
-  color: var(--ink3);
-  display: block;
-}
-.cx .meth {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 13px;
-  font: var(--t-cap);
-  background: var(--bubble);
-  color: var(--ink2);
-  white-space: nowrap;
-}
-.cx .meth.you {
-  color: var(--need);
-  background: color-mix(in oklch, var(--need) 12%, transparent);
-}
-.cx .who .meth {
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--line2);
 }
 .cx .log {
   font: 400 12.5px / 22px var(--mono);
@@ -714,11 +565,6 @@
   color: var(--ink);
   font-weight: 600;
 }
-.cx .scopes {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
 .cx .scope {
   display: inline-flex;
   align-items: center;
@@ -735,115 +581,6 @@
   background: var(--ink);
   color: var(--on-ink);
 }
-.cx .wait-timings {
-  scroll-margin-top: 12px;
-  gap: 14px;
-}
-.cx .wait-filters {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.cx .wait-filters fieldset {
-  border: 0;
-  min-width: 0;
-}
-.cx .wait-route {
-  font: var(--t-label);
-  font-size: 14px;
-  color: var(--ink2);
-}
-.cx .wait-list {
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
-.cx .wait-item {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px;
-}
-.cx .wait-item + .wait-item {
-  box-shadow: 0 -1px 0 var(--line);
-}
-.cx .wait-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-}
-.cx .wait-head > b {
-  font: var(--t-label);
-}
-.cx .wait-value {
-  display: grid;
-  justify-items: end;
-  font-variant-numeric: tabular-nums;
-}
-.cx .wait-value b {
-  font: 600 17px / 22px var(--font);
-  letter-spacing: -0.01em;
-}
-.cx .wait-value span,
-.cx .wait-none {
-  font: var(--t-meta);
-  color: var(--ink3);
-}
-.cx .wait-parts {
-  list-style: none;
-  display: grid;
-  gap: 10px;
-}
-.cx .wait-parts li {
-  display: grid;
-  gap: 5px;
-}
-.cx .wait-part-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink2);
-}
-.cx .wait-part-top i {
-  font-style: normal;
-  color: var(--ink3);
-}
-.cx .wait-bar {
-  display: block;
-  position: relative;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line);
-}
-.cx .wait-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--p);
-  min-width: 0;
-  border-radius: 2px;
-  background: var(--ink3);
-}
-.cx .figs {
-  display: flex;
-  gap: 48px;
-  flex-wrap: wrap;
-}
-.cx .fig {
-  display: grid;
-  gap: 2px;
-}
-.cx .fig b {
-  font: var(--t-big);
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-.cx .fig span {
-  font-size: 14px;
-  color: var(--ink3);
-}
 .cx .split {
   display: flex;
   gap: 2px;
@@ -855,29 +592,8 @@
   background: var(--c);
   flex: var(--f);
 }
-.cx .split i.hatch {
-  background: repeating-linear-gradient(135deg, var(--ink3) 0 2px, transparent 2px 5px);
-}
 .cx .split i.rest {
   background: var(--line);
-}
-.cx .legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  font: var(--t-meta);
-  color: var(--ink2);
-}
-.cx .legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.cx .legend .hatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: repeating-linear-gradient(135deg, var(--ink3) 0 2px, transparent 2px 4px);
 }
 .cx .goal {
   display: grid;
@@ -892,55 +608,6 @@
 }
 .cx .goal .top span {
   font: var(--t-meta);
-  color: var(--ink3);
-}
-.cx .track {
-  position: relative;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line2);
-}
-.cx .track i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--p);
-  border-radius: 2px;
-  background: var(--c, var(--ink));
-}
-.cx .track b {
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  left: var(--pace);
-  width: 2px;
-  border-radius: 1px;
-  background: var(--ink3);
-}
-.cx .heat {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(7, 12px);
-  grid-auto-columns: 12px;
-  gap: 3px;
-}
-.cx .heat i {
-  border-radius: 3px;
-  background: color-mix(in oklch, var(--ink) var(--a), transparent);
-}
-.cx .heat i.z {
-  background: var(--hover);
-}
-.cx .heatwrap {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  overflow: hidden;
-}
-.cx .heatwrap .days {
-  display: grid;
-  grid-template-rows: repeat(7, 12px);
-  gap: 3px;
-  font: 400 10px / 12px var(--font);
   color: var(--ink3);
 }
 
@@ -992,34 +659,6 @@
   padding: 12px 16px;
   color: var(--ink2);
 }
-.cx .pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px 0 8px;
-  border-radius: 20px;
-  background: var(--bubble);
-  font: var(--t-label);
-  font-size: 14px;
-  color: var(--ink2);
-}
-.cx .pick.on {
-  box-shadow: inset 0 0 0 2px var(--ink);
-  color: var(--ink);
-}
-.cx .pick .logo {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-.cx .pick .logo svg {
-  width: 14px;
-  height: 14px;
-}
-
 /* Phone */
 .cx.phone {
   height: 100%;
@@ -1045,18 +684,8 @@
   padding: 4px 16px 120px;
   gap: 28px;
 }
-.cx.phone .figs {
-  gap: 28px;
-}
-.cx.phone .fig b {
-  font-size: 34px;
-  line-height: 38px;
-}
 .cx.phone .pr {
   min-height: 60px;
-}
-.cx.phone .detail {
-  padding-left: 16px;
 }
 .cx.phone .sheet {
   left: 0;

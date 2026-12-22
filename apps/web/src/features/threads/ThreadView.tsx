@@ -21,7 +21,6 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
-import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { OpenCard } from "../chat/Card";
 import { ThreadAsk } from "./ThreadAsk";
@@ -69,9 +68,9 @@ function Shell({ phone, label, children }: { phone: boolean; label: string; chil
 function Head({ phone, onBack, children }: { phone: boolean; onBack: () => void; children?: ReactNode }) {
   return (
     <header className={phone ? "tv-head phone" : "tv-head"}>
-      <Bubble type="button" className="fab" onClick={onBack} aria-label="Back to the chat">
+      <button type="button" className="fab" onClick={onBack} aria-label="Back to the chat">
         <ChevronLeft className="i" />
-      </Bubble>
+      </button>
       {children}
     </header>
   );
@@ -124,9 +123,9 @@ function Thread({
           </p>
         </div>
         {view.canStop ? (
-          <Bubble type="button" className="btn press" disabled={busy !== null} onClick={() => act("stop", {})}>
+          <button type="button" className="btn press" disabled={busy !== null} onClick={() => act("stop", {})}>
             {busy === "stop" ? "Stopping…" : "Stop"}
-          </Bubble>
+          </button>
         ) : null}
         {view.link ? (
           <a className="fab tv-open" href={view.link} target="_blank" rel="noreferrer" aria-label="Open in T3 Code">
@@ -186,14 +185,14 @@ function Thread({
             <div className="tv-strip">
               {todo ? <Todo todo={todo} /> : <ThreadFacts view={view} />}
               {next && !mergeCard ? (
-                <Bubble
+                <button
                   type="button"
                   className="btn pri press"
                   disabled={busy !== null}
                   onClick={() => act(next.action, {})}
                 >
                   {next.label}
-                </Bubble>
+                </button>
               ) : null}
             </div>
           )}

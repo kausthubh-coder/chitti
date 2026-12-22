@@ -1,15 +1,7 @@
 import { expect, test } from "bun:test";
 import { callHistoryPath, readCallPage } from "./callHistory.ts";
 import { type Bot, type ChatItem, type ChatItemOf, Command } from "./protocol.ts";
-import {
-  checkVoiceDraft,
-  conversations,
-  dayLabel,
-  VOICE_CHOICES,
-  voiceLabel,
-  voiceSettingsOf,
-  voiceSummary,
-} from "./voice.logic.ts";
+import { checkVoiceDraft, conversations, dayLabel, VOICE_CHOICES, voiceLabel, voiceSettingsOf } from "./voice.logic.ts";
 
 const bot: Bot = {
   id: "school",
@@ -93,8 +85,6 @@ test("a bot without voice settings uses Automatic and no persona", () => {
     voice: "maple",
     persona: "Brief.",
   });
-  expect(voiceSummary({ ...plain, voice: "auto", persona: "" })).toBe("Automatic voice");
-  expect(voiceSummary({ ...plain, voice: "vale", persona: "Calm." })).toBe("Vale voice · own persona");
 });
 
 test("a draft saves trimmed, counts only real changes, and refuses a persona over 800 characters", () => {

@@ -145,6 +145,9 @@ export type Chitti = ReturnType<typeof createChitti>;
 
 export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where it left off.";
 
+export const GREET_HIM =
+  "He just made you and is looking at your empty chat. Say hi in one or two short sentences: your name and what you will do for him. Then ask the one thing you need first with ask_question, such as which account to start from. If you have no job yet, ask what he wants you to do. Do nothing else until he answers.";
+
 export const RESUME_AFTER_RESTART =
   "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. Check open decisions first. Ask again only if the decision is still needed and the original card closed without an answer.";
 
@@ -767,6 +770,7 @@ export function createChitti(options: AppOptions) {
     switch (command.type) {
       case "bot.create":
         if (command.firstRequest) runner.pickUp(command.id);
+        else if (command.greet) void runner.send(command.id, GREET_HIM);
         break;
       case "bot.update": {
         if (command.patch.paused === true) {

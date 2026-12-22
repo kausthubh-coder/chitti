@@ -363,7 +363,7 @@ test("a watch that can't run says why, and a read rule says how many watches it 
   });
   s = play(s, { type: "rule.set", app: "phone.notifications", group: "read", action: "ask" });
   expect(watchStopReason(s, ["phone.notifications"], uber)).toEqual({
-    text: "Not running · Notifications reading is set to Ask",
+    text: "Not running · Notifications reading is set to Asks you",
     app: "phone.notifications",
   });
   s = play(s, { type: "rule.set", app: "gmail", group: "read", action: "never" });

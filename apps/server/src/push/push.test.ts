@@ -2,6 +2,7 @@ import { expect, jest, onTestFinished, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { latestNotices } from "@chitti/core/notices.logic";
 import type { Card } from "@chitti/core/protocol";
 import { noticeData } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
@@ -9,6 +10,8 @@ import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
 import { startPush } from "./push.ts";
+
+const question: Card = { type: "question", prompt: "Which day?", options: [{ key: "A", label: "Monday" }] };
 
 function pushRig(now: () => number = Date.now) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
@@ -658,4 +661,45 @@ test("a phone that registered a fresh token while the old one was failing keeps 
   expect(log.state().devices["android-real-phone"]?.pushToken).toBe("new-tok");
   push.stop();
   log.close();
+});
+
+test("a bot told not to report back stays quiet when it finishes, but still buzzes for a card", async () => {
+  const rig = pushRig();
+  rig.log.append({ type: "bot.updated", botId: "inbox", patch: { tellsWhenDone: false } });
+  rig.turn("t1");
+  rig.said("m1", "Cleared 40 promos.");
+  rig.ended("t1");
+  rig.log.append({
+    type: "item.added",
+    item: { kind: "card", id: "c1", botId: "inbox", at: 1, card: question, answer: null },
+  });
+  await Bun.sleep(20);
+  expect(rig.messages()).toEqual([]);
+  expect(rig.overSocket).toEqual([]);
+  expect(rig.alerts()).toEqual(["c1"]);
+  rig.done();
+});
+
+test("with notifications off nothing buzzes, not even a card held from just before; back on, new ones do", async () => {
+  const rig = pushRig();
+  const ask = (id: string) =>
+    rig.log.append({
+      type: "item.added",
+      item: { kind: "card", id, botId: "inbox", at: 1, card: question, answer: null },
+    });
+  ask("held");
+  rig.log.append({ type: "notifications.set", on: false });
+  ask("muted");
+  rig.turn("t1");
+  rig.said("m1", "Done.");
+  rig.ended("t1");
+  await Bun.sleep(20);
+  expect(rig.messages()).toEqual([]);
+  expect(rig.alerts()).toEqual([]);
+  expect(latestNotices(rig.log.state(), "ledger").latest.map((notice) => notice.key)).toEqual(["live"]);
+  rig.log.append({ type: "notifications.set", on: true });
+  ask("after");
+  await Bun.sleep(20);
+  expect(rig.alerts()).toEqual(["after"]);
+  rig.done();
 });
