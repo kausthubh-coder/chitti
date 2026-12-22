@@ -1,13 +1,16 @@
-import { workingFace } from "@chitti/core/avatar.logic";
+import { avatarFace, workingFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { activity } from "@chitti/core/chat.logic";
-import { lasted, stepRows } from "@chitti/core/chatRows.logic";
-import type { BotState, Step } from "@chitti/core/protocol";
+import { activity, handoffLine } from "@chitti/core/chat.logic";
+import { type Did, lasted, stepRows } from "@chitti/core/chatRows.logic";
+import { sameBotPair } from "@chitti/core/handoffs.logic";
+import type { BotState, NoteHandoff, Step } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { client, useNow } from "../../lib/store";
+import { navigate } from "../../lib/router";
+import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { Markdown } from "../../ui/Markdown";
 import { seeScreen } from "../screen/screenStore";
 
 const SHOWN = 20;
@@ -33,24 +36,49 @@ function Steps({ steps }: { steps: readonly Step[] }) {
   );
 }
 
-export function Worked({ steps, ms }: { steps: readonly Step[]; ms: number }) {
+export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
+  const { state } = useChitti();
   const [open, setOpen] = useState(false);
+  const record = state.handoffs[handoff.id];
+  const other = record && sameBotPair(state, record) ? state.bots[handoff.with]?.bot : undefined;
+  const name = other ? botName(other) : handoff.name;
+  const line = handoffLine(handoff, name);
   return (
     <>
-      <button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}>
-        Worked {lasted(ms)}
+      <button type="button" className="ev" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          {line.lead} <b>{name}</b> {line.tail}
+        </span>
         <ChevronRight className="i s" aria-hidden />
       </button>
-      {open ? (
-        <div className="steps">
-          <Steps steps={steps} />
+      {open && record ? (
+        <div className="evbody">
+          <Markdown text={record.task} botId={record.from} />
+          <hr />
+          {record.answer ? <Markdown text={record.answer} botId={record.to} /> : <p>{line.wait}</p>}
+          {other ? (
+            <button type="button" className="sb" onClick={() => navigate({ name: "bot", botId: handoff.with })}>
+              Open {name}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </>
   );
 }
 
-export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly Step[]; streaming: boolean }) {
+export function DidPanel({ did }: { did: Did }) {
+  return (
+    <>
+      <Steps steps={did.steps} />
+      {did.handoffs.map((handoff) => (
+        <HandoffNote key={handoff.id} handoff={handoff} />
+      ))}
+    </>
+  );
+}
+
+export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streaming: boolean }) {
   const now = useNow();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -61,9 +89,13 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
     if (open) body.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [open]);
   const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : null);
-  if (!doing || (streaming && !open)) return null;
+  if (!doing || (streaming && !open))
+    return (
+      <div className="live-line">
+        <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
+      </div>
+    );
   const words = s.bot.paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
-  const since = s.turn?.startedAt ?? helpers[0]?.startedAt;
   const stop = async (command: Parameters<typeof client.send>[0]) => {
     const receipt = await client.send(command);
     setError(receipt.ok ? "" : receipt.error);
@@ -71,16 +103,14 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   return (
     <>
       <button type="button" className="live-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={24} />
+        <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={26} />
         <span className={s.bot.paused ? "ell" : "ell shimmer"} role="status">
           {words}
         </span>
-        {since && now - since >= 60_000 ? <span className="x">{lasted(now - since)}</span> : null}
-        <ChevronRight className="i s" aria-hidden />
       </button>
       {open ? (
         <div className="steps" ref={body}>
-          <Steps steps={steps} />
+          <DidPanel did={did} />
           {helpers.map((work) => (
             <div key={work.id} className="hp">
               <Avatar bot={s.bot} face="working" size={22} />

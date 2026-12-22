@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import { CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
-import { settled } from "@chitti/core/settled.logic";
+import { settled, whyAllowed } from "@chitti/core/settled.logic";
 import { botFolder } from "../bots/folders.ts";
 import { APPROVAL_ASKED, createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
@@ -131,7 +131,8 @@ test("Always allow saves the grant, and the next same action on that site goes a
   expect(record.status).toBe("answered");
   expect(record.close).toMatchObject({ by: "chitti", answer: { type: "approve" } });
   const line = f.log.state().bots.jobs!.items.at(-1);
-  expect(line?.kind === "card" && settled(line, "jobs")?.text).toBe(
+  expect(line?.kind === "card" && settled(line)).toBeNull();
+  expect(line?.kind === "card" && line.card.type === "approval" && whyAllowed(line.card)).toBe(
     "jobs can submit forms on jobs.lever.co without asking",
   );
   expect(Object.values(f.log.state().rules)[0]!.usedAt).toBeNumber();
@@ -233,7 +234,7 @@ test("a rule can't send an answer he hasn't seen: the bot asks him first, then t
   f.answer({ type: "approve", always: true });
   const cards = Object.keys(f.log.state().cards).length;
   expect(await f.confirm({ ...submit, written: [why] })).toBe(
-    'Not yet: his rule lets this go without a card, so he wouldn\'t see what you wrote for "Why do you want to work with lab instruments?". Ask him with ask_question first, with your text as an option. Then call this again without written, using his answer.',
+    'Not yet: his rule lets this go without a card, so he wouldn\'t see what you wrote for "Why do you want to work with lab instruments?". Ask him with ask_question first, with your text in body and an option like \'Send it as written\'. Then call this again without written, using his answer.',
   );
   expect(Object.keys(f.log.state().cards)).toHaveLength(cards);
   expect(await f.confirm(submit)).toStartWith("His rule allows this.");

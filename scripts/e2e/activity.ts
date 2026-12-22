@@ -96,7 +96,7 @@ try {
         });
         const question = page.locator("#request-choice");
         await question.locator(".cop").filter({ hasText: "Riverside" }).click();
-        await page.locator(".cfold").getByText("Riverside").waitFor();
+        await page.locator(".msg.me").getByText("Riverside").waitFor();
         await line.waitFor({ state: "detached", timeout: 17000 });
         assert.deepEqual(errors, []);
         console.log("ok", prefix, "two helpers under the working line, one stopped, a question answered");

@@ -25,7 +25,7 @@ const step = (msg) => console.log(`ok     ${msg}`);
 
 await page.goto(`${base}/b/inbox`);
 await page.locator(".cop", { hasText: "LinkedIn Job Alerts" }).click();
-await page.locator(".cfold", { hasText: "Unsubscribe from which?" }).getByText("LinkedIn Job Alerts").waitFor();
+await page.locator(".msg.me", { hasText: "LinkedIn Job Alerts" }).waitFor();
 await page.locator(".msg", { hasText: "Kausthubh picked B: LinkedIn Job Alerts." }).waitFor({ timeout: 15000 });
 step("inbox: answered the question, saw the settled line and the bot's follow-up");
 await shot("1-inbox-answered");
@@ -103,7 +103,7 @@ await botBrowser.close();
 
 await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
-await page.locator(".cfold", { hasText: "You said yes to $12.20" }).waitFor();
+await page.locator(".msg.me", { hasText: "Pay $12.20" }).waitFor();
 await page
   .locator(".msg", { hasText: 'Kausthubh allowed "Pay $12.20 to renew kausthubh.dev?" once.' })
   .waitFor({ timeout: 15000 });

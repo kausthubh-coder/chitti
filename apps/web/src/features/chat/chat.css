@@ -207,8 +207,8 @@
   position: relative;
   min-width: 0;
   max-width: 100%;
-  padding: 8px 14px 9px;
-  border-radius: 18px;
+  padding: 8px 13px;
+  border-radius: 17px;
   background: var(--bubble);
   font: 400 15px / 21px var(--font);
   letter-spacing: -0.011em;
@@ -571,16 +571,11 @@
   max-width: 100%;
   min-height: 32px;
   margin-top: 12px;
-  font: 400 15px / 20px var(--font);
-  color: var(--ink2);
+  font: 400 14px / 20px var(--font);
+  color: var(--ink3);
 
   .av {
     margin-right: 2px;
-  }
-  .x {
-    flex: none;
-    color: var(--ink3);
-    font-variant-numeric: tabular-nums;
   }
 }
 .cx .wk {
@@ -643,8 +638,32 @@
     display: block;
   }
 }
-.cx .wk + .steps {
-  margin: 8px 0 6px;
+.cx .steps.under {
+  width: min(78%, 520px);
+  margin: 8px 0 6px 4px;
+}
+.cx .msg > button:disabled {
+  opacity: 1;
+  cursor: auto;
+}
+.cx .fold {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-wrap;
+
+  &.open {
+    display: block;
+  }
+}
+.cx .mrow.last > .mline > .msg {
+  border-bottom-left-radius: 6px;
+
+  &.me {
+    border-bottom-left-radius: 17px;
+    border-bottom-right-radius: 6px;
+  }
 }
 .cx .ac {
   display: flex;
