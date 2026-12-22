@@ -1,3 +1,5 @@
+import { nameOf } from "@chitti/core/bots.logic";
+import { plainLabel } from "@chitti/core/cardFacts.logic";
 import { DEFAULT_SCREEN_ACCESS, type RunOrigin } from "@chitti/core/protocol";
 import type { Approvals } from "../approvals/approvals.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -69,12 +71,9 @@ export function screenPrompts(log: EventLog, approvals: Approvals, hostName: str
         const site = new URL(meta.origin).origin;
         return ask({
           action: "use",
-          title: `Let ${botId} download from ${new URL(site).host} this turn?`,
+          title: `Let ${nameOf(log.state(), botId)} download from ${new URL(site).host} this turn?`,
           site,
-          rows: [
-            ["From", site],
-            ["Access", "Downloads from this site until the turn ends"],
-          ],
+          rows: [["Access", "Downloads from this site until the turn ends"]],
           answerOnCard: true,
           confirm: "Allow this turn",
         });
@@ -83,14 +82,13 @@ export function screenPrompts(log: EventLog, approvals: Approvals, hostName: str
       const app = meta.tool_params.app;
       const rows: [string, string][] = [
         ["Computer", hostName],
-        ["App", app],
         ["Access", "Read and control this app for the current turn"],
       ];
-      if (meta.riskLevel) rows.push(["Risk", meta.riskLevel]);
+      if (meta.riskLevel) rows.push(["Risk", plainLabel(meta.riskLevel)]);
       if (meta.subtitle) rows.push(["Warning", meta.subtitle]);
       return ask({
         action: "use",
-        title: `Let ${botId} use ${meta.tool_params_display[0].value} this turn?`,
+        title: `Let ${nameOf(log.state(), botId)} use ${meta.tool_params_display[0].value} this turn?`,
         site: app,
         rows,
         answerOnCard: true,

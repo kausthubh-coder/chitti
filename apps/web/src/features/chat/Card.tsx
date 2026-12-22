@@ -4,14 +4,12 @@ import {
   approveWith,
   checksSummary,
   hisWording,
-  meetLink,
   paymentView,
-  shortLink,
-  siteLabel,
 } from "@chitti/core/approval.logic";
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
+import { foldAbout } from "@chitti/core/cardFacts.logic";
 import { cardAsked } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
@@ -42,6 +40,7 @@ import { OwnServer } from "../connections/OwnServer";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
+import { Clip, MoreFacts, ShownFacts } from "./CardFacts";
 import { DynamicForm } from "./DynamicCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 import "./card.css";
@@ -157,6 +156,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
       ) : (
         <WrittenAnswers card={card} botId={asked.botId} />
       )}
+      <MoreFacts card={card} open />
       {expired ? (
         <p className="cwarn">
           This waited too long to use. Say no, then ask {nameOf(state, asked.botId)} to try again.
@@ -331,7 +331,9 @@ function Question({ asked, card }: { asked: CardState; card: Extract<CardState["
       <p className="ct">{card.prompt}</p>
       {card.body ? (
         <div className="ctext">
-          <Markdown text={card.body} botId={asked.botId} />
+          <Clip text={card.body}>
+            <Markdown text={card.body} botId={asked.botId} />
+          </Clip>
         </div>
       ) : null}
       <div className="cops">
@@ -589,6 +591,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
               <WhoAsked asked={asked} />
               <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
               <WrittenAnswers card={card} botId={botId} />
+              <MoreFacts card={card} open />
             </div>
           );
         })}
@@ -605,33 +608,6 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
       <Problem error={error} />
     </section>
   );
-}
-
-function RowValue({ value }: { value: string }) {
-  const meet = meetLink(value);
-  const link = meet ? { href: meet.href, text: `Google Meet, ${meet.code}` } : shortLink(value);
-  return link ? (
-    <a href={link.href} target="_blank" rel="noreferrer" title={value}>
-      {link.text}
-    </a>
-  ) : (
-    value
-  );
-}
-
-export function Rows({ rows }: { rows: readonly (readonly [string, string])[] }) {
-  return rows.length ? (
-    <dl className="ckv">
-      {rows.map(([label, value], i) => (
-        <div key={`${label}-${i}`}>
-          <dt>{label}</dt>
-          <dd>
-            <RowValue value={value} />
-          </dd>
-        </div>
-      ))}
-    </dl>
-  ) : null;
 }
 
 function ApprovalHead({ card }: { card: ApprovalCard }) {
@@ -651,8 +627,6 @@ function PaymentWarning({ card }: { card: ApprovalCard }) {
 
 export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
   const { about } = card;
-  const pay = card.action === "pay" ? paymentView(card) : null;
-  const on: [string, string][] = pay ? pay.rows : card.site && !about ? [["On", siteLabel(card.site)]] : [];
   return (
     <>
       {card.goal ? <p className="cd">{card.goal}</p> : null}
@@ -686,7 +660,9 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
             <br />
             {about.email.subject || "No subject"}
           </p>
-          <p className="ctext">{about.email.body}</p>
+          <div className="ctext">
+            <Clip text={about.email.body}>{about.email.body}</Clip>
+          </div>
         </>
       ) : null}
       {about?.kind === "pr" ? (
@@ -701,7 +677,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
           {about.pr.additions} −{about.pr.deletions}. {checksSummary(about.pr.checks).text}.
         </p>
       ) : null}
-      <Rows rows={[...on, ...card.rows]} />
+      <ShownFacts card={card} open={Boolean(onShot)} />
       {card.file ? (
         <p className="cfile">
           {card.file.name}
@@ -709,7 +685,11 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
         </p>
       ) : null}
       {card.preview ? (
-        <div className="ctext">{card.action === "send" ? card.preview : <Markdown text={card.preview} />}</div>
+        <div className="ctext">
+          <Clip text={card.preview} about={foldAbout(card)}>
+            {card.action === "send" ? card.preview : <Markdown text={card.preview} />}
+          </Clip>
+        </div>
       ) : null}
     </>
   );
@@ -845,6 +825,7 @@ export function ThingCard({ row }: { row: RowOf<"thing"> }) {
               <div key={id}>
                 <ApprovalBody card={card} />
                 <WrittenAnswers card={card} botId={botId} written={hisWording(answer)} />
+                <MoreFacts card={card} />
               </div>
             ) : null,
           )

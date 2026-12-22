@@ -1,5 +1,6 @@
 import { paymentView, ruleOffered } from "./approval.logic.ts";
 import { botName, nameOf } from "./bots.logic.ts";
+import { factsOf } from "./cardFacts.logic.ts";
 import { cardAsked } from "./chat.logic.ts";
 import { answerLines } from "./dynamicCard.logic.ts";
 import { siteOff } from "./logins.logic.ts";
@@ -14,7 +15,7 @@ export type Settled = { thing: boolean; reply: string | null; late: boolean };
 export function askedText({ card }: Pick<CardItem, "card">): string {
   switch (card.type) {
     case "question":
-      return [card.prompt, card.body].filter(Boolean).join("\n");
+      return [card.prompt, card.body].filter((text) => text?.trim()).join("\n");
     case "login-permission":
       return card.saved ? `Can I use a saved card on ${card.host}?` : `Can I use your ${card.site} login?`;
     case "phone-access":
@@ -33,10 +34,19 @@ export function thingTitle(card: ApprovalCard): string {
   return (card.action === "pay" ? paymentView(card).title : card.title).trim().replace(/\?$/, "");
 }
 
-export function thingLine({ about, rows, payment, preview, file }: ApprovalCard): string {
+export function thingLine(card: ApprovalCard): string {
+  const { about, payment, preview, file } = card;
   if (about?.kind === "email") return `To ${about.email.to.join(", ")}`;
   if (about?.kind === "pr") return `${about.pr.repo}, pull request ${about.pr.number}`;
-  return payment?.amount || rows.map(([, value]) => value).join(" · ") || file?.name || preview || "";
+  return (
+    payment?.amount ||
+    factsOf(card.rows)
+      .map(({ value }) => value)
+      .join(" · ") ||
+    file?.name ||
+    preview ||
+    ""
+  );
 }
 
 const APPROVED: Partial<Record<ApprovalCard["action"], string>> = {
@@ -58,9 +68,9 @@ const DECLINED: Partial<Record<ApprovalCard["action"], string>> = {
 function replyTo(card: Card, answer: CardAnswer): string {
   switch (answer.type) {
     case "option":
-      return (card.type === "question" && card.options.find((o) => o.key === answer.key)?.label) || answer.key;
+      return (card.type === "question" && card.options.find((o) => o.key === answer.key)?.label.trim()) || answer.key;
     case "values": {
-      const lines = card.type === "dynamic" ? answerLines(card, answer.values).filter((line) => !line.blank) : [];
+      const lines = card.type === "dynamic" ? answerLines(card, answer.values).filter((line) => !line.blank && line.text.trim()) : [];
       if (!lines.length) return "Done";
       return lines.length === 1 ? lines[0]!.text : lines.map(({ label, text }) => `${label}: ${text}`).join("\n");
     }

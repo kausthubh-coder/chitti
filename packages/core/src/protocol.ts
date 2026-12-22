@@ -366,6 +366,15 @@ export const ApprovalCard = z.object({
   title: z.string(),
   site: z.string().max(300).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
+  now: z.array(z.tuple([z.string(), z.string()])).optional(),
+  onlyHeSees: z
+    .array(
+      z.union([
+        z.strictObject({ label: z.string(), jobOf: z.string() }),
+        z.strictObject({ label: z.string(), promptOf: z.string() }),
+      ]),
+    )
+    .optional(),
   payment: PaymentFacts.optional(),
   preview: z.string().max(12000).optional(),
   written: z.array(WrittenAnswer).max(20).optional(),

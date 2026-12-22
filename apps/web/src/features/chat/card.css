@@ -61,11 +61,63 @@
   dd {
     text-align: right;
   }
-  button {
-    text-align: right;
-    text-decoration: underline;
-    text-decoration-color: var(--line2);
-    text-underline-offset: 3px;
+  > .long {
+    display: block;
+
+    &:not(:first-child) {
+      margin-top: 6px;
+    }
+    &:not(:last-child) {
+      margin-bottom: 6px;
+    }
+    dt {
+      max-width: none;
+      margin-bottom: 2px;
+    }
+    dd {
+      text-align: left;
+    }
+  }
+}
+.cx .cclip {
+  max-height: 107px;
+  overflow: hidden;
+
+  &.long {
+    mask-image: linear-gradient(#000 70%, transparent);
+  }
+  &.open {
+    max-height: none;
+  }
+}
+.cx .cshowall,
+.cx .cfolded summary {
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin-top: 6px;
+  font: 500 14px / 20px var(--font);
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -8px -12px;
+  }
+}
+.cx .cfolded {
+  margin-top: 12px;
+
+  summary {
+    margin-top: 0;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
   }
 }
 .cx .ctext {
@@ -150,6 +202,14 @@
   justify-content: flex-end;
   gap: 10px 8px;
   margin-top: 14px;
+}
+.cx .acard > .cbtns {
+  position: sticky;
+  bottom: calc(var(--composer, 80px) + 8px);
+  z-index: 1;
+  margin: 4px -14px 0;
+  padding: 10px 14px 0;
+  background: var(--card);
 }
 .cx .cbtn {
   position: relative;
