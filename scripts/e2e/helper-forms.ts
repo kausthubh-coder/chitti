@@ -6,6 +6,7 @@ import type { Command } from "@chitti/core/protocol";
 import { type Chitti, createChitti } from "../../apps/server/src/app.ts";
 import { ClaudeHarness } from "../../apps/server/src/harness/claude/claudeHarness.ts";
 import { prepareCodexHome } from "../../apps/server/src/harness/codex/codexHome.ts";
+import { BROWSER_IDLE_MS } from "../../apps/server/src/screen/browsers.logic.ts";
 
 const SECTIONS = 9;
 const UNLOCK_MS = 35_000;
@@ -112,6 +113,10 @@ try {
   });
   const workers = new Map<string, { worker: string; from: number; to?: number }>();
   chitti.log.subscribe((event) => {
+    if (event.type === "item.added" && event.item.kind === "card" && event.item.card.type === "approval") {
+      const { botId, id: itemId } = event.item;
+      setTimeout(() => dispatch({ type: "card.answer", botId, itemId, answer: { type: "approve" } }), 500);
+    }
     if (event.type === "work.started")
       workers.set(event.workId, { worker: event.worker ?? "", from: event.at, to: undefined });
     if (event.type === "work.ended") {
@@ -134,11 +139,14 @@ try {
   while (busy() && Date.now() < deadline) await Bun.sleep(1000);
   const chrome = await chitti.browsers.chromeFor(botId);
   const left = (await chrome.pages()).map(({ url }) => URL.parse(url)?.pathname ?? url);
+  await chitti.browsers.sweep(Date.now() + BROWSER_IDLE_MS + 1000);
+  const reopened = await chitti.browsers.chromeFor(botId);
+  const leftLater = (await reopened.pages()).map(({ url }) => URL.parse(url)?.pathname ?? url);
   const overlap = Math.min(...FORMS.map((form) => saved[form]?.at ?? 0)) - Math.max(...Object.values(firstOpen));
   const text = transcripts();
   const count = (words: RegExp) => text.reduce((total, one) => total + (one.match(words)?.length ?? 0), 0);
   const result = {
-    helpers: [...workers.values()].map(({ worker }) => worker),
+    helpers: [...new Set([...workers.values()].map(({ worker }) => worker))],
     overlapSeconds: Math.round(overlap / 1000),
     opened,
     kept: FORMS.map((form) => JSON.stringify(saved[form]?.values) === JSON.stringify(expected(form))),
@@ -146,6 +154,7 @@ try {
     browserCalls: count(/"name":"mcp__chitti_chrome__js"/g),
     notActive: count(/turn [0-9a-f-]{36} is not active/g),
     tabsLeft: left,
+    tabsAfterChromeCloses: leftLater,
     cards: chitti.log
       .state()
       .bots[botId]!.items.flatMap((item) =>
@@ -158,12 +167,17 @@ try {
   };
   console.log(JSON.stringify(result, null, 1));
   assert(!busy(), "Still working after 14 minutes.");
-  assert.equal(workers.size, 3);
+  assert.equal(result.helpers.length, 3);
   assert(overlap >= 5 * 60_000, "The four forms were open together for less than five minutes.");
   assert.deepEqual(result.kept, [true, true, true, true]);
   assert.deepEqual(Object.values(opened), [1, 1, 1, 1], "A form was opened again.");
   assert(result.browserCalls > 0 && result.transcripts >= 4, "The transcripts are missing.");
   assert.equal(result.notActive, 0);
+  assert.deepEqual(
+    leftLater.filter((path) => FORMS.includes(path.slice(1))),
+    [],
+    "A form's tab came back after Chrome closed.",
+  );
   console.log("ok one manager and three helpers filled four forms at the same time and lost nothing");
 } finally {
   await app?.close();
