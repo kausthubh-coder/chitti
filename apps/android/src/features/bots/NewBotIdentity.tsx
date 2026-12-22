@@ -69,10 +69,10 @@ export function NewBotIdentity({
           },
         ]}
         accessibilityLabel="Name"
-        accessibilityHint={suggested ? "Named from what it's for. Type to change it." : undefined}
+        accessibilityHint={suggested ? "Named from its job. Type to change it." : undefined}
       />
       <T v="meta" color={error ? c.need : c.ink3} style={{ textAlign: "center" }}>
-        {error ?? (suggested ? "Named from what it's for. Type to change it." : "A short name you'll call it by.")}
+        {error ?? (suggested ? "Named from its job. Type to change it." : "A short name you'll call it by.")}
       </T>
       <View accessibilityRole="radiogroup" accessibilityLabel="Bot color" style={{ flexDirection: "row" }}>
         {BotColor.options.map((value) =>

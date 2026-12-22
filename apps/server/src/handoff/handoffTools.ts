@@ -1,4 +1,4 @@
-import { botName } from "@chitti/core/bots.logic";
+import { botName, jobLine } from "@chitti/core/bots.logic";
 import { acceptsHandoffs, pendingHandoff, sameBotPair } from "@chitti/core/handoffs.logic";
 import type { AppState, EventBody, Handoff, HandoffClosed, RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
@@ -123,7 +123,7 @@ export function handoffTools(deps: {
       const bots = Object.values(state.bots).filter((s) => acceptsHandoffs(s.bot, botId));
       if (!bot || !task)
         return bots.length
-          ? bots.map((s) => `- ${s.bot.id}: ${s.bot.about || "no description"}`).join("\n")
+          ? bots.map((s) => `- ${s.bot.id}: ${jobLine(s.bot.job) || "no job written yet"}`).join("\n")
           : Object.keys(state.bots).length === 1
             ? "You're the only bot."
             : "No other bot accepts messages from you.";

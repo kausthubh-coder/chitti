@@ -34,6 +34,7 @@ export function macAppsEnv(server: JsonTable, realHome: string, denyRead: readon
 export function codexHomeConfig(realHome: string): string {
   return [
     "project_root_markers = []",
+    "project_doc_max_bytes = 0",
     "",
     "[features]",
     "apps = false",

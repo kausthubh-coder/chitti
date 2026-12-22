@@ -242,7 +242,7 @@ async function boot({
     await chitti.close();
     rmSync(home, { recursive: true, force: true });
   });
-  expect(chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", about: "", apps: [] }).ok).toBe(true);
+  expect(chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", job: "", apps: [] }).ok).toBe(true);
   const headers: Record<string, string> = useAccess
     ? { host: publicHost, [ACCESS_ASSERTION]: await sign(key), origin }
     : { "x-chitti-public-origin": origin, origin };

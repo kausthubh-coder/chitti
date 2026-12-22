@@ -67,7 +67,7 @@ const cto: Bot = {
   id: "cto",
   color: "teal",
   blob: 0,
-  about: "",
+  job: "",
   task: "",
   apps: ["plugin.t3"],
   skills: [],

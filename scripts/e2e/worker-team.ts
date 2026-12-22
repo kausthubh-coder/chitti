@@ -73,7 +73,7 @@ try {
   dispatch({
     type: "bot.create",
     id: botId,
-    about: "Check warehouse inventory from local stock sheets.",
+    job: "Check warehouse inventory from local stock sheets.",
     apps: [],
     screenAccess: { browser: false, mac: false, downloads: "deny" },
   });

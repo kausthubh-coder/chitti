@@ -24,7 +24,7 @@ function fixture() {
     });
   let app = boot();
   const command = (cmd: Command, id = crypto.randomUUID()) => app.dispatch(id, Command.parse(cmd));
-  command({ type: "bot.create", id: botId, apps: [], about: "" });
+  command({ type: "bot.create", id: botId, apps: [], job: "" });
   const chat = (text: string, id?: ReturnType<typeof crypto.randomUUID>) =>
     command({ type: "chat.send", botId, text }, id);
   const models = (models: ModelSettings) => command({ type: "bot.update", botId, patch: { models } });

@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Bot } from "@chitti/core/protocol";
+import type { Bot, EventBody } from "@chitti/core/protocol";
 import { openEventLog } from "../apps/server/src/events/eventLog.ts";
 import { apply, pick, undo } from "./import-memory.ts";
 
 const now = Date.UTC(2026, 11, 21, 12);
-const bot = (id: string): Bot => ({
+const bot = (id: string): Omit<Bot, "job"> & { about: string } => ({
   id,
   color: "blue",
   blob: 0,
@@ -26,7 +26,7 @@ function home() {
   const dir = mkdtempSync(join(tmpdir(), "chitti-import-"));
   const log = openEventLog(join(dir, "events.sqlite"));
   log.append(
-    { type: "bot.created", bot: bot("jobs") },
+    { type: "bot.created", bot: bot("jobs") } as unknown as EventBody,
     fact("aaaaaaaa1", "jobs", "He wants 3.0 matches or better.", "you said it in chat"),
     fact("bbbbbbbb2", "team", "Sign school emails with just Rowan.", "he said it"),
     fact("cccccccc3", "jobs", "The portal is slow on Mondays.", "learned from chat"),
@@ -56,7 +56,7 @@ test("the reviewed picks become memory, the bot's old notes move to a file, and 
   const dir = home();
   const picks = pick(dir, now);
   const files = { jobs: { ".agents/skills/applying/SKILL.md": "Check the tracker first.\n" } };
-  expect(apply(dir, { ...picks, instructions: { jobs: "Find internships." }, files })).toEqual({ team: 1, jobs: 1 });
+  expect(apply(dir, { ...picks, instructions: { jobs: "Apply early." }, files })).toEqual({ team: 1, jobs: 1 });
   const notes = join(dir, "bots", "jobs", "notes", "old-notes.md");
   expect(readFileSync(notes, "utf8")).toBe("- queue.tsv is the queue.\n");
   expect(statSync(notes).mtimeMs).toBe(1_797_000_000_000);
@@ -68,7 +68,7 @@ test("the reviewed picks become memory, the bot's old notes move to a file, and 
   expect(log.state().memory.jobs).toEqual([
     { id: "aaaaaaaa", text: "He wants 3.0 matches or better.", at: now - 86_400_000, source: "he said" },
   ]);
-  expect(log.state().bots.jobs!.bot.instructions).toBe("Find internships.");
+  expect(log.state().bots.jobs!.bot.job).toBe("Finds internships\n\nApply early.");
   expect(log.eventsOfType(["fact.added"])).toHaveLength(6);
   log.close();
   expect(() => apply(dir, picks)).toThrow("These bots already have the new memory.");
@@ -84,20 +84,25 @@ test("nothing is written when one pick breaks a memory rule", () => {
   log.close();
 });
 
-test("undo takes back the facts, instructions and files, and puts AGENTS.md back", () => {
+test("undo takes back the facts, the jobs and the files", () => {
   const dir = home();
-  const agents = join(dir, "bots", "jobs", "AGENTS.md");
-  const original = readFileSync(agents, "utf8");
   const files = { jobs: { "notes/extra.md": "Extra.\n" } };
-  apply(dir, { ...pick(dir, now), instructions: { jobs: "Find internships." }, files });
-  writeFileSync(agents, "# jobs, rewritten by Chitti\n");
+  apply(dir, { ...pick(dir, now), instructions: { jobs: "Apply early." }, files });
   expect(undo(dir)).toBe(2);
-  expect(readFileSync(agents, "utf8")).toBe(original);
   expect(existsSync(join(dir, "bots/jobs/notes/old-notes.md"))).toBe(false);
   expect(existsSync(join(dir, "bots/jobs/notes/extra.md"))).toBe(false);
   const log = openEventLog(join(dir, "events.sqlite"));
   expect(Object.values(log.state().memory).flat()).toEqual([]);
-  expect(log.state().bots.jobs!.bot.instructions).toBe("");
+  expect(log.state().bots.jobs!.bot.job).toBe("Finds internships");
   log.close();
   expect(apply(dir, pick(dir, now))).toEqual({ team: 1, jobs: 1 });
+});
+
+test("a job he changed since the move is never written over", () => {
+  const dir = home();
+  const picks = pick(dir, now);
+  const log = openEventLog(join(dir, "events.sqlite"));
+  log.append({ type: "bot.updated", botId: "jobs", patch: { job: "Only trains." } });
+  log.close();
+  expect(() => apply(dir, { ...picks, instructions: { jobs: "Apply early." } })).toThrow("He changed jobs's job");
 });

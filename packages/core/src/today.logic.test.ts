@@ -7,7 +7,7 @@ const makeBot = (id: string): Bot => ({
   id,
   color: "blue",
   blob: 0,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],

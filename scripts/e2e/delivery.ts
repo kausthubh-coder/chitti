@@ -28,7 +28,7 @@ await checkChat("delivery", async ({ page, base, chitti, shot, touch }) => {
     "",
     "See (https://example.com/rail_(fares)).",
   ].join("\n");
-  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, about: "Make travel plans", apps: [] }).ok);
+  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, job: "Make travel plans", apps: [] }).ok);
   chitti.log.append({
     type: "item.added",
     item: { kind: "bot", id: "compare", botId, at: Date.now(), harness: null, text: body },

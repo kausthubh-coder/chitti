@@ -11,7 +11,7 @@ import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts"
 
 const botId = "school";
 const resource = browserResource(botId);
-const create = { type: "bot.create", id: botId, about: "", apps: [] } satisfies Command;
+const create = { type: "bot.create", id: botId, job: "", apps: [] } satisfies Command;
 
 async function until(check: () => boolean) {
   const deadline = Date.now() + 5000;

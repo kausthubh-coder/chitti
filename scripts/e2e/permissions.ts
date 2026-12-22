@@ -62,7 +62,7 @@ try {
         const create = chitti.dispatch("travel", {
           type: "bot.create",
           id: botId,
-          about: "Make travel plans",
+          job: "Make travel plans",
           apps: [],
         });
         assert(create.ok);

@@ -1,7 +1,7 @@
 import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, jobLine } from "@chitti/core/bots.logic";
 import { callOver } from "@chitti/core/call.logic";
 import {
   activity,
@@ -161,7 +161,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
     <div className="hello first-steps">
       <Avatar bot={s.bot} face="resting" size={68} dot={false} />
       <b>{botName(s.bot)}</b>
-      <span>{s.bot.about || "Tell me what to do, what to use and when to ask you first."}</span>
+      <span>{jobLine(s.bot.job) || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
         <fieldset className="first-actions" aria-label="Start a message">
           {firstTasks

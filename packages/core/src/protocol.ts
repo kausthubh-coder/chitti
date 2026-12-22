@@ -113,7 +113,7 @@ export const CodingAccess = z.strictObject({
 });
 export type CodingAccess = z.infer<typeof CodingAccess>;
 
-export const INSTRUCTIONS_MAX = 3_750;
+export const JOB_MAX = 8_000;
 
 export const Bot = z.object({
   models: ModelSettings.optional(),
@@ -126,8 +126,7 @@ export const Bot = z.object({
   pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
-  about: z.string(),
-  instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
+  job: z.string().max(JOB_MAX),
   task: z.string(),
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
@@ -1443,7 +1442,7 @@ const ActiveMeeting = z.object({
 });
 
 export const EventBody = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("bot.created"), bot: Bot }),
+  z.object({ type: z.literal("bot.created"), bot: Bot.extend({ job: Bot.shape.job.default("") }) }),
   z.object({
     type: z.literal("bot.updated"),
     botId: z.string(),
@@ -1771,7 +1770,7 @@ export const Command = z.discriminatedUnion("type", [
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
     id: BotId,
-    about: z.string().max(400),
+    job: z.string().max(JOB_MAX),
     apps: z.array(z.string()).default([]),
     skills: z.array(z.string()).optional(),
     template: BotTemplate.optional(),
@@ -1804,8 +1803,7 @@ export const Command = z.discriminatedUnion("type", [
       coding: true,
       voiceSettings: true,
       name: true,
-      about: true,
-      instructions: true,
+      job: true,
       apps: true,
       skills: true,
       color: true,

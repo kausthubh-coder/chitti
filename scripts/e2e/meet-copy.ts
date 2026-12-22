@@ -35,7 +35,7 @@ function show(id: string, status: "live" | "joining", approvalId?: string) {
 }
 
 try {
-  assert.equal((await app.command({ type: "bot.create", id: botId, about: "", apps: [] })).ok, true);
+  assert.equal((await app.command({ type: "bot.create", id: botId, job: "", apps: [] })).ok, true);
   for (const engine of [chromium, firefox]) {
     const browser = await engine.launch(engine === chromium ? { channel: "chrome" } : {});
     try {

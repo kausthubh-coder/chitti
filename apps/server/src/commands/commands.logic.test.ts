@@ -9,12 +9,7 @@ let n = 0;
 const id = () => `id-${++n}`;
 
 test("new bots get the next unused color and refuse duplicate names", () => {
-  const first = decide(
-    emptyState(),
-    { type: "bot.create", id: "money", about: "Track bills.", apps: ["gmail"] },
-    10,
-    id,
-  );
+  const first = decide(emptyState(), { type: "bot.create", id: "money", job: "Track bills.", apps: ["gmail"] }, 10, id);
   expect(first).toEqual([
     {
       type: "bot.created",
@@ -22,7 +17,7 @@ test("new bots get the next unused color and refuse duplicate names", () => {
         id: "money",
         color: "blue",
         blob: 0,
-        about: "Track bills.",
+        job: "Track bills.",
         task: "",
         apps: ["gmail"],
         skills: [],
@@ -37,21 +32,21 @@ test("new bots get the next unused color and refuse duplicate names", () => {
     seq: 1,
     bots: { money: { bot: created.bot, items: [], turn: null, harness: null, sessions: {} } },
   };
-  expect(() => decide(state, { type: "bot.create", id: "money", about: "", apps: [] }, 11, id)).toThrow(
+  expect(() => decide(state, { type: "bot.create", id: "money", job: "", apps: [] }, 11, id)).toThrow(
     "There's already a bot named money.",
   );
-  expect(decide(state, { type: "bot.create", id: "travel", about: "", apps: [] }, 12, id)[0]).toMatchObject({
+  expect(decide(state, { type: "bot.create", id: "travel", job: "", apps: [] }, 12, id)[0]).toMatchObject({
     bot: { color: "teal", blob: 1 },
   });
 });
 
 test("a bot gets coding work only when he gives it, and then it asks before it starts", () => {
   const safe = { projects: null, mode: "auto", unasked: false };
-  const plain = decide(emptyState(), { type: "bot.create", id: "money", about: "", apps: ["gmail"] }, 10, id)[0];
+  const plain = decide(emptyState(), { type: "bot.create", id: "money", job: "", apps: ["gmail"] }, 10, id)[0];
   if (plain?.type !== "bot.created") throw new Error("expected bot.created");
   expect(plain.bot.coding).toBeUndefined();
   expect(
-    decide(emptyState(), { type: "bot.create", id: "cto", about: "", apps: ["plugin.t3"] }, 10, id)[0],
+    decide(emptyState(), { type: "bot.create", id: "cto", job: "", apps: ["plugin.t3"] }, 10, id)[0],
   ).toMatchObject({
     bot: { coding: safe },
   });
@@ -97,7 +92,7 @@ test("answering a question echoes the choice as his message; a second answer is 
           id: "inbox",
           color: "orange" as const,
           blob: 2,
-          about: "",
+          job: "",
           task: "",
           apps: [],
           skills: [],
@@ -166,7 +161,7 @@ test("answering a question echoes the choice as his message; a second answer is 
 
 test("browser take-over holds just that bot's browser and leaves the desktop free", () => {
   const state = emptyState();
-  const created = decide(state, { type: "bot.create", id: "school", about: "", apps: [] }, 1, id)[0];
+  const created = decide(state, { type: "bot.create", id: "school", job: "", apps: [] }, 1, id)[0];
   if (created?.type !== "bot.created") throw new Error("expected bot");
   state.bots.school = { bot: created.bot, items: [], turn: null, harness: null, sessions: {} };
   expect(decide(state, { type: "screen.take", botId: "school", itemId: null, screen: "tab" }, 2, id)).toEqual([
@@ -213,7 +208,7 @@ test("Not now closes a reconnect card", () => {
           id: "inbox",
           color: "orange" as const,
           blob: 2,
-          about: "",
+          job: "",
           task: "",
           apps: [],
           skills: [],
@@ -292,7 +287,7 @@ test("a delayed Give back cannot release the next takeover even at the same time
 });
 
 test("selected quotes must be visible words in this bot's original message", () => {
-  const created = decide(emptyState(), { type: "bot.create", id: "inbox", about: "", apps: [] }, 0, id);
+  const created = decide(emptyState(), { type: "bot.create", id: "inbox", job: "", apps: [] }, 0, id);
   const state = created.reduce((s, event) => applyEvent(s, { ...event, seq: s.seq + 1, at: 0 }), emptyState());
   const sent = applyEvent(state, {
     type: "item.added",
@@ -336,7 +331,7 @@ test("selected quotes must be visible words in this bot's original message", () 
 test("a skill change only edits the named skill on the reviewed bot", () => {
   const create = decide(
     emptyState(),
-    { type: "bot.create", id: "meals", about: "", apps: [], skills: ["retained", "new"] },
+    { type: "bot.create", id: "meals", job: "", apps: [], skills: ["retained", "new"] },
     5,
     id,
   )[0];
@@ -361,7 +356,7 @@ test("a skill change only edits the named skill on the reviewed bot", () => {
 test("two chats may rename different skills and cannot silently overwrite another title", () => {
   const create = decide(
     emptyState(),
-    { type: "bot.create", id: "meals", about: "", apps: [], skills: ["会議", "notes"] },
+    { type: "bot.create", id: "meals", job: "", apps: [], skills: ["会議", "notes"] },
     1,
     id,
   )[0]!;
@@ -407,7 +402,7 @@ test("switching primary preserves history and access and refuses stale selection
     name: "Trip",
     color: "teal" as const,
     blob: 2,
-    about: "",
+    job: "",
     apps: ["gmail/travel"],
     firstRequest: "Check prices",
     primary: true as const,
@@ -419,7 +414,7 @@ test("switching primary preserves history and access and refuses stale selection
   expect(trip.items).toHaveLength(1);
   expect(trip.queue).toHaveLength(1);
   expect(() => run({ ...a, id: "scout", name: "Scout" })).toThrow("already chosen");
-  run({ type: "bot.create", id: "scout", apps: [], about: "" });
+  run({ type: "bot.create", id: "scout", apps: [], job: "" });
   const replacement = {
     type: "bot.primary" as const,
     botId: "scout",
@@ -439,7 +434,7 @@ test("switching primary preserves history and access and refuses stale selection
       type: "bot.create",
       id: "reports",
       apps: [],
-      about: "",
+      job: "",
       handoffFrom: ["trip"],
       peerGuard: [{ id: "trip", seq: 999 }],
     }),
@@ -475,7 +470,7 @@ test("Always allow saves a grant for that bot, site and kind of action, and neve
               id: "jobs",
               color: "orange" as const,
               blob: 2,
-              about: "",
+              job: "",
               task: "",
               apps: [],
               skills: [],
@@ -544,7 +539,7 @@ test("allowing a script access card adds the grant to that bot, and only an answ
               id: "jobs",
               color: "orange" as const,
               blob: 2,
-              about: "",
+              job: "",
               task: "",
               apps: [],
               skills: [],
@@ -628,7 +623,7 @@ test("allowing a script access card adds the grant to that bot, and only an answ
 });
 
 test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {
-  const created = decide(emptyState(), { type: "bot.create", id: "jobs", about: "", apps: [] }, 10, id)[0];
+  const created = decide(emptyState(), { type: "bot.create", id: "jobs", job: "", apps: [] }, 10, id)[0];
   if (created?.type !== "bot.created") throw new Error("expected bot.created");
   const grantId = "00000000-0000-4000-8000-000000000009";
   const grant = {
@@ -652,7 +647,7 @@ test("removing a saved approval names that grant, and a removed grant can't be r
 });
 
 test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {
-  const created = decide(emptyState(), { type: "bot.create", id: "jobs", about: "", apps: [] }, 10, id)[0];
+  const created = decide(emptyState(), { type: "bot.create", id: "jobs", job: "", apps: [] }, 10, id)[0];
   if (created?.type !== "bot.created") throw new Error("expected bot.created");
   const grantId = "00000000-0000-4000-8000-000000000009";
   const grant = {

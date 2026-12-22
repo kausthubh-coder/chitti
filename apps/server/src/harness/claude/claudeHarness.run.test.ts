@@ -222,7 +222,7 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
   });
   log.append({
     type: "bot.created",
-    bot: { id: "infra", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "infra", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   const idle = async () => {
     for (let i = 0; i < 100 && runner.isRunning("infra"); i++) await Bun.sleep(5);

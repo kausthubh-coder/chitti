@@ -21,6 +21,7 @@ import {
 } from "@chitti/core/protocol";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
+import { startingJob } from "../bots/jobs.ts";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
@@ -115,7 +116,7 @@ export function decide(
             blob: command.blob ?? appearance.blob,
             ...(name && name !== command.id ? { name } : {}),
             ...(command.primary ? { primary: true } : {}),
-            about: command.about.trim(),
+            job: startingJob(command.job, command.template),
             task: "",
             apps: command.apps,
             ...(command.screenAccess ? { screenAccess: command.screenAccess } : {}),

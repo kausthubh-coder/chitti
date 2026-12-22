@@ -28,7 +28,7 @@ function shop() {
     if (!log.state().bots.shop)
       log.append({
         type: "bot.created",
-        bot: { id: "shop", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+        bot: { id: "shop", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
       });
     restartCards(log);
     const cards = createCards(log, () => crypto.randomUUID());

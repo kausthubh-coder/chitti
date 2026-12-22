@@ -32,7 +32,7 @@ function fixture(report?: (message: string) => void) {
     await app.close();
     rmSync(home, { recursive: true, force: true });
   });
-  expect(app.dispatch("created", { type: "bot.create", id: "orders", about: "", apps: [] }).ok).toBe(true);
+  expect(app.dispatch("created", { type: "bot.create", id: "orders", job: "", apps: [] }).ok).toBe(true);
   const state = () => app.log.state().bots.orders!;
   return { app, manager, worker, home, state };
 }

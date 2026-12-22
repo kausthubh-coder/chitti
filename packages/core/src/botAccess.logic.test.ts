@@ -5,7 +5,7 @@ import { applyEvent, emptyState } from "./state.logic.ts";
 
 const bot: Bot = {
   id: "school",
-  about: "Courses",
+  job: "Courses",
   task: "",
   color: "blue",
   blob: 0,

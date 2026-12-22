@@ -1,7 +1,7 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, isPinned, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
+import { botName, isPinned, jobLine, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
-import { type Bot, type BotState, INSTRUCTIONS_MAX } from "@chitti/core/protocol";
+import { type Bot, type BotState, JOB_MAX } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
 import {
@@ -80,54 +80,6 @@ function Rename({ botId, current, onDone }: { botId: string; current: string; on
         <span>Clear it to go back to {botId}</span>
       )}
     </span>
-  );
-}
-
-function About({ botId, current }: { botId: string; current: string }) {
-  const [editing, setEditing] = useState(false);
-  const [about, setAbout] = useState(current);
-  const cancelled = useRef(false);
-  const save = () => {
-    setEditing(false);
-    if (cancelled.current) cancelled.current = false;
-    else if (about.trim() !== current) client.send({ type: "bot.update", botId, patch: { about: about.trim() } });
-  };
-  if (!editing)
-    return (
-      <button
-        type="button"
-        className={`about${current ? "" : " empty"}`}
-        aria-label={current ? `What it's for: ${current}. Edit` : "Add what it's for"}
-        onClick={() => {
-          setAbout(current);
-          setEditing(true);
-        }}
-      >
-        {current || "Add what it's for"}
-      </button>
-    );
-  return (
-    <textarea
-      className="in ta about"
-      value={about}
-      maxLength={400}
-      rows={2}
-      aria-label="What it's for"
-      placeholder="What this bot is for"
-      ref={(el) => el?.focus()}
-      onChange={(e) => setAbout(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-        if (e.key === "Escape") {
-          cancelled.current = true;
-          e.currentTarget.blur();
-        }
-      }}
-    />
   );
 }
 
@@ -241,39 +193,38 @@ function PrimaryBot({ botId }: { botId: string }) {
   );
 }
 
-function Instructions({ botId, saved }: { botId: string; saved: string }) {
+function Job({ botId, saved }: { botId: string; saved: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const instructions = draft ?? saved;
+  const job = draft ?? saved;
   return (
-    <section className="sec" aria-labelledby={`instructions-${botId}`}>
-      <h3 id={`instructions-${botId}`}>Instructions</h3>
+    <section className="sec" aria-label="Job">
       <textarea
-        className="in ta instructions"
-        rows={3}
-        maxLength={INSTRUCTIONS_MAX}
-        aria-labelledby={`instructions-${botId}`}
-        value={instructions}
+        className="in ta job"
+        rows={6}
+        maxLength={JOB_MAX}
+        aria-label="Job"
+        value={job}
         onChange={(e) => {
           setDraft(e.target.value);
           setDone(false);
         }}
-        placeholder="How this bot should work, what to check, and when to ask you."
+        placeholder="What this bot does, how it should work, and when to ask you."
       />
-      {instructions !== saved ? (
+      {job !== saved ? (
         <div className="acts">
           <Bubble
             type="button"
             className="btn pri"
             onClick={async () => {
-              const receipt = await client.send({ type: "bot.update", botId, patch: { instructions } });
+              const receipt = await client.send({ type: "bot.update", botId, patch: { job } });
               setError(receipt.ok ? null : receipt.error);
               setDone(receipt.ok);
               if (receipt.ok) setDraft(null);
             }}
           >
-            Save instructions
+            Save job
           </Bubble>
           <button
             type="button"
@@ -286,11 +237,11 @@ function Instructions({ botId, saved }: { botId: string; saved: string }) {
             Cancel
           </button>
         </div>
-      ) : done ? (
-        <p className="meta" role="status">
-          Saved. It uses them from its next message.
+      ) : (
+        <p className="meta" role={done ? "status" : undefined}>
+          {done ? "Saved. It uses this from its next message." : "To change it by talking, tell the bot in chat."}
         </p>
-      ) : null}
+      )}
       {error ? (
         <p className="err" role="alert">
           {error}
@@ -300,11 +251,11 @@ function Instructions({ botId, saved }: { botId: string; saved: string }) {
   );
 }
 
-type PartName = "access" | "instructions" | "routines" | "skills" | "voice" | "advanced";
+type PartName = "access" | "job" | "routines" | "skills" | "voice" | "advanced";
 
 const PARTS: { name: PartName; label: string; icon: LucideIcon }[] = [
+  { name: "job", label: "Job", icon: FileText },
   { name: "access", label: "Access and plugins", icon: Plug },
-  { name: "instructions", label: "Instructions", icon: FileText },
   { name: "routines", label: "Routines", icon: Zap },
   { name: "skills", label: "Skills", icon: Sparkles },
   { name: "voice", label: "Voice and calls", icon: AudioLines },
@@ -322,8 +273,8 @@ function Part({ part, s }: { part: PartName; s: BotState }) {
           <BotPermissions bot={bot} />
         </>
       );
-    case "instructions":
-      return <Instructions botId={bot.id} saved={bot.instructions ?? ""} />;
+    case "job":
+      return <Job botId={bot.id} saved={bot.job} />;
     case "routines":
       return <Routines botId={bot.id} />;
     case "skills":
@@ -392,12 +343,13 @@ function DeleteBot({ botId, name, onGone }: { botId: string; name: string; onGon
   );
 }
 
-function Hero({ s }: { s: BotState }) {
+function Hero({ s, onJob }: { s: BotState; onJob: () => void }) {
   const [renaming, setRenaming] = useState(false);
   const { bot } = s;
   const name = botName(bot);
   const summary = summarize(s);
   const doing = activity(s, false);
+  const job = jobLine(bot.job);
   return (
     <div className="bp-hero">
       <Avatar bot={bot} face={avatarFace(s, summary)} size={96} dot={false} />
@@ -412,7 +364,10 @@ function Hero({ s }: { s: BotState }) {
         </h1>
       )}
       {doing ? <span className="bp-status">{doing}</span> : null}
-      <About key={bot.about} botId={bot.id} current={bot.about} />
+      <button type="button" className={`bp-job${job ? "" : " empty"}`} onClick={onJob}>
+        {job || "Give it a job"}
+        {job ? <span className="sr">, edit its job</span> : null}
+      </button>
     </div>
   );
 }
@@ -433,6 +388,10 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
   if (!s) return null;
   const name = botName(s.bot);
   const current = PARTS.find((p) => p.name === part);
+  const openPart = (next: PartName) => {
+    opener.current = next;
+    setPart(next);
+  };
   const inChat = (run: () => void) => () => {
     if (phone) onClose();
     run();
@@ -468,7 +427,7 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
               </button>
             )
           }
-          hero={<Hero s={s} />}
+          hero={<Hero s={s} onJob={() => openPart("job")} />}
         >
           <div className="bp-body">
             <div className="bp-actions">
@@ -497,10 +456,7 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
                   type="button"
                   className="pr nav-row"
                   data-part={p.name}
-                  onClick={() => {
-                    opener.current = p.name;
-                    setPart(p.name);
-                  }}
+                  onClick={() => openPart(p.name)}
                 >
                   <p.icon className="i" aria-hidden />
                   <span className="grow">

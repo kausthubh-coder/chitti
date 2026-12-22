@@ -20,6 +20,7 @@ test("Codex can read the plugin's command, environment and nested tool options f
 test("the bots' config turns plugins and Codex memories off and leaves tool registration to the thread", () => {
   const base = {
     project_root_markers: [],
+    project_doc_max_bytes: 0,
     features: { apps: false, plugins: false, memories: false },
     memories: { generate_memories: false, use_memories: false },
     shell_environment_policy: { set: { HOME: "/Users/me" } },

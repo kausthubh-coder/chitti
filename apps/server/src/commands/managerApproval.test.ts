@@ -46,8 +46,8 @@ function boot(publicUrl?: string) {
     expect(app.dispatch(crypto.randomUUID(), command)).toMatchObject({ ok: true });
   }
 
-  send({ type: "bot.create", id: "helper", about: "", apps: [] });
-  send({ type: "bot.create", id: "target", about: "", apps: [] });
+  send({ type: "bot.create", id: "helper", job: "", apps: [] });
+  send({ type: "bot.create", id: "target", job: "", apps: [] });
 
   function propose(args: unknown) {
     const { url, token } = app.gateway.endpoint("helper", "manager");
@@ -101,10 +101,10 @@ function boot(publicUrl?: string) {
 
 test("Chitti settings approval asks for review on Android and during a call", async () => {
   const app = boot();
-  const result = app.propose({ command: { type: "bot.update", botId: "target", patch: { about: "Files receipts" } } });
+  const result = app.propose({ command: { type: "bot.update", botId: "target", patch: { job: "Files receipts" } } });
   const item = await app.card();
   if (item.card.type !== "approval") throw new Error("Expected an approval card");
-  expect(item.card.title).toBe("Change target’s description?");
+  expect(item.card.title).toBe("Change target’s job?");
   const alert = alertFor(app.state(), "helper", item)!;
   expect(alert.actions).toContainEqual({ type: "open", label: "Review in chat", path: "/b/helper" });
   const command = { type: "card.answer", botId: "helper", itemId: item.id, answer: { type: "approve" } } as const;
@@ -150,14 +150,14 @@ test("an approval to delete a bot becomes stale when its memory changes", async 
 
 test("an approval to edit a bot applies only to the bot that was on the card", async () => {
   const app = boot();
-  const result = app.propose({ command: { type: "bot.update", botId: "target", patch: { about: "Files receipts" } } });
+  const result = app.propose({ command: { type: "bot.update", botId: "target", patch: { job: "Files receipts" } } });
   const item = await app.card();
   app.send({ type: "bot.delete", botId: "target" });
-  app.send({ type: "bot.create", id: "target", about: "", apps: [] });
+  app.send({ type: "bot.create", id: "target", job: "", apps: [] });
   app.answer(item.id, "approve");
   await result;
 
-  expect(app.state().bots.target?.bot.about).toBe("");
+  expect(app.state().bots.target?.bot.job).toBe("");
 });
 
 test("approved OAuth links open from the browser's current Chitti origin", async () => {
@@ -185,13 +185,13 @@ test("approved OAuth links open from the browser's current Chitti origin", async
   expect(response.headers.get("location")).toBe("https://planner.example.test/authorize?state=fixture");
 });
 
-test("cross-bot reads and approval summaries leave private instructions, memory and prompts out", async () => {
+test("cross-bot reads and approval summaries leave private jobs, memory and prompts out", async () => {
   const app = boot();
   const privateText = "The answer is violet hummingbird.";
   app.send({
     type: "bot.update",
     botId: "target",
-    patch: { instructions: privateText, about: privateText, apps: ["github"] },
+    patch: { job: privateText, apps: ["github"] },
   });
   app.append({
     type: "memory.learned",
@@ -216,7 +216,7 @@ test("cross-bot reads and approval summaries leave private instructions, memory 
   expect(routines.result.content[0].text).toContain("File receipts");
   for (const value of [bots, routines, item.card]) expect(JSON.stringify(value)).not.toContain(privateText);
   for (const command of [
-    { type: "bot.update", botId: "target", patch: { instructions: "File receipts." } },
+    { type: "bot.update", botId: "target", patch: { job: "File receipts." } },
     { type: "routine.update", routineId: Object.keys(app.state().routines)[0], patch: { prompt: "File receipts." } },
   ]) {
     const proposed = app.propose({ command });

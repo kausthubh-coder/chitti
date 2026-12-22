@@ -17,9 +17,7 @@ function fixture() {
   const path = join(home, "events.sqlite");
   let log = openEventLog(path);
   log.append(
-    ...decide(log.state(), { type: "bot.create", id: botId, about: "", apps: [] }, Date.now(), () =>
-      crypto.randomUUID(),
-    ),
+    ...decide(log.state(), { type: "bot.create", id: botId, job: "", apps: [] }, Date.now(), () => crypto.randomUUID()),
   );
   const gateway = createToolGateway("http://localhost", [...createCards(log, () => crypto.randomUUID()).tools]);
   async function tool(name: string, args: object, worker?: string) {

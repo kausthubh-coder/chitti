@@ -1,19 +1,10 @@
 import { execFileSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { INSTRUCTIONS_MAX, MemoryEntry, TEAM } from "@chitti/core/protocol";
+import { JOB_MAX, MemoryEntry, TEAM } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../apps/server/src/bots/folders.ts";
+import { jobFrom, moveOldBots, type OldBot } from "../apps/server/src/bots/jobs.ts";
 import { openEventLog } from "../apps/server/src/events/eventLog.ts";
 import { dropToFit, refusal } from "../apps/server/src/memory/botMemory.logic.ts";
 import { FACT_EVENTS, oldFacts } from "../apps/server/src/search/search.logic.ts";
@@ -22,14 +13,14 @@ const Picks = z.object({
   memory: z.array(
     z.object({ scope: z.string(), text: z.string(), at: z.number(), until: z.number().optional(), fact: z.string() }),
   ),
-  instructions: z.record(z.string(), z.string().max(INSTRUCTIONS_MAX)).default({}),
+  instructions: z.record(z.string(), z.string().max(JOB_MAX)).default({}),
   files: z.record(z.string(), z.record(z.string(), z.string())).default({}),
 });
 export type Picks = z.infer<typeof Picks>;
 
 const Undo = z.object({
   memory: z.array(z.object({ scope: z.string(), id: z.string() })),
-  instructions: z.record(z.string(), z.string()),
+  jobs: z.record(z.string(), z.string()),
   added: z.array(z.string()),
 });
 type Undo = z.infer<typeof Undo>;
@@ -110,6 +101,12 @@ export function apply(home: string, given: unknown) {
       ...[...Object.keys(picks.instructions), ...Object.keys(picks.files)].flatMap((id) =>
         known(id) ? [] : [`There's no bot ${id}.`],
       ),
+      ...Object.keys(picks.instructions).flatMap((id) => {
+        const bot: OldBot | undefined = state.bots[id]?.bot;
+        return !bot || bot.job === undefined || bot.job === jobFrom(bot)
+          ? []
+          : [`He changed ${id}'s job since it moved. Take ${id} out of instructions and add the text yourself.`];
+      }),
       ...Object.entries(picks.files).flatMap(([id, files]) =>
         Object.keys(files).flatMap((path) => {
           const folder = botFolder(home, id);
@@ -122,6 +119,7 @@ export function apply(home: string, given: unknown) {
     ];
     if (problems.length) throw new Error(problems.join("\n"));
 
+    moveOldBots(home, log);
     const before = join(home, UNDO);
     mkdirSync(before, { recursive: true });
     const added: string[] = [];
@@ -133,8 +131,6 @@ export function apply(home: string, given: unknown) {
     };
     for (const id of Object.keys(state.bots)) {
       const folder = botFolder(home, id);
-      const agents = join(folder, "AGENTS.md");
-      if (existsSync(agents)) copyFileSync(agents, join(before, `${id}.md`));
       const notes = ownNotes(folder);
       const kept = join(folder, "notes", "old-notes.md");
       if (notes && !existsSync(kept)) add(kept, `${notes.text}\n`, notes.at);
@@ -142,9 +138,7 @@ export function apply(home: string, given: unknown) {
     }
     const undo: Undo = {
       memory: entries.map(({ scope, entry }) => ({ scope, id: entry.id })),
-      instructions: Object.fromEntries(
-        Object.keys(picks.instructions).map((id) => [id, state.bots[id]!.bot.instructions ?? ""]),
-      ),
+      jobs: Object.fromEntries(Object.keys(picks.instructions).map((id) => [id, log.state().bots[id]!.bot.job])),
       added,
     };
     writeFileSync(join(before, "undo.json"), JSON.stringify(undo));
@@ -153,7 +147,7 @@ export function apply(home: string, given: unknown) {
       ...Object.entries(picks.instructions).map(([botId, instructions]) => ({
         type: "bot.updated" as const,
         botId,
-        patch: { instructions },
+        patch: { job: jobFrom({ ...log.state().bots[botId]!.bot, instructions }) },
       })),
     );
     return Object.fromEntries(
@@ -179,18 +173,16 @@ export function undo(home: string) {
         ids: [id],
         why: "forgotten" as const,
       })),
-      ...Object.entries(saved.instructions).map(([botId, instructions]) => ({
+      ...Object.entries(saved.jobs).map(([botId, job]) => ({
         type: "bot.updated" as const,
         botId,
-        patch: { instructions },
+        patch: { job },
       })),
     );
   } finally {
     log.close();
   }
   for (const file of saved.added) rmSync(file, { force: true });
-  for (const file of readdirSync(before).filter((name) => name.endsWith(".md")))
-    copyFileSync(join(before, file), join(botFolder(home, file.slice(0, -3)), "AGENTS.md"));
   rmSync(before, { recursive: true });
   return saved.memory.length;
 }
@@ -208,7 +200,7 @@ if (import.meta.main) {
   if (!home || !(action === "undo" || (file && (action === "pick" || action === "apply"))))
     throw new Error("Usage: bun scripts/import-memory.ts pick|apply <chitti home> <picks.json>, or undo <chitti home>");
   if (inUse(join(home, "events.sqlite"))) throw new Error("Chitti is running on that folder. Stop it, or use a copy.");
-  if (action === "undo") console.log(`Took back ${undo(home)} facts and put every AGENTS.md back.`);
+  if (action === "undo") console.log(`Took back ${undo(home)} facts, the jobs and the files.`);
   else if (action === "pick") {
     const picks = pick(home);
     writeFileSync(file!, `${JSON.stringify(picks, null, 2)}\n`, { mode: 0o600 });

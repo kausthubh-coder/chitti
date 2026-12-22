@@ -54,7 +54,7 @@ const server = startHttp({
 });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  assert(app.dispatch("create", { type: "bot.create", id: "infra", about: "", apps: [] }).ok);
+  assert(app.dispatch("create", { type: "bot.create", id: "infra", job: "", apps: [] }).ok);
   await app.runner.refreshLimits();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.setDefaultTimeout(8000);

@@ -25,6 +25,7 @@ import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./ap
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
+import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
@@ -147,6 +148,7 @@ export const RESUME_AFTER_RESTART =
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
+  moveOldBots(options.home, log);
   const routineHistory = openRoutineHistory(log);
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();

@@ -8,7 +8,7 @@ const state = applyEvent(emptyState(), {
   type: "bot.created",
   seq: 1,
   at: 0,
-  bot: { id: "manager", about: "", color: "blue", blob: 0, apps: [], task: "", skills: [], createdAt: 0 },
+  bot: { id: "manager", job: "", color: "blue", blob: 0, apps: [], task: "", skills: [], createdAt: 0 },
 });
 state.bots.other = { ...state.bots.manager!, bot: { ...state.bots.manager!.bot, id: "other" } };
 state.routines.mine = {
@@ -31,7 +31,7 @@ const examples: Examples = {
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "bot.primary": [{ type: "bot.primary", botId: "other", createdSeq: 1, previous: null }, "refused"],
   "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
-  "bot.create": [{ type: "bot.create", id: "next", about: "", apps: [] }, "approval"],
+  "bot.create": [{ type: "bot.create", id: "next", job: "", apps: [] }, "approval"],
   "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],
   "skill.rename": [
     { type: "skill.rename", botId: "other", createdAt: 7, name: "notes", expected: null, title: "Class notes" },
@@ -94,14 +94,26 @@ test("another bot's routines require approval", () => {
     expect(commandPolicy(command, state, "manager")).toBe("approval");
 });
 
+test("a bot changes its own job without a card only while he is the one talking to it", () => {
+  const job = { type: "bot.update", botId: "manager", patch: { job: "Track flights." } } as const;
+  expect(commandPolicy(job, state, "manager", { type: "chat" })).toBe("free");
+  expect(commandPolicy(job, state, "manager", { type: "card", cardId: "a" })).toBe("free");
+  expect(commandPolicy(job, state, "manager", { type: "routine", routineId: "a" })).toBe("approval");
+  expect(commandPolicy(job, state, "manager", { type: "handoff", fromBotId: "other" })).toBe("approval");
+  expect(commandPolicy({ ...job, botId: "other" }, state, "manager", { type: "chat" })).toBe("approval");
+  expect(
+    commandPolicy({ ...job, patch: { ...job.patch, apps: ["gmail/school"] } }, state, "manager", { type: "chat" }),
+  ).toBe("approval");
+});
+
 test("a manager cannot give a new bot its first request on the user's behalf", () => {
   expect(
-    commandPolicy({ type: "bot.create", id: "jobs", about: "", apps: [], firstRequest: "Send mail" }, state, "manager"),
+    commandPolicy({ type: "bot.create", id: "jobs", job: "", apps: [], firstRequest: "Send mail" }, state, "manager"),
   ).toEqual({ refuse: "Only Kausthubh can start a new bot with a first request." });
 });
 
 test("no manager can install itself or another bot as primary", () => {
   expect(
-    commandPolicy({ type: "bot.create", id: "next", about: "", apps: [], primary: true }, state, "manager"),
+    commandPolicy({ type: "bot.create", id: "next", job: "", apps: [], primary: true }, state, "manager"),
   ).toMatchObject({ refuse: expect.stringContaining("primary") });
 });

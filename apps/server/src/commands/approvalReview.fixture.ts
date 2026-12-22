@@ -67,7 +67,7 @@ export function boot(accounts?: Accounts, home = mkdtempSync(join(tmpdir(), "chi
     mcp,
     post,
     async startBot(apps: string[] = []) {
-      const result = await command({ type: "bot.create", id: botId, about: "", apps });
+      const result = await command({ type: "bot.create", id: botId, job: "", apps });
       if (!result.ok) throw new Error(result.error);
       await command({ type: "bot.update", botId, patch: { paused: true } });
     },

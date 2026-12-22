@@ -4,7 +4,7 @@ import type { AppState, BotState, SessionState } from "@chitti/core/protocol";
 import { callsSince } from "../calls/calls.logic.ts";
 import { toldThreads } from "../t3/t3.logic.ts";
 import { clip, dayAndTime } from "../text.logic.ts";
-import { instructionsNote } from "./instructions.logic.ts";
+import { jobNote } from "./instructions.logic.ts";
 
 export const IDLE_COMPACT_MS = 55 * 60_000;
 
@@ -88,7 +88,7 @@ export function changedInstructions(before: Told | null, standing: string, role:
     (before?.standing === fingerprint(standing)
       ? ""
       : `\n\nYour standing instructions changed. They now read:\n${standing}`) +
-    (before && before.role !== fingerprint(role) ? instructionsNote(role) : "")
+    (before && before.role !== fingerprint(role) ? jobNote(role) : "")
   );
 }
 

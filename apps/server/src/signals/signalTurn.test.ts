@@ -77,7 +77,7 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
         id: "errands",
         color: "green",
         blob: 0,
-        about: "",
+        job: "",
         task: "",
         apps: ["phone.notifications"],
         skills: [],

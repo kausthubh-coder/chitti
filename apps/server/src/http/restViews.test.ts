@@ -87,7 +87,7 @@ function boot() {
 test("older calls page by completion within one bot lifetime and omit silent assistant opens", async () => {
   const { chitti, request } = boot();
   const botId = "inbox";
-  const create = { type: "bot.create", id: botId, about: "", apps: [] } as const;
+  const create = { type: "bot.create", id: botId, job: "", apps: [] } as const;
   expect(chitti.dispatch("first", { ...create, apps: [] }).ok).toBe(true);
   const first = chitti.log.state().bots[botId]!.createdSeq!;
   const path = `/api/bots/${botId}/calls?createdSeq=${first}`;

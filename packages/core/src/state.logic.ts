@@ -1,4 +1,4 @@
-import { type BotStatus, botName, nameOf } from "./bots.logic.ts";
+import { type BotStatus, botName, jobLine, nameOf } from "./bots.logic.ts";
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
@@ -1163,7 +1163,7 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
     };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
-  const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : s.bot.about;
+  const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : jobLine(s.bot.job);
   return {
     id: s.bot.id,
     name: botName(s.bot),

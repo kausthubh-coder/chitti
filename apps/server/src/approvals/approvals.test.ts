@@ -15,7 +15,7 @@ function fixture(total: string | null = null) {
   const log = openEventLog(join(home, "events.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "jobs", color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "jobs", color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   mkdirSync(join(botFolder(home, "jobs"), "files"), { recursive: true });
   writeFileSync(join(botFolder(home, "jobs"), "files", "resume.pdf"), "%PDF-1.4 résumé");

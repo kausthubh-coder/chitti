@@ -48,29 +48,6 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
   ensureSkillDirectory(botRoot, agentsDir);
   ensureSkillDirectory(botRoot, skills);
   mkdirSync(join(dir, ".claude"), { recursive: true });
-  const agents = join(dir, "AGENTS.md");
-  const template = bot.template ? join(TEMPLATES, bot.template, "AGENTS.md") : null;
-  const base =
-    template && existsSync(template)
-      ? readFileSync(template, "utf8").trimEnd()
-      : `# ${bot.id}\n\n${bot.about}`.trimEnd();
-  const instructions = bot.instructions?.trim();
-  const previous = existsSync(agents) ? readFileSync(agents, "utf8") : null;
-  const text = [
-    base,
-    ...(instructions ? [`## Your instructions from Kausthubh\n\n${instructions}`] : []),
-    "Chitti writes this file from your role and his instructions, so an edit here doesn't last.",
-  ].join("\n\n");
-  if (previous !== text) {
-    if (previous !== null) {
-      const history = join(dir, "notes", "instruction-history");
-      mkdirSync(history, { recursive: true });
-      writeFileSync(join(history, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`), previous);
-    }
-    writeFileSync(agents, text);
-  }
-  const claude = join(dir, "CLAUDE.md");
-  if (!existsSync(claude)) writeFileSync(claude, "@AGENTS.md\n");
   const claudeSkills = join(dir, ".claude", "skills");
   if (!existsSync(claudeSkills)) symlinkSync("../.agents/skills", claudeSkills);
   const sources = [
@@ -334,7 +311,7 @@ export async function textFiles(folder: string) {
 
 const RECENT_FILES = 40;
 const FILES_LOOKED_AT = 5_000;
-const WRITTEN_BY_CHITTI = ["CLAUDE.md", "AGENTS.md", join("notes", "instruction-history")];
+const OLD_INSTRUCTIONS = join("notes", "instruction-history");
 
 function filesIn(folder: string) {
   const found: { file: string; at: number; size: number }[] = [];
@@ -344,7 +321,7 @@ function filesIn(folder: string) {
       if (++looked > FILES_LOOKED_AT) return;
       if (entry.name.startsWith(".") || entry.isSymbolicLink() || entry.name === "node_modules") continue;
       const path = join(dir, entry.name);
-      if (WRITTEN_BY_CHITTI.includes(relative(folder, path))) continue;
+      if (relative(folder, path) === OLD_INSTRUCTIONS) continue;
       if (entry.isDirectory()) visit(path);
       else if (entry.isFile()) {
         const { mtimeMs, size } = lstatSync(path);

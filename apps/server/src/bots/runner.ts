@@ -42,7 +42,7 @@ import {
   selectHelper,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
-import { managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { jobText, managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import { openWork, SUMMARY_RULES, sessionRecord, type Tab } from "./record.logic.ts";
 import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
@@ -1114,7 +1114,7 @@ export function createRunner(deps: RunnerDeps) {
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
     const standing = managerInstructions(currentBot, cwd, managerComputer(login, currentBot));
-    const role = currentBot.instructions ?? "";
+    const role = currentBot.job;
     const told = session ? sessions.told(sessionKey(login, session)) : null;
     const lastTold = sessions.last(botId, MANAGER_THREAD);
     const missed = !session || (lastTold !== null && lastTold.session !== sessionKey(login, session));
@@ -1128,7 +1128,7 @@ export function createRunner(deps: RunnerDeps) {
       {
         session,
         cwd,
-        instructions: standing + memoryText(stateAtStart, botId),
+        instructions: standing + jobText(role) + memoryText(stateAtStart, botId),
         text:
           text +
           (itemId ? "" : `\n[Now: ${fullTime(nowAtStart)}]`) +
@@ -1390,13 +1390,13 @@ export function createRunner(deps: RunnerDeps) {
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const standing = managerInstructions(s.bot, cwd, managerComputer(login, s.bot));
-    const briefing = { standing, role: s.bot.instructions ?? "", seq: log.state().seq };
+    const briefing = { standing, role: s.bot.job, seq: log.state().seq };
     const done = claude
       .run(
         {
           session: session.session,
           cwd,
-          instructions: standing + memoryText(log.state(), botId),
+          instructions: standing + jobText(s.bot.job) + memoryText(log.state(), botId),
           model: "opus",
           text: `/compact ${SUMMARY_RULES}`,
           images: [],
@@ -1738,7 +1738,7 @@ export function createRunner(deps: RunnerDeps) {
       deps.browser && s.bot.screenAccess?.browser !== false ? await deps.browser(botId).catch(() => null) : null;
     const currentBot = log.state().bots[botId]?.bot ?? s.bot;
     const standing = workerInstructions(currentBot, cwd, worker.name, computer);
-    const role = currentBot.instructions ?? "";
+    const role = currentBot.job;
     const seq = log.state().seq;
     const previous = followUp && !worker.session ? s.recentWork?.findLast((w) => w.worker === worker.name) : undefined;
     const note = worker.session
@@ -1760,7 +1760,7 @@ export function createRunner(deps: RunnerDeps) {
             session: worker.session,
             model: worker.kind,
             cwd,
-            instructions: standing + memoryText(log.state(), botId),
+            instructions: standing + jobText(role) + memoryText(log.state(), botId),
             text: worker.task + note + recovery,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),

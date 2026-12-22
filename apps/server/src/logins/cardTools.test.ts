@@ -41,7 +41,7 @@ function setup(saved: FakeCard[] = [VISA]) {
   });
   const run = (command: Command) =>
     log.commit(crypto.randomUUID(), (state) => decide(state, command, Date.now(), () => crypto.randomUUID()));
-  run({ type: "bot.create", id: "errands", about: "", apps: [] });
+  run({ type: "bot.create", id: "errands", job: "", apps: [] });
   const typed: { name: string; host: string }[] = [];
   const page: { unfit?: string } = {};
   const cdp = {

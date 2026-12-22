@@ -6,7 +6,7 @@ const bot = (id: string, template?: string): Bot => ({
   id,
   color: "blue",
   blob: 0,
-  about: "Helps with things.",
+  job: "Helps with things.",
   task: "",
   apps: [],
   skills: [],
@@ -43,14 +43,6 @@ test("Sol reports to the manager", () => {
   expect(prompt).toContain("You are Sol, this bot's worker.");
   expect(prompt).toContain("End with a short report for the manager");
   expect(prompt).not.toContain("with the work tool");
-});
-
-test("only the research bot gets the shopping research rules", () => {
-  const research = "research it properly before answering";
-  expect(managerInstructions(bot("research"), "/r")).toContain(research);
-  expect(workerInstructions(bot("deals", "research"), "/d")).toContain(research);
-  expect(managerInstructions(bot("school", "school"), "/s")).not.toContain(research);
-  expect(workerInstructions(bot("study"), "/s")).not.toContain(research);
 });
 
 test("only the manager can coordinate other bots or change settings", () => {

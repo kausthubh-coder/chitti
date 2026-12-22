@@ -122,7 +122,7 @@ test("the line above a reply says who answered whom", () => {
 });
 
 const working = (items: ChatItem[], works: BotState["works"] = []): BotState => ({
-  bot: { id: "inbox", color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  bot: { id: "inbox", color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   items,
   turn: { id: "t1", harness: "claude", startedAt: 10 },
   harness: "claude",

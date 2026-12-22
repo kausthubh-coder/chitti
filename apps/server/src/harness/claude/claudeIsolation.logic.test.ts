@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
-import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
+import { instructionFiles } from "./claudeIsolation.logic.ts";
 
-test("every folder above a bot's folder has its CLAUDE.md files excluded, up to the root, and the bot's own are kept", () => {
-  expect(parentInstructionFiles("/Users/me/.chitti/bots/school")).toEqual([
+test("no CLAUDE.md reaches a bot: its own folder's and every parent's are excluded, up to the root", () => {
+  expect(instructionFiles("/Users/me/.chitti/bots/school")).toEqual([
+    "/Users/me/.chitti/bots/school/CLAUDE.md",
+    "/Users/me/.chitti/bots/school/CLAUDE.local.md",
+    "/Users/me/.chitti/bots/school/.claude/CLAUDE.md",
+    "/Users/me/.chitti/bots/school/.claude/rules/**",
     "/Users/me/.chitti/bots/CLAUDE.md",
     "/Users/me/.chitti/bots/CLAUDE.local.md",
     "/Users/me/.chitti/bots/.claude/CLAUDE.md",

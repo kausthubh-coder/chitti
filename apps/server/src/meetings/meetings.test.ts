@@ -111,7 +111,7 @@ function boot() {
     rmSync(home, { recursive: true, force: true });
   });
   const send = (command: Command) => app.dispatch(crypto.randomUUID(), command);
-  send({ type: "bot.create", id: botId, about: "Takes notes", apps: [] });
+  send({ type: "bot.create", id: botId, job: "Takes notes", apps: [] });
   async function call(name: string, args: unknown, request?: TurnRequest) {
     const tools = request?.tools ?? app.gateway.endpoint(botId);
     const response = await app.gateway.handle(

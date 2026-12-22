@@ -22,7 +22,7 @@ const chrome = chittiChrome({ profileDir: join(dir, "chrome"), headless: true })
 const log = openEventLog(join(dir, "events.sqlite"));
 const newId = () => crypto.randomUUID();
 for (const id of ["school", "inbox"])
-  log.append(...decide(log.state(), { type: "bot.create", id, about: "", apps: [] }, Date.now(), newId));
+  log.append(...decide(log.state(), { type: "bot.create", id, job: "", apps: [] }, Date.now(), newId));
 const op = fakeOp([{ id: "test-login", title: "Test site", url: site.url, username: email, password, totp }]);
 const cards = createCards(log, newId, 60_000);
 const { tools } = loginTools({

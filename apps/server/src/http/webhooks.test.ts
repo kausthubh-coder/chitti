@@ -155,7 +155,7 @@ function setup(
 
   async function boot() {
     const app = start();
-    const response = await app.command({ type: "bot.create", id: "infra", about: "", apps: [] });
+    const response = await app.command({ type: "bot.create", id: "infra", job: "", apps: [] });
     expect(await response.json()).toMatchObject({ ok: true });
     return { ...app, id: await addRoutine(app) };
   }
@@ -914,7 +914,7 @@ test("a setup for another bot keeps its owner and hook after restarting", async 
   const fixture = setup(undefined, false, githubFixture);
   const app = await fixture.boot();
   const target = "reviewer";
-  const created = await app.command({ type: "bot.create", id: target, about: "", apps: ["github/main"] });
+  const created = await app.command({ type: "bot.create", id: target, job: "", apps: ["github/main"] });
   expect(await created.json()).toMatchObject({ ok: true });
   const { card, outcome } = await proposeWebhook(app, botWebhook.webhook, target);
   expect(card.botId).toBe("infra");

@@ -80,7 +80,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
   const { port, pushed, chitti } = boot();
   const web = app(port);
   const phone = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   await phone.client.send({
     type: "device.register",
     device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
@@ -137,7 +137,7 @@ test("with his web chat open nothing buzzes; once he leaves it, the phone hears 
 test("a message that looks like a code or password reaches the phone only as a nudge to open the chat", async () => {
   const { port } = boot();
   const web = app(port);
-  await web.client.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await web.client.send({ type: "bot.create", id: "school", job: "", apps: [] });
   await web.client.send({ type: "chat.send", botId: "school", text: "Your Moodle verification code is 482913" });
   await web.until((s) => Boolean(lastBot(s, "school")) && !s.bots.school!.turn);
   const item = lastBot(web.client.getSnapshot().state, "school")!;
@@ -153,7 +153,7 @@ test.each(["web", "android"])(
     const { port, pushed, chitti } = boot(undefined, 500);
     let foreground = true;
     const viewer = app(port, () => foreground);
-    await viewer.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+    await viewer.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
     await viewer.client.send({
       type: "device.register",
       device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
@@ -186,7 +186,7 @@ test.each([
 ])("a %s card alerts the phone while the chat is visible", async (action, text) => {
   const { port, pushed, chitti } = boot(undefined, 500);
   const viewer = app(port);
-  await viewer.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await viewer.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   await viewer.client.send({
     type: "device.register",
     device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
@@ -206,7 +206,7 @@ test.each([
 test("closing the chat's socket counts as leaving it", async () => {
   const { port, chitti } = boot();
   const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   web.client.onChat("inbox");
   await Bun.sleep(50);
   expect(chitti.presence.watching("inbox")).toBe(true);
@@ -224,7 +224,7 @@ test("OneBuzzPerAlert: a phone that syncs during the hold can receive the same n
     onNotices: () => {},
   });
   running.push(async () => client.close());
-  await client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   await client.send({
     type: "device.register",
     device: { id: "android-pixel", name: "Pixel", platform: "android", pushToken: "tok" },
@@ -265,7 +265,7 @@ test("OneBuzzPerAlert: a phone that syncs during the hold can receive the same n
 test("ClosedAlertNeverShows: hello after a missed close fences late deliveries with the current log seq", async () => {
   const { port, chitti } = boot();
   const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   const post = (id: string) =>
     postCard(
       chitti.log,
@@ -306,7 +306,7 @@ test("failed chat, worker and scheduled runs each alert once and point at their 
 
   const { port, chitti, pushed } = boot({ claude: new FailingHarness("claude") });
   const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
+  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
   await web.client.send({
     type: "device.register",
     device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
