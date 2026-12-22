@@ -152,6 +152,127 @@ test("talking over it drops the sound it had already sent, and the record keeps 
   ]);
 });
 
+test("work gets one short line: what it says after handing off is dropped, and its next answer is heard", async () => {
+  const { api, got, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  const line = await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  const speaks = (text: string, ms: number) => {
+    far.send({ type: "agent_response", agent_response_event: { agent_response: text } });
+    far.send({
+      type: "audio",
+      audio_event: { audio_base_64: base64(tone(ms)), event_id: 1, alignment: { chars: [...text] } },
+    });
+  };
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Move my lab." } });
+  speaks("On it, moving your lab.", 20);
+  far.send({
+    type: "client_tool_call",
+    client_tool_call: { tool_name: "hand_off", tool_call_id: "t1", parameters: { request: "Move his lab." } },
+  });
+  speaks("Okay, I've passed that along.", 40);
+  far.send({ type: "agent_response_complete" });
+  await until(() => got.some((m) => m.type === "client_tool_result"), "the hand-off");
+  line.say("Moved to Tuesday.", false);
+  await until(() => got.some((m) => m.type === "user_message"), "the result");
+  speaks("It's on Tuesday now.", 60);
+  far.send({ type: "agent_response_complete" });
+  await until(() => events.filter((e) => e.type === "said").length === 3, "the result to be said");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Move my lab." },
+    { type: "caption", role: "bot", text: "On it, moving your lab." },
+    { type: "audio", pcm: tone(20) },
+    { type: "handoff", request: "Move his lab." },
+    { type: "said", role: "bot", text: "On it, moving your lab." },
+    { type: "caption", role: "bot", text: "It's on Tuesday now." },
+    { type: "audio", pcm: tone(60) },
+    { type: "said", role: "bot", text: "It's on Tuesday now." },
+  ]);
+});
+
+test("words meant for someone near him get no sound and no line, and the call learns they weren't for the bot", async () => {
+  const { api, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Two coffees, please." } });
+  for (const part of ["[q", "uiet]"])
+    far.send({
+      type: "audio",
+      audio_event: { audio_base_64: base64(tone(20)), event_id: 1, alignment: { chars: [...part] } },
+    });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "[quiet]" } });
+  far.send({ type: "agent_response_complete" });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "You there?" } });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "" } });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Hello?" } });
+  await until(() => events.filter((e) => e.type === "said").length === 3, "his next words");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Two coffees, please." },
+    { type: "aside" },
+    { type: "said", role: "you", text: "You there?" },
+    { type: "said", role: "you", text: "Hello?" },
+  ]);
+});
+
+for (const [language, text] of [
+  ["Hindi", "नमस्ते, चेक कर रहा हूँ"],
+  ["Tamil", "சரி, பார்க்கிறேன்"],
+  ["Japanese", "はい、確認します"],
+  ["Korean", "네, 확인할게요"],
+  ["Chinese", "好的，我来看看"],
+  ["a speech tag", "[warmly] Sure, checking."],
+  ["a word that starts like the quiet one", "[quietly] Sure, checking."],
+] as const)
+  test(`a reply in ${language} is heard in full and isn't taken for silence`, async () => {
+    const { api, far } = elevenLabs();
+    const events: VoiceEvent[] = [];
+    await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+    far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Check it." } });
+    const chars = [...text];
+    const parts = [chars.slice(0, 3), chars.slice(3)];
+    for (const [i, part] of parts.entries())
+      far.send({
+        type: "audio",
+        audio_event: { audio_base_64: base64(tone(20 * (i + 1))), event_id: 1, alignment: { chars: part } },
+      });
+    far.send({ type: "agent_response", agent_response_event: { agent_response: text } });
+    far.send({ type: "agent_response_complete" });
+    await until(() => events.at(-1)?.type === "said" && events.length > 2, "the reply");
+    expect(events).toEqual([
+      { type: "said", role: "you", text: "Check it." },
+      { type: "audio", pcm: tone(20) },
+      { type: "audio", pcm: tone(40) },
+      { type: "caption", role: "bot", text },
+      { type: "said", role: "bot", text },
+    ]);
+  });
+
+test("once he stops talking the pause reaches ElevenLabs early, once, so the answer starts sooner", async () => {
+  const { api, got } = elevenLabs();
+  const line = await elevenLabsVoice(store(KEY), api).open(brief, () => {});
+  const sentMs = () =>
+    got.reduce(
+      (ms, m) => ms + ("user_audio_chunk" in m ? Buffer.from(String(m.user_audio_chunk), "base64").length / 48 : 0),
+      0,
+    );
+  const quiet = (times: number) => {
+    for (let i = 0; i < times; i++) line.hear(new Int16Array(480));
+  };
+  quiet(20);
+  line.hear(tone(20));
+  quiet(12);
+  line.note("before the pause");
+  await until(() => got.some((m) => m.text === "before the pause"), "the first part");
+  expect(sentMs()).toBe(660);
+  quiet(1);
+  line.note("after the pause");
+  await until(() => got.some((m) => m.text === "after the pause"), "the pause");
+  expect(sentMs()).toBe(1_380);
+  quiet(40);
+  line.note("later");
+  await until(() => got.some((m) => m.text === "later"), "the rest");
+  expect(sentMs()).toBe(2_180);
+});
+
 test("no key, a refused key, no credits and a dropped line each say why, and never name the key", async () => {
   expect(await elevenLabsVoice(store(null), "http://127.0.0.1:1").blocked()).toEqual({ why: "has no key" });
   const opening = (key: string, api: string) =>

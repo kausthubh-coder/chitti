@@ -19,6 +19,7 @@ export type VoiceEvent =
   | { type: "caption"; role: CallSpeaker; text: string }
   | { type: "said"; role: CallSpeaker; text: string }
   | { type: "handoff"; request: string }
+  | { type: "aside" }
   | { type: "closed"; blocked: Blocked };
 
 export type VoiceLine = {
