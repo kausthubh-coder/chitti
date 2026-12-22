@@ -19,7 +19,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Group } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
-import { CallButton } from "../call/CallButton";
+import { CallCapsule } from "../call/CallCapsule";
 import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
@@ -484,19 +484,11 @@ export function ChatView({
       </div>
     );
   const name = botName(s.bot);
+  const talking = onCall(call) && call.botId === botId;
   return (
-    <div className={phone ? "pscreen" : "col"}>
+    <div className={`${phone ? "pscreen" : "col"}${talking ? " talking" : ""}`}>
       <header className="hd">
-        {finding ? (
-          <FindChat
-            items={s.items}
-            container={scroller.ref}
-            onClose={() => {
-              setFinding(false);
-              requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
-            }}
-          />
-        ) : (
+        {finding && !talking ? null : (
           <>
             {phone ? (
               <button
@@ -511,33 +503,28 @@ export function ChatView({
             ) : (
               <span />
             )}
+            <CallCapsule s={s} infoOpen={infoOpen} onInfo={onInfo} detailsRef={whoRef} />
             <button
-              ref={whoRef}
               type="button"
-              className="who"
-              onClick={onInfo}
-              aria-expanded={infoOpen}
-              aria-label={`${name}: details`}
+              className="rb screen"
+              aria-label={`See ${name}'s screen`}
+              title={`See ${name}'s screen`}
+              onClick={() => seeScreen(botId)}
             >
-              <Avatar bot={s.bot} face={avatarFace(s)} size={40} />
-              <span className="nm">
-                <span className="ell">{name}</span>
-                <ChevronRight className="i s" aria-hidden />
-              </span>
+              <Monitor className="i" />
             </button>
-            <span className="pair">
-              <CallButton botId={botId} name={name} />
-              <button
-                type="button"
-                aria-label={`See ${name}'s screen`}
-                title={`See ${name}'s screen`}
-                onClick={() => seeScreen(botId)}
-              >
-                <Monitor className="i" />
-              </button>
-            </span>
           </>
         )}
+        {finding ? (
+          <FindChat
+            items={s.items}
+            container={scroller.ref}
+            onClose={() => {
+              setFinding(false);
+              requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
+            }}
+          />
+        ) : null}
         {phone ? <Offline /> : null}
       </header>
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
@@ -548,7 +535,14 @@ export function ChatView({
           <ArrowDown className="i" />
         </button>
       ) : null}
-      <Composer ref={scroller.composer} skillTitles={s.bot.skillTitles} botId={botId} name={name} draft={draft} />
+      <Composer
+        ref={scroller.composer}
+        skillTitles={s.bot.skillTitles}
+        botId={botId}
+        name={name}
+        draft={draft}
+        talking={talking}
+      />
     </div>
   );
 }

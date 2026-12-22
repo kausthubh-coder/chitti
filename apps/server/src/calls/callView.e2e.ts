@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ChatItemOf } from "@chitti/core/protocol";
-import { type Browser, chromium, firefox, type Locator } from "playwright-core";
+import { type Browser, chromium, firefox } from "playwright-core";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
@@ -107,9 +107,9 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   page.on("pageerror", (e) => console.log(`page error (${tag}):`, e.message));
   page.on("console", (m) => m.type() === "error" && console.log(`console (${tag}):`, m.text()));
   const shot = (name: string) => page.screenshot({ path: `${evidence}/${tag}-${name}.png` });
-  const card = page.locator(".callcard");
+  const card = page.locator(".capsule");
   const button = (name: string | RegExp) => card.getByRole("button", { name, exact: true });
-  const timer = page.getByRole("button", { name: /^On a call with school/ });
+  const timer = card.getByRole("timer");
   const loud = (over: number) =>
     page.waitForFunction(
       (least) => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) > least,
@@ -119,14 +119,6 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
     page.waitForFunction(
       () => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) < 0.01,
     );
-  const drag = async (target: Locator, x: number, y: number) => {
-    const box = (await target.boundingBox())!;
-    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x + x, from.y + y, { steps: 6 });
-    await page.mouse.up();
-  };
   const go = (path: string) =>
     page.evaluate((to) => {
       history.pushState(null, "", to);
@@ -137,37 +129,69 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
 
   await page.goto(`${web}/b/school`);
   const shownBefore = await page.locator(".callitem").count();
-  await page.getByRole("button", { name: "Call school", exact: true }).click();
   await card.waitFor();
+  const resting = (await card.boundingBox())!;
+  await shot("0-resting");
+  const entry = page.getByRole("textbox", { name: "Message school" });
+  await entry.fill("Hi");
+  await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+  check(
+    (await page.getByRole("button", { name: "Call school" }).count()) === 0,
+    `${tag}: with text the button is Send`,
+  );
+  await entry.fill("");
+  const widths = page.evaluate(async () => {
+    const el = document.querySelector(".capsule")!;
+    const seen = new Set<number>();
+    const from = performance.now();
+    while (performance.now() - from < 1500) {
+      seen.add(Math.round(el.getBoundingClientRect().width));
+      await new Promise(requestAnimationFrame);
+    }
+    return seen.size;
+  });
+  await page.getByRole("button", { name: "Call school", exact: true }).click();
   await timer.waitFor({ timeout: 8000 }).catch(async (error) => {
     await shot("stuck");
     console.log(await page.locator("body").textContent());
     throw error;
   });
-  check(true, `${tag}: the card drops in and the header shows the timer`);
+  check((await widths) > 5, `${tag}: the capsule grows into the call card in steps`);
+  const grown = (await card.boundingBox())!;
+  check(
+    grown.width > resting.width && Math.abs(grown.x + grown.width / 2 - resting.x - resting.width / 2) < 2,
+    `${tag}: it stays centred (${resting.width}x${resting.height} to ${grown.width}x${grown.height})`,
+  );
+  check(
+    await page.locator(".hd").getByRole("button", { name: "See school's screen" }).isVisible(),
+    `${tag}: Screen stays in reach`,
+  );
+  await shot("1-call");
   check((await page.locator(".callitem").count()) === shownBefore, `${tag}: the chat has no call bubble yet`);
-  if (!phone) await button("Transcript").click();
+  await button("Transcript").click();
   await card.getByText("Hey, it's school.").waitFor();
   await page.evaluate(() => (window as unknown as { __talk: (ms: number) => void }).__talk(1500));
+  await page.locator(".callwave i.you").first().waitFor({ state: "attached" });
+  check(true, `${tag}: the wave turns green while he talks`);
   await card.getByText("Submit it now, and add", { exact: false }).waitFor();
-  await card.getByText(SAID).waitFor();
+  await card.locator(".mine", { hasText: SAID }).waitFor();
   check(true, `${tag}: his words show while he talks and stay in the transcript`);
-  await page.locator(".callbars.speaking").waitFor({ timeout: 10_000 });
+  await page.locator(".callwave.speaking").waitFor({ timeout: 10_000 });
   await loud(0.2);
   check(true, `${tag}: the bot's reply plays`);
-  await shot("1-talking");
+  await shot("2-talking");
 
   check((await card.getByText(/limit until|ElevenLabs/).count()) === 0, `${tag}: which voice is on stays hidden`);
-  await button("Call settings").click();
-  await card.getByRole("region", { name: "Call settings" }).waitFor();
+  await button("Sound and voice").click();
+  await card.getByRole("region", { name: "Sound and voice" }).waitFor();
   check((await card.getByText(/limit until|ElevenLabs/).count()) === 0, `${tag}: and settings open with it folded`);
   await button("How it's running").click();
   await card.getByText(/^ElevenLabs speaks/).waitFor();
   await card.getByText(/^Codex is at its limit until/).waitFor();
   await page.waitForTimeout(300);
-  await shot("2-running");
-  await button("Call settings").click();
-  if (!phone) await button("Transcript").click();
+  await shot("3-running");
+  await button("Sound and voice").click();
+  await button("Transcript").click();
 
   voice.speaks("Here is something long.");
   await loud(0.2);
@@ -177,49 +201,19 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   check(Date.now() - cutAt < 500, `${tag}: a tap on the bars silences it in ${Date.now() - cutAt} ms`);
   voice.dies("stopped answering");
   await card.getByText("The line dropped. You're still on.").waitFor();
-  await shot("3-switched");
-  await button("Call settings").click();
+  await shot("4-switched");
+  await button("Sound and voice").click();
   await button("How it's running").click();
   await card.getByText(/^Spare voice speaks/).waitFor();
   check(true, `${tag}: another voice takes over in the same call`);
-  await button("Call settings").click();
+  await button("Sound and voice").click();
 
-  if (phone) {
-    const body = card.locator(".callbody");
-    const tall = (await body.boundingBox())!.height;
-    await drag(button("Hide transcript"), 0, -100);
-    const shorter = (await body.boundingBox())!.height;
-    check(Math.abs(tall - shorter - 100) < 4, `${tag}: the handle resizes the transcript (${tall} to ${shorter})`);
-    await shot("4-shorter");
-    await drag(button("Hide transcript"), 0, -shorter);
-    await button("Show transcript").waitFor();
-    check(await page.locator(".callscrim").isHidden(), `${tag}: dragging it up folds the transcript away`);
-    await button("Show transcript").click();
-    await page.locator(".callscrim").waitFor();
-    await page.keyboard.press("Escape");
-    await button("Show transcript").waitFor();
-    check(true, `${tag}: Escape folds it too, and the call goes on`);
-  } else {
-    const from = (await card.boundingBox())!;
-    await drag(card.locator(".callface"), -200, 120);
-    const to = (await card.boundingBox())!;
-    check(
-      Math.abs(to.x - from.x + 200) < 2 && Math.abs(to.y - from.y - 120) < 2,
-      `${tag}: the card goes where it's dragged`,
-    );
-    const face = (await card.locator(".callface").boundingBox())!;
-    await drag(
-      card.locator(".callface"),
-      width - 2 - face.x - face.width / 2,
-      viewport.height - 2 - face.y - face.height / 2,
-    );
-    const kept = (await card.boundingBox())!;
-    check(
-      kept.x > width / 2 && kept.x + kept.width <= width && kept.y + kept.height <= viewport.height,
-      `${tag}: and stays inside the window`,
-    );
-    await button("Transcript").focus();
-  }
+  await button("Transcript").click();
+  await card.locator(".calllines").waitFor();
+  await page.keyboard.press("Escape");
+  await card.locator(".calllines").waitFor({ state: "detached" });
+  check(await timer.isVisible(), `${tag}: Escape folds the transcript, and the call goes on`);
+  await button("Transcript").focus();
   await page.keyboard.press("m");
   check((await button("Mute").getAttribute("aria-pressed")) === "true", `${tag}: M mutes`);
   await page.waitForTimeout(300);
@@ -228,18 +222,13 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   check((await button("Mute").getAttribute("aria-pressed")) === "false", `${tag}: M again unmutes`);
 
   await go("/b/inbox");
-  if (phone) {
-    const back = page.getByRole("button", { name: /school · .*Return to call/ });
-    await back.waitFor();
-    await shot("6-elsewhere");
-    await back.click();
-    await timer.waitFor();
-    check(page.url().endsWith("/b/school"), `${tag}: the green bar returns to the call`);
-    await go("/b/inbox");
-  } else {
-    await page.getByRole("button", { name: "Call inbox", exact: true }).waitFor();
-    check(await card.isVisible(), `${tag}: the card stays over another chat`);
-  }
+  const back = page.getByRole("button", { name: /school · .*Return to call/ });
+  await back.waitFor();
+  await shot("6-elsewhere");
+  await back.click();
+  await timer.waitFor();
+  check(page.url().endsWith("/b/school"), `${tag}: the green pill returns to the call`);
+  await go("/b/inbox");
   await page.getByRole("button", { name: "Call inbox", exact: true }).click();
   await card.getByText("You're on a call with school. End it and call inbox?").waitFor();
   await page.waitForTimeout(300);
@@ -248,10 +237,12 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   check(callsWith("school").at(-1)?.status === "live", `${tag}: Stay keeps the call`);
   await page.getByRole("button", { name: "Call inbox", exact: true }).click();
   await button("End and call").click();
-  await page.getByRole("button", { name: /^On a call with inbox/ }).waitFor();
+  await page.getByRole("region", { name: "Call with inbox" }).getByRole("timer").waitFor();
   check(callsWith("school").at(-1)?.status === "ended", `${tag}: End and call hangs up the first one`);
   await button("End call").click();
-  await card.waitFor({ state: "detached" });
+  await timer.waitFor({ state: "detached" });
+  await page.waitForTimeout(700);
+  check((await card.boundingBox())!.height === resting.height, `${tag}: the card shrinks back to the capsule`);
   check(callsWith("inbox").at(-1)?.status === "ended", `${tag}: the red X ends the call on the server`);
 
   await go("/b/school");
