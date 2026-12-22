@@ -1,26 +1,37 @@
 import { stampLabel } from "./chat.logic.ts";
-import type { LivePageState, RoutineRunStatus } from "./protocol.ts";
+import type { AppState, LivePageState, RoutineRunStatus } from "./protocol.ts";
 
-type Pages = Record<string, LivePageState> | undefined;
+type Pages = Pick<AppState, "pages">;
 
-function changed(pages: Pages, wanted: (page: LivePageState) => boolean, next: (page: LivePageState) => LivePageState) {
-  if (!pages || !Object.values(pages).some(wanted)) return pages;
-  return Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, wanted(page) ? next(page) : page]));
+function changed(
+  { pages }: Pages,
+  wanted: (page: LivePageState) => boolean,
+  next: (page: LivePageState) => LivePageState | null,
+): Pages {
+  if (!pages || !Object.values(pages).some(wanted)) return {};
+  return {
+    pages: Object.fromEntries(
+      Object.entries(pages).flatMap(([id, page]) => {
+        const kept = wanted(page) ? next(page) : page;
+        return kept ? [[id, kept]] : [];
+      }),
+    ),
+  };
 }
 
-export const refreshStarted = (pages: Pages, routineId: string, runId: string): Pages =>
+export const refreshStarted = (state: Pages, routineId: string, runId: string): Pages =>
   changed(
-    pages,
+    state,
     (page) => page.routineId === routineId,
     (page) => ({ ...page, updating: runId }),
   );
 
 export const refreshEnded = (
-  pages: Pages,
+  state: Pages,
   run: { id: string; at: number; status: RoutineRunStatus; reason: string },
 ): Pages =>
   changed(
-    pages,
+    state,
     (page) => page.updating === run.id,
     ({ updating: _, ...page }) => ({
       ...page,
@@ -28,11 +39,18 @@ export const refreshEnded = (
     }),
   );
 
-export const withoutRoutine = (pages: Pages, routineId: string): Pages =>
+export const withoutRoutine = (state: Pages, routineId: string): Pages =>
   changed(
-    pages,
+    state,
     (page) => page.routineId === routineId,
     ({ routineId: _, updating: __, problem: ___, ...page }) => page,
+  );
+
+export const withoutBot = (state: Pages, botId: string): Pages =>
+  changed(
+    state,
+    (page) => page.botId === botId,
+    () => null,
   );
 
 function when(at: number, now: number): string {
