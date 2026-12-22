@@ -195,7 +195,7 @@ test("rules, plugins that are off, and a phone that doesn't answer", async () =>
     "Kausthubh's rules don't allow bots to add \"x\" to your calendar on Fri, Oct 30 at 10:00 AM. Tell him what you wanted instead.",
   );
   expect(await use("phone_location", { action: "here" })).toBe(
-    "Location is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.",
+    "Location is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app under Settings, Accounts and plugins, This phone.",
   );
   expect(await use("phone_calendar", { action: "calendars" })).toBe(
     "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters.",
