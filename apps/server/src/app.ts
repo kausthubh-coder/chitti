@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { needsHim } from "@chitti/core/chat.logic";
+import { isTalk, needsHim } from "@chitti/core/chat.logic";
 import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
@@ -159,10 +159,7 @@ export function createChitti(options: AppOptions) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
     if (turn) {
-      if (
-        !turn.stopped &&
-        (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN))
-      )
+      if (!turn.stopped && (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN)))
         cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
       log.append({
         type: "turn.ended",
@@ -730,6 +727,10 @@ export function createChitti(options: AppOptions) {
       const bot = next.bots[command.botId]!;
       const itemId = added.item.id;
       const typed = command.text.trim();
+      const closedIds = events.flatMap((event) => (event.type === "card.closed" ? [event.itemId] : []));
+      const lastSaid = state.bots[command.botId]?.items.findLast((item) => item.kind === "card" || isTalk(item));
+      const repliesTo = closedIds.find((id) => id === lastSaid?.id);
+      const routineId = repliesTo && state.cards[repliesTo]?.routineId;
       const closed = events.flatMap((event) => {
         if (event.type !== "card.closed") return [];
         const card = state.cards[event.itemId];
@@ -747,7 +748,7 @@ export function createChitti(options: AppOptions) {
               join(botFolder(options.home, command.botId), path),
             ),
             answerId: `typed:${itemId}`,
-            origin: { type: "card", cardId: events.find((event) => event.type === "card.closed")!.itemId },
+            origin: { type: "card", cardId: repliesTo ?? closedIds[0]!, ...(routineId ? { routineId } : {}) },
           },
         ],
       };
