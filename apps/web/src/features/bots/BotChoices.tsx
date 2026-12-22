@@ -1,63 +1,9 @@
-import { doesWithoutAsking } from "@chitti/core/botAccess.logic";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
 import type { Bot, VoiceSettings } from "@chitti/core/protocol";
 import { VOICE_CHOICES, voiceSettingsOf } from "@chitti/core/voice.logic";
-import { CreditCard, FileCheck, Send, ShieldCheck, Trash } from "lucide-react";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
-import { ActRow, Group, PickRow, Problem, Row } from "../../ui/kit";
-import { useConnections } from "../connections/useConnections";
-
-export const useGrants = (bot: Bot) => {
-  const { state } = useChitti();
-  return doesWithoutAsking(state, bot, useConnections());
-};
-
-export function DoesWithoutAsking({ bot }: { bot: Bot }) {
-  const grants = useGrants(bot);
-  const { off, problem, save } = useSave();
-  return (
-    <>
-      <Group
-        label="You said yes to these"
-        help={grants.length ? "When you tap Always allow on something it asks, it shows up here." : undefined}
-      >
-        {grants.length ? (
-          grants.map(({ key, text, remove }) => (
-            <Row
-              key={key}
-              icon={ShieldCheck}
-              title={text}
-              end={
-                <button
-                  type="button"
-                  className="ksmall"
-                  disabled={off}
-                  aria-label={`Ask me again: ${text}`}
-                  onClick={() => save(remove)}
-                >
-                  Ask me
-                </button>
-              }
-            />
-          ))
-        ) : (
-          <p className="none">Nothing yet. When you tap Always allow on something it asks, it shows up here.</p>
-        )}
-      </Group>
-      <Problem>{problem}</Problem>
-      <Group
-        label="It always asks before it"
-        help="You can allow the last three for one site when it asks. Paying always asks."
-      >
-        <Row icon={CreditCard} title="Pays for anything" />
-        <Row icon={FileCheck} title="Submits your work" />
-        <Row icon={Send} title="Sends or posts" />
-        <Row icon={Trash} title="Deletes something" />
-      </Group>
-    </>
-  );
-}
+import { ActRow, Group, PickRow, Problem } from "../../ui/kit";
 
 export const voiceWord = (voice: VoiceSettings["voice"]) =>
   voice === "auto" ? "Pick for me" : VOICE_CHOICES.find((choice) => choice.value === voice)!.label;

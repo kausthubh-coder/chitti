@@ -41,10 +41,13 @@ export function ruleGroups(state: AppState, botId?: string): RuleGroup[] {
 
 export const rulesForApp = (state: Pick<AppState, "rules">, app: string, account?: string) =>
   sorted(
-    Object.values(state.rules).filter(
-      ({ where }) =>
-        where.type === "app" && where.app === app && (!account || !where.account || where.account === account),
-    ),
+    Object.values(state.rules).filter(({ where, kinds, says }) => {
+      if (where.type === "anywhere")
+        return appKinds(app).some(
+          ({ kind }) => kinds.includes(kind) && (says !== "does" || saysFor({ rules: {} }, app, kind) !== "never"),
+        );
+      return where.type === "app" && where.app === app && (!account || !where.account || where.account === account);
+    }),
   );
 
 export function lastUsed(rule: Rule, now: number): string {
@@ -74,6 +77,18 @@ export function kindChoices({ where, kinds }: RuleDraft): { kind: RuleKind; labe
       .filter((kind) => !offered.some((each) => each.kind === kind))
       .map((kind) => ({ kind, label: KIND_LABELS[kind] })),
   ];
+}
+
+export function movedTo(draft: RuleDraft, where: RuleWhere): RuleDraft {
+  const offered = kindChoices({ ...draft, kinds: [], where }).map(({ kind }) => kind);
+  const kept = draft.kinds.filter((kind) => offered.includes(kind));
+  return { ...draft, where, kinds: kept.length ? kept : [offered[0]!] };
+}
+
+export function siteTyped(text: string): string {
+  const typed = text.trim().toLowerCase();
+  const host = URL.parse(typed.includes("://") ? typed : `https://${typed}`)?.hostname ?? "";
+  return host.replace(/^www\./, "");
 }
 
 export const whereKey = (where: RuleWhere) => JSON.stringify(where);

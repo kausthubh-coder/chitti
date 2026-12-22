@@ -313,6 +313,8 @@ export const RuleChange = z.strictObject({
 });
 export type RuleChange = z.infer<typeof RuleChange>;
 export const RuleWords = z.strictObject({ text: z.string().trim().min(1).max(600), botId: BotId.nullable() });
+export const ReadRule = z.union([z.object({ rule: RuleDraft }), z.object({ problem: z.string().min(1).max(300) })]);
+export type ReadRule = z.infer<typeof ReadRule>;
 export const LoginAccess = z.enum(["allow", "ask", "never"]);
 export type LoginAccess = z.infer<typeof LoginAccess>;
 

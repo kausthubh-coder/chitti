@@ -1,0 +1,57 @@
+.cx .rulesays {
+  padding: 2px 4px 18px;
+  font: 600 20px / 27px var(--font);
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.cx .rulesays + .segs,
+.cx .rulesays + .ghelp + .segs {
+  margin-bottom: 24px;
+}
+.cx .kindchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 0;
+
+  label {
+    position: relative;
+    cursor: pointer;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  span {
+    display: block;
+    padding: 9px 15px;
+    border-radius: 20px;
+    background: var(--field);
+    box-shadow: var(--float);
+    font: 500 15px / 20px var(--font);
+    color: var(--ink2);
+  }
+  input:checked + span {
+    background: var(--me);
+    color: var(--on-me);
+    box-shadow: none;
+  }
+  input:focus-visible + span {
+    outline: 2px solid var(--ink2);
+    outline-offset: 2px;
+  }
+}
+.cx .rulealt {
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+}
+.cx .rulelist {
+  align-self: flex-start;
+  width: min(100%, 420px);
+  margin-top: 10px;
+}

@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import type { Rule } from "./protocol.ts";
-import { kindChoices, lastUsed, ruleGroups, whereChoices, withoutRules } from "./ruleEdit.logic.ts";
+import {
+  kindChoices,
+  lastUsed,
+  movedTo,
+  ruleGroups,
+  rulesForApp,
+  siteTyped,
+  whereChoices,
+  withoutRules,
+} from "./ruleEdit.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 import { appRule, saved, siteRule } from "./testRules.ts";
 
@@ -69,4 +78,30 @@ test("rules group by bot, then every bot, with the loosest first and when each w
   const now = new Date(2026, 11, 22, 2).getTime();
   expect(lastUsed(rules[1]!, now)).toBe("Last used yesterday");
   expect(lastUsed({ ...rules[1]!, usedAt: undefined }, now)).toBe("Not used yet");
+});
+
+test("moving a rule to another place keeps only what can happen there", () => {
+  const draft = { says: "asks", botId: null, kinds: ["send", "submit"], where: { type: "anywhere" } } as const;
+  const gmail = { type: "app", app: "gmail" } as const;
+  expect(movedTo({ ...draft, kinds: [...draft.kinds] }, gmail)).toEqual({ ...draft, kinds: ["send"], where: gmail });
+  expect(movedTo({ ...draft, kinds: ["submit"] }, gmail)).toEqual({ ...draft, kinds: ["read"], where: gmail });
+});
+
+test("a pasted address becomes its website", () => {
+  expect(siteTyped(" https://www.LinkedIn.com/jobs/123?x=1 ")).toBe("linkedin.com");
+  expect(siteTyped("greenhouse.io")).toBe("greenhouse.io");
+  expect(siteTyped("")).toBe("");
+});
+
+test("an app's page shows its own rules and the ones for anywhere that reach it", () => {
+  const rules = Object.fromEntries(
+    [
+      { ...appRule("gmail", "send", "asks"), id: "own" },
+      { ...appRule("github", "send", "asks"), id: "other-app" },
+      { ...siteRule("submits", "jobs", "https://a.example", "submit"), where: { type: "anywhere" as const } },
+      { ...siteRule("sends", "jobs", "https://a.example", "send"), where: { type: "anywhere" as const } },
+      { ...siteRule("deletes", "jobs", "https://a.example", "delete"), where: { type: "anywhere" as const } },
+    ].map((rule) => [rule.id, rule]),
+  );
+  expect(rulesForApp({ rules }, "gmail").map(({ id }) => id)).toEqual(["sends", "own"]);
 });

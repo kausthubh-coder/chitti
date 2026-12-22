@@ -26,9 +26,9 @@ import {
   Sheet,
   SwitchRow,
 } from "../../ui/kit";
-import { SharedRules } from "../connections/Rules";
 import { BrokenAccount } from "../connections/SignIn";
 import { useConnections } from "../connections/useConnections";
+import { AppRules } from "../rules/AppRules";
 import type { Place } from "./BotProfile";
 import { CodeRows } from "./CodeRows";
 
@@ -67,9 +67,34 @@ const lookOf = (row: AccessRow): RowLook => ({
   sub: row.key.startsWith("plugin.") || row.key.startsWith("phone.") ? row.detail : row.subtitle,
 });
 
+export function MacAccess({ bot }: { bot: Bot }) {
+  const { off, problem, save } = useSave();
+  return (
+    <>
+      <Group label="This Mac">
+        {screenControls(screenAccessOf(bot)).map((control) => (
+          <PickRow
+            key={control.key}
+            icon={MAC_ICONS[control.key]!}
+            title={control.label}
+            sub={control.detail}
+            name={control.label}
+            options={control.options}
+            picked={control.value}
+            disabled={off}
+            onPick={(value) =>
+              save({ type: "bot.update", botId: bot.id, patch: { screenAccess: control.pick(value) } })
+            }
+          />
+        ))}
+      </Group>
+      <Problem>{problem}</Problem>
+    </>
+  );
+}
+
 export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }) {
   const { state, view, accounts, plugins, phone } = useAccess(bot);
-  const { off, problem, save } = useSave();
   const [giving, setGiving] = useState(false);
   const mine = (rows: AccessRow[]) => rows.filter((row) => hasAccess(state, bot, row));
   const known = accountRows(view?.apps ?? []);
@@ -107,24 +132,7 @@ export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }
           {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
         </Group>
       ) : null}
-      <Group label="This Mac">
-        {screenControls(screenAccessOf(bot)).map((control) => (
-          <PickRow
-            key={control.key}
-            icon={MAC_ICONS[control.key]!}
-            title={control.label}
-            sub={control.detail}
-            name={control.label}
-            options={control.options}
-            picked={control.value}
-            disabled={off}
-            onPick={(value) =>
-              save({ type: "bot.update", botId: bot.id, patch: { screenAccess: control.pick(value) } })
-            }
-          />
-        ))}
-      </Group>
-      <Problem>{problem}</Problem>
+      <MacAccess bot={bot} />
       {things.length ? <Group label="Apps and tools">{things.map(thing)}</Group> : null}
       {askable ? (
         <Group label="Other bots">
@@ -237,9 +245,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
         <span>{lookOf(row).sub}</span>
       </div>
       {thing === "plugin.t3" ? <CodeRows bot={bot} /> : null}
-      {row.rules.length ? (
-        <SharedRules app={app} name={app === row.key ? row.title : row.title.split(" · ")[0]!} />
-      ) : null}
+      {row.rules.length ? <AppRules app={app} account={row.key.split("/")[1]} botId={bot.id} /> : null}
       <Group>
         <ActRow title={`Take it away from ${botName(bot)}`} onAct={() => setAsking(true)} />
       </Group>

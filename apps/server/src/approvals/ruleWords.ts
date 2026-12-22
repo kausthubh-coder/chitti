@@ -1,8 +1,7 @@
 import { nameOf } from "@chitti/core/bots.logic";
 import { PHONE_PLUGINS, phoneApp } from "@chitti/core/phone.logic";
 import { PLUGINS, pluginApp } from "@chitti/core/plugins.logic";
-import { type AppState, RuleDraft } from "@chitti/core/protocol";
-import { z } from "zod";
+import { type AppState, ReadRule } from "@chitti/core/protocol";
 import { CATALOG } from "../connections/catalog.logic.ts";
 import type { AskQuick } from "./quick.ts";
 
@@ -18,9 +17,6 @@ The rule has:
 - inRoutines: true only if they say it also counts on a schedule or in routines.
 Paying and merging code always ask, and no rule can change that. If they ask for that, or the text is not a rule, answer with "problem": one short, plain sentence for them.`;
 
-const Read = z.union([z.object({ rule: RuleDraft }), z.object({ problem: z.string().min(1).max(300) })]);
-export type ReadRule = { rule: RuleDraft } | { problem: string };
-
 const UNREAD = { problem: "Chitti couldn't read that as a rule. Say who, what and where, or fill it in yourself." };
 
 export async function ruleFromWords(
@@ -35,7 +31,7 @@ export async function ruleFromWords(
     ...PLUGINS.map(({ id, name }) => ({ id: pluginApp(id), name })),
   ];
   const bots = Object.keys(state.bots).map((id) => ({ id, name: nameOf(state, id) }));
-  const read = Read.safeParse(await ask(INSTRUCTIONS, { text, bot: botId, bots, apps }, signal));
+  const read = ReadRule.safeParse(await ask(INSTRUCTIONS, { text, bot: botId, bots, apps }, signal));
   if (!read.success) return UNREAD;
   if ("problem" in read.data) return read.data;
   const { rule } = read.data;

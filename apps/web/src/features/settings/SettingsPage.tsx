@@ -15,6 +15,7 @@ import { BrokenAccount } from "../connections/SignIn";
 import { useConnections } from "../connections/useConnections";
 import { DevicesPage, useDevices } from "../devices/DevicesPage";
 import { HistoryPage } from "../history/HistoryPage";
+import { RulesPage } from "../rules/RulesPage";
 import { UsagePage, usePlans } from "../usage/UsagePage";
 import { weeklyUse } from "../usage/usage.logic";
 import { PAGES } from "./pages";
@@ -37,6 +38,8 @@ function pageOf(route: SettingsRoute) {
       return <DevicesPage />;
     case "passwords":
       return <PasswordsPage item={route.item} />;
+    case "rules":
+      return <RulesPage />;
     case "usage":
       return <UsagePage />;
     case "history":
@@ -125,6 +128,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
           ) : null,
         )}
         {row("passwords", view?.logins.length || null)}
+        {row("rules", Object.keys(state.rules).length || null)}
       </Group>
       <Group>
         {row("usage", out ? <span className="bad">Signed out</span> : week === null ? null : `${week}% this week`)}
