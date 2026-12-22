@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Composer } from "../../features/chat/Composer";
 import { LiveWeb } from "../../features/pages/LiveWeb";
 import { PageMenu } from "../../features/pages/PageMenu";
-import { useChitti, useNow } from "../../lib/store";
+import { useBotOnScreen, useChitti, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, Round, T, usePill } from "../../ui/kit";
@@ -69,6 +69,7 @@ const Middle = ({ children }: { children: ReactNode }) => (
 
 function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
   const { c } = useTheme();
+  useBotOnScreen(s.bot.id);
   const status = pageStatus(page, useNow(60_000));
   const [shown, setShown] = useState(page.version);
   const [part, setPart] = useState<PagePart | null>(null);

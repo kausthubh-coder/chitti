@@ -2,7 +2,8 @@ import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core
 import { AndroidDevicePairing, type DeviceRoute, type RestView } from "@chitti/core/protocol";
 import NetInfo from "@react-native-community/netinfo";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import appConfig from "../../app.json";
 import { ChittiNotifications, type EnrolResult, type PairingResult } from "../../modules/chitti-notifications";
@@ -139,10 +140,10 @@ const tellPhone = () => {
 };
 tellPhone();
 const listeners = new Set<() => void>();
-let chatOnScreen: string | null = null;
-const tellChat = () => client.onChat(chatOnScreen);
+let onScreen: { botId: string } | null = null;
+const tellChat = () => client.onChat(onScreen?.botId ?? null);
 const readOnScreen = () => {
-  if (chatOnScreen && visible()) client.chatSeen(chatOnScreen);
+  if (onScreen && visible()) client.chatSeen(onScreen.botId);
 };
 const LIST_SAVED_EVERY_MS = 10_000;
 let saving: ReturnType<typeof setTimeout> | null = null;
@@ -169,10 +170,20 @@ AppState.addEventListener("change", (s) => {
   void seekTailscale();
 });
 
-export function setChatOnScreen(botId: string | null) {
-  chatOnScreen = botId;
-  tellChat();
-  readOnScreen();
+export function useBotOnScreen(botId: string) {
+  useFocusEffect(
+    useCallback(() => {
+      const mine = { botId };
+      onScreen = mine;
+      tellChat();
+      readOnScreen();
+      return () => {
+        if (onScreen !== mine) return;
+        onScreen = null;
+        tellChat();
+      };
+    }, [botId]),
+  );
 }
 
 export const getClient = () => client;

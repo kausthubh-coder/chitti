@@ -38,7 +38,7 @@ import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
+import { getClient, useBotOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
@@ -269,12 +269,7 @@ export default function Chat() {
   useUnskipped(openRequests(state.cards, id)[0]?.id);
   const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
-  useFocusEffect(
-    useCallback(() => {
-      setChatOnScreen(id);
-      return () => setChatOnScreen(null);
-    }, [id]),
-  );
+  useBotOnScreen(id);
   if (!s)
     return (
       <View style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 12 }}>
