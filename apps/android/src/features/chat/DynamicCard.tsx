@@ -334,6 +334,7 @@ function Calendar({
               style={DAY_CELL}
             >
               <View
+                key={on ? "on" : between ? "between" : "off"}
                 style={{
                   width: between ? "100%" : 36,
                   height: 36,
