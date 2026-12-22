@@ -7,6 +7,7 @@ export type Route =
   | { name: "settings" }
   | { name: "accounts"; item?: string }
   | { name: "passwords"; item?: string }
+  | { name: "rules" }
   | { name: "usage" }
   | { name: "history" }
   | { name: "calls" }
@@ -31,6 +32,7 @@ export function parse(pathname: string): Route {
     name === "settings" ||
     name === "accounts" ||
     name === "passwords" ||
+    name === "rules" ||
     name === "usage" ||
     name === "history" ||
     name === "calls" ||

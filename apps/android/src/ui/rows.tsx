@@ -9,7 +9,7 @@ import { feel } from "../lib/haptics";
 import { FONTS, TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
-import { SwitchMark, T, useFloat, usePress } from "./kit";
+import { SwitchMark, T, useFloat, usePill, usePress } from "./kit";
 import { ModalSheet } from "./Sheet";
 
 const SquishPressable = Animated.createAnimatedComponent(Pressable);
@@ -298,11 +298,13 @@ export function Segments<V extends string>({
   options,
   picked,
   onPick,
+  wide = false,
 }: {
   label: string;
   options: readonly { value: V; label: string }[];
   picked: V;
   onPick: (value: V) => void;
+  wide?: boolean;
 }) {
   const { c, dark } = useTheme();
   return (
@@ -327,6 +329,8 @@ export function Segments<V extends string>({
               paddingVertical: 7,
               paddingHorizontal: 12,
               borderRadius: 9,
+              flexGrow: wide ? 1 : 0,
+              flexBasis: wide ? 0 : "auto",
               alignItems: "center",
               backgroundColor: on ? (dark ? c.line2 : c.field) : "transparent",
               boxShadow: on ? "0 1px 3px rgba(0,0,0,0.12)" : undefined,
@@ -525,7 +529,7 @@ export function Small({
   label?: string;
 }) {
   const { c } = useTheme();
-  const float = useFloat();
+  const pill = usePill();
   const squish = usePress();
   return (
     <SquishPressable
@@ -545,9 +549,8 @@ export function Small({
           paddingHorizontal: 15,
           borderRadius: 18,
           justifyContent: "center",
-          backgroundColor: main ? c.me : c.field,
         },
-        main ? null : float,
+        main ? { backgroundColor: c.me } : pill,
         squish.style,
       ]}
     >

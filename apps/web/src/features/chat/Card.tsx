@@ -21,6 +21,7 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
@@ -30,6 +31,7 @@ import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import { Markdown } from "../../ui/Markdown";
+import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
 import { AnsweredForm, DynamicForm } from "./DynamicCard";
@@ -134,6 +136,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
   const { state } = useChitti();
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
+  const [changing, setChanging] = useState(false);
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
   const { payment } = card;
@@ -160,6 +163,23 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
             : answer({ type: "approve" })
         }
       />
+      {card.ruleChange?.draft && !busy ? (
+        <button type="button" className="cmore" onClick={() => setChanging(true)}>
+          Change it first
+        </button>
+      ) : null}
+      {changing && card.ruleChange?.draft ? (
+        <RuleSheet
+          start={card.ruleChange.draft}
+          command={(rule) => ({
+            type: "card.answer",
+            botId: asked.botId,
+            itemId: asked.id,
+            answer: { type: "approve", rule },
+          })}
+          onClose={() => setChanging(false)}
+        />
+      ) : null}
       <Problem error={error} />
     </>
   );
@@ -622,20 +642,53 @@ function Always({ item }: { item: CardItem }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const offer = alwaysOffer(state, state.cards[item.id]);
-  if (saved) return <p className="cd">Allowed from now on. You can change it in the bot's settings.</p>;
+  const [changing, setChanging] = useState(false);
+  if (saved) return <p className="cd">Allowed from now on. You can change it in Settings, under Rules.</p>;
   if (!offer) return null;
+  const command = { type: "card.always", botId: item.botId, itemId: item.id } as const;
   return (
-    <button
-      type="button"
-      className="cmore"
-      onClick={async () => {
-        const receipt = await client.send({ type: "card.always", botId: item.botId, itemId: item.id });
-        if (receipt.ok) setSaved(true);
-        else setError(receipt.error);
-      }}
-    >
-      {error || offer.label}
-    </button>
+    <>
+      <button
+        type="button"
+        className="cmore"
+        onClick={async () => {
+          const receipt = await client.send(command);
+          if (receipt.ok) setSaved(true);
+          else setError(receipt.error);
+        }}
+      >
+        {error || offer.label}
+      </button>
+      {offer.kind === "rule" ? (
+        <button type="button" className="cmore" onClick={() => setChanging(true)}>
+          Change it first
+        </button>
+      ) : null}
+      {changing && offer.kind === "rule" ? (
+        <RuleSheet
+          title="Always allow"
+          start={offer.rule}
+          command={(rule) => ({ ...command, rule })}
+          onClose={() => setChanging(false)}
+          onSaved={() => setSaved(true)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RuleUsed({ card }: { card: ApprovalCard }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const rule = card.allowedBy && "rule" in card.allowedBy ? state.rules[card.allowedBy.rule] : undefined;
+  if (!rule) return null;
+  return (
+    <>
+      <button type="button" className="cmore" onClick={() => setOpen(true)}>
+        Change this rule
+      </button>
+      {open ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }
 
@@ -689,6 +742,7 @@ export function SettledCard({ items, newest }: { items: CardItem[]; newest: bool
             <div key={each.id}>
               {several ? <b>{settledTitle(each)}</b> : null}
               {each.card.type === "approval" ? <ApprovalBody card={each.card} /> : null}
+              {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
               {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
             </div>
           ))}

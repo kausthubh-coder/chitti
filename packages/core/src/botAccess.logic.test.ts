@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { accessCommand, botAccess, doesWithoutAsking } from "./botAccess.logic.ts";
+import { accessCommand, botAccess } from "./botAccess.logic.ts";
 import type { Bot, ConnectionsView } from "./protocol.ts";
+import { rulesOfBot, sentenceIn } from "./ruleEdit.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 import { appRule, saved, siteRule } from "./testRules.ts";
 
@@ -182,41 +183,31 @@ test("phone availability, shared rules and the affected watch are independent", 
   expect(row("phone.notifications").change).not.toMatchObject({ impact: expect.stringContaining("Ride alerts") });
 });
 
-test("permissions list what the bot does without asking, each with the command that takes it back", () => {
+test("a bot's rules list the logins it uses without asking, until the site is off", () => {
   const state = stateWithBot();
-  expect(doesWithoutAsking(state, bot, view)).toEqual([]);
+  expect(rulesOfBot(state, "school", view.logins)).toEqual({ own: [], every: [], logins: [], count: 0 });
   state.loginAccess = { "school:campus": "allow" };
-  expect(doesWithoutAsking(state, bot, view)).toEqual([
-    {
-      key: "login:campus",
-      text: "school can sign in to login.school.edu as student without asking",
-      remove: { type: "login.access", botId: "school", login: "campus", access: "ask" },
-    },
-  ]);
-  state.loginAccess = { "school:campus": "allow" };
+  expect(rulesOfBot(state, "school", view.logins)).toMatchObject({
+    logins: [{ id: "campus", host: "login.school.edu", account: "student" }],
+    count: 1,
+  });
   state.sitesOff = { "school.edu": true };
-  expect(doesWithoutAsking(state, bot, view)).toEqual([]);
+  expect(rulesOfBot(state, "school", view.logins).count).toBe(0);
 });
 
-test("a rule shows as a sentence whose Remove takes that rule away, also when it covers every bot", () => {
+test("a bot's rules are its own and the ones for every bot, never another bot's", () => {
   const rule = siteRule("canvas", "school", "https://canvas.school.edu", "submit");
   const shared = { ...appRule("gmail", "send", "does"), id: "everyone" };
   const state = [saved(rule), saved(shared), saved(siteRule("other", "inbox", "https://x.example", "send"))].reduce(
     (s, body) => applyEvent(s, { ...body, seq: s.seq + 1, at: 5 }),
     stateWithBot(),
   );
-  expect(doesWithoutAsking(state, bot, view)).toEqual([
-    {
-      key: "canvas",
-      text: "school can submit forms on canvas.school.edu without asking",
-      remove: { type: "rule.remove", ruleId: "canvas" },
-    },
-    {
-      key: "everyone",
-      text: "Every bot can send in Gmail without asking",
-      remove: { type: "rule.remove", ruleId: "everyone" },
-    },
+  const { own, every, count } = rulesOfBot(state, "school", view.logins);
+  expect(own.map((each) => sentenceIn(state, each))).toEqual([
+    "school can submit forms on canvas.school.edu without asking",
   ]);
+  expect(every.map((each) => sentenceIn(state, each))).toEqual(["Every bot can send in Gmail without asking"]);
+  expect(count).toBe(2);
   const removed = applyEvent(state, { type: "rule.removed", ruleId: "canvas", seq: 9, at: 6 });
-  expect(doesWithoutAsking(removed, bot, view).map(({ key }) => key)).toEqual(["everyone"]);
+  expect(rulesOfBot(removed, "school", view.logins)).toMatchObject({ own: [], every: [{ id: "everyone" }], count: 1 });
 });

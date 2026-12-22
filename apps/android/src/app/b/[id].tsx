@@ -3,6 +3,7 @@ import { botName, firstReplyState } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, openRequests, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
 import type { ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -29,6 +30,8 @@ import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
+import { RuleRows } from "../../features/rules/RuleRows";
+import { RuleSheet } from "../../features/rules/RuleSheet";
 import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
@@ -38,10 +41,11 @@ import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { EdgeFade } from "../../ui/EdgeFade";
-import { Fab, IconButton, T, useFloat } from "../../ui/kit";
+import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
+import { Fab, IconButton, T, usePill } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
+import { Group } from "../../ui/rows";
 
 function Centered({ children, strong, color }: { children: ReactNode; strong?: string; color?: string }) {
   const { c } = useTheme();
@@ -111,26 +115,50 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
   const { state } = useChitti();
   const { c } = useTheme();
   const [error, setError] = useState("");
-  if (!canUndo(state, line)) return <Centered>{line.text}</Centered>;
+  const [open, setOpen] = useState(false);
+  const rule = line.rule && state.rules[line.rule.id];
   return (
     <View style={{ alignSelf: "center", alignItems: "center", flexDirection: "row", maxWidth: "100%" }}>
-      <View style={{ flexShrink: 1 }}>
-        <Centered>{error || line.text}</Centered>
-      </View>
       <Pressable
-        accessibilityRole="button"
-        hitSlop={12}
-        style={{ paddingRight: 12 }}
-        onPress={async () => {
-          const receipt = await getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id });
-          if (!receipt.ok) setError(receipt.error);
-        }}
+        accessibilityRole={rule ? "button" : "text"}
+        disabled={!rule}
+        hitSlop={8}
+        style={{ flexShrink: 1 }}
+        onPress={() => setOpen(true)}
       >
-        <T v="meta" color={c.ink} style={{ fontFamily: FONTS.semibold }}>
-          Undo
-        </T>
+        <Centered>{error || line.text}</Centered>
       </Pressable>
+      {canUndo(state, line) ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={12}
+          style={{ paddingRight: 12 }}
+          onPress={async () => {
+            const receipt = await getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id });
+            if (!receipt.ok) setError(receipt.error);
+          }}
+        >
+          <T v="meta" color={c.ink} style={{ fontFamily: FONTS.semibold }}>
+            Undo
+          </T>
+        </Pressable>
+      ) : null}
+      {open && rule ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
     </View>
+  );
+}
+
+function RuleList({ ids }: { ids: string[] }) {
+  const { state } = useChitti();
+  const rules = ids.flatMap((id) => state.rules[id] ?? []);
+  return rules.length ? (
+    <View style={{ marginTop: 10 }}>
+      <Group label="Rules">
+        <RuleRows rules={rules} />
+      </Group>
+    </View>
+  ) : (
+    <Centered>These rules are gone.</Centered>
   );
 }
 
@@ -140,6 +168,7 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
+      if (item.rules) return <RuleList ids={item.rules} />;
       return item.rule ? <RuleNote line={item} /> : <Centered>{item.text}</Centered>;
     case "steps":
       return <Centered>{stepsLine(item.steps.filter((step) => step.kind === "you"))}</Centered>;
@@ -156,7 +185,6 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
 
 const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
-const FADE = 28;
 const LANDING_MS = 3000;
 const HEAD_HEIGHT = 74;
 
@@ -204,7 +232,7 @@ export default function Chat() {
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const viewer = useScreenView();
-  const float = useFloat();
+  const pill = usePill();
   const scroll = useRef<ScrollView>(null);
   const stuck = useRef(true);
   const measuredHeight = useRef(0);
@@ -370,9 +398,7 @@ export default function Chat() {
     }
   };
   const firstReply = s.turn || streaming ? null : firstReplyState(s);
-  const headerSolid = insets.top + headHeight;
-  const headerHeight = headerSolid + FADE;
-  const footerSolid = composerHeight + keyboard.height;
+  const headerHeight = insets.top + headHeight;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -419,7 +445,7 @@ export default function Chat() {
           scrollEventThrottle={64}
           maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
           contentContainerStyle={{
-            paddingTop: insets.top + headHeight + 18,
+            paddingTop: headerHeight + FADE,
             paddingBottom:
               composerHeight + keyboard.height + FADE + (viewer?.botId === id && !viewer.full ? TILE_SPACE : 0),
             paddingHorizontal: 16,
@@ -451,6 +477,7 @@ export default function Chat() {
           </TimesPull>
         </ScrollView>
         <View
+          pointerEvents="box-none"
           style={{
             position: "absolute",
             top: 0,
@@ -463,9 +490,9 @@ export default function Chat() {
             alignItems: "flex-start",
           }}
         >
-          <EdgeFade edge="top" height={headerHeight} solid={headerSolid} />
-          <View style={{ flex: 1, flexDirection: "row" }}>
-            <View style={[{ borderRadius: 22, backgroundColor: c.field }, float]}>
+          <EdgeFade edge="top" />
+          <View pointerEvents="box-none" style={{ flex: 1, flexDirection: "row" }}>
+            <View style={[{ borderRadius: 22 }, pill]}>
               <IconButton
                 size={44}
                 label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
@@ -487,6 +514,7 @@ export default function Chat() {
             accessibilityLabel={`${name}: details`}
             style={({ pressed }) => ({ alignItems: "center", maxWidth: "52%", opacity: pressed ? 0.6 : 1 })}
           >
+            <Glow />
             <Avatar bot={s.bot} face={avatarFace(s)} size={44} />
             <View
               style={[
@@ -499,9 +527,8 @@ export default function Chat() {
                   paddingLeft: 12,
                   paddingRight: 8,
                   borderRadius: 14,
-                  backgroundColor: c.field,
                 },
-                float,
+                pill,
               ]}
             >
               <T v="cap" lines={1} style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, flexShrink: 1 }}>
@@ -511,8 +538,8 @@ export default function Chat() {
             </View>
             {inCall ? null : <Offline />}
           </Pressable>
-          <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
-            <View style={[{ flexDirection: "row", borderRadius: 22, backgroundColor: c.field }, float]}>
+          <View pointerEvents="box-none" style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
+            <View style={[{ flexDirection: "row", borderRadius: 22 }, pill]}>
               <CallButton s={s} />
               <IconButton size={44} label={`See ${name}'s screen`} onPress={() => screens.watch(id)}>
                 <Monitor size={20} color={c.ink} strokeWidth={1.75} />
@@ -520,7 +547,6 @@ export default function Chat() {
             </View>
           </View>
         </View>
-        <EdgeFade edge="bottom" height={footerSolid + FADE} solid={footerSolid} />
         {away ? (
           <View
             style={{

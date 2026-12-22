@@ -122,7 +122,11 @@ await checkChat(
     await school.click();
     await saved(() => assert(uses("school", "plugin.t3")));
     assert.equal(log.state().plugins.t3, true);
-    await page.getByRole("combobox", { name: /^Merge a pull request/ }).selectOption({ label: "Never" });
+    await button("Add a rule").click();
+    await dialog.getByRole("radio", { name: "Never" }).check({ force: true });
+    await dialog.getByRole("checkbox", { name: "Merge a pull request" }).check({ force: true });
+    await dialog.getByRole("checkbox", { name: "Read threads" }).uncheck({ force: true });
+    await dialog.getByRole("button", { name: "Save" }).click();
     await saved(() => assert.equal(saysFor(log.state(), "plugin.t3", "send"), "never"));
     await shot("plugin");
     await school.click();

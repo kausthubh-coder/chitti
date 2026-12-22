@@ -12,13 +12,13 @@ import { router, useLocalSearchParams } from "expo-router";
 import { AudioLines, Bell, Monitor, Phone, Plug, Plus, Search, ShieldCheck } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { useGrants } from "../../../features/bots/BotChoices";
 import { BotEdit } from "../../../features/bots/BotEdit";
 import { useUses } from "../../../features/bots/CanUse";
 import { opener } from "../../../features/bots/places";
 import { calls, onCall, useCall } from "../../../features/call/callStore";
 import { startWriting } from "../../../features/chat/Composer";
 import { triggerIcon } from "../../../features/routines/RoutinePage";
+import { useBotRules } from "../../../features/rules/BotRules";
 import { screens } from "../../../features/screen/screenStore";
 import { useChitti, useNow } from "../../../lib/store";
 import { FONTS, useTheme } from "../../../lib/theme";
@@ -80,7 +80,7 @@ function Hero({ s }: { s: BotState }) {
     },
   ];
   return (
-    <View style={{ alignItems: "center", paddingTop: 22 }}>
+    <View style={{ alignItems: "center" }}>
       <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={116} playful />
       <View accessibilityRole="header" style={{ marginTop: 14 }}>
         <T style={{ fontFamily: FONTS.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.66, textAlign: "center" }}>
@@ -121,7 +121,7 @@ function Body({ s }: { s: BotState }) {
   const open = opener(bot.id);
   const routines = Object.values(state.routines).filter((routine) => routine.botId === bot.id);
   const uses = [...new Set(useUses(bot).map(brandOf))];
-  const grants = useGrants(bot).length;
+  const rules = useBotRules(bot).count;
   const stopAsking = () => {
     setAsking(null);
     setProblem(null);
@@ -186,9 +186,9 @@ function Body({ s }: { s: BotState }) {
         />
         <OpenRow
           icon={ShieldCheck}
-          title="Does without asking"
-          value={grants ? plural(grants, "thing") : "Nothing"}
-          onOpen={() => open("asks")}
+          title="Rules"
+          value={rules ? plural(rules, "rule") : "None yet"}
+          onOpen={() => open("rules")}
         />
         <OpenRow
           icon={AudioLines}

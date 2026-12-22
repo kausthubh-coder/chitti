@@ -157,7 +157,7 @@ export function remember(
       { type: "memory.learned", scope, entry, ...(here.length ? { replaces: here } : {}) },
       ...(overflow.length ? [{ type: "memory.dropped" as const, scope, ids: overflow, why: "full" as const }] : []),
     ],
-    reply: overflow.length ? "Saved. Your oldest notes moved out to make room; search still finds them." : "Saved.",
+    reply: `Saved as [${id}].${overflow.length ? " Your oldest notes moved out to make room; search still finds them." : ""}`,
   };
 }
 

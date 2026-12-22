@@ -1157,9 +1157,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>"3 waiting for you" above the list opens the first one.</li>
 <li>Settings, Search and New bot sit in one bar under the list. Search looks through bots, messages, cards, calls, bots' files and settings pages, best match first, grouped by chat.</li>
 <li>The server keeps the search index in memory (<code>search/chatSearch.ts</code>). It builds it from the log at start, adds each new event, and rereads a bot's files when its turn ends.</li>
-<li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, what it does without asking, voice and model.</li>
+<li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, its rules, voice and model.</li>
+<li><b>Rules</b> in Settings lists every rule as a sentence. Tap one to change or remove it, or add one in your own words (<code>approvals/ruleWords.ts</code> turns them into a rule you see before it saves). Bots show the same list in chat with <code>show_rules</code>.</li>
 <li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
-<li>Settings has eight rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Usage, History, Calls and Look.</li>
+<li>Settings has nine rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Rules, Usage, History, Calls and Look.</li>
 <li>Both apps are black, white and grey with soft cards.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
 <li>The phone app checks for updates on open and every 6 hours, downloads in the background and installs in one tap.</li>
@@ -1271,7 +1272,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>What a bot asks before it acts, and what the tool says back</td><td><code>confirm_action</code> in <code>approvals/approvals.ts</code>, <code>cards/answers.logic.ts</code></td></tr>
 <tr><td>Where a bot's scripts may write, and whether they reach the internet</td><td><code>bots/scriptAccess.ts</code> (the tool and folder rule), <code>harness/claude/scriptSandbox.logic.ts</code>, <code>writableRoots</code> in <code>codexHarness.ts</code>, <code>screenControls()</code> in <code>packages/core/src/screenAccess.logic.ts</code></td></tr>
 <tr><td>How a bot turns an HTML file into a PDF, and what that page may load</td><td><code>pdf/makePdf.ts</code> (the tool and path rule), <code>pdf/renderPdf.ts</code> (the confined Chrome and its page server), <code>pdf/makePdf.logic.ts</code> (allowed requests, limits, page count)</td></tr>
-<tr><td>What a bot may do without asking</td><td><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code>, used through <code>approvals/permissions.ts</code></td></tr>
+<tr><td>What a bot may do without asking</td><td><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code>, used through <code>approvals/permissions.ts</code>. The screens are in <code>features/rules/</code> in <code>apps/web/src</code> and <code>apps/android/src</code>, with their words in <code>packages/core/src/ruleEdit.logic.ts</code></td></tr>
 <tr><td>What your own request covers</td><td><code>HIS_REQUEST_COVERS</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>How rules saved before 22 Dec 2026 are read</td><td><code>events/oldEvents.logic.ts</code></td></tr>
 <tr><td>What an approval card shows</td><td><code>packages/core/src/approval.logic.ts</code>, <code>features/chat/Cards.tsx</code> (web and Android)</td></tr>

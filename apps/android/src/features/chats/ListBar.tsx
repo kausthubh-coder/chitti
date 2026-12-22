@@ -6,10 +6,10 @@ import type { RefObject } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { IconButton, T } from "../../ui/kit";
+import { EdgeFade } from "../../ui/EdgeFade";
+import { Round, T, usePill } from "../../ui/kit";
 
 export const LIST_BAR_SPACE = 88;
 
@@ -35,47 +35,42 @@ export function ListBar({
   onSubmit: () => void;
 }) {
   const { c } = useTheme();
+  const pill = usePill();
   const insets = useSafeAreaInsets();
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
       style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
     >
-      <Svg pointerEvents="none" style={{ position: "absolute", top: -20, left: 0, right: 0, bottom: 0 }}>
-        <Defs>
-          <LinearGradient id="list-fade" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={c.bg} stopOpacity={0} />
-            <Stop offset="0.35" stopColor={c.bg} stopOpacity={1} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#list-fade)" />
-      </Svg>
+      <EdgeFade edge="bottom" />
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingHorizontal: 8,
+          gap: 10,
+          paddingHorizontal: 12,
           paddingTop: 8,
           paddingBottom: insets.bottom + 12,
         }}
       >
         {searching ? null : (
-          <IconButton label="Settings" onPress={() => router.push("/settings")}>
-            <Settings size={23} color={c.ink} strokeWidth={1.75} />
-          </IconButton>
+          <Round label="Settings" onPress={() => router.push("/settings")}>
+            <Settings size={21} color={c.ink} strokeWidth={1.75} />
+          </Round>
         )}
         <View
-          style={{
-            flex: 1,
-            minHeight: 44,
-            borderRadius: 22,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 14,
-            backgroundColor: c.bubble,
-          }}
+          style={[
+            {
+              flex: 1,
+              minHeight: 44,
+              borderRadius: 22,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 14,
+            },
+            pill,
+          ]}
         >
           <Search size={18} color={c.ink3} strokeWidth={2} />
           {scope ? (
@@ -123,13 +118,13 @@ export function ListBar({
           />
         </View>
         {searching ? (
-          <IconButton label="Close search" onPress={onClose}>
-            <X size={23} color={c.ink} strokeWidth={1.75} />
-          </IconButton>
+          <Round label="Close search" onPress={onClose}>
+            <X size={21} color={c.ink} strokeWidth={1.75} />
+          </Round>
         ) : (
-          <IconButton label="New bot" onPress={() => router.push("/new")}>
-            <SquarePen size={23} color={c.ink} strokeWidth={1.75} />
-          </IconButton>
+          <Round label="New bot" onPress={() => router.push("/new")}>
+            <SquarePen size={21} color={c.ink} strokeWidth={1.75} />
+          </Round>
         )}
       </View>
     </KeyboardStickyView>
