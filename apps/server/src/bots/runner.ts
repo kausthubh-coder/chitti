@@ -26,7 +26,7 @@ import type { Harness, Limits, ToolServer, TurnFailure, TurnResult } from "../ha
 import type { Leases } from "../leases/leases.ts";
 import { memoryText } from "../memory/botMemory.logic.ts";
 import type { SafePoint, Session } from "../restart/safePoint.ts";
-import type { StoppedTurn, StoppedWork } from "../restart/stoppedWork.ts";
+import type { StoppedTurn } from "../restart/stoppedWork.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
 import { clip, fullTime } from "../text.logic.ts";
 import type { ToolRole } from "../tools/gateway.ts";
@@ -2120,7 +2120,7 @@ export function createRunner(deps: RunnerDeps) {
       queueReports(botId, takeReports(botId));
       drain(botId);
     },
-    async park(refuse: () => void): Promise<StoppedWork> {
+    async park(refuse: () => void): Promise<Record<string, StoppedTurn>> {
       closed = true;
       const stopped = Object.fromEntries(
         [...busy].flatMap(([botId, b]) => {

@@ -70,16 +70,13 @@ export function createCards(
   watch: CardWatch | null = null,
   repeatMs = CARD_REPEAT_MS,
   unknownPlaces: (ids: string[]) => string[] = (ids) => ids,
+  askedBeforeRestart: readonly string[] = [],
 ) {
   const waiters = new Map<string, (answer: CardAnswer | null) => void>();
   const approvalControllers = new Map<string, AbortController>();
   const blockedWaits = new Map<string, Promise<string>>();
   const tookOver = new Map<string, number>();
-  const stillAsking = new Set(
-    Object.values(log.state().cards)
-      .filter(({ status, waiter }) => status === "open" && waiter.kind === "tool")
-      .map(({ id }) => id),
-  );
+  const stillAsking = new Set(askedBeforeRestart);
   let restarting = false;
 
   function stopApprovals(botId: string) {
@@ -465,9 +462,11 @@ export function createCards(
       return requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal;
     },
     stopApprovals,
-    leaveForRestart() {
+    leaveForRestart(): string[] {
       restarting = true;
-      for (const [id, finish] of [...waiters]) if (log.state().cards[id]?.type === "blocked") finish(null);
+      const left = [...waiters].filter(([id]) => log.state().cards[id]?.type === "blocked");
+      for (const [, finish] of left) finish(null);
+      return [...left.map(([id]) => id), ...stillAsking];
     },
     tools: [askQuestion, showCard, closeOwnCard, needYou],
   };

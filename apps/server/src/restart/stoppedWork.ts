@@ -22,7 +22,7 @@ export const StoppedTurn = z.object({
 });
 export type StoppedTurn = z.infer<typeof StoppedTurn>;
 
-const StoppedWork = z.record(z.string(), StoppedTurn);
+const StoppedWork = z.record(z.string(), StoppedTurn.extend({ cards: z.array(z.string()) }));
 export type StoppedWork = z.infer<typeof StoppedWork>;
 
 const fileIn = (home: string) => join(home, "stopped-work.json");

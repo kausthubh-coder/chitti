@@ -308,6 +308,7 @@ export function createChitti(options: AppOptions) {
     },
     undefined,
     maps.unknown,
+    [...goesOn].flatMap((botId) => stoppedWork[botId]!.cards),
   );
   const quick = createQuick(log, options.harnesses);
   const permissions = createPermissions(log, quick, newId);
@@ -933,11 +934,15 @@ export function createChitti(options: AppOptions) {
     parked = { work: {}, chromes: [] };
     const chromes = Object.keys(log.state().bots).filter((botId) => waitsOnTab(botId) || runner.isRunning(botId));
     const cut = await safePoint.stop(STOP_LIMIT_MS);
-    const work = await runner.park(() => {
+    let left: string[] = [];
+    const turns = await runner.park(() => {
       safePoint.refuse();
-      cards.leaveForRestart();
+      left = cards.leaveForRestart();
     });
-    for (const botId of cut) delete work[botId];
+    const work: StoppedWork = {};
+    for (const [botId, turn] of Object.entries(turns))
+      if (!cut.has(botId))
+        work[botId] = { ...turn, cards: left.filter((id) => log.state().cards[id]?.botId === botId) };
     parked = { work, chromes };
   }
 

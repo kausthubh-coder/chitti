@@ -246,6 +246,24 @@ for (const when of ["after the bot asks again", "before the bot asks again"])
     expect(scene.done).toEqual(["open page", "need_you", "read page"]);
   });
 
+test("a card he answers while Chitti stops isn't asked again", async () => {
+  const scene = world({ "sign in": ["open page", "need_you", "read page"] });
+  const first = boot(scene);
+  first.add();
+  first.say("sign in");
+  await until(() => blockedCards(first.app).length, "the card");
+  await until(() => first.ask().ready, "a safe point while the card waits");
+  await first.app.park();
+  const take = { type: "screen.take", botId: "stockroom", itemId: null, screen: "tab" } as const;
+  expect(first.app.dispatch("take", take).ok).toBe(true);
+  first.app.dispatch("give", { type: "screen.give", botId: "stockroom", heldMs: 7000, cancel: false });
+  await first.app.close();
+  const second = boot(scene, first.home);
+  await until(() => !second.bot().turn, "the job to finish");
+  expect(blockedCards(second.app)).toMatchObject([{ status: "answered" }]);
+  expect(scene.told).toEqual([ASK_AGAIN, expect.stringContaining("7 seconds")]);
+});
+
 test("messages he sends while Chitti stops are answered after the restart", async () => {
   const scene = world({ "sort mail": numbered("mail", 15) });
   const first = boot(scene);
