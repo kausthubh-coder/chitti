@@ -11,6 +11,7 @@ import {
   type Command,
   type EventBody,
   type HarnessName,
+  HUMAN,
   type Live,
   type Receipt,
   type RestView,
@@ -85,11 +86,12 @@ import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
-import { createBrowserStreams } from "./screen/browserStream.ts";
+import { CONTROL_GRACE_MS, createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
 import { createBrowserUse } from "./screen/browserUse.ts";
 import { chatgptExtension } from "./screen/chatgptExtension.ts";
+import { createMacViewers } from "./screen/macViewers.ts";
 import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
 import { screenPrompts } from "./screen/screenPrompts.ts";
@@ -220,7 +222,8 @@ export function createChitti(options: AppOptions) {
   const dialogs = createPageDialogs();
   const browsers = createBrowsers({
     opened: dialogs.watch,
-    pendingApproval: (botId) =>
+    keepOpen: (botId) =>
+      log.state().leases[browserResource(botId)]?.holder === HUMAN ||
       Object.values(log.state().cards).some(
         (item) => item.botId === botId && item.status === "open" && item.card.type === "approval" && !!item.card.shot,
       ),
@@ -281,7 +284,8 @@ export function createChitti(options: AppOptions) {
     },
     browserUse?.socketFor,
   );
-  for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
+  for (const [resource, lease] of Object.entries(log.state().leases))
+    if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
   const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
   const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
@@ -566,6 +570,12 @@ export function createChitti(options: AppOptions) {
     log,
     giveBack: (botId, heldMs, epoch, takeoverSeq) =>
       dispatch(randomUUID(), { type: "screen.give", botId, heldMs, epoch, takeoverSeq, cancel: true }),
+  });
+  const macViewers = createMacViewers({
+    log,
+    graceMs: CONTROL_GRACE_MS,
+    giveBack: (heldMs, { epoch }) =>
+      dispatch(randomUUID(), { type: "screen.give", botId: null, heldMs, epoch, cancel: true }),
   });
 
   log.subscribe((event) => {
@@ -852,6 +862,7 @@ export function createChitti(options: AppOptions) {
     },
     browsers,
     watchBrowser: browserStreams.watch,
+    watchMac: macViewers.watch,
     gateway,
     phone,
     presence,
@@ -961,6 +972,7 @@ export function createChitti(options: AppOptions) {
       await browserUse?.close();
       siteSessions.close();
       browserStreams.close();
+      macViewers.close();
       dialogs.close();
       await browsers.close({ restarting });
       for (const harness of Object.values(options.harnesses)) await harness?.close();

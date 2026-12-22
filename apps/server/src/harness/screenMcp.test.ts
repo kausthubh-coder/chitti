@@ -14,7 +14,7 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
 });
 
-function startRuntime(options: { browsers?: string } = {}) {
+function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), "chitti-runtime-"));
   const temp = join(root, "tmp");
   mkdirSync(temp);
@@ -35,7 +35,12 @@ function startRuntime(options: { browsers?: string } = {}) {
     {
       command: process.execPath,
       args: [join(import.meta.dir, "screenMcp.fixture.ts")],
-      env: { FAKE_RUNTIME_LOG: log, FAKE_BROWSERS: options.browsers ?? "1", CODEX_HOME: join(root, "screen") },
+      env: {
+        FAKE_RUNTIME_LOG: log,
+        FAKE_BROWSERS: options.browsers ?? "1",
+        FAKE_CHECK_MS: String(options.checkMs ?? 0),
+        CODEX_HOME: join(root, "screen"),
+      },
     },
     { url: String(server.url), token: "test" },
     "browser",
@@ -138,6 +143,22 @@ test("TakenMidCall: Take over stops the running call, and the bot hears what hap
   await bot.until(() => bot.asked.some(({ since }) => since === 9));
   await bot.screen(1, { type: "held", seq: 10 });
   expect((await bot.reply(2)).text).toBe("ran look");
+});
+
+test("TakenBeforeItStarts: a call still waiting on the browser check never starts once he takes over", async () => {
+  const bot = startRuntime({ checkMs: 300 });
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.until(() => ran(bot.heard()).some((code) => code?.includes("listBrowsers")));
+  await bot.screen(0, { type: "taken", seq: 6 });
+  await Bun.sleep(600);
+  expect(ran(bot.heard())).not.toContain("click");
+  await bot.screen(0, { type: "note", seq: 9, text: "Kausthubh gave it back." });
+  expect(await bot.reply(1)).toEqual({ text: "Kausthubh gave it back.", isError: false });
+  bot.call(2, "look");
+  await bot.screen(1, { type: "held", seq: 10 });
+  expect((await bot.reply(2)).text).toBe("ran look");
+  expect(ran(bot.heard())).not.toContain("click");
 });
 
 test("Refused: a refused call never reaches the runtime", async () => {

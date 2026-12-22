@@ -50,6 +50,7 @@ const screenCalls = new Set<Message["id"]>();
 const cancelled = new Set<Message["id"]>();
 let current: Call | null = null;
 let browserSeen = surface !== "browser";
+let checking: Promise<boolean> | null = null;
 let heardCheck: ((reply: Reply) => void) | null = null;
 const BROWSER_CHECK = "chitti-browser-check";
 const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
@@ -62,7 +63,7 @@ const NO_BROWSER =
   "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
 let seen: number | undefined;
 
-async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void | Promise<void>) {
+async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void) {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of stream) {
@@ -70,7 +71,7 @@ async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: strin
     for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
-      if (line.trim()) await handle(line);
+      if (line.trim()) handle(line);
     }
   }
 }
@@ -148,6 +149,7 @@ async function act(message: Message) {
   const lease = new AbortController();
   const tool = String(message.params?.name);
   const startedAt = Date.now();
+  let held = false;
   const call: Call = {
     id: message.id,
     prompts: new AbortController(),
@@ -161,21 +163,31 @@ async function act(message: Message) {
       lease.abort();
     },
   };
+  const start = async () => {
+    held = true;
+    if (!browserSeen) {
+      checking ??= seesBrowser().finally(() => {
+        checking = null;
+      });
+      browserSeen = await checking;
+    }
+    if (current !== call || !held) return;
+    if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
+    call.running = true;
+    toRuntime({ ...message, params: withSession(message.params) });
+  };
   current = call;
   try {
     const response = await guard({ since: seen }, lease.signal);
     if (!response.ok || !response.body) throw new Error(await response.text());
-    await eachLine(response.body, async (line) => {
+    await eachLine(response.body, (line) => {
       const event = JSON.parse(line) as ScreenEvent;
       if (event.type !== "refused") seen = event.seq;
-      if (event.type === "held") {
-        browserSeen ||= await seesBrowser();
-        if (current !== call) return;
-        if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
-        call.running = true;
-        toRuntime({ ...message, params: withSession(message.params) });
-      } else if (event.type === "taken") stopRuntime(call);
-      else
+      if (event.type === "held") void start();
+      else if (event.type === "taken") {
+        held = false;
+        stopRuntime(call);
+      } else
         call.finish(event.type === "refused" ? "refused" : "taken-over", () =>
           answer(call.id, event.text, event.type === "refused"),
         );

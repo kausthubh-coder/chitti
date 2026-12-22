@@ -262,16 +262,16 @@ ChittiRestarts ==
      /\ runTook' = {}
      /\ UNCHANGED <<inbox, marked, before, old, kept, told, runs, posted, ended, access, allowed, leak, readNever, checkedNever, seenSeq, horizon, paused, tookOver, assoc, edited, missed, stale, failedOnce, wrongLabel, consumedPaused, wrote, cutOnce, cutTook, unanswered>>
 
-\* He takes over (once in the model), while the bot is idle or waiting to retry: the bot pauses.
-YouTakeOver ==
+\* He pauses the bot (once in the model), while it is idle or waiting to retry.
+YouPause ==
   /\ ~tookOver /\ turn \in {"idle", "retrying"}
   /\ paused' = TRUE /\ tookOver' = TRUE
   /\ UNCHANGED <<inbox, marked, before, old, kept, pending, capped, told, runs, turn, posted, ended, timer,
        access, allowed, dropped, leak, readNever, checkedNever, seenSeq, horizon,
        handed, assoc, edited, missed, stale, inflight, inCapped, failedOnce, label, wrongLabel, consumedPaused, wrote, queuedMsg, heardHim, extra, cutOnce, cutTook, unanswered, runTook>>
 
-\* Give back resumes the bot, and bot.resumed plans delivery again.
-YouGiveBack ==
+\* He resumes the bot, and bot.resumed plans delivery again.
+YouResume ==
   /\ paused
   /\ paused' = FALSE /\ timer' = (pending # {})
   /\ IF queuedMsg /\ turn = "idle" THEN turn' = "ordinary" /\ queuedMsg' = FALSE ELSE UNCHANGED <<turn, queuedMsg>>
@@ -284,8 +284,8 @@ Close(src) ==
      /\ capped' = IF left = {} THEN {} ELSE capped
      /\ dropped' = dropped \cup gone \cup (IF left = {} THEN capped ELSE {})
 
-\* He takes over while a model call is out and the harness hasn't taken it yet (no event from it): the call is cut
-\* off, and what it took goes back, uncounted, for after Give back.
+\* He pauses the bot while a model call is out and the harness hasn't taken it yet (no event from it): the call is cut
+\* off, and what it took goes back, uncounted, for after he resumes it.
 TryInterrupted ==
   /\ turn = "trying" /\ ~tookOver /\ ~heardHim
   /\ paused' = TRUE /\ tookOver' = TRUE /\ cutOnce' = TRUE /\ cutTook' = inflight
@@ -337,21 +337,21 @@ Next ==
   \/ MailArrives \/ GmailMarksStart \/ GmailChecks \/ PhonePosts
   \/ Deliver \/ RunnerTakes \/ TryWorks \/ TryFails \/ RetryTakes \/ TimerFiresWhileBusy
   \/ BotTellsHim \/ BotStaysQuiet \/ YouWrite \/ OrdinaryReply \/ HourPasses \/ ChittiRestarts
-  \/ YouTakeOver \/ YouGiveBack \/ YouTakeAccess \/ YouStopReading \/ YouEditWatch \/ TryInterrupted \/ ExtraReply
+  \/ YouPause \/ YouResume \/ YouTakeAccess \/ YouStopReading \/ YouEditWatch \/ TryInterrupted \/ ExtraReply
 
 \* The runner's asking is strongly fair: restarts can't keep throwing away the turn it holds forever.
 Spec ==
   /\ Init /\ [][Next]_vars
   /\ WF_vars(Deliver) /\ SF_vars(RunnerTakes) /\ WF_vars(TryWorks) /\ WF_vars(RetryTakes)
   /\ WF_vars(TimerFiresWhileBusy) /\ WF_vars(BotTellsHim \/ BotStaysQuiet) /\ WF_vars(OrdinaryReply)
-  /\ WF_vars(HourPasses) /\ WF_vars(YouGiveBack) /\ WF_vars(ExtraReply)
+  /\ WF_vars(HourPasses) /\ WF_vars(YouResume) /\ WF_vars(ExtraReply)
 
 \* Signals-live.cfg checks the liveness rule on a narrower run, because its graph over every state doesn't fit on
-\* this Mac's disk: no watch edits, no read-rule changes, and he doesn't write. Take-over, retries, restarts and
+\* this Mac's disk: no watch edits, no read-rule changes, and he doesn't write. A pause, retries, restarts and
 \* taking away access stay in.
 LiveSmall == ~edited /\ allowed = Sources /\ ~wrote
 
-\* Signals-chart.cfg draws a smaller run: access and read rules stay as they are, no edit, no take-over, he doesn't write, mail
+\* Signals-chart.cfg draws a smaller run: access and read rules stay as they are, no edit, no pause, he doesn't write, mail
 \* never arrives before the first check, and states that differ only in ghosts or the seen cache merge.
 ChartSmall ==
   /\ allowed = Sources /\ access = Sources /\ ~edited /\ ~wrote /\ ~tookOver /\ ~cutOnce /\ "mail" \notin before

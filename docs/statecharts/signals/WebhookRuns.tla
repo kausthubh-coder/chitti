@@ -130,9 +130,9 @@ YouStop ==
   /\ running' = FALSE /\ ended' = "skipped"
   /\ UNCHANGED <<goodPosts, badPosts, seen, pending, cap, taken, started, acted, notices, unsignedAccepted, tookOver, restarted, setup>>
 
-\* He takes over before the model took the call: putBack() returns the signal and the hour's run, the run ends
-\* skipped ("The bot was interrupted."), and Give back starts a new run for the same delivery.
-YouTakeOver ==
+\* He pauses the bot before the model took the call: putBack() returns the signal and the hour's run, the run ends
+\* skipped ("The bot was interrupted."), and resuming starts a new run for the same delivery.
+YouPause ==
   /\ running /\ ~taken /\ ~tookOver
   /\ tookOver' = TRUE
   /\ running' = FALSE /\ ended' = "skipped"
@@ -151,7 +151,7 @@ ChittiRestarts ==
 
 Next ==
   \/ SignedDelivery \/ BadSignature \/ RunnerTakes \/ ModelTakesCall \/ HourPasses
-  \/ RunFinishes \/ RunFails \/ YouStop \/ YouTakeOver \/ ChittiRestarts
+  \/ RunFinishes \/ RunFails \/ YouStop \/ YouPause \/ ChittiRestarts
   \/ YouApproveSetup \/ StartSetup \/ GitHubCreatesHook \/ CreateConfirmed \/ CreateUnconfirmed
   \/ ListMissesHook \/ RetryCreate \/ GitHubReturns422 \/ GitHubRejectsSetup \/ FindHookByURL
 
@@ -161,7 +161,7 @@ UnsignedNeverQueued == ~unsignedAccepted
 DeliveryRunsOnce == acted <= 1
 \* One failure notice is projected for the run. FailedRunNotice checks delivery and sound.
 OneFailureNotice == ended = "failed" => notices = 1
-\* A run he stopped, or one a take-over or restart skipped, sends nothing.
+\* A run he stopped, or one a pause or restart skipped, sends nothing.
 StopStaysQuiet == ended = "skipped" => notices = 0
 ApprovedSetupIsDurable == setup.approved => setup.job
 StaleListDoesNotRepost == setup.posts > 1 => setup.misses >= 2

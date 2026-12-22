@@ -167,11 +167,13 @@ test("taking over from the card holds it, and giving the tab back closes it and 
   const card = f.open()[0]!;
   f.run({ type: "screen.take", botId: "jobs", itemId: card.id, screen: "tab" });
   expect(f.log.state().cards[card.id]!.heldBy).toBe("browser:jobs");
+  expect(() => f.answer({ type: "approve" })).toThrow();
   f.run({ type: "screen.give", botId: "jobs", heldMs: 4000, cancel: false });
   expect(f.open()).toEqual([]);
   expect(f.heard()).toBe(
     'Kausthubh took over for 4 seconds. Look at the screen, don\'t repeat what he did, and continue the task. He did not approve "Submit your application to Acme?".',
   );
+  expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
 });
 
 test("a payment can't be always allowed, and a file outside the bot's folder is refused", async () => {

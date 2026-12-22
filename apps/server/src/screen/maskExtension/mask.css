@@ -1,3 +1,0 @@
-input[autocomplete~="one-time-code" i] {
-  -webkit-text-security: disc !important;
-}

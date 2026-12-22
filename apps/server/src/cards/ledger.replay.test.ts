@@ -195,7 +195,7 @@ test("WaiterIsReal (#113): restart withdraws the card he was handling and leaves
   await app.close();
   apps.splice(apps.indexOf(app), 1);
   const restarted = boot(home).app;
-  expect(restarted.log.state().takeOvers).toEqual({});
+  expect(Object.keys(restarted.log.state().takeOvers)).toEqual(["browser:school"]);
   expect(restarted.log.state().cards[itemId]?.close).toMatchObject({ status: "withdrawn", why: "restart" });
   expect(restarted.log.state().cards["later-approval"]?.status).toBe("open");
 });

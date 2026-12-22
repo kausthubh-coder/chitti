@@ -65,6 +65,21 @@ export function createLeases(log: EventLog) {
     });
   }
 
+  function whileAllowed(botId: string, signal: AbortSignal, check: () => void) {
+    const controller = new AbortController();
+    const close = log.subscribe((event) => {
+      if (event.type === "turn.stopped" && event.botId === botId)
+        return controller.abort(new Error("This bot is stopped."));
+      if (event.type !== "lease.changed" && !(event.type === "bot.updated" && event.botId === botId)) return;
+      try {
+        check();
+      } catch (error) {
+        controller.abort(error);
+      }
+    });
+    return { signal: AbortSignal.any([signal, controller.signal]), close };
+  }
+
   function checkScreen(resource: string, holder: string) {
     if (!holder.startsWith("meeting:")) checkAccess(resource, holder);
     const table = log.state().leases;
@@ -78,15 +93,20 @@ export function createLeases(log: EventLog) {
     checkAccess,
     checkScreen,
     async waitForScreen(resource: string, botId: string, signal: AbortSignal): Promise<Permit> {
-      for (;;) {
-        signal.throwIfAborted();
-        checkAccess(resource, botId);
-        const grant = canHold(log.state().leases, resource, botId);
-        if (!grant.ok) {
-          if (grant.heldBy.startsWith("meeting:")) throw new ScreenUnavailable(grant.heldBy);
-          await freed(grant.blocker, signal);
-        } else if (resource === APPS && macCall) await macCall;
-        else break;
+      const allowed = whileAllowed(botId, signal, () => checkAccess(resource, botId));
+      try {
+        for (;;) {
+          allowed.signal.throwIfAborted();
+          checkAccess(resource, botId);
+          const grant = canHold(log.state().leases, resource, botId);
+          if (!grant.ok) {
+            if (grant.heldBy.startsWith("meeting:")) throw new ScreenUnavailable(grant.heldBy);
+            await freed(grant.blocker, allowed.signal);
+          } else if (resource === APPS && macCall) await macCall;
+          else break;
+        }
+      } finally {
+        allowed.close();
       }
       const permit = this.holdScreen(resource, botId, signal);
       if (resource !== APPS) return permit;
@@ -107,8 +127,6 @@ export function createLeases(log: EventLog) {
       checkAccess(resource, botId);
       const grant = acquire(resource, botId);
       if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
-      const controller = new AbortController();
-      const guarded = AbortSignal.any([signal, controller.signal]);
       const current = scopes.get(resource);
       const scope =
         current?.holder === botId
@@ -120,30 +138,19 @@ export function createLeases(log: EventLog) {
             };
       scopes.set(resource, scope);
       scope.count++;
+      const allowed = whileAllowed(botId, signal, () => checkScreen(resource, botId));
       const check = () => {
-        guarded.throwIfAborted();
+        allowed.signal.throwIfAborted();
         checkScreen(resource, botId);
       };
-      const unsubscribe = log.subscribe((event) => {
-        if (event.type === "turn.stopped" && event.botId === botId) {
-          controller.abort(new Error("This bot is stopped."));
-          return;
-        }
-        if (event.type !== "lease.changed" && !(event.type === "bot.updated" && event.botId === botId)) return;
-        try {
-          checkScreen(resource, botId);
-        } catch (error) {
-          controller.abort(error);
-        }
-      });
       let closed = false;
       return {
         check,
-        signal: guarded,
+        signal: allowed.signal,
         close() {
           if (closed) return;
           closed = true;
-          unsubscribe();
+          allowed.close();
           if (--scope.count || scopes.get(resource) !== scope) return;
           scopes.delete(resource);
           if (scope.owned && (resource !== APPS || !log.state().bots[botId]?.turn)) release(resource, botId);

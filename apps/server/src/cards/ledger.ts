@@ -1,14 +1,15 @@
 import { askKey, asksForTypedAnswer, supersededBy } from "@chitti/core/cards.logic";
 import { pickedText } from "@chitti/core/chat.logic";
-import type {
-  AppState,
-  Card,
-  CardClose,
-  CardState,
-  CardWaiter,
-  ChatItem,
-  EventBody,
-  RunOrigin,
+import {
+  type AppState,
+  type Card,
+  type CardClose,
+  type CardState,
+  type CardWaiter,
+  type ChatItem,
+  type EventBody,
+  HUMAN,
+  type RunOrigin,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { EventLog } from "../events/eventLog.ts";
@@ -181,16 +182,17 @@ export function closeWatchCards(log: EventLog, botId: string, turnId: string) {
 export function restartCards(log: EventLog) {
   const state = log.state();
   const now = Date.now();
-  const takeOvers: EventBody[] = Object.entries(state.takeOvers).map(([resource, takeOver]) => ({
+  const over = Object.keys(state.takeOvers).filter((resource) => state.leases[resource]?.holder !== HUMAN);
+  const takeOvers: EventBody[] = over.map((resource) => ({
     type: "takeover.ended",
     resource,
     how: "restart",
-    heldMs: Math.max(0, now - takeOver.since),
+    heldMs: Math.max(0, now - state.takeOvers[resource]!.since),
   }));
   const lost = Object.values(state.cards).filter(
     (card) =>
       card.status === "open" &&
-      (card.waiter.kind === "tool" || card.waiter.kind === "routine-webhook" || card.heldBy !== null),
+      (card.waiter.kind === "tool" || card.waiter.kind === "routine-webhook" || over.includes(card.heldBy ?? "")),
   );
   if (takeOvers.length || lost.length) {
     const id = `restart-cards:${state.seq}`;

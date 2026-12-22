@@ -53,6 +53,27 @@ async function pageText() {
   const target = (await chrome.pages()).find((p) => p.id === tab.id)!;
   return { url: target.url, text: await chrome.textOf(target) };
 }
+async function codeField() {
+  const cdp = await chrome.connect(tab);
+  try {
+    const { result } = await cdp.send<{
+      result: { value: { value: string; hidden: boolean; markedForCodex: boolean } };
+    }>("Runtime.evaluate", {
+      expression: `(() => {
+          const field = document.querySelector("[name=f7]");
+          return {
+            value: field.value,
+            hidden: getComputedStyle(field).webkitTextSecurity === "disc",
+            markedForCodex: (field.getAttribute("autocomplete") ?? "").includes("one-time-code"),
+          };
+        })()`,
+      returnByValue: true,
+    });
+    return result.value;
+  } finally {
+    cdp.close();
+  }
+}
 async function frameText() {
   const cdp = await chrome.connect(tab);
   try {
@@ -68,7 +89,7 @@ async function frameText() {
 type Input = { fields?: Record<string, string>; askHim?: string; reason?: string };
 const run = (botId: string, host: string, input: Input = {}) =>
   signIn.run(
-    { site: host, reason: "Open the course page.", tabId: tab.id, ...input },
+    { site: host, reason: "Open the course page.", ...input },
     { botId, signal: new AbortController().signal },
   );
 function nominate(listing: string) {
@@ -129,6 +150,17 @@ try {
   console.log("2fa:", twoFactor);
   check((await pageText()).text.includes("Welcome"), "authenticator step: Chitti types the saved TOTP code");
   check(site.seen.includes("/2fa/login/code code=ok"), "the site accepted the TOTP code");
+
+  for (const [path, how] of [
+    ["/otp", "rejected on the same page"],
+    ["/otp-echo", "sent back in a new page"],
+  ] as const) {
+    await go(`${site.url}${path}`);
+    const rejected = await signInOn("school", host, 1);
+    const field = await codeField();
+    check(rejected.includes("Wrong code") && /^\d{6}$/.test(field.value), `the code is ${how} and still in its field`);
+    check(field.hidden && field.markedForCodex, `a code ${how} is hidden, though nothing labels the field as a code`);
+  }
 
   await go(`${site.url}/script`);
   const scripted = await signInOn("school", host);
@@ -216,7 +248,6 @@ try {
     "the password was submitted once",
   );
   command({ type: "screen.take", botId: "school", itemId: blocked.id, screen: "tab" });
-  check((await captcha).includes("took over"), "taking over returns the takeover line to the waiting tool");
   const human = await chrome.connect(tab);
   await human.send("Runtime.evaluate", {
     expression: `document.querySelector('[type=password]').value = ${JSON.stringify(password)}; document.querySelector('[name=human]').checked = true; document.querySelector('form').requestSubmit();`,
@@ -225,16 +256,11 @@ try {
   await Bun.sleep(800);
   const lease = log.state().leases["browser:school"];
   command({ type: "screen.give", botId: "school", epoch: lease?.epoch, heldMs: 4000, cancel: false });
-  const queued = log.state().bots.school!.queue ?? [];
-  console.log("resume message:", queued.at(-1)?.text);
   check(
-    queued.some(
-      (entry) => entry.text === "Kausthubh signed in himself. Look at the page and continue on the same tab.",
-    ),
-    "Give back tells the bot he signed in himself and to continue on the same tab",
+    (await captcha) === "Kausthubh signed in himself. Look at the page and continue on the same tab.",
+    "the waiting call hears he signed in himself and continues on the same tab",
   );
   check((await pageText()).text.includes("Welcome"), "after his takeover the tab shows Welcome");
-  log.append({ type: "queue.changed", botId: "school", queue: [] });
 
   await go(`${site.url}/sms/login`);
   const texted = await signInOn("school", host, 2);

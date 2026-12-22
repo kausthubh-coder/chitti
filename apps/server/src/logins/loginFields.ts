@@ -103,13 +103,20 @@ function describeControl(this: HTMLElement, fieldTypes: string[]) {
     type: input && !button ? input.type : "button",
     label: (label ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
     text: button ? "" : this.ownerDocument.body.innerText.slice(0, 800),
+    value: input && !button ? input.value : "",
   };
+}
+
+function hideSecret(this: HTMLElement) {
+  this.style.setProperty("-webkit-text-security", "disc", "important");
+  this.setAttribute("autocomplete", `${this.getAttribute("autocomplete") ?? ""} one-time-code`.trim());
 }
 
 async function readFields(
   cdp: Cdp,
   documentsOf: () => Promise<PageDocument[]>,
   signal: AbortSignal,
+  typedSecrets: string[],
 ): Promise<PageFields> {
   const controls: PageControl[] = [];
   const texts = new Set<string>();
@@ -128,10 +135,15 @@ async function readFields(
     );
     for (const node of controlsIn(root).slice(0, 300)) {
       const seen = await objectFor(cdp, sessionId, node.backendNodeId, signal)
-        .then((objectId) => readFrom(cdp, sessionId, objectId, describeControl, [{ value: FIELD_TYPES }], signal))
+        .then(async (objectId) => {
+          const control = await readFrom(cdp, sessionId, objectId, describeControl, [{ value: FIELD_TYPES }], signal);
+          if (control?.value && typedSecrets.some((secret) => secret.includes(control.value)))
+            await readFrom(cdp, sessionId, objectId, hideSecret, [], signal);
+          return control;
+        })
         .catch(() => null);
       if (!seen) continue;
-      const { text, ...control } = seen;
+      const { text, value: _value, ...control } = seen;
       controls.push({ ref: `${loaderId}-${node.backendNodeId}`, ...control });
       if (text) texts.add(text);
       if (controls.length === MAX_CONTROLS) break;
@@ -242,9 +254,17 @@ async function typeLogin(
   return "disabled";
 }
 
-async function fillFields(cdp: Cdp, host: string, values: LoginValues, found: FoundControls): Promise<FillResult> {
+async function fillFields(
+  cdp: Cdp,
+  host: string,
+  values: LoginValues,
+  found: FoundControls,
+  signal: AbortSignal,
+): Promise<FillResult> {
   const first = found.username ?? found.password ?? found.code;
   if (!first) return "changed";
+  for (const field of [found.password, found.code])
+    if (field) await readFrom(cdp, field.sessionId, field.objectId, hideSecret, [], signal);
   const { result, exceptionDetails } = await cdp.send<{ result: { value?: FillResult }; exceptionDetails?: unknown }>(
     "Runtime.callFunctionOn",
     {
@@ -268,10 +288,14 @@ async function fillFields(cdp: Cdp, host: string, values: LoginValues, found: Fo
 
 export async function signInPage(cdp: Cdp, signal: AbortSignal) {
   const documentsOf = await followFrames(cdp, signal);
+  const typedSecrets: string[] = [];
   return {
-    read: () => readFields(cdp, documentsOf, signal),
+    read: () => readFields(cdp, documentsOf, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
-    fill: (host: string, values: LoginValues, found: FoundControls) => fillFields(cdp, host, values, found),
+    fill(host: string, values: LoginValues, found: FoundControls) {
+      typedSecrets.push(...[values.password, values.code].filter((value) => value !== undefined));
+      return fillFields(cdp, host, values, found, signal);
+    },
   };
 }
 

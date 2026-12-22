@@ -43,6 +43,8 @@ export function createBrowserStreams(deps: StreamDeps) {
       streams.delete(resource);
     }
   });
+  const { bots, leases } = deps.log.state();
+  for (const botId of Object.keys(bots)) if (leases[browserResource(botId)]?.holder === HUMAN) forBot(botId).handoff();
   const stopDialogs = deps.dialogs.onChange((botId) => streams.get(browserResource(botId))?.dialogChanged());
   return {
     watch(botId: string, width: number, send: Viewer["send"]) {

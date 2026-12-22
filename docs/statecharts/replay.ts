@@ -60,17 +60,17 @@ async function bots(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
 }
 const heard = (h: any) => [...h.codex.heard, ...h.claude.heard] as string[];
 
-test("CONTROL: give back with no message: manager hears the worker was cut off", async () => {
+test("CONTROL: the first message after a pause tells the manager its worker was cut off", async () => {
   const b = boot(fakes());
   const c = await client(b.port);
   await bots(c, "school");
   c.send({ type: "chat.send", botId: "school", text: "work: list what's due" });
   await c.until((s) => Boolean(s.bots.school!.works?.length), "worker");
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you", "lease");
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused, "pause");
   await c.until((s) => !s.bots.school!.works?.length, "abort lands");
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => heard(b.harnesses).some((t) => t.includes("given it back")), "resume");
-  expect(heard(b.harnesses).some((t) => t.includes("stopped in the middle"))).toBe(true);
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  c.send({ type: "chat.send", botId: "school", text: "Where were we?" });
+  await c.until(() => heard(b.harnesses).some((t) => t.includes("stopped in the middle")), "resume");
   c.close();
 }, 20000);
