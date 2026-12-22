@@ -16,18 +16,24 @@ A T3 Code thread is a coding agent on the Mac, working in one of his repos. You 
    - what done looks like, as a check it can run;
    - the limits: for a code change, "work in this worktree, open a PR and stop; never merge, deploy or push to main". If he said no PR, say so.
 3. Pass `worktree: "main"` for any code change. Leave it out for read-only questions about the repo.
-4. Tell him in one line that the thread started. Then stop: don't poll, the result arrives by itself.
+4. Pass `plan: true` when he wants to see a plan first. He starts the build from the card.
+5. His settings may show him a Start card first. If he says no, stop and ask what he wants instead. If a project isn't allowed for you, tell him; he changes that in your Coding settings.
+6. Tell him in one line that the thread started. Then stop: don't poll, the result arrives by itself.
 
 ## When the [T3] message arrives
 
 - `finished`: read its last message, check it answers his ask, and tell him the result in your words. Name the PR if there is one.
-- `needs Kausthubh's answer`: tell him what it asks and that he can answer on the card's Reply or in T3.
+- `needs Kausthubh's answer`: tell him what it asks and that he can answer on the card.
 - `ended without finishing`: tell him what went wrong. Start again only if the error says how to fix it.
 
 ## Corrections
 
 - A correction for running or finished work goes to the same thread with `t3_send`. A busy thread gets it as its next turn.
 - `t3_threads` lists the threads you started. `t3_thread` reads one thread's latest messages.
+
+## When he handles the thread himself
+
+He can write to a thread, answer it, stop it or change its model from its card. You're told on your next turn. Follow what he said: don't resend it, undo it or restart a thread he stopped.
 
 ## Rules
 

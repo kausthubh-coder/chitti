@@ -16,6 +16,7 @@ import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
 import { SettingsPage, SettingsShell } from "./features/settings/SettingsPage";
 import { Sidebar } from "./features/sidebar/Sidebar";
+import { ThreadView } from "./features/threads/ThreadView";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
 import { navigate, useRoute } from "./lib/router";
@@ -83,6 +84,10 @@ function Main() {
   const offline = status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null;
   const botId = route.name === "bot" ? route.botId : null;
   const lesson = route.name === "bot" && route.page ? <FileView botId={route.botId} path={route.page} /> : null;
+  const thread =
+    route.name === "bot" && route.thread ? (
+      <ThreadView botId={route.botId} threadId={route.thread} phone={phone} />
+    ) : null;
   const page =
     route.name === "settings"
       ? { label: "Settings", Page: SettingsPage, back: { name: "home" } as const }
@@ -92,7 +97,9 @@ function Main() {
     return (
       <div ref={root} className="cx phone">
         {botId ? (
-          <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+          <div className="chat-under" inert={thread !== null}>
+            <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+          </div>
         ) : route.name === "memory" && route.importId ? (
           <div className="pscreen">
             <div className="sbar-space" />
@@ -126,6 +133,7 @@ function Main() {
             <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} />
           </div>
         ) : null}
+        {thread}
         {lesson}
         {overlay}
         <ScreenBoundary>
@@ -140,7 +148,9 @@ function Main() {
     <div ref={root} className={`cx desk${botId && info ? "" : " wide"}`}>
       <Sidebar route={route} user={user} onSearch={() => setSheet("search")} onNewBot={openNew} />
       {botId ? (
-        <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+        <div className="chat-under" inert={thread !== null}>
+          <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
+        </div>
       ) : route.name === "memory" && route.importId ? (
         <div className="col">
           <div className="scroll">
@@ -167,6 +177,7 @@ function Main() {
         </div>
       )}
       {botId && info ? <BotDetails key={`details-${botId}`} botId={botId} onClose={() => setInfo(false)} /> : null}
+      {thread}
       {lesson}
       {overlay}
       <ScreenBoundary>

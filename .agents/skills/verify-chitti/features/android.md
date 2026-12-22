@@ -24,7 +24,7 @@ For webhook notifications, keep the phone on Bots and propose a generic webhook 
 
 ## How to get to it (user POV)
 
-Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://memory`, `chitti://settings`, `chitti://approve/<bot>/<item>`.
+Open Chitti. Deep links: `chitti://b/<bot>`, `chitti://thread/<bot>/<thread id, encoded>`, `chitti://memory`, `chitti://settings`, `chitti://approve/<bot>/<item>`.
 
 ## Driving it
 

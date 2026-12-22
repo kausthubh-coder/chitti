@@ -49,46 +49,119 @@
 .cx .t3card.tone-done .t3-status i {
   background: var(--ok);
 }
+.cx .t3card.tone-bad .t3-status {
+  color: var(--bad);
+}
+.cx .t3card.tone-bad .t3-status i {
+  background: var(--bad);
+}
+.cx .t3card {
+  position: relative;
+}
+.cx .t3card .t3-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.cx .t3card .acts,
+.cx .t3card .t3-reply,
+.cx .t3card .t3-pr {
+  position: relative;
+  z-index: 1;
+}
 .cx .t3card .t3-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+}
+.cx .t3card .t3-title .i {
+  flex: none;
+  color: var(--ink3);
+}
+.cx .t3card .t3-title bdi {
   display: -webkit-box;
+  min-width: 0;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 .cx .t3card .t3-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
   padding: 0 2px;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 .cx .t3card .t3-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 0;
+  overflow: hidden;
   padding: 0 2px;
   font: var(--t-meta);
   color: var(--ink3);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cx .t3card .t3-meta > span:not(:last-of-type)::after {
-  content: "·";
-  margin: 0 6px;
+  content: " · ";
+  white-space: pre;
 }
-.cx .t3card .t3-pr {
+.cx .t3-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 0 2px;
+  font: var(--t-meta);
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.cx .t3-facts > * {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 10px;
+  gap: 5px;
+}
+.cx .t3-facts .i {
+  width: 14px;
+  height: 14px;
+}
+.cx .delta {
+  display: inline-flex;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.cx .delta .plus {
+  color: var(--good);
+}
+.cx .delta .minus {
+  color: var(--bad);
+}
+.cx .t3-facts .check.ok .i {
+  color: var(--good);
+}
+.cx .t3-facts .check.bad {
+  color: var(--bad);
+}
+.cx .t3-facts .t3-pr {
+  position: relative;
   color: var(--ink2);
   text-decoration: none;
 }
-.cx .t3card .t3-pr:hover {
-  color: var(--ink);
+.cx .t3-facts .t3-pr::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
 }
-.cx .t3card .t3-pr .i {
-  width: 13px;
-  height: 13px;
+.cx.phone .t3-facts .t3-pr::after {
+  inset: -13px -6px;
+}
+.cx .t3-facts .t3-pr:hover {
+  color: var(--ink);
 }
 .cx .t3card .acts {
   margin-top: 4px;

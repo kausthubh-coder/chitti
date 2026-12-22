@@ -66,9 +66,19 @@ export const VoiceSettings = z.object({
 export type VoiceSettings = z.infer<typeof VoiceSettings>;
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { voice: "auto", persona: "" };
 
+export const CodingMode = z.enum(["approval-required", "auto-accept-edits", "auto", "full-access"]);
+export type CodingMode = z.infer<typeof CodingMode>;
+export const CodingAccess = z.strictObject({
+  projects: z.array(z.string().trim().min(1).max(200)).max(200).nullable(),
+  mode: CodingMode,
+  unasked: z.boolean(),
+});
+export type CodingAccess = z.infer<typeof CodingAccess>;
+
 export const Bot = z.object({
   models: ModelSettings.optional(),
   screenAccess: ScreenAccess.optional(),
+  coding: CodingAccess.optional(),
   voiceSettings: VoiceSettings.optional(),
   id: BotId,
   name: BotName.optional(),
@@ -819,9 +829,115 @@ export const T3Thread = z.object({
   worktree: z.string().optional(),
   link: z.string().optional(),
   stopAskedAt: z.number().optional(),
+  mode: CodingMode.optional(),
+  effort: z.string().optional(),
+  ask: z
+    .object({
+      id: z.string(),
+      kind: z.enum(["question", "approval"]),
+      text: z.string(),
+      question: z.string().optional(),
+      options: z.array(z.string()).optional(),
+    })
+    .optional(),
+  planReady: z.literal(true).optional(),
+  progress: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
+  changes: z.object({ files: z.number().int(), additions: z.number().int(), deletions: z.number().int() }).optional(),
+  checks: PullRequestFacts.shape.checks.optional(),
+  prHold: z.enum(["draft", "conflicts"]).optional(),
+  error: z.string().optional(),
+  hisRuns: z.array(z.string()).optional(),
+  heSaid: z.array(z.object({ at: z.number(), text: z.string() })).optional(),
 });
 export type T3Thread = z.infer<typeof T3Thread>;
-export const T3Reply = z.object({ text: z.string().trim().min(1).max(12000) }).strict();
+
+export const T3Reply = z.strictObject({ text: z.string().trim().min(1).max(12000) });
+export const T3Answer = z.strictObject({
+  ask: z.string().min(1).max(4000),
+  answers: z.record(z.string(), z.union([z.string().max(4000), z.array(z.string().max(4000)).max(20)])).optional(),
+  decision: z.enum(["accept", "decline"]).optional(),
+});
+export type T3Answer = z.infer<typeof T3Answer>;
+export const T3Model = z.strictObject({ model: z.string().min(1).max(200), effort: z.string().max(100).optional() });
+export type T3Model = z.infer<typeof T3Model>;
+export const T3NewWork = z.strictObject({
+  botId: BotId,
+  project: z.string().min(1).max(200),
+  text: z.string().trim().min(10).max(12000),
+});
+export type T3NewWork = z.infer<typeof T3NewWork>;
+
+export const ThreadItem = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("message"),
+    id: z.string(),
+    at: z.number(),
+    who: z.enum(["you", "bot", "agent"]),
+    text: z.string(),
+  }),
+  z.object({
+    kind: z.literal("steps"),
+    id: z.string(),
+    at: z.number(),
+    endedAt: z.number(),
+    steps: z.array(Step.extend({ failed: z.literal(true).optional() })),
+  }),
+  z.object({
+    kind: z.literal("answered"),
+    id: z.string(),
+    at: z.number(),
+    asked: z.string(),
+    answer: z.string(),
+  }),
+  z.object({ kind: z.literal("plan"), id: z.string(), at: z.number(), text: z.string() }),
+  z.object({
+    kind: z.literal("notice"),
+    id: z.string(),
+    at: z.number(),
+    text: z.string(),
+    bad: z.literal(true).optional(),
+  }),
+]);
+export type ThreadItem = z.infer<typeof ThreadItem>;
+
+export const ThreadQuestion = z.object({
+  id: z.string(),
+  question: z.string(),
+  options: z.array(z.object({ label: z.string(), detail: z.string() })),
+  many: z.boolean(),
+});
+export type ThreadQuestion = z.infer<typeof ThreadQuestion>;
+
+export const ThreadDetail = z.object({
+  items: z.array(ThreadItem),
+  earlier: z.boolean(),
+  ask: z
+    .object({
+      id: z.string(),
+      kind: z.enum(["question", "approval"]),
+      text: z.string(),
+      command: z.string().optional(),
+      questions: z.array(ThreadQuestion),
+    })
+    .nullable(),
+  todo: z.array(z.object({ text: z.string(), status: z.enum(["pending", "running", "completed"]) })),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      change: z.string(),
+      additions: z.number().int(),
+      deletions: z.number().int(),
+    }),
+  ),
+  models: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      efforts: z.array(z.object({ id: z.string(), label: z.string() })),
+    }),
+  ),
+});
+export type ThreadDetail = z.infer<typeof ThreadDetail>;
 
 export const ToolUse = z.object({
   id: z.string(),
@@ -1750,6 +1866,7 @@ export const Command = z.discriminatedUnion("type", [
     patch: Bot.pick({
       models: true,
       screenAccess: true,
+      coding: true,
       voiceSettings: true,
       name: true,
       about: true,

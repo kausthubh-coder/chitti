@@ -36,6 +36,7 @@ const RECORDS = [
   /\n\nYou're continuing this chat in a fresh session\.[\s\S]*?For anything older, use chat_history\./,
   /\n\nYour standing instructions as they read now\.[\s\S]*?Handle \[Voice request\] now\.[^\n]*/,
   /\n\nCurrent work and recent outcomes\.[^\n]*\n\{[^\n]*\}/,
+  /\n\nKausthubh dealt with your T3 threads himself\.[^\n]*(\n- [^\n]*)+/,
 ];
 
 function withoutRecords(raw: string) {

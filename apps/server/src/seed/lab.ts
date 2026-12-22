@@ -1,6 +1,7 @@
 import type { ApprovalCard, Bot, CardClose, ChatItem, ChatItemOf, EventBody, Routine } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Ledger } from "../usage/ledger.ts";
+import { LAB_THREAD_IDS } from "./labThreads.ts";
 
 function labEvents(now: number): { at: number; body: EventBody }[] {
   const ago = (minutes: number) => now - minutes * 60_000;
@@ -116,8 +117,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     ago(11),
     "On it: a thread in chitti is fixing the flaky login test. I'll tell you when its PR is up.",
   );
-  const kriyanThread = "mcp:launch:seed-kriyan-dark-mode";
-  const chittiThread = "mcp:launch:seed-chitti-flaky-login";
+  const { kriyanThread, chittiThread } = LAB_THREAD_IDS;
   const tracked: Record<string, { at: number; body: EventBody }[]> = {
     [kriyanStarted.id]: [
       {
@@ -136,6 +136,10 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
             line: "PR #42 is up: 5 files, and the new settings test passes.",
             lineAt: ago(70),
             model: "gpt-6.3-astra",
+            effort: "high",
+            mode: "auto",
+            changes: { files: 5, additions: 186, deletions: 23 },
+            checks: { passed: 2, failed: 0, pending: 1 },
             worktree: "dark-mode-toggle",
             link: `https://app.t3.codes/threads/seed/${encodeURIComponent(kriyanThread)}`,
           },
@@ -159,6 +163,9 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
             line: "Running the login test 20 times in a row: 14 of 20 pass so far.",
             lineAt: ago(1),
             model: "claude-opus-5-5",
+            effort: "high",
+            mode: "auto",
+            progress: { done: 2, total: 4 },
             worktree: "flaky-login",
             link: `https://app.t3.codes/threads/seed/${encodeURIComponent(chittiThread)}`,
           },
