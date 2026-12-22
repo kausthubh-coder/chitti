@@ -6,7 +6,8 @@ import { useChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Bubble, QuoteLine } from "./Message";
-import { deleteUnsent, resend, type Unanswered } from "./outbox";
+import { deleteUnsent, resend } from "./outbox";
+import type { Unanswered } from "./outbox.logic";
 
 export function UnsentMessage({ row, last }: { row: Unanswered; last: boolean }) {
   const { c } = useTheme();
@@ -49,7 +50,7 @@ export function UnsentMessage({ row, last }: { row: Unanswered; last: boolean })
           <T v="msgMeta" color={c.ink3}>
             {line}
           </T>
-          {row.status === "rejected" ? action("Resend", () => resend(row)) : null}
+          {row.status === "rejected" ? action("Resend", () => resend(row.id)) : null}
           {action("Delete", () => deleteUnsent(row.id))}
         </View>
       ) : null}

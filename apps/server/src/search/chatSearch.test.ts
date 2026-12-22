@@ -144,6 +144,7 @@ test.each([
   ["a word without its accents", "jose review", "school message accents"],
   ["the most about the word, not the newest", "domain", "infra message renewed"],
   ["common words around a real one", "what about the essay", "school message essay"],
+  ["only common words, as a phrase", "are the", "errands call early-call"],
 ])("search finds %s", async (_, query, expected) => {
   expect(await top(query)).toBe(expected);
 });
