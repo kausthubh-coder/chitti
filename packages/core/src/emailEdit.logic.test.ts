@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { createEmailDrafts } from "./emailDrafts.ts";
 import { addressesIn, cardAsSent, editOf, editProblem, emailHead, textOf } from "./emailEdit.logic.ts";
-import type { ApprovalCard, EmailEdit } from "./protocol.ts";
+import type { ApprovalCard, CardState, EmailEdit } from "./protocol.ts";
 
 const email = {
   from: "me@school.edu",
@@ -68,4 +69,24 @@ test("the card says whether it's a new email, a reply or a forward", () => {
     about: "Write to Lee",
     subject: null,
   });
+});
+
+test("his unsent text follows an identical newer copy of the card and goes when the card closes", () => {
+  const state = (extra: Partial<CardState>): CardState =>
+    ({ id: "a", botId: "inbox", status: "open", card, close: null, ...extra }) as CardState;
+  let cards: Record<string, CardState> = { a: state({}) };
+  const drafts = createEmailDrafts(() => cards);
+  const text = { to: "a@b.co", cc: "", subject: "Mine", body: "Mine" };
+  drafts.save("a", text);
+  const superseded = state({ status: "superseded", close: { supersededBy: "b" } as CardState["close"] });
+  cards = { a: superseded, b: state({ id: "b" }) };
+  drafts.reconcile();
+  expect([drafts.read("a"), drafts.read("b")]).toEqual([null, text]);
+  cards = {
+    a: superseded,
+    b: state({ id: "b", status: "superseded", close: { supersededBy: "c" } as CardState["close"] }),
+    c: state({ id: "c", card: { ...card, about: { ...about, email: { ...email, subject: "Something else" } } } }),
+  };
+  drafts.reconcile();
+  expect([drafts.read("b"), drafts.read("c")]).toEqual([null, null]);
 });

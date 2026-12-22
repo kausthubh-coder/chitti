@@ -310,12 +310,12 @@ test("several emails go out together, each in its own version", async () => {
   const second = await f.ask("GMAIL_SEND_EMAIL", { ...direct, subject: "Second" }, "Second");
   const [group] = approvalGroups(f.log.state(), "inbox");
   const all = {
-    type: "card.answerGroup",
+    type: "card.answerGroup" as const,
     botId: "inbox",
     key: group!.key,
     itemIds: [first.id, second.id],
-    answer: "approve",
-  } as const;
+    answer: "approve" as const,
+  };
   expect(() => f.run({ ...all, emails: { [second.id]: { ...edit, to: ["nope"] } } })).toThrow("isn't an email");
   expect(() => f.run({ ...all, emails: { other: edit } })).toThrow("does not belong");
   expect(f.sent).toEqual([]);

@@ -1,6 +1,7 @@
 import type { ApprovalAbout, ApprovalCard, Card, CardAnswer, EmailDraft, EmailEdit } from "./protocol.ts";
 
 type EmailAbout = Extract<ApprovalAbout, { kind: "email" }>;
+type ApproveAnswer = Extract<CardAnswer, { type: "approve" }>;
 export type EmailText = Record<keyof EmailEdit, string>;
 
 export const EMAIL_FIELDS = ["to", "cc", "subject", "body"] as const satisfies readonly (keyof EmailEdit)[];
@@ -71,6 +72,15 @@ export function editProblem({ email, editable = [] }: EmailAbout, edit: EmailEdi
   if (edit.subject !== email.subject && CONTROL.test(edit.subject)) return "Keep the subject on one line.";
   if (!edit.body.trim() && (email.body.trim() || !edit.subject.trim())) return "Write something in the email first.";
   return null;
+}
+
+export function sendEmail(card: Card, text: EmailText | null): { answer: ApproveAnswer; problem: string | null } {
+  const about = text && editableEmail(card);
+  const email = about ? editOf(about, text) : undefined;
+  return {
+    answer: { type: "approve", ...(email ? { email } : {}) },
+    problem: about && email ? editProblem(about, email) : null,
+  };
 }
 
 export function cardAsSent<T extends Card>(card: T, answer: CardAnswer | null | undefined): T {

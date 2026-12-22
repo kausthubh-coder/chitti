@@ -132,6 +132,74 @@
     white-space: normal;
   }
 }
+.cx .cmail {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+
+  > div {
+    display: grid;
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 18px;
+  }
+  dt {
+    color: var(--ink3);
+  }
+  > :has(.cgrow) dt {
+    padding-top: 5px;
+  }
+  + .ckv {
+    margin-top: 4px;
+
+    > div {
+      justify-content: flex-start;
+      gap: 18px;
+    }
+    dt {
+      min-width: 54px;
+    }
+    dd {
+      text-align: left;
+    }
+  }
+}
+.cx .cletter {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}
+.cx .cgrow {
+  display: grid;
+  margin: 0 -10px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--bubble-2);
+  white-space: pre-wrap;
+
+  &:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--line2);
+  }
+  > textarea,
+  &::after {
+    grid-area: 1 / 1;
+    min-width: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    overflow-wrap: anywhere;
+  }
+  > textarea {
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    resize: none;
+    overflow: hidden;
+  }
+  &::after {
+    content: attr(data-value) " ";
+    visibility: hidden;
+  }
+}
 .cx .cfile {
   margin-top: 12px;
   padding: 10px 14px;
@@ -252,6 +320,12 @@
   &.yes {
     background: var(--me);
     color: var(--on-me);
+  }
+  &.quiet {
+    margin-right: auto;
+    padding-inline: 0;
+    background: none;
+    color: var(--ink2);
   }
   &.del {
     background: var(--decline);
@@ -395,6 +469,9 @@
     margin-top: 6px;
     padding-top: 0;
     border: 0;
+  }
+  .cshowall {
+    margin-top: 10px;
   }
 }
 

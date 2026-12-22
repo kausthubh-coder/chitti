@@ -12,6 +12,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { foldAbout } from "@chitti/core/cardFacts.logic";
 import { cardAsked } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
+import { sendEmail } from "@chitti/core/emailEdit.logic";
 import { formatBytes } from "@chitti/core/files.logic";
 import { mcpAddress, mcpApp } from "@chitti/core/mcp.logic";
 import {
@@ -44,6 +45,7 @@ import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
 import { Clip, MoreFacts, ShownFacts } from "./CardFacts";
 import { DynamicForm } from "./DynamicCard";
+import { EmailBody, type EmailEditor, EmailHead, EmailRows, useEmailEditor } from "./EmailCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 import "./card.css";
 
@@ -84,11 +86,13 @@ export function Buttons({
   busy = false,
   off = false,
   danger = false,
+  edit,
   onNo,
   onYes,
 }: {
   no?: string;
   yes: string;
+  edit?: (() => void) | null;
   busy?: boolean;
   off?: boolean;
   danger?: boolean;
@@ -108,8 +112,13 @@ export function Buttons({
   return (
     <div className="cbtns">
       {no ? (
-        <button type="button" className="cbtn" onClick={onNo}>
+        <button type="button" className={edit ? "cbtn quiet" : "cbtn"} onClick={onNo}>
           {no}
+        </button>
+      ) : null}
+      {edit ? (
+        <button type="button" className="cbtn" onClick={edit}>
+          Edit
         </button>
       ) : null}
       <button type="button" className={kind} disabled={off} onClick={onYes}>
@@ -142,7 +151,7 @@ function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) 
   );
 }
 
-function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard }) {
+function ApprovalButtons({ asked, card, email }: { asked: CardState; card: ApprovalCard; email?: EmailEditor }) {
   const { state } = useChitti();
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
@@ -164,21 +173,28 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
           This waited too long to use. Say no, then ask {nameOf(state, asked.botId)} to try again.
         </p>
       ) : null}
+      {email?.problem ? (
+        <p className="cwarn" role="alert">
+          {email.problem}
+        </p>
+      ) : null}
       <Buttons
-        no={declineLabel(card)}
+        no={email?.text ? "Cancel" : declineLabel(card)}
         yes={acceptLabel(card)}
         busy={busy}
         off={expired || texts?.some((text) => !text.trim())}
         danger={card.action === "delete" || card.confirm === "Delete"}
-        onNo={() => answer({ type: "decline" })}
-        onYes={() =>
-          payment?.pageTotal
-            ? answer(
-                { type: "decline" },
-                `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
-              )
-            : answer(approveWith(card, texts))
-        }
+        edit={email?.start}
+        onNo={() => (email?.text ? email.cancel() : answer({ type: "decline" }))}
+        onYes={() => {
+          if (payment?.pageTotal)
+            return answer(
+              { type: "decline" },
+              `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
+            );
+          const yes = email ? email.ready() : approveWith(card, texts);
+          if (yes) void answer(yes);
+        }}
       />
       {written.length && !texts && !busy ? (
         <button type="button" className="cmore" onClick={() => setTexts(written.map(({ text }) => text))}>
@@ -345,7 +361,18 @@ function ConnectButtons({ asked, card: { target } }: { asked: CardState; card: C
   );
 }
 
-export function CardButtons({ card: asked }: { card: CardState }) {
+function EmailAsk({ asked, card }: { asked: CardState; card: ApprovalCard }) {
+  const email = useEmailEditor(asked);
+  return (
+    <>
+      <EmailHead card={card} />
+      <ApprovalBody card={card} email={email} onShot={() => watch(asked.botId, "tab", asked.id)} />
+      <ApprovalButtons asked={asked} card={card} email={email} />
+    </>
+  );
+}
+
+function CardButtons({ card: asked }: { card: CardState }) {
   const { card } = asked;
   switch (card.type) {
     case "approval":
@@ -590,13 +617,72 @@ export function OpenCard({ card: asked }: { card: CardState }) {
   return (
     <section className="acard" id={`request-${id}`} aria-label={askTitle(card)} ref={ref}>
       <WhoAsked asked={asked} />
-      <CardBody asked={asked} />
-      {card.type === "login-permission" && card.choices ? (
-        <LoginPicker asked={asked} saved={Boolean(card.saved)} />
+      {card.type === "approval" && card.about?.kind === "email" ? (
+        <EmailAsk asked={asked} card={card} />
       ) : (
-        <CardButtons card={asked} />
+        <>
+          <CardBody asked={asked} />
+          {card.type === "login-permission" && card.choices ? (
+            <LoginPicker asked={asked} saved={Boolean(card.saved)} />
+          ) : (
+            <CardButtons card={asked} />
+          )}
+        </>
       )}
     </section>
+  );
+}
+
+function ListItem({
+  asked,
+  card,
+  on,
+  onToggle,
+  onChange,
+}: {
+  asked: CardState;
+  card: ApprovalCard;
+  on: boolean;
+  onToggle: () => void;
+  onChange: () => void;
+}) {
+  const { botId, id } = asked;
+  const email = useEmailEditor(asked);
+  return (
+    <div id={`request-${id}`} className={on ? "cit" : "cit off"}>
+      <button type="button" aria-pressed={on} onClick={onToggle}>
+        <b>{card.title}</b>
+        <i>
+          <Check className="i s" />
+        </i>
+      </button>
+      <WhoAsked asked={asked} />
+      <ApprovalBody
+        card={card}
+        email={{
+          ...email,
+          change: (text) => {
+            email.change(text);
+            onChange();
+          },
+        }}
+        onShot={() => watch(botId, "tab", id)}
+      />
+      <WrittenAnswers card={card} botId={botId} />
+      <MoreFacts card={card} open />
+      {email.start || email.text ? (
+        <button
+          type="button"
+          className="cshowall"
+          onClick={() => {
+            onChange();
+            (email.start ?? email.cancel)();
+          }}
+        >
+          {email.start ? "Edit" : "Undo my changes"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -609,6 +695,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
   useShown(cards.map((card) => card.id).join(" "));
   const chosen = cards.filter((card) => on.includes(card.id));
   const soonest = Math.min(
@@ -619,13 +706,30 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   if (!first) return null;
   const { botId } = first;
   const send = async (list: readonly CardState[], answer: "approve" | "decline") => {
+    const itemIds = list.map((card) => card.id);
+    const yes = list.map(({ card, id }) => ({ id, card, ...sendEmail(card, client.emails.read(id)) }));
+    const wrong = answer === "approve" ? yes.find(({ problem }) => problem) : undefined;
+    setWrong(wrong ? `${cardAsked(wrong.card)} ${wrong.problem}` : null);
+    if (wrong) return;
     setBusy(true);
     setError(null);
-    const itemIds = list.map((card) => card.id);
+    const emails = Object.fromEntries(yes.flatMap(({ id, answer: { email } }) => (email ? [[id, email]] : [])));
     const receipt = await client.send(
       itemIds.length > 1
-        ? { type: "card.answerGroup", botId, key, itemIds, answer }
-        : { type: "card.answer", botId, itemId: itemIds[0]!, answer: { type: answer } },
+        ? {
+            type: "card.answerGroup",
+            botId,
+            key,
+            itemIds,
+            answer,
+            ...(answer === "approve" && Object.keys(emails).length ? { emails } : {}),
+          }
+        : {
+            type: "card.answer",
+            botId,
+            itemId: itemIds[0]!,
+            answer: answer === "approve" ? yes[0]!.answer : { type: "decline" },
+          },
     );
     setBusy(false);
     if (!receipt.ok) setError(receipt.error);
@@ -641,25 +745,22 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
           if (card.type !== "approval") return null;
           const checked = on.includes(id);
           return (
-            <div key={id} id={`request-${id}`} className={checked ? "cit" : "cit off"}>
-              <button
-                type="button"
-                aria-pressed={checked}
-                onClick={() => setOn(checked ? on.filter((other) => other !== id) : [...on, id])}
-              >
-                <b>{card.title}</b>
-                <i>
-                  <Check className="i s" />
-                </i>
-              </button>
-              <WhoAsked asked={asked} />
-              <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
-              <WrittenAnswers card={card} botId={botId} />
-              <MoreFacts card={card} open />
-            </div>
+            <ListItem
+              key={id}
+              asked={asked}
+              card={card}
+              on={checked}
+              onToggle={() => setOn(checked ? on.filter((other) => other !== id) : [...on, id])}
+              onChange={() => setWrong(null)}
+            />
           );
         })}
       </div>
+      {wrong ? (
+        <p className="cwarn" role="alert">
+          {wrong}
+        </p>
+      ) : null}
       <Buttons
         no={first.card.type === "approval" ? declineLabel(first.card) : "Not now"}
         yes={`${verb} ${chosen.length}`}
@@ -689,7 +790,15 @@ function PaymentWarning({ card }: { card: ApprovalCard }) {
   return warning ? <p className="cwarn">{warning}</p> : null;
 }
 
-export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
+export function ApprovalBody({
+  card,
+  email,
+  onShot,
+}: {
+  card: ApprovalCard;
+  email?: EmailEditor;
+  onShot?: () => void;
+}) {
   const { about } = card;
   return (
     <>
@@ -703,33 +812,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
           <img src={card.shot} alt="The page when it asked" />
         </button>
       ) : null}
-      {about?.kind === "email" ? (
-        <>
-          <p className="cd">
-            To {about.email.to.join(", ")}
-            {about.email.cc.length ? (
-              <>
-                <br />
-                Cc {about.email.cc.join(", ")}
-              </>
-            ) : null}
-            {about.email.bcc?.length ? (
-              <>
-                <br />
-                Bcc {about.email.bcc.join(", ")}
-              </>
-            ) : null}
-            {about.email.from ? (
-              <>
-                <br />
-                From {about.email.from}
-              </>
-            ) : null}
-            <br />
-            {about.email.subject || "No subject"}
-          </p>
-        </>
-      ) : null}
+      <EmailRows card={card} editor={email} />
       {about?.kind === "pr" ? (
         <p className="cd">
           <a href={about.pr.url} target="_blank" rel="noreferrer">
@@ -743,11 +826,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
         </p>
       ) : null}
       <ShownFacts card={card} open={Boolean(onShot)} />
-      {about?.kind === "email" ? (
-        <div className="ctext">
-          <Clip text={about.email.body}>{about.email.body}</Clip>
-        </div>
-      ) : null}
+      <EmailBody card={card} editor={email} />
       {card.file ? (
         <p className="cfile">
           {card.file.name}

@@ -118,7 +118,11 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       action: "send",
       title: `Send your reply to ${name}?`,
       rows: [],
-      about: { kind: "email", email: { from: "kaust@school.edu", to: [to], cc: [], subject, body } },
+      about: {
+        kind: "email",
+        email: { from: "kaust@school.edu", to: [to], cc: [], subject, body },
+        editable: ["to", "cc", "subject", "body"],
+      },
       confirm: "Send",
       decline: "Not now",
     });
@@ -271,6 +275,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
             subject: "Re: CS 220 study group",
             body: "Hey Maya,\n\nI can't make Thursday, sorry. Friday after 3 works for me if that's good for everyone.\n\nKausthubh",
           },
+          editable: ["to", "cc", "subject", "body"],
         },
         confirm: "Send",
         decline: "Not now",

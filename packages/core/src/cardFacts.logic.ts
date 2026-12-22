@@ -2,6 +2,7 @@ import { meetLink, paymentView, shortLink, siteLabel } from "./approval.logic.ts
 
 import { appName } from "./brands.ts";
 import { andList } from "./chat.logic.ts";
+import { addressOf } from "./emailEdit.logic.ts";
 import type { ApprovalCard, AppState } from "./protocol.ts";
 
 export type Fact = { label: string; value: string; long: boolean };
@@ -106,6 +107,13 @@ const mustKnow = ({ label, value }: Fact) =>
 
 export const detailRows = (card: ApprovalCard): Fact[] => factsOf([...card.rows, ...(card.now ?? [])]);
 
+function unsaidRows(card: ApprovalCard): Fact[] {
+  const from = card.about?.kind === "email" && card.about.email.from ? addressOf(card.about.email.from) : null;
+  return detailRows(card).filter(
+    ({ label, value }) => !(from && label === "Account" && value.toLowerCase().includes(from)),
+  );
+}
+
 const hisRows = (card: ApprovalCard, state: Pick<AppState, "bots" | "routines">) =>
   (card.onlyHeSees ?? []).map((row): [string, string] => [
     row.label,
@@ -115,7 +123,7 @@ const hisRows = (card: ApprovalCard, state: Pick<AppState, "bots" | "routines">)
 export function cardFacts(card: ApprovalCard, open: Pick<AppState, "bots" | "routines"> | null = null): CardFacts {
   const on: [string, string][] =
     card.action === "pay" ? paymentView(card).rows : card.site && !card.about ? [["On", siteLabel(card.site)]] : [];
-  const facts = [...factsOf(on), ...detailRows(card), ...(open ? factsOf(hisRows(card, open)) : [])];
+  const facts = [...factsOf(on), ...unsaidRows(card), ...(open ? factsOf(hisRows(card, open)) : [])];
   const plain = card.action === "delete" || facts.length <= FACTS_SHOWN ? [] : facts.filter((fact) => !mustKnow(fact));
   const rest = plain.slice(card.written?.length ? 0 : LEAD_FACTS);
   const folded = rest.length > 1 ? rest : [];

@@ -1,3 +1,4 @@
+import { createEmailDrafts } from "./emailDrafts.ts";
 import { unreadThrough } from "./notices.logic.ts";
 import { createPromptDrafts } from "./promptDrafts.ts";
 import type {
@@ -173,11 +174,15 @@ export function createClient(options: ClientOptions) {
     socket.send(JSON.stringify({ type: "chat", botId: chat }));
   };
   const prompts = createPromptDrafts(() => snapshot.state.cards);
+  const emails = createEmailDrafts(() => snapshot.state.cards);
   const set = (next: Partial<ClientSnapshot>) => {
     const changed = next.state && next.state.cards !== snapshot.state.cards;
     if (next.state) received = next.state;
     snapshot = { ...snapshot, ...next, state: next.state ? withPast(next.state, past) : snapshot.state };
-    if (changed) prompts.reconcile();
+    if (changed) {
+      prompts.reconcile();
+      emails.reconcile();
+    }
     for (const listener of listeners) listener();
   };
 
@@ -435,6 +440,7 @@ export function createClient(options: ClientOptions) {
 
   return {
     prompts,
+    emails,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -547,6 +553,7 @@ export function createClient(options: ClientOptions) {
         resolve({ commandId, ok: false, error: "The connection closed." });
       pending.clear();
       prompts.clear();
+      emails.clear();
     },
   };
 }

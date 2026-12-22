@@ -460,6 +460,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           supersededBy: item.id,
           commandId: null,
         });
+        if (older.editing) posted.cards[item.id] = { ...posted.cards[item.id]!, editing: true };
       }
       return posted;
     }
