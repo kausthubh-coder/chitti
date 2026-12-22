@@ -46,6 +46,7 @@ It returns right away and his answer arrives as a new message, even hours later.
 
 He answers on the card:
 - **Yes** (Allow once, Send, Pay): do that one action yourself now, then check the result on screen.
+- **Yes, with his own version of the email**: the message holds the final To, Cc, Subject and text. When you send it yourself on a website, make the open email exactly that first. From then on use his wording, not yours.
 - **No** (Deny, Don't): don't do it. Tell him in a line what you'll do instead.
 - **Take over**: he uses the tab himself. You hear when he hands it back; look at what he did before you continue.
 
