@@ -140,6 +140,7 @@ export class FakeHarness implements Harness {
     const accountTools = /^account_tools: *(\{[^\n]*\}) *$/m.exec(text);
     const account = /^use_account: *(\{[^\n]+\}) *$/m.exec(text);
     const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
+    const tool = /^tool:\s*(need_you|confirm_action)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const handoff = /^handoff:\s*(\S+)\s*\|\s*(.+)$/im.exec(text);
@@ -189,6 +190,8 @@ export class FakeHarness implements Harness {
       emit({ type: "step", itemId: `chrome-${turn}`, step: { kind: "browse", title: "Used Chrome" } });
       await pause(Number(browse[1]) * 1000, request.signal);
       reply = "Done browsing.";
+    } else if (tool) {
+      reply = await callTool(request, tool[1]!, JSON.parse(tool[2]!));
     } else if (phone) {
       reply = await callTool(request, phone[1]!, JSON.parse(phone[2]!));
     } else if (accountTools) {

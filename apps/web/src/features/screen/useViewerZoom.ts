@@ -1,3 +1,4 @@
+import type { PageSpot } from "@chitti/core/protocol";
 import {
   FIT,
   fitSize,
@@ -7,10 +8,12 @@ import {
   panBy,
   type Size,
   STEP_ZOOM,
+  sameZoom,
   swipePage,
   toggleZoom,
   type Zoom,
   zoomAt,
+  zoomOn,
 } from "@chitti/core/screen.logic";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -41,6 +44,7 @@ export function useViewerZoom({
   full,
   driving,
   phone,
+  spot,
   onTap,
   onHover,
   onScroll,
@@ -54,6 +58,7 @@ export function useViewerZoom({
   full: boolean;
   driving: boolean;
   phone: boolean;
+  spot?: PageSpot;
   onHover?: (point: Point) => void;
   onTap?: (point: Point, pointerType: string) => void;
   onScroll?: (point: Point, dx: number, dy: number) => void;
@@ -83,26 +88,22 @@ export function useViewerZoom({
   const center = { x: box.width / 2, y: box.height / 2 };
   const fit = fitSize(page, box);
   const near = phone && fit.height ? Math.min(MAX_ZOOM, box.height / fit.height) : STEP_ZOOM;
-  const ready = fit.height > 0;
-  const closeUp = useRef(() => {});
-  closeUp.current = () => setZoom(full && phone && near > 1 ? zoomAt(FIT, near, center, page, box) : FIT);
   useEffect(() => {
-    if (ready || !full) closeUp.current();
     if (full) return;
+    setZoom(FIT);
     pointers.current.clear();
     gesture.current = null;
     lastTap.current = 0;
-  }, [full, ready]);
-  const filled = useRef(near);
-  const refill = useRef(() => {});
-  refill.current = () => {
-    if (full && phone && zoom.scale > 1 && zoom.scale === filled.current)
-      setZoom(near > 1 ? zoomAt(zoom, near, center, page, box) : FIT);
-    filled.current = near;
-  };
-  useEffect(() => {
-    if (near) refill.current();
-  }, [near]);
+  }, [full, setZoom]);
+  const opened = useRef<{ spot: PageSpot; zoom: Zoom } | null>(null);
+  useLayoutEffect(() => {
+    if (!full || !phone || !spot || !fit.height) return;
+    if (opened.current?.spot === spot && opened.current.zoom !== zoomRef.current) return;
+    const next = zoomOn(spot, page, box);
+    if (opened.current?.spot === spot && sameZoom(opened.current.zoom, next)) return;
+    opened.current = { spot, zoom: next };
+    setZoom(next);
+  });
   const local = (e: { clientX: number; clientY: number }): Point => {
     const rect = stageRef.current?.getBoundingClientRect();
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : { x: 0, y: 0 };

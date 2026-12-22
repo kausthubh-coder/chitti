@@ -1,7 +1,14 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { textChange } from "@chitti/core/browserViewer.logic";
-import { type BotState, type BrowserInput, browserResource, HUMAN, type PageDialog } from "@chitti/core/protocol";
+import {
+  type BotState,
+  type BrowserInput,
+  browserResource,
+  HUMAN,
+  type PageDialog,
+  type PageSpot,
+} from "@chitti/core/protocol";
 import {
   addressOf,
   boxPoint,
@@ -15,12 +22,14 @@ import {
   panBy,
   pasteParts,
   type Size,
+  sameZoom,
   swipePage,
   toggleZoom,
   viewerLine,
   viewerNeed,
   type Zoom,
   zoomAt,
+  zoomOn,
 } from "@chitti/core/screen.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -261,6 +270,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
       {view.full ? <StatusBar style="light" /> : null}
       <Stage
         frame={stream.frame}
+        spot={stream.focus}
         message={stream.message}
         full={view.full}
         driving={stream.ready}
@@ -733,6 +743,7 @@ function Tabs({
 
 function Stage({
   frame,
+  spot,
   message,
   full,
   driving,
@@ -743,6 +754,7 @@ function Stage({
   children,
 }: {
   frame: LiveFrame | null;
+  spot?: PageSpot;
   message: string;
   full: boolean;
   driving: boolean;
@@ -790,6 +802,18 @@ function Stage({
     arrowY.value = at.y;
   };
   useLayoutEffect(drawArrow);
+  const opened = useRef<{ spot: PageSpot; zoom: Zoom } | null>(null);
+  useLayoutEffect(() => {
+    if (!full || !spot || !fit.height) return;
+    const before = opened.current?.spot === spot ? opened.current.zoom : null;
+    if (before && !sameZoom(before, zoom.current)) return;
+    const next = zoomOn(spot, page, box);
+    if (before && sameZoom(before, next)) return;
+    opened.current = { spot, zoom: next };
+    if (!before) pointer.current = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
+    apply(next);
+    drawArrow();
+  });
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: arrowX.value - ARROW_TIP }, { translateY: arrowY.value - ARROW_TIP }],
   }));

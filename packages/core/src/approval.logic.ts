@@ -1,6 +1,6 @@
 import { nameOf } from "./bots.logic.ts";
 import { startedByHim } from "./origin.logic.ts";
-import type { ApprovalCard, AppState, PullRequestFacts, RuleDraft, RunOrigin } from "./protocol.ts";
+import type { ApprovalCard, AppState, CardAnswer, PullRequestFacts, RuleDraft, RunOrigin } from "./protocol.ts";
 
 export function meetLink(value: string): { href: string; code: string } | null {
   const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());
@@ -63,6 +63,21 @@ export function paymentView(card: ApprovalCard) {
         ? null
         : "The bot didn't give the amount. Check the details before you pay.",
   };
+}
+
+export function approveWith(card: ApprovalCard, texts: string[] | null): Extract<CardAnswer, { type: "approve" }> {
+  const changed = texts?.some((text, at) => text.trim() !== card.written?.[at]?.text);
+  return { type: "approve", ...(texts && changed ? { written: texts.map((text) => text.trim()) } : {}) };
+}
+
+export const hisWording = (answer: CardAnswer | null) => (answer?.type === "approve" ? answer.written : undefined);
+
+export function writtenLines(card: ApprovalCard, his: string[] | undefined, bot: string) {
+  return (card.written ?? []).map(({ question, text }, at) => ({
+    question,
+    text: his?.[at] ?? text,
+    by: his && his[at] !== text ? "Changed by you" : `Written by ${bot}`,
+  }));
 }
 
 export function approvalSummary(card: ApprovalCard): string | null {

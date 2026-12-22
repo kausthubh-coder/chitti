@@ -296,6 +296,7 @@ function BrowserScreen(props: ScreenProps) {
     driving,
     phone,
     gestureKey: stream.frame?.viewId,
+    spot: stream.focus,
     onHover: (point: Point) => {
       const p = pagePoint(point, zoom, page, box);
       if (p) stream.input({ type: "hover", ...p });

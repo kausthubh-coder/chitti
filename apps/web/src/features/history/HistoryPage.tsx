@@ -6,6 +6,7 @@ import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import { ActRow, EmptyPage, Group, Segments } from "../../ui/kit";
 import { ApprovalBody } from "../chat/Card";
+import { WrittenAnswers } from "../chat/WrittenAnswers";
 import { Frame } from "../settings/Frame";
 
 const VIEWS = [
@@ -49,6 +50,7 @@ export function HistoryPage() {
                 {unfolded ? (
                   <div className="kept">
                     <ApprovalBody card={unfolded.card} />
+                    <WrittenAnswers card={unfolded.card} botId={unfolded.botId} written={unfolded.written} />
                   </div>
                 ) : null}
               </Fragment>

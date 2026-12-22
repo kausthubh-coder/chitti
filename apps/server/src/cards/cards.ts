@@ -298,6 +298,14 @@ export function createCards(
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+      control: z
+        .string()
+        .trim()
+        .max(200)
+        .optional()
+        .describe(
+          "The one field or button in the tab he needs first, by its label or text on the page, e.g. 'Code'. His phone opens with it in view",
+        ),
       link: z
         .object({ label: z.string().max(40), url: z.string().url() })
         .optional()
@@ -311,7 +319,7 @@ export function createCards(
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    async run({ why, reason, where, site, link, until_left }, ctx) {
+    async run({ why, reason, where, site, control, link, until_left }, ctx) {
       const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || null;
       const key = JSON.stringify([ctx.botId, where, target ?? reason.trim(), link?.url]);
       const refused = refusal(
@@ -342,6 +350,7 @@ export function createCards(
             ...(why ? { goal: why } : {}),
             screen: where,
             target,
+            ...(control ? { control } : {}),
             ...(link ? { link } : {}),
           },
           ctx.signal,

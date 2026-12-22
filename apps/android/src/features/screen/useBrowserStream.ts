@@ -1,5 +1,12 @@
 import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
-import { type BrowserInput, BrowserMessage, type PageDialog, SESSION_EXPIRED_CODE } from "@chitti/core/protocol";
+import {
+  type BrowserInput,
+  BrowserMessage,
+  type PageDialog,
+  type PageSpot,
+  SESSION_EXPIRED_CODE,
+} from "@chitti/core/protocol";
+import { sameSpot } from "@chitti/core/screen.logic";
 import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -43,6 +50,7 @@ export function useBrowserStream(
   }, [hold]);
   const [readyClaim, setReadyClaim] = useState<string>();
   const [frame, setFrame] = useState<LiveFrame | null>(null);
+  const [focus, setFocus] = useState<PageSpot>();
   const [tabs, setTabs] = useState<Tabs>([]);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [message, setMessage] = useState("Connecting to the browser…");
@@ -122,6 +130,8 @@ export function useBrowserStream(
           onFrame.current?.(data.data);
 
           setMessage("");
+          const spot = data.focus;
+          if (spot) setFocus((seen) => (seen && sameSpot(seen, spot) ? seen : spot));
           setFrame({
             src: `data:image/jpeg;base64,${data.data}`,
             viewId: data.viewId,
@@ -175,5 +185,5 @@ export function useBrowserStream(
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) session.current?.input(event);
   }, []);
-  return { frame, tabs, dialog, message, input, ready: !!hold && hold.claimId === readyClaim };
+  return { frame, focus, tabs, dialog, message, input, ready: !!hold && hold.claimId === readyClaim };
 }

@@ -1,7 +1,9 @@
 import {
   approvalOrigin,
   approvalScreen,
+  approveWith,
   checksSummary,
+  hisWording,
   meetLink,
   paymentView,
   shortLink,
@@ -40,6 +42,7 @@ import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
 import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 import "./card.css";
 
 type CardItem = ChatItemOf<"card">;
@@ -142,11 +145,17 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
   const [changing, setChanging] = useState(false);
+  const [texts, setTexts] = useState<string[] | null>(null);
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
-  const { payment } = card;
+  const { payment, written = [] } = card;
   return (
     <>
+      {texts ? (
+        <ChangeAnswers answers={written} texts={texts} onChange={setTexts} />
+      ) : (
+        <WrittenAnswers card={card} botId={asked.botId} />
+      )}
       {expired ? (
         <p className="cwarn">
           This waited too long to use. Say no, then ask {nameOf(state, asked.botId)} to try again.
@@ -156,7 +165,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         no={declineLabel(card)}
         yes={acceptLabel(card)}
         busy={busy}
-        off={expired}
+        off={expired || texts?.some((text) => !text.trim())}
         danger={card.action === "delete"}
         onNo={() => answer({ type: "decline" })}
         onYes={() =>
@@ -165,9 +174,14 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
                 { type: "decline" },
                 `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
               )
-            : answer({ type: "approve" })
+            : answer(approveWith(card, texts))
         }
       />
+      {written.length && !texts && !busy ? (
+        <button type="button" className="cmore" onClick={() => setTexts(written.map(({ text }) => text))}>
+          {written.length === 1 ? "Change the answer" : "Change the answers"}
+        </button>
+      ) : null}
       {card.ruleChange?.draft && !busy ? (
         <button type="button" className="cmore" onClick={() => setChanging(true)}>
           Change it first
@@ -568,6 +582,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
               </button>
               <WhoAsked asked={asked} />
               <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
+              <WrittenAnswers card={card} botId={botId} />
             </div>
           );
         })}
@@ -798,7 +813,12 @@ export function SettledCard({ items, newest }: { items: CardItem[]; newest: bool
           {items.map((each) => (
             <div key={each.id}>
               {several ? <b>{settledTitle(each)}</b> : null}
-              {each.card.type === "approval" ? <ApprovalBody card={each.card} /> : null}
+              {each.card.type === "approval" ? (
+                <>
+                  <ApprovalBody card={each.card} />
+                  <WrittenAnswers card={each.card} botId={each.botId} written={hisWording(each.answer)} />
+                </>
+              ) : null}
               {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
               {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
             </div>

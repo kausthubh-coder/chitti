@@ -360,6 +360,9 @@ export function decide(
         throw new Rejected("Open the chat to always allow this.");
       const offered = always && c.type === "approval" ? ruleOffered(c, command.botId) : null;
       const change = a.type === "approve" && c.type === "approval" ? c.ruleChange : undefined;
+      const written = c.type === "approval" ? (c.written?.length ?? 0) : 0;
+      if (a.type === "approve" && a.written && (!written || a.written.length !== written))
+        throw new Rejected("That answer does not belong to this card.");
       if (a.type === "approve" && a.rule && !change?.draft)
         throw new Rejected("That answer does not belong to this card.");
       const was = change?.was;

@@ -1,4 +1,12 @@
-import { approvalOrigin, approvalScreen, checksSummary, paymentView, siteLabel } from "@chitti/core/approval.logic";
+import {
+  approvalOrigin,
+  approvalScreen,
+  approveWith,
+  checksSummary,
+  hisWording,
+  paymentView,
+  siteLabel,
+} from "@chitti/core/approval.logic";
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
@@ -45,6 +53,7 @@ import {
   useAnswer,
 } from "./cardParts";
 import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -82,11 +91,17 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
   const [changing, setChanging] = useState(false);
+  const [texts, setTexts] = useState<string[] | null>(null);
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
-  const { payment } = card;
+  const { payment, written = [] } = card;
   return (
     <>
+      {texts ? (
+        <ChangeAnswers answers={written} texts={texts} onChange={setTexts} />
+      ) : (
+        <WrittenAnswers card={card} botId={asked.botId} />
+      )}
       {expired ? (
         <Problem error={`This waited too long to use. Say no, then ask ${nameOf(state, asked.botId)} to try again.`} />
       ) : null}
@@ -95,7 +110,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         no={declineLabel(card)}
         yes={acceptLabel(card)}
         busy={busy}
-        off={expired}
+        off={expired || texts?.some((text) => !text.trim())}
         danger={card.action === "delete"}
         onNo={() => answer({ type: "decline" })}
         onYes={async () => {
@@ -105,7 +120,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
               `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
             );
           else if (!needsFingerprint(card) || (await confirmWithFingerprint(card.title)))
-            await answer({ type: "approve" });
+            await answer(approveWith(card, texts));
         }}
       />
       {card.ruleChange?.draft && !busy ? <More onPress={() => setChanging(true)}>Change it first</More> : null}
@@ -120,6 +135,11 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
           })}
           onClose={() => setChanging(false)}
         />
+      ) : null}
+      {written.length && !texts && !busy ? (
+        <More onPress={() => setTexts(written.map(({ text }) => text))}>
+          {written.length === 1 ? "Change the answer" : "Change the answers"}
+        </More>
       ) : null}
     </>
   );
@@ -488,6 +508,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
             <View style={{ gap: 6, opacity: checked ? 1 : 0.5 }}>
               <WhoAsked asked={asked} />
               <ApprovalBody card={card} onShot={() => openScreen("watch", "tab", id)} />
+              <WrittenAnswers card={card} botId={botId} />
             </View>
           </View>
         );
@@ -715,7 +736,12 @@ export function SettledCard({ items, newest }: { items: CardItem[]; newest: bool
               {several ? (
                 <T style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 }}>{settledTitle(each)}</T>
               ) : null}
-              {each.card.type === "approval" ? <ApprovalBody card={each.card} /> : null}
+              {each.card.type === "approval" ? (
+                <>
+                  <ApprovalBody card={each.card} />
+                  <WrittenAnswers card={each.card} botId={each.botId} written={hisWording(each.answer)} />
+                </>
+              ) : null}
               {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
               {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
             </View>

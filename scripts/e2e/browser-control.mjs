@@ -62,7 +62,9 @@ try {
   assert.ok(red < 240 && green > 225 && blue > 245, "first frame must show the scrolled blue section");
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.locator(".viewer.driving").waitFor();
-  await page.waitForFunction(() => document.querySelector(".vpage").classList.contains("zoomed"));
+  assert.equal(await page.locator(".vpage.zoomed").count(), 0, "with no known control it opens on the whole page");
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await page.locator(".vpage.zoomed").waitFor();
   const at = async (selector) => {
     const point = await site.locator(selector).evaluate((el) => {
       const r = el.getBoundingClientRect();

@@ -4,6 +4,7 @@ import type { Cdp } from "../logins/cdp.ts";
 import type { Target } from "../logins/chittiChrome.ts";
 import { browserPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
+import { controlSpot } from "./controlSpot.ts";
 import { drivePage } from "./drivePage.ts";
 import type { PageDialogs } from "./pageDialogs.ts";
 import { followTextFocus } from "./textFocus.ts";
@@ -89,6 +90,8 @@ function botStream(deps: StreamDeps, botId: string) {
   let inputs = Promise.resolve();
   let controller: Viewer | null = null;
   let claimId: string | undefined;
+  let pointedOut: string | undefined;
+  let usedClaim: string | undefined;
   const retiredClaims = new Set<string>();
   let controllerLease: Lease | null = null;
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -154,9 +157,19 @@ function botStream(deps: StreamDeps, botId: string) {
     return disconnecting;
   }
 
+  const neededControl = () =>
+    Object.values(deps.log.state().cards).flatMap(({ botId: asks, status, card }) =>
+      asks === botId && status === "open" && card.type === "blocked" && card.screen === "tab" && card.control
+        ? [card.control]
+        : [],
+    )[0];
+
   async function snapshot(connection: Cdp, next: Target) {
     const current = revision;
     const joining = [...viewers].filter((v) => !v.ready);
+    const control = controlling() && claimId !== pointedOut ? neededControl() : undefined;
+    const before = control ? await controlSpot(connection, control).catch(() => null) : null;
+    if (cdp !== connection || current !== revision) return;
     const metrics = await connection.send<{
       cssVisualViewport: { clientWidth: number; clientHeight: number };
     }>("Page.getLayoutMetrics");
@@ -172,6 +185,8 @@ function botStream(deps: StreamDeps, botId: string) {
     let first = await capture();
     if (paintedDuringSnapshot) first = await capture();
     if (cdp !== connection || current !== revision) return;
+    const after = control && before ? await controlSpot(connection, control).catch(() => null) : null;
+    if (cdp !== connection || current !== revision) return;
     if (!viewId) {
       viewId = crypto.randomUUID();
       viewport = size;
@@ -180,14 +195,17 @@ function botStream(deps: StreamDeps, botId: string) {
     for (const viewer of joining) {
       if (!viewers.has(viewer)) continue;
       viewer.ready = true;
+      const his = viewer === controller && controlling();
+      if (his) pointedOut = claimId;
       viewer.send({
         type: "frame",
+        ...(his && before && Bun.deepEquals(before, after) ? { focus: before } : {}),
         data: first.data,
         ...size,
         targetId: next.id,
         url: next.url,
         title: next.title,
-        viewId: viewer === controller && controlling() ? viewId : undefined,
+        viewId: his ? viewId : undefined,
       });
     }
   }
@@ -439,6 +457,7 @@ function botStream(deps: StreamDeps, botId: string) {
               controller?.send({ type: "control.lost", claimId });
             }
             claimId = event.claimId;
+            if (usedClaim !== claimId) pointedOut = undefined;
             invalidate();
             if (controllerLease !== lease) pinned = null;
             controller = viewer;
@@ -457,6 +476,7 @@ function botStream(deps: StreamDeps, botId: string) {
           }
           if (!viewId || event.viewId !== viewId || controller !== viewer || !lease || controllerLease !== lease)
             return;
+          usedClaim = claimId;
           if (event.type === "tab") {
             invalidate();
             motion = null;
