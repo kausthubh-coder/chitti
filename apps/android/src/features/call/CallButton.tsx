@@ -15,8 +15,8 @@ export function CallButton({ s }: { s: BotState }) {
   const name = botName(s.bot);
   if (!onCall(call) || call.botId !== s.bot.id)
     return (
-      <IconButton label={`Call ${name}`} onPress={() => calls.start(s.bot)}>
-        <Phone size={22} color={c.ink} strokeWidth={1.75} />
+      <IconButton size={44} label={`Call ${name}`} onPress={() => calls.start(s.bot)}>
+        <Phone size={20} color={c.ink} strokeWidth={1.75} />
       </IconButton>
     );
   const open = call.panel === "transcript";
@@ -35,8 +35,7 @@ export function CallButton({ s }: { s: BotState }) {
         alignItems: "center",
         gap: 6,
         height: 32,
-        marginVertical: 8,
-        marginRight: 8,
+        margin: 6,
         paddingLeft: 10,
         paddingRight: 12,
         borderRadius: 16,

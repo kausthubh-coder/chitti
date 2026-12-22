@@ -283,7 +283,7 @@ async function approvals() {
 
   const before = approvalCards().length;
   ask(
-    "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge.",
+    "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge. Sign it Rowan.",
   );
   await settled("the email to go out");
   hear();

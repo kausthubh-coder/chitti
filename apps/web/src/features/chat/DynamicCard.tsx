@@ -487,14 +487,14 @@ export function DynamicForm({ asked, card }: { asked: CardState; card: DynamicCa
     <section className="acard" id={`request-${asked.id}`} aria-label={card.title} ref={root}>
       <p className="ct">{card.title}</p>
       <Blocks card={card} botId={asked.botId} />
-      {page ? (
+      {page && (page.review || page.total > 1) ? (
         <div className="cstep">
           {page.index > 0 && !busy ? (
             <button type="button" onClick={() => move(page.index - 1)}>
               Back
             </button>
           ) : null}
-          {page.review ? "Check your answers" : page.total > 1 ? `${page.index + 1} of ${page.total}` : null}
+          {page.review ? "Check your answers" : `${page.index + 1} of ${page.total}`}
         </div>
       ) : null}
       {field ? (

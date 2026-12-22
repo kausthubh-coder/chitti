@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { voiceSession } from "./call.logic.ts";
 import { supersededBy } from "./cards.logic.ts";
-import { activity, firstUnread, handoffLine, placeItems, receipt } from "./chat.logic.ts";
+import { activity, firstUnread, handoffLine, receipt } from "./chat.logic.ts";
+import { chatRows } from "./chatRows.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
 import { appRule, saved, siteRule } from "./testRules.ts";
@@ -610,11 +611,7 @@ test("what he and the bot say in an assistant session shows as one voice card; c
     { kind: "user", id: "0-v1", botId: "inbox", at: 4000, text: "What's seven times eight?", spoken: true },
     { kind: "bot", id: "1-v1", botId: "inbox", at: 5000, text: "Fifty-six.", harness: "codex", spoken: true },
   ]);
-  expect(placeItems(voice.items, 10_000).map((p) => [Boolean(p.stamp), p.first, p.last])).toEqual([
-    [true, false, false],
-    [false, false, false],
-    [false, false, false],
-  ]);
+  expect(chatRows(voice, 10_000).rows.map((row) => row.type)).toEqual(["stamp", "item"]);
   const record = voice.items.find((i) => i.kind === "call");
   if (record?.kind !== "call") throw new Error("no voice record");
   expect(voiceSession(record)).toEqual({

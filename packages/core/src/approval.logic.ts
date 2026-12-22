@@ -33,25 +33,6 @@ export function ruleOffered(card: ApprovalCard, botId: string): RuleDraft | null
   return scope && { says: "does", botId, ...scope };
 }
 
-export function isMeetingApproval(card: ApprovalCard): boolean {
-  return card.action === "submit" && card.rows.some(([, v]) => meetLink(v));
-}
-
-export function approvalFlag(card: ApprovalCard): string {
-  if (isMeetingApproval(card)) return "Approve to join";
-  if (card.action === "pay") return "Approve to pay";
-  if (card.action === "submit") return "Approve to submit";
-  if (card.action === "merge") return "Approve to merge";
-  if (card.action === "post") return "Approve to post";
-  if (card.action === "delete") return "Approve to delete";
-  if (card.action === "send") return card.about?.kind === "email" ? "Approve to send email" : "Approve to send";
-  return "Approve";
-}
-
-export function previewCaption(card: ApprovalCard): string {
-  return card.action === "send" ? "What will be sent" : "What will be submitted";
-}
-
 export type ChecksTone = "good" | "bad" | "wait" | "none";
 
 export function checksSummary(checks: PullRequestFacts["checks"]): { tone: ChecksTone; text: string } {

@@ -1,3 +1,4 @@
+import { optionLetter } from "@chitti/core/dynamicCard.logic";
 import type { ThreadDetail, ThreadQuestion } from "@chitti/core/protocol";
 import {
   answersAtOnce,
@@ -7,11 +8,11 @@ import {
   type ThreadAct,
   typeAnswer,
 } from "@chitti/core/threadView.logic";
-import { Check } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { TYPE, useTheme } from "../../lib/theme";
-import { Button, T } from "../../ui/kit";
+import { T } from "../../ui/kit";
+import { Buttons, Choice, Choices } from "../chat/cardParts";
 
 type Ask = NonNullable<ThreadDetail["ask"]>;
 type Props = { ask: Ask; busy: boolean; act: ThreadAct };
@@ -26,10 +27,8 @@ export function ThreadAsk(props: Props) {
       style={{
         flexGrow: 0,
         maxHeight: height * 0.5,
-        borderRadius: 22,
+        borderRadius: 24,
         backgroundColor: c.card,
-        borderWidth: 1,
-        borderColor: `${c.need}66`,
       }}
       contentContainerStyle={{ padding: 16, gap: 14 }}
     >
@@ -50,19 +49,13 @@ function Approval({ ask, busy, act }: Props) {
           </T>
         </View>
       ) : null}
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-        <Button
-          title="Don't allow"
-          disabled={busy}
-          onPress={() => act("answer", { ask: ask.id, decision: "decline" })}
-        />
-        <Button
-          primary
-          title="Allow"
-          disabled={busy}
-          onPress={() => act("answer", { ask: ask.id, decision: "accept" })}
-        />
-      </View>
+      <Buttons
+        no="Don't allow"
+        yes="Allow"
+        busy={busy}
+        onNo={() => act("answer", { ask: ask.id, decision: "decline" })}
+        onYes={() => act("answer", { ask: ask.id, decision: "accept" })}
+      />
     </>
   );
 }
@@ -83,40 +76,21 @@ function Questions({ ask, busy, act }: Props) {
           <T v="label" style={{ marginBottom: 2 }}>
             {q.question}
           </T>
-          {q.options.map((option) => {
-            const on = (draft.picked[q.id] ?? []).includes(option.label);
-            return (
-              <Pressable
+          <Choices label={q.question}>
+            {q.options.map((option, i) => (
+              <Choice
                 key={option.label}
-                accessibilityRole="button"
-                accessibilityState={only ? { disabled: busy } : { selected: on, disabled: busy }}
-                disabled={busy}
+                role={only ? "button" : "checkbox"}
+                mark={optionLetter(i)}
+                title={option.label}
+                note={option.detail}
+                first={!i}
+                on={(draft.picked[q.id] ?? []).includes(option.label)}
+                off={busy}
                 onPress={() => pick(q, option.label)}
-                style={({ pressed }) => ({
-                  minHeight: 48,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  borderRadius: 14,
-                  paddingHorizontal: 14,
-                  paddingVertical: 9,
-                  backgroundColor: pressed ? c.hover : c.bubble2,
-                  borderWidth: 1,
-                  borderColor: on ? c.ink : c.line,
-                })}
-              >
-                <View style={{ flex: 1 }}>
-                  <T v="label">{option.label}</T>
-                  {option.detail ? (
-                    <T v="meta" color={c.ink3}>
-                      {option.detail}
-                    </T>
-                  ) : null}
-                </View>
-                {on ? <Check size={16} color={c.ink} strokeWidth={1.75} /> : null}
-              </Pressable>
-            );
-          })}
+              />
+            ))}
+          </Choices>
           <TextInput
             editable={!busy}
             accessibilityLabel={`Your own answer to: ${q.question}`}
@@ -126,18 +100,17 @@ function Questions({ ask, busy, act }: Props) {
             onChangeText={(text) => setDraft(typeAnswer(draft, q, text))}
             style={[
               TYPE.body,
-              { minHeight: 48, borderRadius: 14, backgroundColor: c.field, paddingHorizontal: 14, color: c.ink },
+              { minHeight: 48, borderRadius: 14, backgroundColor: c.bubble2, paddingHorizontal: 14, color: c.ink },
             ]}
           />
         </View>
       ))}
       {!only || answers ? (
-        <Button
-          primary
-          title={busy ? "Sending…" : "Send answer"}
-          disabled={busy || !answers}
-          style={{ alignSelf: "flex-end" }}
-          onPress={() => {
+        <Buttons
+          yes="Send answer"
+          busy={busy}
+          off={!answers}
+          onYes={() => {
             if (answers) void act("answer", { ask: ask.id, answers });
           }}
         />

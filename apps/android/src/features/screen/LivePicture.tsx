@@ -1,0 +1,103 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Dimensions, Image, Pressable, View } from "react-native";
+import { afterPaint } from "../../lib/paint";
+import { useTheme } from "../../lib/theme";
+import { ChittiImage } from "../../ui/ChittiImage";
+import { T } from "../../ui/kit";
+import { useScreenView } from "./screenStore";
+import { useBrowserStream } from "./useBrowserStream";
+
+const FILL = { width: "100%", height: "100%" } as const;
+
+function useOnScreen() {
+  const ref = useRef<View>(null);
+  const [visible, setVisible] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      const measure = () =>
+        ref.current?.measureInWindow((x, y, width, height) => {
+          const screen = Dimensions.get("window");
+          setVisible(
+            width > 0 && height > 0 && x < screen.width && y < screen.height && x + width > 0 && y + height > 0,
+          );
+        });
+      measure();
+      const timer = setInterval(measure, 750);
+      return () => {
+        clearInterval(timer);
+        setVisible(false);
+      };
+    }, []),
+  );
+  return { ref, visible };
+}
+
+function BrowserPicture({ botId, visible }: { botId: string; visible: boolean }) {
+  const { c } = useTheme();
+  const { frame, message } = useBrowserStream(botId, 640, visible);
+  return frame ? (
+    <Image
+      source={{ uri: frame.src }}
+      onLoad={() => afterPaint(frame.drawn)}
+      style={FILL}
+      resizeMode="cover"
+      fadeDuration={0}
+    />
+  ) : (
+    <T v="meta" color={c.ink3} style={{ textAlign: "center", padding: 16 }}>
+      {message || "Connecting"}
+    </T>
+  );
+}
+
+function MacPicture({ visible }: { visible: boolean }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 2000);
+    return () => clearInterval(timer);
+  }, [visible]);
+  return <ChittiImage path={`/api/screen.jpg?t=${tick}`} style={FILL} resizeMode="cover" fadeDuration={0} />;
+}
+
+export function LivePicture({
+  botId,
+  screen,
+  name,
+  onPress,
+}: {
+  botId: string;
+  screen: "tab" | "desktop";
+  name: string;
+  onPress: () => void;
+}) {
+  const { c } = useTheme();
+  const { ref, visible } = useOnScreen();
+  const viewer = useScreenView();
+  const live = visible && !viewer?.full;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`See ${name}'s screen`}
+      style={{ marginHorizontal: -16, marginTop: -16, marginBottom: 4 }}
+    >
+      <View
+        ref={ref}
+        collapsable={false}
+        style={{
+          aspectRatio: 16 / 9,
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          borderTopLeftRadius: 24,
+          borderTopRightRadius: 24,
+          backgroundColor: c.sunken,
+        }}
+      >
+        {screen === "tab" ? <BrowserPicture botId={botId} visible={live} /> : <MacPicture visible={live} />}
+      </View>
+    </Pressable>
+  );
+}

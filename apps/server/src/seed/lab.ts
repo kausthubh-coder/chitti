@@ -1,3 +1,4 @@
+import { REMIND_AFTER_MS, wantsReminder } from "@chitti/core/notices.logic";
 import type {
   ApprovalCard,
   Bot,
@@ -672,7 +673,17 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
 }
 
 export function seedLab(log: EventLog) {
-  log.importHistory(labEvents(Date.now()));
+  const now = Date.now();
+  log.importHistory(labEvents(now));
+  log.importHistory(
+    Object.values(log.state().cards).flatMap((card) => {
+      const remindedAt = (card.postedAt ?? now) + REMIND_AFTER_MS;
+      if (!wantsReminder(card) || remindedAt > now) return [];
+      return [
+        { at: remindedAt, body: { type: "card.reminded" as const, botId: card.botId, itemId: card.id, remindedAt } },
+      ];
+    }),
+  );
 }
 
 export function seedUsage(log: EventLog, ledger: Ledger, now = Date.now()) {

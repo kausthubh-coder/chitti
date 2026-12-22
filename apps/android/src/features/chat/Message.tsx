@@ -14,11 +14,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
 import { useTheme } from "../../lib/theme";
-import { T, useMessageBody } from "../../ui/kit";
+import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
 import { useTimesPull } from "./timesPull";
@@ -29,13 +28,9 @@ const TIMES_MAX = 72;
 
 export type BubbleRect = { x: number; y: number; width: number; height: number };
 
-const TAIL_RIGHT = "M0 18V0H18C18 8 20 14 24 17.6C20 18.4 15.5 17.6 13 15.8C10 17.4 6 18 0 18Z";
-const TAIL_LEFT = "M24 18V0H6C6 8 4 14 0 17.6C4 18.4 8.5 17.6 11 15.8C14 17.4 18 18 24 18Z";
-
-export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
+export function Bubble({ item }: { item: Talk }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
-  const body = useMessageBody(mine);
   const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
   const hasText = item.text.trim().length > 0;
   const media = attachments.length ? (
@@ -47,18 +42,14 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   return (
     <View style={{ alignItems: mine ? "flex-end" : "flex-start" }}>
       {media}
-      <View style={[{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18 }, body]}>
-        {tail ? (
-          <Svg
-            width={24}
-            height={18}
-            viewBox="0 0 24 18"
-            pointerEvents="none"
-            style={{ position: "absolute", bottom: 0, ...(mine ? { right: -6 } : { left: -6 }) }}
-          >
-            <Path d={mine ? TAIL_RIGHT : TAIL_LEFT} fill={body.backgroundColor as string} />
-          </Svg>
-        ) : null}
+      <View
+        style={{
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          borderRadius: 18,
+          backgroundColor: mine ? c.me : c.bubble,
+        }}
+      >
         {mine ? (
           <T v="msg" color={c.onMe}>
             {item.text}
@@ -120,10 +111,10 @@ export function QuoteLine({
 export const Message = memo(function Message({
   item,
   quotePresent,
+  follows,
   flash,
   hidden,
   first,
-  last,
   receipt,
   onReply,
   onHold,
@@ -131,10 +122,10 @@ export const Message = memo(function Message({
 }: {
   item: Talk;
   quotePresent: boolean;
+  follows: boolean;
   flash: boolean;
   hidden: boolean;
   first: boolean;
-  last: boolean;
   receipt: Receipt["label"] | null;
   onReply: (id: string) => void;
   onHold: (id: string, rect: BubbleRect) => void;
@@ -239,7 +230,7 @@ export const Message = memo(function Message({
               </T>
             </View>
           ) : null}
-          {item.replyTo ? (
+          {item.replyTo && !follows ? (
             <QuoteLine
               quote={item.replyTo}
               by={mine ? HUMAN : item.botId}
@@ -259,9 +250,9 @@ export const Message = memo(function Message({
                 { name: "activate", label: "Reply" },
               ]}
               onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
-              style={{ maxWidth: Math.min(screen.width * 0.72, 280), opacity: hidden ? 0 : 1 }}
+              style={{ maxWidth: Math.min(screen.width * 0.78, 320), opacity: hidden ? 0 : 1 }}
             >
-              <Bubble item={item} tail={last} />
+              <Bubble item={item} />
               <Animated.View
                 pointerEvents="none"
                 style={[

@@ -6,7 +6,7 @@ import type { ApprovalRecord } from "@chitti/core/protocol";
 import { ChevronDown } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
-import { ApprovalBody } from "../features/chat/Cards";
+import { ApprovalBody } from "../features/chat/Card";
 import { feel } from "../lib/haptics";
 import { useApiResult, useChitti, useNow } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -74,7 +74,7 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 10 }}>
-          <ApprovalBody card={record.card} heading={false} />
+          <ApprovalBody card={record.card} />
         </View>
       ) : null}
     </View>

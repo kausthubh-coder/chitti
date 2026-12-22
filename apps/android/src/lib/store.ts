@@ -351,7 +351,22 @@ export function useClient() {
 
 export function useChitti() {
   const c = useClient();
-  return useSyncExternalStore(c.subscribe, c.getSnapshot);
+  const state = useSyncExternalStore(c.subscribe, () => c.getSnapshot().state);
+  const status = useSyncExternalStore(c.subscribe, () => c.getSnapshot().status);
+  const hasState = useSyncExternalStore(c.subscribe, () => c.getSnapshot().hasState);
+  return { state, status, hasState };
+}
+
+export function useLive() {
+  const c = useClient();
+  return useSyncExternalStore(c.subscribe, () => c.getSnapshot().live);
+}
+
+export function useStreaming(botId: string) {
+  const c = useClient();
+  return useSyncExternalStore(c.subscribe, () =>
+    Object.values(c.getSnapshot().live).some((live) => live.botId === botId),
+  );
 }
 
 export function useNow(everyMs = 30_000) {

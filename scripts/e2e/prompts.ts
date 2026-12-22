@@ -1,38 +1,15 @@
 import assert from "node:assert/strict";
-import { DynamicCard } from "@chitti/core/protocol";
+import type { DynamicCard } from "@chitti/core/protocol";
 import { checkChat } from "./chat-fixture.ts";
+import { oneQuestion, weekend } from "./promptForms.ts";
 
 await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   const botId = "travel";
   assert(chitti.dispatch("travel", { type: "bot.create", id: botId, job: "Make travel plans", apps: [] }).ok);
-  const guided = DynamicCard.parse({
-    type: "dynamic",
-    title: "Weekend by rail",
-    presentation: "steps",
-    submit: "Send preferences",
-    blocks: [
-      { type: "text", text: "I’ll use these for a short list. No bookings." },
-      {
-        type: "choice",
-        label: "When should we leave?",
-        id: "when",
-        options: [{ label: "Morning", note: "Arrive before lunch" }, { label: "Afternoon" }],
-      },
-      {
-        type: "choice",
-        label: "What matters most?",
-        multiple: true,
-        id: "priority",
-        options: [{ label: "Quiet car" }, { label: "Direct train" }, { label: "Flexible ticket" }],
-      },
-      { type: "number_input", id: "limit", label: "Maximum fare", min: 20, max: 300, unit: "USD" },
-      { type: "text_input", id: "other", label: "Anything else?", required: false },
-    ],
-  });
-  const post = (id: string) =>
+  const post = (id: string, card: DynamicCard = weekend) =>
     chitti.log.append({
       type: "item.added",
-      item: { kind: "card", id, botId, at: Date.now(), answer: null, waiter: { kind: "message" }, card: guided },
+      item: { kind: "card", id, botId, at: Date.now(), answer: null, waiter: { kind: "message" }, card },
     });
   post("first");
   await page.goto(`${base}/b/${botId}`);
@@ -91,6 +68,14 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await second.getByRole("button", { name: "Not now" }).click();
   await second.getByText("You skipped it").waitFor();
   assert.equal(chitti.log.state().cards.second?.close?.answer?.type, "dismissed");
+  post("one", oneQuestion);
+  const one = page.locator("#request-one");
+  await one.getByText("Window or aisle?", { exact: true }).waitFor();
+  await one.locator("label.cop").filter({ hasText: "Aisle" }).click();
+  await shot("one-question");
+  await one.getByRole("button", { name: "Save seat", exact: true }).click();
+  await one.getByRole("button").filter({ hasText: "Aisle" }).waitFor();
+  assert.deepEqual(chitti.log.state().cards.one?.close?.answer, { type: "values", values: { seat: "Aisle" } });
   await page.reload();
   await card.getByText("You answered 3 questions").click();
   await card.getByText("95 USD").waitFor();

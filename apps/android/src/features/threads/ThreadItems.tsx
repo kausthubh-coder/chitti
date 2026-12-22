@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { fetchChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { Divider, Panel, T, useMessageBody } from "../../ui/kit";
+import { Divider, Panel, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Delta } from "./ThreadFacts";
 import { threadPath } from "./threadApi";
@@ -106,7 +106,6 @@ function Said({ who, botName, text }: { who: "you" | "bot"; botName: string; tex
   const { c } = useTheme();
   const [open, setOpen] = useState(false);
   const mine = who === "you";
-  const body = useMessageBody(mine);
   const long = text.length > LONG_CHARS || text.split("\n").length > 8;
   return (
     <View style={{ alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "84%", gap: 4 }}>
@@ -115,8 +114,7 @@ function Said({ who, botName, text }: { who: "you" | "bot"; botName: string; tex
       </T>
       <View
         style={[
-          { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
-          body,
+          { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: mine ? c.me : c.bubble },
           long && !open ? { maxHeight: 168, overflow: "hidden" } : null,
         ]}
       >
@@ -189,7 +187,7 @@ export function Todo({ todo }: { todo: ThreadDetail["todo"] }) {
                 marginTop: 2,
                 borderRadius: 7,
                 borderWidth: 1.5,
-                borderColor: step.status === "running" ? c.blue : c.line2,
+                borderColor: step.status === "running" ? c.ink : c.line2,
               }}
             />
           )}

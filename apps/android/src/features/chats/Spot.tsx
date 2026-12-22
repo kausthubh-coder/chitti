@@ -10,7 +10,7 @@ import { useChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
-import { confirmWithFingerprint, useAnswer } from "../chat/Cards";
+import { confirmWithFingerprint, useAnswer } from "../chat/cardParts";
 
 const TAP_GUARD_MS = 600;
 const TITLE_LINES = 2;
@@ -151,13 +151,13 @@ export function Spot({
               key={key}
               title={label}
               primary={yes}
-              disabled={busy !== null || closed || !hasState}
+              disabled={busy || closed || !hasState}
               style={{ flexGrow: 1, flexShrink: 1 }}
               onPress={async () => {
                 if (Date.now() - since.current < TAP_GUARD_MS) return;
                 if (fingerprint && !(await confirmWithFingerprint(ask.title))) return;
                 onAnswer();
-                void answer(key, value);
+                void answer(value);
               }}
             />
           ))

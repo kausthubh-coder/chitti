@@ -2,18 +2,17 @@ import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { ArrowUp, Plus, Square, X } from "lucide-react-native";
+import { ArrowUp, Plus, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
-import { fetchChitti, getClient } from "../../lib/store";
+import { fetchChitti } from "../../lib/store";
 import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
-import { SoapFace } from "../../ui/soap/SoapFilm";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
@@ -30,14 +29,12 @@ export function setDraft(botId: string, text: string) {
 export function Composer({
   botId,
   name,
-  working,
   onHeight,
   replying,
   onCancelReply,
 }: {
   botId: string;
   name: string;
-  working: boolean;
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
@@ -277,35 +274,14 @@ export function Composer({
                     borderRadius: 14,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: c.ink,
+                    backgroundColor: c.me,
                   },
                   squish.style,
                 ]}
               >
-                <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
+                <ArrowUp size={17} color={c.onMe} strokeWidth={2.5} />
                 <GlassSheen radius={14} press={squish.press} solid />
               </Animated.View>
-            </Pressable>
-          ) : working ? (
-            <Pressable
-              onPress={() => {
-                feel.stop();
-                getClient().send({ type: "turn.stop", botId });
-              }}
-              accessibilityLabel={`Stop ${name}`}
-              hitSlop={8}
-              style={{
-                width: 32,
-                height: 32,
-                marginBottom: 3,
-                borderRadius: 16,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: c.bubble,
-              }}
-            >
-              {bubbles ? <SoapFace radius={16} look="quiet" /> : null}
-              <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
           ) : null}
         </View>

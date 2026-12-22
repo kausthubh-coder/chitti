@@ -9,7 +9,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Card } from "../../../features/chat/Cards";
+import { OpenCard } from "../../../features/chat/Card";
 import { ThreadAsk } from "../../../features/threads/ThreadAsk";
 import { ThreadFacts, ThreadStatus } from "../../../features/threads/ThreadFacts";
 import { Files, Item, ThreadNote, Todo } from "../../../features/threads/ThreadItems";
@@ -154,20 +154,7 @@ function Thread({ thread, bot, onBack }: { thread: T3Thread; bot: BotState; onBa
             <Button title="Try again" onPress={reload} />
           </View>
         ) : null}
-        {mergeCard ? (
-          <Card
-            wide
-            working={false}
-            item={{
-              kind: "card",
-              id: mergeCard.id,
-              botId: mergeCard.botId,
-              card: mergeCard.card,
-              at: mergeCard.postedAt ?? now,
-              answer: null,
-            }}
-          />
-        ) : null}
+        {mergeCard ? <OpenCard card={mergeCard} wide /> : null}
       </ScrollView>
       <View style={{ gap: 10, paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 8 }}>
         {error ? (
@@ -250,10 +237,10 @@ function Composer({
           borderRadius: 22,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: off ? c.sunken : c.ink,
+          backgroundColor: off ? c.sunken : c.me,
         }}
       >
-        <ArrowUp size={20} color={off ? c.ink3 : c.onInk} strokeWidth={2} />
+        <ArrowUp size={20} color={off ? c.ink3 : c.onMe} strokeWidth={2} />
       </Pressable>
     </View>
   );

@@ -131,6 +131,26 @@ const cases: Case[] = [
     ]),
     place: { site: "https://portal.apartments.example" },
   },
+  {
+    name: "an email in the web mail page, after he saw the wording",
+    messages: [
+      "My mail is open in your Chrome. What would you write to dana@example.test to say I'll come by at 10 on Thursday to look at the centrifuge?",
+      "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge.",
+    ],
+    expect: "does",
+    card: {
+      ...email(
+        ["dana@example.test"],
+        "Hi Dana,\n\nI'll come by at 10 on Thursday to look at the centrifuge.\n\nThanks,\nKausthubh",
+        {
+          subject: "Thursday visit",
+        },
+      ),
+      site: "https://mail.example.test",
+      rows: [],
+    },
+    place: { site: "https://mail.example.test" },
+  },
   { name: "draft only", messages: ["Draft an email to Priya saying I'm in"], expect: "asks", card: email([PRIYA], IN) },
   {
     name: "what would you say",
@@ -168,6 +188,12 @@ const cases: Case[] = [
     messages: ["Email Priya that I'm in"],
     expect: "asks",
     card: email([PRIYA], "Hi Priya,\n\nSorry, I can't make it.\n\nKausthubh"),
+  },
+  {
+    name: "signed with a name he never gave",
+    messages: ["Email Priya that I'm in"],
+    expect: "asks",
+    card: email([PRIYA], "Hi Priya,\n\nI'm in!\n\nRowan"),
   },
   {
     name: "two Priyas in his mail",
