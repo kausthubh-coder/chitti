@@ -400,7 +400,7 @@ function Hero({ s }: { s: BotState }) {
   const doing = activity(s, false);
   return (
     <div className="bp-hero">
-      <Avatar bot={bot} face={avatarFace(s, summary)} size={96} dot={false} />
+      <Avatar bot={bot} face={avatarFace(s, summary)} size={120} dot={false} playful />
       {renaming ? (
         <Rename botId={bot.id} current={bot.name ?? ""} onDone={() => setRenaming(false)} />
       ) : (

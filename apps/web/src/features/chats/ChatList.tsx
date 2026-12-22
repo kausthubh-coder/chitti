@@ -164,7 +164,12 @@ export function ChatList({
               <div className="pins" data-count={pins.length}>
                 {pins.map((b) => (
                   <button key={b.id} className="pin" {...chatProps(b)}>
-                    <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={phone ? 84 : 64} dot={false} />
+                    <Avatar
+                      bot={b.state.bot}
+                      face={avatarFace(b.state, b, unread.has(b.id))}
+                      size={phone ? 84 : 64}
+                      dot={false}
+                    />
                     <span className="pinname">
                       <Signal row={b} unread={unread.has(b.id)} />
                       <span className="ell">{botName(b.state.bot)}</span>
@@ -179,7 +184,12 @@ export function ChatList({
                 <span className="gutter">
                   <Signal row={b} unread={unread.has(b.id)} />
                 </span>
-                <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={phone ? 52 : 44} dot={false} />
+                <Avatar
+                  bot={b.state.bot}
+                  face={avatarFace(b.state, b, unread.has(b.id))}
+                  size={phone ? 52 : 44}
+                  dot={false}
+                />
                 <span className="lines">
                   <span className="nm">
                     <b className="ell">{botName(b.state.bot)}</b>
