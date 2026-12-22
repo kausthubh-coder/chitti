@@ -3,6 +3,7 @@ import { botName, firstReplyState } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, openRequests, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
 import type { ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -29,6 +30,8 @@ import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
+import { RuleRows } from "../../features/rules/RuleRows";
+import { RuleSheet } from "../../features/rules/RuleSheet";
 import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
@@ -42,6 +45,7 @@ import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
 import { Fab, IconButton, T, usePill } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
+import { Group } from "../../ui/rows";
 
 function Centered({ children, strong, color }: { children: ReactNode; strong?: string; color?: string }) {
   const { c } = useTheme();
@@ -111,26 +115,50 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
   const { state } = useChitti();
   const { c } = useTheme();
   const [error, setError] = useState("");
-  if (!canUndo(state, line)) return <Centered>{line.text}</Centered>;
+  const [open, setOpen] = useState(false);
+  const rule = line.rule && state.rules[line.rule.id];
   return (
     <View style={{ alignSelf: "center", alignItems: "center", flexDirection: "row", maxWidth: "100%" }}>
-      <View style={{ flexShrink: 1 }}>
-        <Centered>{error || line.text}</Centered>
-      </View>
       <Pressable
-        accessibilityRole="button"
-        hitSlop={12}
-        style={{ paddingRight: 12 }}
-        onPress={async () => {
-          const receipt = await getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id });
-          if (!receipt.ok) setError(receipt.error);
-        }}
+        accessibilityRole={rule ? "button" : "text"}
+        disabled={!rule}
+        hitSlop={8}
+        style={{ flexShrink: 1 }}
+        onPress={() => setOpen(true)}
       >
-        <T v="meta" color={c.ink} style={{ fontFamily: FONTS.semibold }}>
-          Undo
-        </T>
+        <Centered>{error || line.text}</Centered>
       </Pressable>
+      {canUndo(state, line) ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={12}
+          style={{ paddingRight: 12 }}
+          onPress={async () => {
+            const receipt = await getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id });
+            if (!receipt.ok) setError(receipt.error);
+          }}
+        >
+          <T v="meta" color={c.ink} style={{ fontFamily: FONTS.semibold }}>
+            Undo
+          </T>
+        </Pressable>
+      ) : null}
+      {open && rule ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
     </View>
+  );
+}
+
+function RuleList({ ids }: { ids: string[] }) {
+  const { state } = useChitti();
+  const rules = ids.flatMap((id) => state.rules[id] ?? []);
+  return rules.length ? (
+    <View style={{ marginTop: 10 }}>
+      <Group label="Rules">
+        <RuleRows rules={rules} />
+      </Group>
+    </View>
+  ) : (
+    <Centered>These rules are gone.</Centered>
   );
 }
 
@@ -140,6 +168,7 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
+      if (item.rules) return <RuleList ids={item.rules} />;
       return item.rule ? <RuleNote line={item} /> : <Centered>{item.text}</Centered>;
     case "steps":
       return <Centered>{stepsLine(item.steps.filter((step) => step.kind === "you"))}</Centered>;

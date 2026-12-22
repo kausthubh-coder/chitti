@@ -21,6 +21,7 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
@@ -30,7 +31,6 @@ import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import { Markdown } from "../../ui/Markdown";
-import { draftOf } from "../rules/RuleRows";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";

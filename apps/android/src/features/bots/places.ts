@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 
-export type PlaceName = "uses" | "asks" | "voice" | "model" | "askers" | "skills" | "routine" | "thing" | "skill";
+export type PlaceName = "uses" | "rules" | "voice" | "model" | "askers" | "skills" | "routine" | "thing" | "skill";
 
 export type OpenPlace = (place: PlaceName, at?: { key: string; title?: string }) => void;
 

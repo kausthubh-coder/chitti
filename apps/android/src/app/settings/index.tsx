@@ -45,6 +45,7 @@ export default function Settings() {
   const key = useCallKey();
   const broken = accountRows(view?.apps ?? []).filter(({ account }) => account.health !== "working");
   const out = plans.some(({ signedIn }) => signedIn === false);
+  const rules = Object.keys(state.rules).length;
   const week = weeklyUse(plans[0]?.windows ?? []);
   const row = (name: PageName, value?: ReactNode, title?: string, sub?: string) => {
     const page = PAGES.find((p) => p.name === name)!;
@@ -75,6 +76,7 @@ export default function Settings() {
           broken.length ? <Bad>{broken.length === 1 ? "1 needs you" : `${broken.length} need you`}</Bad> : null,
         )}
         {row("passwords", view?.logins.length ? `${view.logins.length}` : null)}
+        {row("rules", rules ? `${rules}` : null)}
       </Group>
       <Group>
         {row("usage", out ? <Bad>Signed out</Bad> : week === null ? null : `${week}% this week`)}

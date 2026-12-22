@@ -1,9 +1,28 @@
 import { nameOf } from "./bots.logic.ts";
 import { stampLabel } from "./chat.logic.ts";
-import { PHONE_KIND_LABELS, phoneKinds, pluginOfApp } from "./phone.logic.ts";
-import { chittiPluginOfApp, pluginKinds } from "./plugins.logic.ts";
-import type { AppState, Rule, RuleDraft, RuleKind, RuleSays, RuleWhere } from "./protocol.ts";
-import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, isWeb, ruleSentence, saysFor, whereText } from "./rules.logic.ts";
+import { accountRows } from "./connections.logic.ts";
+import { siteOff } from "./logins.logic.ts";
+import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneKinds, pluginOfApp } from "./phone.logic.ts";
+import { chittiPluginOfApp, PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
+import type {
+  AppState,
+  ConnectionApp,
+  ConnectionsView,
+  Rule,
+  RuleDraft,
+  RuleKind,
+  RuleSays,
+  RuleWhere,
+} from "./protocol.ts";
+import {
+  ACCOUNT_KIND_LABELS,
+  ACCOUNT_KINDS,
+  isWeb,
+  loginAccessFor,
+  ruleSentence,
+  saysFor,
+  whereText,
+} from "./rules.logic.ts";
 
 const KIND_LABELS: Record<RuleKind, string> = {
   read: "Read",
@@ -23,7 +42,7 @@ const ORDER: Record<RuleSays, number> = { does: 0, asks: 1, never: 2 };
 export const sentenceIn = (state: AppState, rule: RuleDraft) => ruleSentence(rule, (id) => nameOf(state, id));
 
 function sorted(rules: Rule[]) {
-  return rules.toSorted((a, b) => ORDER[a.says] - ORDER[b.says] || b.savedAt - a.savedAt);
+  return [...rules].sort((a, b) => ORDER[a.says] - ORDER[b.says] || b.savedAt - a.savedAt);
 }
 
 export function ruleGroups(state: AppState, botId?: string): RuleGroup[] {
@@ -38,6 +57,16 @@ export function ruleGroups(state: AppState, botId?: string): RuleGroup[] {
     { botId: null, label: "Every bot", rules: sorted(rules.filter((rule) => rule.botId === null)) },
   ].filter((group) => group.rules.length > 0);
 }
+
+export function rulesOfBot(state: AppState, botId: string, logins: ConnectionsView["logins"]) {
+  const groups = ruleGroups(state, botId);
+  const own = groups.find((group) => group.botId)?.rules ?? [];
+  const every = groups.find((group) => !group.botId)?.rules ?? [];
+  const open = logins.filter(({ id, site }) => loginAccessFor(state, botId, id) === "allow" && !siteOff(state, site));
+  return { own, every, logins: open, count: own.length + every.length + open.length };
+}
+
+export const draftOf = ({ id: _, savedAt: __, usedAt: ___, ...draft }: Rule): RuleDraft => draft;
 
 export const rulesForApp = (state: Pick<AppState, "rules">, app: string, account?: string) =>
   sorted(
@@ -98,6 +127,11 @@ export function siteTyped(text: string): string {
 
 export const whereKey = (where: RuleWhere) => JSON.stringify(where);
 
+function placeChoice(where: RuleWhere) {
+  const words = whereText(where);
+  return { value: whereKey(where), label: words[0]!.toUpperCase() + words.slice(1), where };
+}
+
 export function whereChoices(where: RuleWhere): { value: string; label: string; where: RuleWhere }[] {
   const wider: RuleWhere[] = [where];
   const url = where.type === "site" ? URL.parse(where.site) : null;
@@ -112,13 +146,26 @@ export function whereChoices(where: RuleWhere): { value: string; label: string; 
   if (where.type === "app" && where.account) wider.push({ type: "app", app: where.app });
   wider.push({ type: "anywhere" });
   const seen = new Set<string>();
-  return wider.flatMap((each) => {
-    const value = whereKey(each);
-    if (seen.has(value)) return [];
+  return wider.map(placeChoice).filter(({ value }) => {
+    if (seen.has(value)) return false;
     seen.add(value);
-    const words = whereText(each);
-    return [{ value, label: words[0]!.toUpperCase() + words.slice(1), where: each }];
+    return true;
   });
+}
+
+export function placeChoices(state: AppState, connected: ConnectionApp[], first: RuleWhere) {
+  const accounts = accountRows(connected);
+  const several = (app: string) => accounts.filter((row) => row.app.key === app).length > 1;
+  const apps: RuleWhere[] = [
+    ...accounts.flatMap(({ app, account }): RuleWhere[] => [
+      { type: "app", app: app.key },
+      ...(several(app.key) ? [{ type: "app" as const, app: app.key, account: account.name }] : []),
+    ]),
+    ...PLUGINS.filter(({ id }) => pluginOn(state, id)).map(({ id }) => ({ type: "app" as const, app: pluginApp(id) })),
+    ...PHONE_PLUGINS.map(({ id }) => ({ type: "app" as const, app: phoneApp(id) })),
+  ];
+  const all = [...whereChoices(first), ...apps.map(placeChoice)];
+  return all.filter(({ value }, at) => all.findIndex((other) => other.value === value) === at);
 }
 
 const ACCOUNT_VERBS: Partial<Record<RuleKind, string[]>> = {
