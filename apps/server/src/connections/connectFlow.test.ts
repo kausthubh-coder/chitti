@@ -110,7 +110,8 @@ test("a bot asks for a server, he signs in, and the bot carries on with it", asy
     title: "Save a note",
     rows: [
       ["Server", "Photos"],
-      ["Tool", "add_note"],
+      ["Does", "Add note"],
+      ["Note", "New"],
     ],
     scope: { where: { type: "app", app: "mcp.photos" } },
   });

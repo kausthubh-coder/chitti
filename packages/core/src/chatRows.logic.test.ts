@@ -258,3 +258,45 @@ test("asking another bot leaves no row; it opens from the answer it led to", () 
     did: { handoffs: [{ id: "h" }] },
   });
 });
+
+test("a card with blank words never leaves an empty bubble", () => {
+  const blank = {
+    type: "question" as const,
+    prompt: " ",
+    options: [
+      { key: "A", label: " " },
+      { key: "B", label: "No" },
+    ],
+  };
+  const form = {
+    type: "dynamic" as const,
+    title: "Which days?",
+    blocks: [
+      {
+        type: "choice" as const,
+        id: "days",
+        label: "Days",
+        multiple: true,
+        options: [{ label: "Monday" }, { label: "Friday" }],
+      },
+    ],
+    submit: "Send",
+    dismiss: "Not now",
+  };
+  const texts = (item: Partial<ChatItemOf<"card">>) =>
+    chatRows(bot([{ ...question, closed, ...item } as ChatItem]), min(30)).rows.flatMap((row) =>
+      row.type === "asked" || row.type === "reply" ? [row.text] : [],
+    );
+  expect(texts({ card: blank, answer: { type: "option", key: "A" } })).toEqual(["A"]);
+  expect(texts({ card: form as never, answer: { type: "values", values: { days: [""] } } })).toEqual([
+    "Which days?",
+    "Done",
+  ]);
+  expect(
+    texts({
+      card: blank,
+      answer: { type: "dismissed" },
+      closed: { ...closed, status: "expired", why: "expired" } as never,
+    }),
+  ).toEqual(["I asked you something here."]);
+});

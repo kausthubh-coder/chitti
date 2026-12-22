@@ -150,7 +150,7 @@ test("in a chat he started, a bot's new job waits for his yes on a card", async 
   await manage(app, "flights", { command: { type: "bot.update", botId: "flights", patch: { job } } });
   const cards = bot().items.filter((item) => item.kind === "card");
   expect(structuredClone(cards)).toMatchObject([
-    { card: { type: "approval", title: "Change flights’s job?", rows: expect.arrayContaining([["job", job]]) } },
+    { card: { type: "approval", title: "Save this as flights’s job?", rows: [["New job", job]] } },
   ]);
   expect(bot().bot.job).toBe("Watches flights.");
   app.dispatch(

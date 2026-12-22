@@ -299,7 +299,6 @@ test("OneQuestionPerApp: an app asks once per turn, and a no stays a no until th
     confirm: "Allow this turn",
     rows: [
       ["Computer", "Studio Mac"],
-      ["App", "com.apple.Calculator"],
       ["Access", "Read and control this app for the current turn"],
     ],
   });

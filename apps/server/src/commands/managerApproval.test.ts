@@ -89,7 +89,7 @@ test("Chitti settings approval asks for review on Android and during a call", as
   const result = app.propose({ command: { type: "bot.update", botId: "target", patch: { job: "Files receipts" } } });
   const item = await app.card();
   if (item.card.type !== "approval") throw new Error("Expected an approval card");
-  expect(item.card.title).toBe("Change target’s job?");
+  expect(item.card.title).toBe("Save this as target’s job?");
   const alert = noticesOf(app.state(), "ledger", Date.now(), 0).bots.find(({ botId }) => botId === "helper")!;
   expect(alert.actions).toContainEqual({ label: "Review in chat", path: "/b/helper" });
   const command = { type: "card.answer", botId: "helper", itemId: item.id, answer: { type: "approve" } } as const;
