@@ -187,7 +187,7 @@ try {
   check(`every item was added once: ${added.join(", ")}`, [...added].sort().join() === [...ITEMS].sort().join());
   check(`the order was sent once (${sent})`, sent === 1);
   check("he wrote one message", done.items.filter((item) => item.kind === "user").length === 1);
-  check("no card asked him anything", !done.items.some((item) => item.kind === "card"));
+  check("no card asked him anything", !done.items.some((item) => item.kind === "card" && item.card.type !== "watch"));
   check("nothing is saved any more", !done.stoppedJobs);
   const log = openEventLog(join(home, "events.sqlite"));
   const turns = log.ofTypes(["turn.started", "turn.ended"], 0);

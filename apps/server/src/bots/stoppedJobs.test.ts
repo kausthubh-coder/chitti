@@ -321,3 +321,30 @@ test("Stop on a bot that isn't working drops the job", async () => {
   expect(bot().stoppedJobs).toBeUndefined();
   expect(scene.heard).toHaveLength(1);
 });
+
+test("a routine that stopped goes on after he talked about something else", async () => {
+  const scene = world();
+  const { app, send, say, idle, bot, chat } = boot(scene);
+  send({
+    type: "routine.add",
+    botId: "career",
+    title: "Daily applications",
+    prompt: JOB,
+    schedule: { kind: "weekly", time: "07:00", days: [1] },
+  });
+  const [routine] = Object.values(app.log.state().routines);
+  send({ type: "routine.run", routineId: routine!.id });
+  await until(() => bot().stoppedJobs, "the routine to stop");
+  await idle();
+  expect(bot().stoppedJobs).toMatchObject([{ origin: { routineId: routine!.id }, starts: 0, waiting: true }]);
+  say("Hello");
+  await until(() => chat().includes("Hi."), "his answer");
+  await idle();
+  scene.chrome = "works";
+  await until(() => scene.sent.length === 3, "the routine to finish");
+  await idle();
+  await Bun.sleep(TEST_MS * 4);
+  expect(scene.sent).toEqual(["Skydio", "AiDash", "Bright Machines"]);
+  expect(scene.heard.filter((text) => text.includes(CHROME_WORKS))).toHaveLength(1);
+  expect(bot().stoppedJobs).toBeUndefined();
+});
