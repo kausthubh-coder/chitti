@@ -6,7 +6,6 @@ import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { KIND_ICON } from "./FileCards";
 import { ImageViewer, showFileDialog } from "./ImageViewer";
@@ -76,9 +75,9 @@ export function FileView({ botId, path }: { botId: string; path: string }) {
     <>
       <div className="pvbar">
         {header}
-        <Bubble type="button" className="btn press" onClick={dismiss} aria-label="Close">
+        <button type="button" className="btn press" onClick={dismiss} aria-label="Close">
           <X className="i s" />
-        </Bubble>
+        </button>
       </div>
       <Body key={src} botId={botId} path={path} missing={info.status === "missing"} />
     </>

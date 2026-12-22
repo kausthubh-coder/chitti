@@ -87,20 +87,18 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
         app.post(`draft-${i}`, emailCard(`Draft ${i}`, "Can we confirm the date?"));
         await answer(`draft-${i}`, i % 2 ? "approve" : "decline");
       }
-      await page.goto(`${app.base}/approvals`);
-      const approved = page.locator(".appr").getByText("Approved", { exact: true }).first();
+      await page.goto(`${app.base}/history`);
+      const answers = page.getByRole("button", { name: /You said (yes|no)/ });
+      const approved = page.getByText(/You said yes/).first();
       await approved.waitFor();
       if (kind === "weekly") {
-        const totals = page.locator(".approvals .stats span");
-        const older = page.getByRole("button", { name: "Older", exact: true });
-        assert.equal(await page.locator(".appr").count(), 50);
-        assert.deepEqual(await totals.allTextContents(), ["26 approved this week", "26 denied"]);
+        const older = page.getByRole("button", { name: "Show older", exact: true });
+        assert.equal(await answers.count(), 50);
         await screenshot("weekly-history");
         await older.click();
         await page.getByRole("button", { name: /Draft 0\b/ }).waitFor();
         await older.waitFor({ state: "detached" });
-        assert.equal(await page.locator(".appr").count(), 52);
-        assert.deepEqual(await totals.allTextContents(), ["26 approved this week", "26 denied"]);
+        assert.equal(await answers.count(), 52);
       } else {
         const contrast = await approved.evaluate((el) => {
           const canvas = new OffscreenCanvas(1, 1);

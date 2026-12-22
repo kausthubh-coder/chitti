@@ -1,0 +1,675 @@
+.cx .kpage .lpbar {
+  height: 64px;
+  padding: 6px 12px 0;
+}
+.cx .kpage .lpbar::after {
+  background: linear-gradient(var(--bg) 78%, transparent);
+  border: 0;
+  bottom: -14px;
+}
+.cx .kpage .lpsmall {
+  font-size: 17px;
+}
+.cx .kround,
+.cx .kpage .lpbar .tap {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--field);
+  box-shadow: var(--float);
+  color: var(--ink);
+  transition: transform 160ms var(--out);
+}
+.cx .kround:hover:not(:disabled),
+.cx .kpage .lpbar .tap:hover {
+  background: var(--card);
+}
+.cx .kround.done {
+  background: var(--me);
+  color: var(--on-me);
+  box-shadow: none;
+}
+.cx .kround.done:disabled {
+  background: var(--bubble);
+  color: var(--ink3);
+  cursor: default;
+}
+.cx .kround svg.i {
+  width: 21px;
+  height: 21px;
+}
+.cx .kpill {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  background: var(--field);
+  box-shadow: var(--float);
+  font: 600 15px / 20px var(--font);
+  transition: transform 160ms var(--out);
+}
+.cx .kpill:hover {
+  background: var(--card);
+}
+.cx .kpage .large {
+  font: 700 30px / 36px var(--font);
+  letter-spacing: -0.022em;
+  padding: 6px 4px 18px;
+}
+.cx .kpage > .scroll,
+.cx .kpage .lpage > .scroll {
+  padding: 0 16px 56px;
+}
+.cx .kbody {
+  width: 100%;
+  max-width: 600px;
+}
+
+.cx .kgroup + .kgroup,
+.cx .kgroup + .kbigrow,
+.cx .kbigrow + .kgroup {
+  margin-top: 24px;
+}
+.cx .glabel {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 0 16px 8px;
+}
+.cx .glabel h2 {
+  font: 500 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .gcard {
+  background: var(--card);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.cx .ghelp {
+  padding: 8px 16px 0;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.cx .ghelp.bad,
+.cx .gr small.bad,
+.cx .rv .bad {
+  color: var(--bad);
+}
+.cx .lead {
+  padding: 0 4px 16px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.cx .textbtn {
+  font: 500 13px / 18px var(--font);
+  color: var(--ink2);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.cx .textbtn:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.cx .gr {
+  --inset: 16px;
+  position: relative;
+  width: 100%;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 16px;
+  font: 400 16px / 22px var(--font);
+  color: var(--ink);
+  text-align: left;
+}
+.cx .gr.ico {
+  --inset: 50px;
+}
+.cx .gr.br {
+  --inset: 62px;
+}
+.cx .gcard > * + *::before,
+.cx .gcard > * + .gr::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--inset, 16px);
+  height: 1px;
+  background: var(--line);
+}
+.cx .gcard > * {
+  position: relative;
+}
+.cx button.gr:hover:not(:disabled),
+.cx .gr.pick:hover,
+.cx .gr[aria-current="page"] {
+  background: var(--hover);
+}
+.cx button.gr:active:not(:disabled) {
+  background: var(--select);
+}
+.cx .gr:disabled {
+  transition: opacity 150ms 300ms;
+}
+.cx .gr > svg.i {
+  width: 20px;
+  height: 20px;
+  color: var(--ink2);
+}
+.cx .gr > svg.i.go,
+.cx .rv svg.i {
+  width: 17px;
+  height: 17px;
+  color: var(--ink3);
+}
+.cx .gr > svg.i.go {
+  margin-left: -6px;
+  opacity: 0.7;
+}
+.cx .gr > svg.i.picked {
+  color: var(--ink);
+  stroke-width: 2.5;
+}
+.cx .rt {
+  flex: 1;
+  min-width: 0;
+}
+.cx .rt b,
+.cx .rt small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.cx .rt b {
+  font-weight: 500;
+}
+.cx .rt small {
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.cx .rv {
+  flex: none;
+  max-width: 56%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--ink3);
+}
+.cx .gr.danger,
+.cx .gr.danger b {
+  color: var(--bad);
+}
+.cx .gr.off .rt,
+.cx .gr.off > svg.i:first-child {
+  opacity: 0.55;
+}
+.cx .gr.pick {
+  cursor: pointer;
+}
+.cx .gr.pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: 400 16px / 22px var(--font);
+  color: var(--ink);
+  background: var(--field);
+}
+.cx .gr.pick:has(select:focus-visible),
+.cx .segs label:has(input:focus-visible) span {
+  outline: 2px solid var(--ink2);
+  outline-offset: -2px;
+  border-radius: 18px;
+}
+.cx .gr .logo {
+  margin-left: -1px;
+}
+
+.cx .switch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 14px;
+}
+.cx .sw {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 29px;
+  border-radius: 15px;
+  background: var(--line2);
+  transition: background 200ms;
+}
+.cx .sw i {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 240ms var(--out);
+}
+.cx [aria-checked="true"] > .sw {
+  background: var(--ok);
+}
+.cx [aria-checked="true"] > .sw i {
+  transform: translateX(19px);
+}
+
+.cx .segs {
+  display: flex;
+  border: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bubble);
+}
+.cx .segs label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+.cx .segs input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cx .segs span {
+  display: block;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font: 500 14px / 20px var(--font);
+  text-align: center;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx .segs input:checked + span {
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+[data-theme="dark"] .cx .segs input:checked + span {
+  background: var(--line2);
+}
+
+.cx .kbig {
+  width: 100%;
+  min-height: 54px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 27px;
+  background: var(--me);
+  color: var(--on-me);
+  font: 600 17px / 22px var(--font);
+  text-align: center;
+  transition: transform 120ms var(--out);
+}
+.cx .kbig.quiet {
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--float);
+}
+.cx .kbig.danger {
+  background: var(--decline);
+  color: white;
+}
+.cx .kbig:disabled {
+  background: var(--bubble);
+  color: var(--ink3);
+  box-shadow: none;
+  cursor: default;
+}
+.cx :is(.kbig, .kpill, .kround, .ksmall):active:not(:disabled) {
+  transform: scale(0.97);
+}
+.cx .ksmall {
+  position: relative;
+  flex: none;
+  min-height: 36px;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 18px;
+  background: var(--field);
+  box-shadow: var(--float);
+  font: 600 14px / 20px var(--font);
+  color: var(--ink);
+}
+.cx .ksmall::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.cx .ksmall.main {
+  background: var(--me);
+  color: var(--on-me);
+  box-shadow: none;
+}
+.cx .ksmall:disabled {
+  color: var(--ink3);
+  cursor: default;
+}
+.cx .duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cx .kbigrow {
+  display: grid;
+  gap: 10px;
+}
+.cx .quietbtn {
+  min-height: 44px;
+  font: 500 16px / 22px var(--font);
+  color: var(--ink2);
+  text-align: center;
+}
+.cx .quietbtn.danger {
+  color: var(--bad);
+}
+.cx .donechip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--ok) 16%, transparent);
+  color: var(--good);
+  font: 600 13px / 18px var(--font);
+}
+.cx .donechip svg.i {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.5;
+}
+.cx .kspin {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: kit-spin 0.8s linear infinite;
+}
+@keyframes kit-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.cx .faces {
+  display: flex;
+  align-items: center;
+}
+.cx .faces .av + .av {
+  margin-left: -5px;
+}
+.cx .faces > span:last-child:not(.av) {
+  margin-left: 5px;
+  font-size: 13px;
+}
+
+.cx .writein {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 16px / 22px var(--font);
+}
+.cx textarea.writein {
+  display: block;
+  resize: none;
+  field-sizing: content;
+}
+.cx .writein::placeholder {
+  color: var(--ink3);
+}
+.cx .fieldrow {
+  position: relative;
+  display: block;
+  padding: 11px 16px 12px;
+}
+.cx .fieldrow > span {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  font: 500 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .gcard:has(.writein:focus) {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.cx .searchbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--field);
+  box-shadow: var(--float);
+  color: var(--ink3);
+}
+
+.cx .emptypage {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 60px 16px 0;
+  text-align: center;
+}
+.cx .emptypage h2 {
+  margin-top: 14px;
+  font: 700 23px / 29px var(--font);
+  letter-spacing: -0.02em;
+}
+.cx .emptypage p {
+  max-width: 340px;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+
+.cx dialog {
+  border: 0;
+  color: var(--ink);
+  font: 400 16px / 22px var(--font);
+}
+.cx dialog::backdrop {
+  background: var(--scrim);
+}
+.cx .ksheet {
+  width: min(460px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(760px, calc(100dvh - 48px));
+  margin: auto;
+  border-radius: 30px;
+  background: var(--bg);
+  box-shadow: var(--pop);
+  overflow: hidden;
+}
+.cx .ksheet form {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.cx .ksheet header {
+  flex: none;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: 14px 16px 12px;
+}
+.cx .ksheet h2 {
+  font: 600 17px / 22px var(--font);
+  text-align: center;
+}
+.cx .ksheet .glabel h2 {
+  font: 500 13px / 18px var(--font);
+}
+.cx .ksheet .scroll {
+  padding: 2px 16px 28px;
+}
+.cx.phone .ksheet {
+  width: 100vw;
+  margin: auto 0 0;
+  max-height: calc(100dvh - 52px);
+  border-radius: 30px 30px 0 0;
+}
+.cx .kalert {
+  width: min(360px, calc(100vw - 48px));
+  margin: auto;
+  padding: 24px 20px 18px;
+  border-radius: 30px;
+  background: var(--bg);
+  box-shadow: var(--pop);
+  text-align: center;
+}
+[data-theme="dark"] .cx :is(.ksheet, .kalert) {
+  background: var(--field);
+}
+.cx .kalert > .logo {
+  margin: 0 auto;
+}
+.cx .kalert h2 {
+  margin: 14px 0 6px;
+  font: 700 20px / 26px var(--font);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.cx .kalert > p {
+  margin-bottom: 18px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.cx .kalert .kbig {
+  min-height: 48px;
+  font-size: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cx .ksheet[open] {
+    animation: kit-rise 260ms var(--out);
+  }
+  .cx .kalert[open] {
+    animation: kit-pop 200ms var(--out);
+  }
+  .cx :is(.ksheet, .kalert)[open]::backdrop {
+    animation: kit-fade 200ms ease-out;
+  }
+}
+@keyframes kit-rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes kit-pop {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}
+@keyframes kit-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.cx .kbigrow.two {
+  grid-template-columns: 1fr 1fr;
+}
+.cx .kbigrow + .quietbtn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+}
+.cx .kbig svg.i {
+  width: 18px;
+  height: 18px;
+}
+.cx .gr.unfold > svg.i.go {
+  transform: rotate(180deg);
+}
+.cx .gcard > .none {
+  padding: 15px 16px;
+}
+.cx .none {
+  padding: 15px 4px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.cx .reading {
+  padding: 13px 16px 14px;
+  overflow-wrap: anywhere;
+}
+.cx button.fieldrow {
+  width: 100%;
+  text-align: left;
+}
+.cx button.fieldrow:hover {
+  background: var(--hover);
+}
+.cx .fieldrow > .written {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+  margin: 0;
+  font: 400 16px / 22px var(--font);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx .fieldrow > .written.empty {
+  color: var(--ink3);
+}
+.cx .rt small span {
+  display: block;
+}
+.cx .rt small .clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cx .gr code,
+.cx .ghelp code {
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.cx .signing {
+  padding: 0 16px 14px var(--inset, 62px);
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .gcard > .signing::before {
+  display: none;
+}
+.cx .signing p {
+  margin-top: 4px;
+}
+.cx .searchbox + .kgroup {
+  margin-top: 16px;
+}

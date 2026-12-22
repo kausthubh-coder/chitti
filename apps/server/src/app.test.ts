@@ -17,7 +17,7 @@ import type {
 } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
-import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
 import { hisAnswer } from "./cards/approvedCalls.fixture.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
@@ -3835,6 +3835,26 @@ test("creating a bot with an initial request delivers it once even if the receip
   expect(bot.bot.job).toBe("Help find internships");
   expect(bot.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual([firstRequest]);
   expect(heard().filter((message) => message.endsWith(firstRequest))).toHaveLength(1);
+});
+
+test("a bot he makes in the app says hi once, without a message from him in the chat", async () => {
+  const { port, chitti, heard } = boot();
+  const commandId = crypto.randomUUID();
+  const create = () =>
+    fetch(`http://127.0.0.1:${port}/api/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        commandId,
+        command: { type: "bot.create", id: "money", job: "Track bills.", greet: true },
+      }),
+    }).then((r) => r.json());
+  expect(await create()).toMatchObject({ ok: true });
+  expect(await create()).toMatchObject({ ok: true });
+  await fallbackWaitFor(() => heard().some((message) => message.includes(GREET_HIM)));
+  await fallbackWaitFor(() => !chitti.log.state().bots.money!.turn);
+  expect(heard().filter((message) => message.includes(GREET_HIM))).toHaveLength(1);
+  expect(chitti.log.state().bots.money!.items.some((item) => item.kind === "user")).toBe(false);
 });
 
 test("shared skill review rejects stale files, preserves competing edits and leaves app access alone", async () => {

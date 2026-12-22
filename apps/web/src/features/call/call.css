@@ -277,11 +277,6 @@
   font: var(--t-meta);
   color: var(--ink2);
 }
-.cx .callsoundnote {
-  padding: 8px 16px 0;
-  font: var(--t-meta);
-  color: var(--ink3);
-}
 .cx .callask {
   display: grid;
   grid-template-columns: auto 1fr auto;

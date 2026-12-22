@@ -1430,7 +1430,7 @@ function resultPage(heading: string, text: string) {
   return page(`<h1>${html(heading)}</h1><p>${html(text)}</p>`, `<a href="/">Back to Chitti</a>`);
 }
 
-function page(message: string, back = `<a href="/connections">Back to Settings</a>`) {
+function page(message: string, back = `<a href="/accounts">Back to Settings</a>`) {
   return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p>${back}</p></main>`;
 }
 

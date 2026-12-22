@@ -316,12 +316,12 @@ const phone = views.find((view) => view.name === "390-light")!.page;
 const asks = () => cards().filter((card) => card.type !== "watch").length;
 async function connectOnePassword() {
   await phone.goto(`http://127.0.0.1:${port}/passwords`);
-  await phone.getByText("Not connected.", { exact: false }).waitFor();
-  await phone.getByRole("button", { name: "Connect", exact: true }).click();
-  const connect = phone.getByRole("form", { name: "Connect 1Password" });
+  await phone.getByRole("button", { name: /^1Password/ }).click();
+  const connect = phone.getByRole("dialog");
   await connect.getByLabel("Service account token").fill(token);
   await connect.getByRole("button", { name: "Connect", exact: true }).click();
-  await phone.getByText("Connected · 2 vaults · 2 logins · 2 cards").click();
+  await connect.waitFor({ state: "detached" });
+  await phone.getByRole("button", { name: /^1Password.*2 logins/ }).waitFor();
   await phone.waitForTimeout(500);
   await phone.screenshot({ path: join(out, "1password-390-light.png") });
   say("[settings] 1Password connected: 2 vaults, 2 logins, 2 cards");

@@ -61,11 +61,19 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${base}/usage`);
-  const logins = page.getByRole("region", { name: /Used in this order/ });
-  const names = () => logins.locator(".login b:not(.track b)").allTextContents();
-  const row = (name: string) => logins.locator(".login").filter({ hasText: name });
-  await row("1. Claude").getByText("Claude Max · kausthubh@example.test").waitFor();
-  await row("2. Codex")
+  const plan = (name: string) => page.getByRole("region", { name, exact: true });
+  const names = () =>
+    page.locator(".plans > section").evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label")));
+  const ordered = async (want: string[]) => {
+    for (const end = Date.now() + 4000; ; ) {
+      const now = await names();
+      if (now.join() === want.join()) return;
+      if (Date.now() > end) assert.deepEqual(now, want);
+      await page.waitForTimeout(50);
+    }
+  };
+  await plan("Claude").getByText("Claude Max · kausthubh@example.test").waitFor();
+  await plan("Codex")
     .getByText(/^Out until /)
     .waitFor();
   const shoot = async (name: string) => {
@@ -87,13 +95,14 @@ try {
     await page.evaluate(() => {
       document.documentElement.dataset.theme = "light";
     });
-    await page.locator(".settings-nav").waitFor();
+    await page.getByRole("navigation", { name: "Settings" }).waitFor();
     await page.waitForTimeout(250);
   };
   await shoot("list");
 
-  await page.getByRole("button", { name: "Sign in to another Claude" }).click();
-  const added = row("3. Claude 2");
+  await page.getByRole("button", { name: "Add a plan" }).click();
+  await page.getByRole("button", { name: "Sign in: Claude", exact: true }).click();
+  const added = plan("Claude 2");
   await added.getByText("Signing in").waitFor();
   assert.equal(
     await added.getByRole("link", { name: "Open Claude's page" }).getAttribute("href"),
@@ -105,26 +114,26 @@ try {
   await added.getByText("Signing in").waitFor({ state: "hidden" });
   assert.equal(await added.getByText("Signed out").count(), 0);
   assert(!JSON.stringify(app.log.since(0)).includes("the-pasted-code"));
-  console.log("ok   added a login by signing in, and the code is not in the event log");
+  console.log("ok   added a plan by signing in, and the code is not in the event log");
 
-  await added.getByRole("button", { name: "3. Claude 2" }).click();
-  await added.getByRole("button", { name: "Move up" }).click();
-  await row("2. Claude 2").waitFor();
-  assert.deepEqual(await names(), ["1. Claude", "2. Claude 2", "3. Codex"]);
+  const grip = added.getByRole("button", { name: /^Move Claude 2/ });
+  await grip.press("ArrowUp");
+  await ordered(["Claude", "Claude 2", "Codex"]);
   await page.reload();
-  await row("2. Claude 2").waitFor();
-  console.log("ok   moved it up, and the order survived a reload");
+  await ordered(["Claude", "Claude 2", "Codex"]);
+  const from = (await grip.boundingBox())!;
+  const top = (await plan("Claude").boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, top.y + 4, { steps: 6 });
+  await page.mouse.up();
+  await ordered(["Claude 2", "Claude", "Codex"]);
+  console.log("ok   moved it up with the keys and by dragging, and the order survived a reload");
 
-  await row("2. Claude 2").getByRole("button", { name: "2. Claude 2" }).click();
-  await page.getByLabel("Name for Claude 2").fill("School");
-  await page.getByRole("button", { name: "Rename" }).click();
-  await row("2. School").waitFor();
-  console.log("ok   renamed it");
-
-  await row("2. School").getByRole("button", { name: "Remove" }).click();
-  await row("2. School").getByRole("button", { name: "Remove" }).click();
-  await row("2. Codex").waitFor();
-  assert.deepEqual(await names(), ["1. Claude", "2. Codex"]);
+  await added.locator(".planname").click();
+  await added.getByRole("button", { name: "Remove this plan" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await ordered(["Claude", "Codex"]);
   console.log("ok   removed it");
   assert.deepEqual(errors, []);
 } catch (error) {

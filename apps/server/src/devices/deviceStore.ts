@@ -22,7 +22,7 @@ export function deviceCookie(token: string) {
 
 export function codeAttemptLimit() {
   return Response.json(
-    { error: "Too many attempts for that code. Get a new one in Settings → Devices." },
+    { error: "Too many attempts for that code. Get a new one in Settings, Mac and devices." },
     { status: 429, headers: { "cache-control": "no-store" } },
   );
 }

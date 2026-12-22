@@ -123,7 +123,7 @@ export function watchStopReason(
     trigger.kind === "gmail" ? ruleFor(state, "gmail", "read") : phoneRuleFor(state, "notifications", "read");
   if (rule === "allow") return null;
   return {
-    text: `Not running · ${READ_RULE_NAME[trigger.kind]} reading is set to ${rule === "ask" ? "Ask" : "Never"}`,
+    text: `Not running · ${READ_RULE_NAME[trigger.kind]} reading is set to ${rule === "ask" ? "Asks you" : "Never"}`,
     app,
   };
 }

@@ -15,6 +15,9 @@ type Watching = (botId: string) => boolean;
 
 const liveData = (state: AppState) => activityData(activityFor(state));
 
+export const muted = (state: AppState, notice: Pick<Notice, "op" | "kind">) =>
+  state.notificationsOff === true && notice.op !== "close" && (notice.kind === "alert" || notice.kind === "message");
+
 export function latestNotices(state: AppState, ledgerId: string): NoticesMessage {
   return {
     type: "notices",
@@ -31,8 +34,8 @@ export function latestNotices(state: AppState, ledgerId: string): NoticesMessage
           data: alertData(alertFor(state, botId, card)!, card.card),
         }),
       ),
-      { key: "live", seq: state.seq, op: "update", kind: "live", loud: false, data: liveData(state) },
-    ],
+      { key: "live", seq: state.seq, op: "update", kind: "live", loud: false, data: liveData(state) } satisfies Notice,
+    ].filter((notice) => !muted(state, notice)),
   };
 }
 
@@ -85,12 +88,12 @@ export function durableNotices(event: ChittiEvent, state: AppState, watching: Wa
       },
     });
   }
-  return result;
+  return result.filter((notice) => !muted(state, notice));
 }
 
 export function reminderNotice(state: AppState, itemId: string, watching: Watching, now: number): Notice | null {
   const card = state.cards[itemId];
-  if (card?.status !== "open") return null;
+  if (card?.status !== "open" || state.notificationsOff) return null;
   const alert = alertFor(state, card.botId, card);
   if (!alert) return null;
   const data = alertData(alert, card.card);
@@ -160,7 +163,7 @@ export function notices(
         data: { ...live, ...stamp },
       });
   }
-  if (finished)
+  if (finished && next.bots[finished.botId]?.bot.tellsWhenDone !== false)
     result.push({
       key: `message:${finished.botId}`,
       seq: finished.seq,
@@ -207,5 +210,5 @@ export function notices(
           : {}),
       },
     });
-  return result;
+  return result.filter((notice) => !muted(next, notice));
 }

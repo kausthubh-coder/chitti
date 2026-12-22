@@ -6,7 +6,6 @@ import { Eye, EyeOff, Mail, MailOpen, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
-import { Pane } from "../../ui/bubbles";
 import { setHidden } from "./saved";
 
 export type MenuAt = { botId: string; x: number; y: number; from: HTMLElement };
@@ -134,10 +133,8 @@ export function RowMenu({
         onPointerDown={close}
         onContextMenu={(event) => event.preventDefault()}
       />
-      <Pane
+      <div
         ref={menu}
-        family="menu"
-        radius={20}
         className="menu rowmenu"
         role="menu"
         aria-label={botName(bot)}
@@ -163,7 +160,7 @@ export function RowMenu({
               return null;
             })
           : null}
-      </Pane>
+      </div>
     </>
   );
 }

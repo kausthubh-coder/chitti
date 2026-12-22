@@ -1,215 +1,329 @@
-import { botName } from "@chitti/core/bots.logic";
-import { ChevronDown } from "lucide-react";
-import { useState } from "react";
-import { navigate } from "../../lib/router";
-import "./optimize.css";
-import type { SubscriptionsView } from "@chitti/core/protocol";
-import type { TimingSummary } from "@chitti/core/timings.logic";
+import { nameOf } from "@chitti/core/bots.logic";
+import type { SubscriptionAction, SubscriptionsView } from "@chitti/core/protocol";
+import { folderName, type LoginView, loginLine, loginStatus } from "@chitti/core/subscriptions.logic";
+import { GripVertical, Plus } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
-import { Subscriptions, useSubscriptions } from "./Subscriptions";
-import { compactTokens, heatLevels, type PlanWindow, range, resetLabel, weeklyPace } from "./usage.logic";
-import { WaitTimings } from "./WaitTimings";
+import { Brand } from "../../ui/Brand";
+import { ActRow, Alert, Field, Group, Problem, Row, Sheet } from "../../ui/kit";
+import { deviceRequest } from "../devices/request";
+import { Frame } from "../settings/Frame";
+import { movedTo, type PlanWindow, resetLabel, windowWords } from "./usage.logic";
+import "./usage.css";
 
-type View = {
+type UsageView = {
   codex: {
     windows: PlanWindow[];
     share: { mine: number; friend: number; unknown: number; parts: { who: string; pct: number }[] } | null;
   };
-  tokensToday: number;
-  heat: number[];
-  heatStart: number;
-  timings?: TimingSummary[];
 };
+type Part = { name: string; color: string; percent: number };
+type Act = (action: SubscriptionAction) => Promise<boolean>;
 
-const FRIEND = "color-mix(in oklch, var(--ink3) 45%, transparent)";
+const PROVIDER = { claude: "Claude", codex: "ChatGPT" } as const;
+const PLACE = ["First", "Next"];
 
-const useUsage = () => useRestView<View>("usage", "/api/usage").data;
+export const usePlans = () => useRestView<SubscriptionsView>("subscriptions", "/api/subscriptions");
 
-function Optimize({ view, logins, now }: { view: View; logins: SubscriptionsView["subscriptions"]; now: number }) {
+export function UsagePage() {
   const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [highlight] = logins
-    .flatMap((login) => {
-      const pace = weeklyPace(login.windows, now);
-      return pace ? [{ ...pace, login }] : [];
-    })
-    .sort((a, b) => b.excess - a.excess);
-  if (!highlight) return null;
-  const main = highlight.login.id === "codex" && highlight.window.id === view.codex.windows[0]?.id;
-  const contributor = main
-    ? view.codex.share?.parts.find((p) => p.pct >= 1 && Object.hasOwn(state.bots, p.who))
-    : undefined;
-  const bot = contributor ? state.bots[contributor.who]?.bot : null;
-  const routines = Object.values(state.routines).filter((r) => r.enabled);
-  const { window, elapsed } = highlight;
+  const now = useNow(60_000);
+  const { data, failed, retry } = usePlans();
+  const usage = useRestView<UsageView>("usage", "/api/usage").data;
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const plans = data?.subscriptions ?? [];
+  const ids = plans.map(({ id }) => id);
+  const act: Act = async (action) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await deviceRequest("/api/subscriptions", "POST", action);
+      return true;
+    } catch (cause) {
+      setProblem(cause instanceof Error ? cause.message : "Couldn't reach Chitti. Try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (id: string, to: number) => {
+    const next = movedTo(ids, id, to);
+    if (next.join() !== ids.join()) void act({ type: "order", ids: next });
+  };
+  const share = usage?.codex.share;
+  const main = usage?.codex.windows[0];
+  const partsOf = (plan: LoginView, window: PlanWindow): Part[] | null => {
+    if (plan.id !== "codex" || window.id !== main?.id || !share) return null;
+    const mine = share.parts.map(({ who, pct }) => ({
+      name: nameOf(state, who),
+      color: state.bots[who]?.bot.color ?? "ink2",
+      percent: pct,
+    }));
+    const known = mine.reduce((sum, { percent }) => sum + percent, 0);
+    const rest = Math.max(0, window.usedPercent - known);
+    return rest >= 1 ? [...mine, { name: "Everyone else", color: "ink3", percent: rest }] : mine;
+  };
   return (
-    <section className="sec optimize" aria-label="Weekly usage">
-      <div className="optimize-head">
-        <div>
-          <b>
-            {highlight.login.name} · {window.label}
-          </b>
-          <p className="meta">
-            {Math.round(window.usedPercent)}% used with {elapsed}% of the week gone. Resets{" "}
-            {resetLabel(window.resetsAt, now)}.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn ghost"
-          aria-expanded={open}
-          aria-controls="usage-suggestions"
-          onClick={() => setOpen(!open)}
-        >
-          Optimize usage <ChevronDown className="i s" aria-hidden />
-        </button>
+    <Frame title="Usage">
+      <p className="lead">
+        Bots use the first plan until it runs out, then the next.{plans.length > 1 ? " Drag to change the order." : ""}
+      </p>
+      <div className="plans" ref={list}>
+        {plans.map((plan, index) => (
+          <Plan
+            key={plan.id}
+            plan={plan}
+            place={plans.length > 1 ? (PLACE[index] ?? "Then") : null}
+            now={now}
+            busy={busy}
+            partsOf={partsOf}
+            act={act}
+            alone={plans.length === 1}
+            onNudge={(by) => move(plan.id, index + by)}
+            onDrop={(y) => {
+              const cards = [...(list.current?.children ?? [])];
+              const above = cards.filter((card, at) => {
+                const box = card.getBoundingClientRect();
+                return at !== index && box.top + box.height / 2 < y;
+              }).length;
+              move(plan.id, above);
+            }}
+          />
+        ))}
       </div>
-      <div id="usage-suggestions" hidden={!open}>
-        {bot && contributor ? (
-          <p>
-            Chitti estimates {botName(bot)} used {Math.round(contributor.pct)}% of the plan this week. For routine work,
-            open the bot’s details and check reasoning effort under Models.
-          </p>
-        ) : (
-          <p>
-            For routine work, open a bot’s details and check reasoning effort under Models. Save higher effort for
-            harder tasks.
-          </p>
-        )}
-        {routines.length ? (
-          <p>
-            Review the schedule for{" "}
-            {routines.length === 1 ? "your active routine" : `your ${routines.length} active routines`}. Pause any you
-            no longer need.
-          </p>
-        ) : (
-          <p>Group related requests in one message and save nonurgent work for after the reset.</p>
-        )}
-        {routines.length || bot ? (
-          <div className="optimize-actions">
-            {bot ? (
-              <button type="button" className="btn ghost" onClick={() => navigate({ name: "bot", botId: bot.id })}>
-                Open {botName(bot)}
-              </button>
-            ) : null}
-            {routines.length ? (
-              <button type="button" className="btn ghost" onClick={() => navigate({ name: "routines" })}>
-                Review routines
-              </button>
-            ) : null}
-          </div>
+      {failed && !data ? (
+        <Group>
+          <ActRow title="Couldn't load your plans. Try again" onAct={retry} />
+        </Group>
+      ) : null}
+      <Problem>{problem}</Problem>
+      <Group help={share ? "What each bot used is an estimate. Your own coding threads count too." : undefined}>
+        <ActRow icon={Plus} title="Add a plan" disabled={!data} onAct={() => setAdding(true)} />
+      </Group>
+      {adding && data ? (
+        <AddPlan
+          found={data.found}
+          busy={busy}
+          problem={problem}
+          onClose={() => setAdding(false)}
+          onAdd={async (action) => {
+            if (await act(action)) setAdding(false);
+          }}
+        />
+      ) : null}
+    </Frame>
+  );
+}
+
+function Plan({
+  plan,
+  place,
+  now,
+  busy,
+  alone,
+  partsOf,
+  act,
+  onNudge,
+  onDrop,
+}: {
+  plan: LoginView;
+  place: string | null;
+  now: number;
+  busy: boolean;
+  alone: boolean;
+  partsOf: (plan: LoginView, window: PlanWindow) => Part[] | null;
+  act: Act;
+  onNudge: (by: -1 | 1) => void;
+  onDrop: (y: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [drag, setDrag] = useState<{ from: number; by: number } | null>(null);
+  const status = loginStatus(plan, (at) => resetLabel(at, now));
+  const grip = {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDrag({ from: event.clientY, by: 0 });
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => drag && setDrag({ ...drag, by: event.clientY - drag.from }),
+    onPointerUp: (event: PointerEvent<HTMLElement>) => {
+      const moved = drag && Math.abs(drag.by) > 8;
+      setDrag(null);
+      if (moved) onDrop(event.clientY);
+    },
+    onPointerCancel: () => setDrag(null),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      onNudge(event.key === "ArrowUp" ? -1 : 1);
+    },
+  };
+  return (
+    <section
+      className={`gcard plan${drag ? " held" : ""}`}
+      aria-label={plan.name}
+      style={drag ? { transform: `translateY(${drag.by}px)` } : undefined}
+    >
+      <div className="gr br">
+        <button type="button" className="planname" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Brand name={plan.harness} />
+          <span className="rt">
+            <b>{plan.name}</b>
+            {status ? (
+              <small className="bad">{status}</small>
+            ) : (
+              <small>{loginLine(plan) || (plan.name === PROVIDER[plan.harness] ? null : PROVIDER[plan.harness])}</small>
+            )}
+          </span>
+          {place ? <span className="rv">{place}</span> : null}
+        </button>
+        {place ? (
+          <button
+            type="button"
+            className="grip"
+            aria-label={`Move ${plan.name}. Use the up and down arrow keys`}
+            disabled={busy}
+            {...grip}
+          >
+            <GripVertical className="i" aria-hidden />
+          </button>
         ) : null}
       </div>
+      {plan.signIn ? <SignInSteps plan={plan} act={act} busy={busy} /> : null}
+      {plan.windows.map((window) => (
+        <Meter key={window.id} window={window} parts={partsOf(plan, window)} now={now} />
+      ))}
+      {open || (plan.signedIn === false && !plan.signIn) ? (
+        <ActRow title="Sign in again" disabled={busy} onAct={() => act({ type: "sign-in", id: plan.id })} />
+      ) : null}
+      {open && !alone ? <ActRow title="Remove this plan" disabled={busy} onAct={() => setRemoving(true)} /> : null}
+      {removing ? (
+        <Alert
+          art={<Brand name={plan.harness} />}
+          title={`Remove ${plan.name}?`}
+          act="Remove"
+          busy={busy}
+          onClose={() => setRemoving(false)}
+          onAct={async () => {
+            if (await act({ type: "remove", id: plan.id })) setRemoving(false);
+          }}
+        >
+          Bots stop using it. It stays signed in on the Mac, so you can add it back.
+        </Alert>
+      ) : null}
     </section>
   );
 }
 
-export function UsagePage({ phone }: { phone: boolean }) {
-  const view = useUsage();
-  const { data: subscriptions, failed, retry } = useSubscriptions();
-  const { state } = useChitti();
-  const now = useNow();
-  const colorOf = (who: string) => (state.bots[who] ? `var(--${state.bots[who]!.bot.color})` : "var(--ink2)");
-  const main = view?.codex.windows[0];
-  const share = view?.codex.share;
-  const used = main?.usedPercent ?? 0;
-  const parts = share?.parts ?? [];
-  const known = parts.reduce((a, p) => a + p.pct, 0) + (share?.unknown ?? 0) + (share?.friend ?? 0);
-  const before = Math.max(0, used - known);
-  const levels = heatLevels(view?.heat ?? []);
-  const firstDay = view ? new Date(view.heatStart).getDay() : 0;
-  const pad = (firstDay + 6) % 7;
-
+function Meter({ window, parts, now }: { window: PlanWindow; parts: Part[] | null; now: number }) {
+  const used = Math.round(window.usedPercent);
+  const reset = resetLabel(window.resetsAt, now);
   return (
-    <div className="page">
-      <div className="ph1">
-        <h2 hidden={phone}>Subscriptions</h2>
+    <div className="meter">
+      <div>
+        <b>
+          {used}% {windowWords(window.label)}
+        </b>
+        {reset ? <span>Resets {reset}</span> : null}
+      </div>
+      <div className="bar" aria-hidden="true">
+        {(parts ?? [{ name: "used", color: "ink2", percent: Math.min(100, used) }]).map(({ name, color, percent }) => (
+          <i key={name} style={{ width: `${percent}%`, background: `var(--${color})` }} />
+        ))}
+      </div>
+      {parts ? (
         <p>
-          Bots start with the first one for their model, from the top. When it runs out, they carry on with the next.
-        </p>
-      </div>
-      <Subscriptions view={subscriptions} failed={failed} retry={retry} />
-      <div className="sec">
-        <h3>Your part of Codex</h3>
-        <p className="meta">It runs on your friend's plan, so your part is an estimate. Your T3 threads count too.</p>
-      </div>
-      <div className="figs">
-        <div className="fig">
-          <b>{share ? range(share.mine, share.mine + share.unknown) : "–"}</b>
-          <span>yours, this {main?.label === "weekly" ? "week" : `${main?.label ?? ""} window`.trim()}</span>
-        </div>
-        <div className="fig">
-          <b>{main ? `${Math.round(used)}%` : "–"}</b>
-          <span>{main ? `plan used, resets ${resetLabel(main.resetsAt, now)}` : "plan used"}</span>
-        </div>
-        <div className="fig">
-          <b>{view ? compactTokens(view.tokensToday) : "–"}</b>
-          <span>your tokens today</span>
-        </div>
-      </div>
-      {main ? (
-        <div className="sec">
-          <div className="split" role="img" aria-label="Who used the plan this window">
-            {parts.map((p) => (
-              <i key={p.who} style={{ ["--f" as string]: p.pct, ["--c" as string]: colorOf(p.who) }} />
-            ))}
-            {share?.unknown ? <i className="hatch" style={{ ["--f" as string]: share.unknown }} /> : null}
-            {(share?.friend ?? 0) + before > 0 ? (
-              <i style={{ ["--f" as string]: (share?.friend ?? 0) + before, ["--c" as string]: FRIEND }} />
-            ) : null}
-            <i className="rest" style={{ ["--f" as string]: Math.max(0, 100 - used) }} />
-          </div>
-          <div className="legend">
-            {parts.map((p) => (
-              <span key={p.who}>
-                <i className="dot" style={{ ["--c" as string]: colorOf(p.who) }} />
-                {p.who} {Math.round(p.pct)}%
-              </span>
-            ))}
-            {share?.unknown ? (
-              <span>
-                <i className="hatch" />
-                can't tell {Math.round(share.unknown)}%
-              </span>
-            ) : null}
-            <span>
-              <i className="dot" style={{ ["--c" as string]: FRIEND }} />
-              {before > 0 ? "friend, or before Chitti was watching" : "friend"}{" "}
-              {Math.round((share?.friend ?? 0) + before)}%
+          {parts.map(({ name, color, percent }) => (
+            <span key={name}>
+              <i style={{ background: `var(--${color})` }} />
+              {name} {Math.round(percent)}%
             </span>
-          </div>
-        </div>
+          ))}
+        </p>
       ) : null}
-      {view && subscriptions ? <Optimize view={view} logins={subscriptions.subscriptions} now={now} /> : null}
-      {view ? <WaitTimings summaries={view.timings ?? []} /> : null}
-      <div className="sec">
-        <h3>Your last 12 weeks</h3>
-        <div className="heatwrap">
-          <div className="days">
-            <span>M</span>
-            <span />
-            <span>W</span>
-            <span />
-            <span>F</span>
-            <span />
-            <span>S</span>
-          </div>
-          <div className="heat" role="img" aria-label="Tokens per day, last 12 weeks">
-            {Array.from({ length: pad }, (_, i) => (
-              <i key={`pad-${i}`} className="z" style={{ visibility: "hidden" }} />
-            ))}
-            {levels.map((a, i) => (
-              <i
-                key={i}
-                className={a ? "" : "z"}
-                style={a ? { ["--a" as string]: `${a}%` } : undefined}
-                title={`${compactTokens(view?.heat[i] ?? 0)} tokens`}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
     </div>
+  );
+}
+
+function SignInSteps({ plan, act, busy }: { plan: LoginView; act: Act; busy: boolean }) {
+  const { url, code } = plan.signIn!;
+  const provider = PROVIDER[plan.harness];
+  const finish = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const pasted = String(new FormData(form).get("code") ?? "");
+    form.reset();
+    void act({ type: "code", id: plan.id, code: pasted });
+  };
+  return (
+    <form className="plansign" onSubmit={finish}>
+      <p>
+        {code
+          ? `Open ${provider}'s page and enter this code. This finishes by itself.`
+          : `Open ${provider}'s page and sign in. It gives you a code to paste here.`}
+      </p>
+      {code ? <code>{code}</code> : null}
+      <a className="kbig quiet" href={url} target="_blank" rel="noreferrer">
+        Open {provider}'s page
+      </a>
+      {code ? null : (
+        <>
+          <Field label={`Code from ${provider}`} name="code" type="password" required maxLength={4096} />
+          <button type="submit" className="kbig" disabled={busy}>
+            {busy ? "Checking…" : "Finish"}
+          </button>
+        </>
+      )}
+    </form>
+  );
+}
+
+function AddPlan({
+  found,
+  busy,
+  problem,
+  onAdd,
+  onClose,
+}: {
+  found: SubscriptionsView["found"];
+  busy: boolean;
+  problem: string | null;
+  onAdd: (action: SubscriptionAction) => void;
+  onClose: () => void;
+}) {
+  const row = (harness: LoginView["harness"], title: string, sub: string, label: string, folder?: string) => (
+    <Row
+      key={folder ?? harness}
+      brand={harness}
+      title={title}
+      sub={sub}
+      end={
+        <button
+          type="button"
+          className="ksmall"
+          disabled={busy}
+          aria-label={`${label}: ${title}`}
+          onClick={() => onAdd({ type: "add", harness, ...(folder ? { folder } : {}) })}
+        >
+          {label}
+        </button>
+      }
+    />
+  );
+  return (
+    <Sheet title="Add a plan" onClose={onClose}>
+      <Group help="Each sign-in stays in its own folder on the Mac. Chitti never shows its token.">
+        {found.map(({ harness, folder }) =>
+          row(harness, folderName(folder), "Already signed in on this Mac", "Use it", folder),
+        )}
+        {row("claude", "Claude", "Pro, Max or Team", "Sign in")}
+        {row("codex", "ChatGPT", "Plus or Pro", "Sign in")}
+      </Group>
+      <Problem>{problem}</Problem>
+    </Sheet>
   );
 }

@@ -24,12 +24,11 @@ export function modelOptions(state: AppState, bot: Bot) {
       change: (value: string) => ModelSettings.parse({ ...saved, [key]: value || undefined }),
     };
   });
-  const projectNote = !pluginOn(state, "t3")
-    ? "Turn on T3 Code in Settings, then give this bot access under Plugins."
-    : !botMayUsePlugin(bot.apps, "t3")
-      ? "T3 Code is on, but this bot has no access. Under Access, open Plugins → T3 Code, review the permissions and choose Give access."
+  const projectNote =
+    !pluginOn(state, "t3") || !botMayUsePlugin(bot.apps, "t3")
+      ? "Give it T3 Code under Can use to run coding threads."
       : pluginRuleFor(state, "t3", "read") !== "allow"
-        ? "Automatic project routing needs Read threads set to Allow in Settings."
+        ? "It picks a project by itself once Read threads is set to Does it, under T3 Code in Settings."
         : "T3 Code handles project changes. The Coding threads model applies to new threads when the server uses Auto.";
   return { choices, projectNote, custom: Object.values(saved).some(Boolean) };
 }

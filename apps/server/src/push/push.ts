@@ -1,4 +1,4 @@
-import { durableNotices, notices, reminderNotice } from "@chitti/core/notices.logic";
+import { durableNotices, muted, notices, reminderNotice } from "@chitti/core/notices.logic";
 import { alertData, alertFor, watchFrom, watchTurns } from "@chitti/core/notify.logic";
 import { type Device, type Notice, noticeData } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
@@ -180,6 +180,7 @@ export function startPush(
           const card = held.kind === "alert" ? state.cards[itemId] : undefined;
           if (
             !bot ||
+            muted(state, held) ||
             (held.kind === "alert" && (card?.status !== "open" || card.postedSeq !== held.seq)) ||
             (held.kind === "message" && !bot.items.findLast((item) => item.id === itemId))
           ) {

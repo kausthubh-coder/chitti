@@ -8,10 +8,11 @@ import { sameRegistration } from "@chitti/core/devices.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
 import { phoneApp } from "@chitti/core/phone.logic";
-import { botMayUsePlugin } from "@chitti/core/plugins.logic";
+import { botCanUsePlugin, botMayUsePlugin, pluginApp, pluginOn } from "@chitti/core/plugins.logic";
 import {
   APPS,
   type AppState,
+  type BotState,
   browserResource,
   type Command,
   DESKTOP,
@@ -39,8 +40,13 @@ export class Rejected extends Error {}
 function oneCto(state: AppState, botId: string, apps: readonly string[]) {
   if (!botMayUsePlugin(apps, "cto")) return;
   const other = Object.values(state.bots).find((s) => s.bot.id !== botId && botMayUsePlugin(s.bot.apps, "cto"));
-  if (other) throw new Rejected(`${botName(other.bot)} is already the CTO. Take CTO off it first.`);
+  if (other) throw new Rejected(`${botName(other.bot)} already takes coding requests. Take that away from it first.`);
 }
+
+const withoutApp = (s: BotState, app: string): BotState => ({
+  ...s,
+  bot: { ...s.bot, apps: s.bot.apps.filter((a) => a !== app) },
+});
 
 export function watchRefusal(apps: readonly string[], trigger: Trigger): string | null {
   const needs = watchNeeds(apps, trigger);
@@ -162,7 +168,7 @@ export function decide(
       const titles = target.skillTitles ?? [];
       const current = titles.find((v) => v.name === name)?.title ?? null;
       if (current !== expected)
-        throw new Rejected("This skill was renamed elsewhere. Open Rename again to see its current name.");
+        throw new Rejected("This skill was renamed elsewhere. Open it again to see its new name.");
       const skillTitles = titles.filter((v) => v.name !== name);
       if (title) skillTitles.push({ name, title });
       return [{ type: "bot.updated", botId: target.id, patch: { skillTitles } }];
@@ -560,6 +566,30 @@ export function decide(
       throw new Rejected("Decide this device request from Settings.");
     case "plugin.set":
       return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
+    case "notifications.set":
+      return [{ type: "notifications.set", on: command.on }];
+    case "plugin.give": {
+      const target = bot(command.botId).bot;
+      if (botCanUsePlugin(state, target, command.plugin)) return [];
+      const app = pluginApp(command.plugin);
+      const leftovers = pluginOn(state, command.plugin)
+        ? []
+        : Object.values(state.bots).filter((s) => s.bot.id !== target.id && s.bot.apps.includes(app));
+      const apps = [...new Set([...target.apps, app])];
+      const cleared = {
+        ...state,
+        bots: { ...state.bots, ...Object.fromEntries(leftovers.map((s) => [s.bot.id, withoutApp(s, app)])) },
+      };
+      return [
+        ...leftovers.map((s) => ({
+          type: "bot.updated" as const,
+          botId: s.bot.id,
+          patch: { apps: withoutApp(s, app).bot.apps },
+        })),
+        ...decide(cleared, { type: "bot.update", botId: target.id, patch: { apps } }, now, newId),
+        ...(pluginOn(state, command.plugin) ? [] : [{ type: "plugin.set" as const, plugin: command.plugin, on: true }]),
+      ];
+    }
     case "grant.remove":
       if (!state.bots[command.botId]?.grants?.some((grant) => grant.id === command.grantId))
         throw new Rejected("That saved approval is gone.");

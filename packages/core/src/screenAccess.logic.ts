@@ -17,8 +17,8 @@ export type ScreenControl = {
 };
 
 const DOWNLOADS: Option[] = [
-  { value: "ask", label: "Ask" },
-  { value: "allow", label: "Allow" },
+  { value: "ask", label: "Asks you" },
+  { value: "allow", label: "Does it" },
   { value: "deny", label: "Never" },
 ];
 
@@ -28,7 +28,7 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
     {
       key: "browser",
       label: "Chrome",
-      detail: access.browser ? "Its own profile and sign-ins" : "Can't open Chrome",
+      detail: access.browser ? "Its own sign-ins, not yours" : "It can't open Chrome",
       options: [
         { value: "on", label: "On" },
         { value: "off", label: "Off" },
@@ -39,9 +39,9 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
     {
       key: "mac",
       label: "Mac apps",
-      detail: access.mac ? "You approve each app first" : "Can't use Mac apps",
+      detail: access.mac ? "You allow each app first" : "It can't use Mac apps",
       options: [
-        { value: "ask", label: "Ask" },
+        { value: "ask", label: "Asks you" },
         { value: "off", label: "Off" },
       ],
       value: access.mac ? "ask" : "off",
@@ -49,7 +49,7 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
     },
     {
       key: "downloads",
-      label: "Downloads",
+      label: "Save files",
       detail:
         access.downloads === "ask"
           ? "Asks before saving a file"
@@ -62,7 +62,7 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
     },
     {
       key: "internet",
-      label: "Script internet",
+      label: "Internet for scripts",
       detail: scripts.internet ? "Its scripts can reach any site" : "Its scripts stay offline",
       options: [
         { value: "off", label: "Off" },
@@ -75,7 +75,7 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
       ? [
           {
             key: "folders" as const,
-            label: "Script folders",
+            label: "Folders for scripts",
             detail: `Its scripts can also write in ${scripts.folders.map(shortPath).join(", ")}`,
             options: [
               { value: "allowed", label: "Allowed" },
@@ -140,14 +140,3 @@ export const askedGrant = (ask: ScriptAsk): ScriptGrant => ({
   internet: ask.internet === true,
   folders: ask.folder ? [ask.folder] : [],
 });
-
-export function screenSummary(access: ScreenAccess) {
-  const parts = [
-    access.browser ? "Chrome" : null,
-    access.mac ? "Mac apps" : null,
-    access.downloads === "deny" ? null : `downloads ${access.downloads === "ask" ? "ask first" : "allowed"}`,
-    access.scripts?.internet ? "script internet" : null,
-    access.scripts?.folders?.length ? `scripts write in ${access.scripts.folders.map(shortPath).join(", ")}` : null,
-  ].filter(Boolean);
-  return parts.length ? parts.join(", ").replace(/^./, (first) => first.toUpperCase()) : "No screen access";
-}

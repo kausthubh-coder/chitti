@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openHandoffs } from "@chitti/core/chat.logic";
-import { acceptsHandoffs, exchangeWith, inboxCommand, pendingHandoff } from "@chitti/core/handoffs.logic";
+import { acceptsHandoffs, inboxCommand, pendingHandoff } from "@chitti/core/handoffs.logic";
 import type { Bot } from "@chitti/core/protocol";
 import { Command } from "@chitti/core/protocol";
 import { createCards } from "../cards/cards.ts";
@@ -223,12 +223,10 @@ test("A follow-up only contains context from the same answered exchange", async 
     expect(told.at(-1)?.text).toContain("Engineering 12");
     expect(told.at(-1)?.text).not.toContain("A separate conversation");
     expect(log.state().handoffs.h3?.followUpTo).toBe("h1");
-    expect(exchangeWith(log.state(), log.state().handoffs.h1!).map((h) => h.id)).toEqual(["h1", "h3"]);
     log.append(...decide(log.state(), { type: "bot.delete", botId: "school" }, 1, () => "e"));
     log.append({ type: "bot.created", bot: bot("school") });
     expect(await call("jarvis", "ask_bot", next)).toContain("answered handoff");
     await call("jarvis", "ask_bot", first);
-    expect(exchangeWith(log.state(), log.state().handoffs.h4!).map((h) => h.id)).toEqual(["h4"]);
   } finally {
     log.close();
   }
