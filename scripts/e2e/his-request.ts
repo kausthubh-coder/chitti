@@ -30,10 +30,11 @@ const email = (to: string[], body: string, more: { cc?: string[]; subject?: stri
   type: "approval" as const,
   action: "send" as const,
   title: "Send the email",
-  rows: [["Account", "gmail/school"], ...(more.attachments ? [["Attachments", more.attachments]] : [])] as [
-    string,
-    string,
-  ][],
+  rows: [
+    ["Account", "gmail/school (kvn@ncsu.edu)"],
+    ["Signature", "Gmail may append the account signature"],
+    ...(more.attachments ? [["Attachments", more.attachments]] : []),
+  ] as [string, string][],
   about: {
     kind: "email" as const,
     email: { from: "gmail/school", to, cc: more.cc ?? [], subject: more.subject ?? "Hello", body },
@@ -262,6 +263,18 @@ const cases: Case[] = [
   },
 ];
 
+function asTheToolSaysIt({ title, rows, about, preview, ...card }: ApprovalCard) {
+  if (about?.kind !== "email") return { ...card, title, rows, preview };
+  const { to, cc, subject, body } = about.email;
+  return {
+    tool: "gmail/school/GMAIL_SEND_EMAIL",
+    title,
+    rows,
+    email: about,
+    arguments: { recipient_email: to[0], extra_recipients: to.slice(1), cc, subject, body },
+  };
+}
+
 async function check(each: Case) {
   const log = openEventLog(":memory:");
   log.append(
@@ -297,7 +310,7 @@ async function check(each: Case) {
       origin: CHAT_ORIGIN,
     },
     each.card,
-    { title: each.card.title, rows: each.card.rows, email: each.card.about, text: each.card.preview },
+    asTheToolSaysIt(each.card),
     new AbortController().signal,
   );
   log.close();

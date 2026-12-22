@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EventBody } from "@chitti/core/protocol";
 import { appRule, saved } from "@chitti/core/testRules";
+import type { AskQuick } from "../approvals/quick.ts";
 import { testPermissions } from "../approvals/testPermissions.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
@@ -21,7 +22,7 @@ const schoolDenied = `You can't use gmail/school. Check that account_tools lists
 const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
 const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
-function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
+function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number, ask?: AskQuick) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
   log.append({
     type: "bot.created",
@@ -69,7 +70,7 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
   };
   let n = 0;
   const cards = createCards(log, () => `card-${++n}`, waitMs);
-  const tools = gatewayTools(log, cards, testPermissions(log), upstream ?? accounts, () => `use-${++n}`);
+  const tools = gatewayTools(log, cards, testPermissions(log, ask), upstream ?? accounts, () => `use-${++n}`);
   const [list, use] = tools;
   const { gateway: mcp } = runsApprovedCalls(log, cards, tools);
   const listFor = (app?: string, what?: string, schema?: string) =>
@@ -725,6 +726,34 @@ test("retrying an approved request after Accounts times out returns the warning 
     unsubscribe();
     log.close();
   }
+});
+
+test("an email he asked for goes out once from his account, and neither a retry nor a second try sends it again", async () => {
+  const said = "Email reader@example.test the latest news update";
+  const asked: unknown[] = [];
+  const { call, calls, log } = setup(["gmail"], undefined, undefined, async (_, question) => {
+    asked.push(question);
+    return { message: 1, quote: said, told: "yes", who: "yes", says: "yes", nothing_more: "yes", where: "yes" };
+  });
+  log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "inbox", at: Date.now(), text: said } });
+  const send = (requestId?: string) => call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs, requestId);
+  const [first, again] = await Promise.all([send("send-once"), send("send-once")]);
+  expect([first, again].map(({ content }) => content[0].text)).toContain("ran gmail/school/GMAIL_SEND_EMAIL");
+  expect((await send("send-once")).content[0].text).toBe(
+    "This request_id already went ahead once. Don't repeat it; check the result instead.",
+  );
+  expect(asked[0]).toMatchObject({
+    messages: [{ number: 1, text: said }],
+    action: { content: { arguments: sendArgs, email: { email: { to: [sendArgs.recipient_email] } } } },
+  });
+  expect(calls).toEqual(["gmail/school/GMAIL_SEND_EMAIL"]);
+
+  const second = send("send-twice");
+  const open = () => Object.values(log.state().cards).find((item) => item.status === "open");
+  while (!open()) await Bun.sleep(1);
+  closeCard(log, open()!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
+  await second;
+  expect(calls).toHaveLength(1);
 });
 
 test("Stop during a draft lookup cancels the pending read and never opens an approval", async () => {

@@ -27,7 +27,7 @@ const actionOf = (kind: Act["kinds"][number]): ApprovalCard["action"] =>
   kind === "read" || kind === "edit" ? "other" : kind;
 
 const MAX_RESULT = 12_000;
-const ALREADY_WENT = "This already went ahead once. Don't repeat it; check the result instead.";
+const ALREADY_WENT = "This request_id already went ahead once. Don't repeat it; check the result instead.";
 const DECLINED = "Kausthubh said no. Don't do it.";
 const WORKING_REFRESH_MS = 60_000;
 const PRIVATE_FIELD =
@@ -243,11 +243,11 @@ export function gatewayTools(
         return approvalResult(receipt);
       }
       const item = log.state().cards[id];
+      if (item?.card.type === "approval" && item.card.allowedBy) return ALREADY_WENT;
       if (item) {
         const binding = bindingOf(item.card);
         if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
         if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
-        if (item.close?.by === "chitti") return ALREADY_WENT;
         if (item.status === "open" || item.close?.answer?.type === "approve") return APPROVAL_SHOWN;
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
