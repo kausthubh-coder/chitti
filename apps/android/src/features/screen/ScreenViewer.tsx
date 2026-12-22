@@ -781,8 +781,9 @@ function Stage({
   const pointer = useRef<Point>({ x: 0.5, y: 0.5 });
   const arrowX = useSharedValue(0);
   const arrowY = useSharedValue(0);
+  const arrowAt = () => boxPoint(pointer.current, zoom.current, page, box);
   const drawArrow = () => {
-    const at = boxPoint(pointer.current, zoom.current, page, box);
+    const at = arrowAt();
     arrowX.value = at.x;
     arrowY.value = at.y;
   };
@@ -820,7 +821,7 @@ function Stage({
     .runOnJS(true)
     .enabled(full)
     .onStart((e) => {
-      start.current = { zoom: zoom.current, focal: { x: e.focalX, y: e.focalY } };
+      start.current = { zoom: zoom.current, focal: trackpad ? arrowAt() : { x: e.focalX, y: e.focalY } };
     })
     .onUpdate((e) => {
       const s = start.current;
@@ -883,9 +884,12 @@ function Stage({
       const at = trackpad ? pointer.current : pagePoint({ x: e.x, y: e.y }, zoom.current, page, box);
       if (at) onInput({ type: "click", ...at });
     });
-  const gestures = Gesture.Simultaneous(pinch, pan, twoFingers, Gesture.Exclusive(doubleTap, tap));
+  const gestures = Gesture.Exclusive(Gesture.Simultaneous(pinch, pan, twoFingers), doubleTap, tap);
 
-  const toggleSize = () => apply(toggleZoom(zoom.current, { x: box.width / 2, y: box.height / 2 }, page, box), true);
+  const toggleSize = () => {
+    const middle = trackpad ? arrowAt() : { x: box.width / 2, y: box.height / 2 };
+    apply(toggleZoom(zoom.current, middle, page, box), true);
+  };
 
   return (
     <>
