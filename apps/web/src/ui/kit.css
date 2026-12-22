@@ -341,6 +341,7 @@
   transform: scale(0.97);
 }
 .cx .ksmall {
+  position: relative;
   flex: none;
   min-height: 36px;
   padding: 0 15px;
@@ -352,6 +353,11 @@
   box-shadow: var(--float);
   font: 600 14px / 20px var(--font);
   color: var(--ink);
+}
+.cx .ksmall::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
 }
 .cx .ksmall.main {
   background: var(--me);

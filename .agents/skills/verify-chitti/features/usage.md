@@ -13,7 +13,7 @@ Settings (the gear under the chat list), then Usage. In the Android app, Setting
 
 ## Driving it with Playwright
 
-`bun run build`, then `bun scripts/e2e/subscriptions.ts` adds a login by signing in, moves, renames and removes it on fake harnesses, checks the pasted code never reaches the event log, and saves 390 and 1440 shots in light and dark under `.agents/reports/subscriptions/`.
+`bun run build`, then `bun scripts/e2e/subscriptions.ts` adds a plan by signing in, moves it with the keys and by dragging, and removes it on fake harnesses, checks the pasted code never reaches the event log, and saves 390 and 1440 shots in light and dark under `.agents/reports/subscriptions/`.
 
 By hand: `page.goto(base + "/usage")`. `GET /api/subscriptions` is the list. Check the numbers against `curl -s 127.0.0.1:$PORT/api/usage`. On the lab seed the share is school 9, research 4, infra 2, can't tell 2, friend 8 (out of 38%).
 

@@ -187,6 +187,8 @@ await checkChat(
     assert.equal(await token.inputValue(), "");
     await token.fill("ops_lab-token-for-the-fake-vault");
     await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    await button(/^1Password.*2 vaults/).waitFor();
     await button(/^discord\.com/).waitFor();
     if (!touch) assert.equal(await page.getByRole("navigation", { name: "Settings" }).count(), 1);
   },
