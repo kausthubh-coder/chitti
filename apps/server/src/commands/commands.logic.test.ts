@@ -674,3 +674,17 @@ test("removing a saved approval names that grant, and a removed grant can't be r
     "That saved approval is gone.",
   );
 });
+
+test("a message keeps the app's id for it, and a notification reply gets its own", () => {
+  const bot = { id: "money", color: "blue" as const, blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 1 };
+  const state = {
+    ...emptyState(),
+    bots: { money: { bot, items: [], turn: null, harness: null, sessions: {} } },
+  };
+  const sent = (commandId: string) => {
+    const [added] = decide(state, { type: "chat.send", botId: "money", text: "Hi" }, 5, () => "fresh-id", commandId);
+    return added?.type === "item.added" ? added.item.id : null;
+  };
+  expect(sent("1c7db82e-bb46-4c91-b404-960e76866fb3")).toBe("1c7db82e-bb46-4c91-b404-960e76866fb3");
+  expect(sent("notif-1c7db82e-bb46-4c91-b404-960e76866fb3")).toBe("fresh-id");
+});
