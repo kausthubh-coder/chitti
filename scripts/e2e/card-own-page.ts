@@ -24,19 +24,23 @@ const sites = Bun.serve({
       ? page("Sign in", "rgb(20, 90, 200)")
       : page("Application form", "rgb(200, 60, 20)"),
 });
-const app = createChitti({
-  home,
-  toolsBaseUrl: "http://127.0.0.1:0",
-  harnesses: { codex: new FakeHarness("codex", 5) },
-});
-const http = startHttp({
-  port: 0,
-  host: "127.0.0.1",
-  webDist: resolve("apps/web/dist"),
-  version: "own-page",
-  chitti: app,
-  whoIs: trustLocal,
-});
+function boot() {
+  const app = createChitti({
+    home,
+    toolsBaseUrl: "http://127.0.0.1:0",
+    harnesses: { codex: new FakeHarness("codex", 5) },
+  });
+  const http = startHttp({
+    port: 0,
+    host: "127.0.0.1",
+    webDist: resolve("apps/web/dist"),
+    version: "own-page",
+    chitti: app,
+    whoIs: trustLocal,
+  });
+  return { app, http };
+}
+let { app, http } = boot();
 const browser =
   engine === "firefox"
     ? await firefox.launch({ headless: true })
@@ -51,10 +55,11 @@ async function until(check: () => boolean | Promise<boolean>, label: string, ms 
   throw new Error(`Timed out: ${label}`);
 }
 
-async function needYou(args: object): Promise<string> {
+async function needYou(args: object, signal?: AbortSignal): Promise<string> {
   const { url, token } = app.gateway.endpoint("jobs", "worker");
   const response = await app.gateway.handle(
     new Request(url, {
+      signal,
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({ id: 1, method: "tools/call", params: { name: "need_you", arguments: args } }),
@@ -77,7 +82,7 @@ const colorOf = (picture: Locator) =>
 
 try {
   assert(app.dispatch(crypto.randomUUID(), { type: "bot.create", id: "jobs", job: "Apply", apps: [] }).ok);
-  const chrome = await app.browsers.chromeFor("jobs");
+  let chrome = await app.browsers.chromeFor("jobs");
   const signIn = await chrome.open(`http://localhost:${sites.port}/login`);
   const form = await chrome.open(`http://127.0.0.1:${sites.port}/apply`);
   await until(async () => (await chrome.textOf(form)).includes("Application form"), "the form");
@@ -105,8 +110,31 @@ try {
 
   const unsure = await needYou({ reason: "Type your password." });
   assert(unsure.includes(signIn.id) && unsure.includes(form.id), unsure);
-  const waiting = needYou({ reason: "Type your password so I can go on.", site: "localhost" });
-  await until(() => Object.values(app.log.state().cards).length === 1, "the card");
+  const ask = { reason: "Type your password so I can go on.", site: "localhost" };
+  const openCard = () => Object.values(app.log.state().cards).find(({ status }) => status === "open")?.card;
+  const itsTab = () => {
+    const card = openCard();
+    return card?.type === "blocked" ? card.tab : undefined;
+  };
+  const serverStops = new AbortController();
+  const cut = needYou(ask, serverStops.signal);
+  await until(() => itsTab() === signIn.id, "the first card");
+  await app.browsers.sweep(Date.now() + 12 * 60_000);
+  assert(await chrome.running(), "a waiting card keeps Chrome open through the idle sweep");
+  app.keepWaitingTabs();
+  serverStops.abort();
+  await cut;
+  await http.stop(true);
+  await app.close({ restarting: true });
+  ({ app, http } = boot());
+  const adopted = await app.browsers.peek("jobs");
+  assert.equal(adopted?.endpoint, chrome.endpoint, "the same Chrome after a restart");
+  chrome = adopted!;
+  const waiting = needYou(ask);
+  await until(() => itsTab() === signIn.id, "the card after the restart");
+  console.log(
+    `ok ${engine}: a waiting card's tab outlives the idle sweep and a restart, and the next card is about it`,
+  );
 
   const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await tab.goto(`http://127.0.0.1:${http.port}/b/jobs`);

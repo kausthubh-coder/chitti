@@ -234,13 +234,21 @@ export function createChitti(options: AppOptions) {
   const sessions = openSessions(join(options.home, "sessions.sqlite"));
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
   const dialogs = createPageDialogs();
+  const waitsOnTab = (botId: string) =>
+    log.state().leases[browserResource(botId)]?.holder === HUMAN ||
+    Object.values(log.state().cards).some(
+      ({ botId: asks, status, card }) =>
+        asks === botId &&
+        status === "open" &&
+        ((card.type === "approval" && !!card.shot) || (card.type === "blocked" && !!card.tab)),
+    );
+  let keptChromes: string[] = [];
+  const keepWaitingTabs = () => {
+    keptChromes = [...new Set([...keptChromes, ...Object.keys(log.state().bots).filter(waitsOnTab)])];
+  };
   const browsers = createBrowsers({
     opened: dialogs.watch,
-    keepOpen: (botId) =>
-      log.state().leases[browserResource(botId)]?.holder === HUMAN ||
-      Object.values(log.state().cards).some(
-        (item) => item.botId === botId && item.status === "open" && item.card.type === "approval" && !!item.card.shot,
-      ),
+    keepOpen: waitsOnTab,
     home: options.home,
     headless: options.headlessChrome,
     report: options.report,
@@ -969,7 +977,9 @@ export function createChitti(options: AppOptions) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
     },
+    keepWaitingTabs,
     async close({ restarting = false } = {}) {
+      if (restarting) keepWaitingTabs();
       await stopAccountSignIns(connectionServices);
       await mcp.close();
       if (gmailTimer) clearInterval(gmailTimer);
@@ -991,7 +1001,7 @@ export function createChitti(options: AppOptions) {
       browserStreams.close();
       macViewers.close();
       dialogs.close();
-      await browsers.close({ restarting });
+      await browsers.close(keptChromes);
       for (const harness of Object.values(options.harnesses)) await harness.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();

@@ -164,6 +164,7 @@ const shutdown = async (restarting: boolean) => {
   scheduler.stop();
   stopAccountWatch();
   clearInterval(sampler);
+  if (restarting) chitti.keepWaitingTabs();
   await server.stop(true);
   devices?.close();
   await chitti.close({ restarting });
