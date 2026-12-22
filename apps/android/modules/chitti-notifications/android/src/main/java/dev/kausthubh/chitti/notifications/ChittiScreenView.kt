@@ -84,7 +84,7 @@ class ChittiScreenView(context: Context, appContext: AppContext) : ExpoView(cont
           return failure(403, "Forbidden")
         return try {
           val headers = if (resource == "/api/screen/credential") mapOf("x-chitti" to "1", "origin" to origin) else emptyMap()
-          val connection = ChittiDevice.connect(context, request.url.toString(), headers = headers,
+          val connection = ChittiDevice.connectTo(context, request.url.toString(), headers = headers,
             deviceServer = enrollmentServer, server = origin)
           val status = connection.responseCode
           if (status != 200) {

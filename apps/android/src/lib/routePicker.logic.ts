@@ -1,5 +1,4 @@
-import type { DeviceConnection, DeviceRoute } from "@chitti/core/protocol";
-import type { z } from "zod";
+import type { DeviceRoute } from "@chitti/core/protocol";
 
 export type RouteSwitch = {
   from: DeviceRoute;
@@ -10,16 +9,19 @@ export type RouteSwitch = {
 
 export type RouteReach = Record<DeviceRoute, "unknown" | "ok" | "down">;
 
-export async function pickRoute(
-  probe: (route: DeviceRoute) => Promise<z.infer<typeof DeviceConnection> | null>,
-  canUsePublic: boolean,
+export async function openFirstRoute<Line extends { close(): void }>(
+  routes: DeviceRoute[],
+  open: (route: DeviceRoute) => Promise<Line>,
 ) {
-  const tailscale = await probe("tailscale");
-  if (tailscale?.route === "tailscale") return { host: tailscale.host, route: "tailscale" } as const;
-  if (!canUsePublic) return null;
-  const cloudflare = await probe("cloudflare");
-  if (cloudflare?.route === "cloudflare") return { host: cloudflare.host, route: "cloudflare" } as const;
-  return null;
+  const attempts = routes.map((route) => ({ route, line: open(route) }));
+  const first = await Promise.any(attempts.map(async ({ route, line }) => ({ route, line: await line })));
+  const other = attempts.find(({ route }) => route !== first.route);
+  if (other?.route === "tailscale") return { ...first, tailscaleLater: other.line };
+  other?.line.then(
+    (late) => late.close(),
+    () => {},
+  );
+  return { ...first, tailscaleLater: null };
 }
 
 export function routeSwitch(from: DeviceRoute, to: DeviceRoute, at: number, manual: boolean): RouteSwitch | null {

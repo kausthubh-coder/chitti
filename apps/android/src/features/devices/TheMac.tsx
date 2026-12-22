@@ -248,10 +248,10 @@ function CustomAddress() {
 export function TheMac() {
   const { c } = useTheme();
   const { status, state } = useChitti();
-  const { server: base, automatic, route, lastSwitch, detectedHost, reach } = useMacRoute();
+  const { server: base, automatic, route, lastSwitch, reach } = useMacRoute();
   const server = base ?? "";
   const current = macRoute(server, publicServer, tailscaleServer);
-  const host = state.hostName ?? detectedHost ?? hostOf(server);
+  const host = state.hostName ?? hostOf(server);
   const via = route ? routeName(route) : hostOf(server);
   const connection =
     status === "online"

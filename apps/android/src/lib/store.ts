@@ -1,5 +1,5 @@
 import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
-import { AndroidDevicePairing, DeviceConnection, type DeviceRoute, type RestView } from "@chitti/core/protocol";
+import { AndroidDevicePairing, type DeviceRoute, type RestView } from "@chitti/core/protocol";
 import NetInfo from "@react-native-community/netinfo";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -7,8 +7,9 @@ import { AppState } from "react-native";
 import appConfig from "../../app.json";
 import { ChittiNotifications, type EnrolResult, type PairingResult } from "../../modules/chitti-notifications";
 import { serverOrigin } from "./deviceSession.logic";
+import { MacUnreachable } from "./deviceSocket.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
-import { pickRoute, type RouteReach, routeSwitch } from "./routePicker.logic";
+import { openFirstRoute, type RouteReach, routeSwitch } from "./routePicker.logic";
 import { forgetList, savedList, saveList } from "./savedList";
 import {
   automaticRoute,
@@ -39,16 +40,81 @@ function needsEnrolment(base: string | null) {
 
 let connectRequired = needsEnrolment(server);
 
+let autoRoute = automaticRoute();
+let lastSwitch = savedRouteSwitch();
+let reach: RouteReach = { tailscale: "unknown", cloudflare: "unknown" };
+let joined: { host: string; route: DeviceRoute } | null = null;
+let macOff = false;
+let seeking = false;
+let redeeming = false;
+const routeListeners = new Set<() => void>();
+const readRoute = () => ({
+  automatic: autoRoute,
+  server,
+  route: routeFor(server),
+  lastSwitch,
+  reach,
+  joined,
+});
+let routeSnapshot = readRoute();
+
+function publishRoute() {
+  routeSnapshot = readRoute();
+  for (const listener of routeListeners) listener();
+}
+
+function heardFrom(route: DeviceRoute, answer: RouteReach[DeviceRoute]) {
+  if (reach[route] === answer) return;
+  reach = { ...reach, [route]: answer };
+  publishRoute();
+}
+
+async function openRoute(route: DeviceRoute, signal: AbortSignal) {
+  const base = routeServers[route];
+  try {
+    const line = await openDeviceSocket(base, wsUrl(base), signal);
+    macOff = false;
+    heardFrom(route, "ok");
+    return line as unknown as ClientSocket;
+  } catch (error) {
+    if (error instanceof MacUnreachable) macOff = true;
+    if (!signal.aborted) heardFrom(route, "down");
+    throw error;
+  }
+}
+
 function connectionFor(base: string | null) {
+  const url = base && !connectRequired ? wsUrl(base) : null;
+  const route = routeFor(base);
+  if (!base || (!route && !enrollmentServer(base))) return { url };
+  if (!route)
+    return {
+      url,
+      openSocket: (url: string, signal: AbortSignal) =>
+        openDeviceSocket(base, url, signal) as unknown as Promise<ClientSocket>,
+    };
   return {
-    url: base && !connectRequired ? wsUrl(base) : null,
-    ...(base && enrollmentServer(base)
-      ? {
-          openSocket: (url: string, signal: AbortSignal) =>
-            openDeviceSocket(base, url, signal) as unknown as Promise<ClientSocket>,
-        }
-      : {}),
+    url,
+    async openSocket(_: string, signal: AbortSignal) {
+      const both = autoRoute && ChittiNotifications?.enrolledDevice(publicServer);
+      const first = await openFirstRoute(both ? ["tailscale", "cloudflare"] : [route], (route) =>
+        openRoute(route, signal),
+      );
+      const asked = client;
+      first.tailscaleLater?.then(
+        (line) => moveToTailscale(asked, line),
+        () => {},
+      );
+      if (!signal.aborted) useServer(routeServers[first.route], false);
+      return first.line;
+    },
   };
+}
+
+async function whyOffline() {
+  if (macOff) return "mac-off";
+  const { isConnected, isInternetReachable } = await NetInfo.fetch();
+  return isConnected === false || isInternetReachable === false ? "no-internet" : null;
 }
 
 function clientFor(base: string | null): ChittiClient {
@@ -60,11 +126,18 @@ function clientFor(base: string | null): ChittiClient {
     onNotices: (notices) => ChittiNotifications?.showNotices(JSON.stringify(notices)),
     visible,
     timing,
+    whyOffline,
   });
 }
 
 let client = clientFor(server);
-if (server) ChittiNotifications?.configure(server, "chitti", enrollmentServer(server));
+const tellPhone = () => {
+  if (!server) return;
+  const other = Object.values(routeServers).find((base) => base !== server);
+  const canFallBack = autoRoute && routeFor(server) && ChittiNotifications?.enrolledDevice(publicServer);
+  ChittiNotifications?.configure(server, "chitti", enrollmentServer(server), canFallBack ? (other ?? null) : null);
+};
+tellPhone();
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
 const tellChat = () => client.onChat(chatOnScreen);
@@ -93,7 +166,7 @@ AppState.addEventListener("change", (s) => {
   readOnScreen();
   client.reconnectNow(true);
   ChittiNotifications?.phonePull();
-  void refreshRoute();
+  void seekTailscale();
 });
 
 export function setChatOnScreen(botId: string | null) {
@@ -139,33 +212,7 @@ export function switchServer(value: string) {
   return true;
 }
 
-let autoRoute = automaticRoute();
-let lastSwitch = savedRouteSwitch();
-let detectedHost: string | null = null;
-let reach: RouteReach = { tailscale: "unknown", cloudflare: "unknown" };
-let joined: { host: string; route: DeviceRoute } | null = null;
-let routeVersion = 0;
-let probing = false;
-let checkAgain = false;
-let redeeming = false;
-const routeListeners = new Set<() => void>();
-const readRoute = () => ({
-  automatic: autoRoute,
-  server,
-  route: routeFor(server),
-  lastSwitch,
-  detectedHost,
-  reach,
-  joined,
-});
-let routeSnapshot = readRoute();
-
-function publishRoute() {
-  routeSnapshot = readRoute();
-  for (const listener of routeListeners) listener();
-}
-
-function changeServer(next: string, manual: boolean) {
+function useServer(next: string, manual: boolean) {
   if (next === server) return;
   const from = routeFor(server);
   const to = routeFor(next);
@@ -176,87 +223,49 @@ function changeServer(next: string, manual: boolean) {
   }
   saveServer(next);
   server = next;
-  ChittiNotifications?.configure(next, "chitti", enrollmentServer(next));
-  if (from && to && !connectRequired && !needsEnrolment(next)) {
-    client.changeConnection(connectionFor(next));
-  } else {
-    detectedHost = null;
-    resetConnection();
-  }
+  tellPhone();
   publishRoute();
+}
+
+function changeServer(next: string, manual: boolean) {
+  if (next === server) return;
+  const sameMac = routeFor(server) && routeFor(next);
+  useServer(next, manual);
+  if (sameMac && !connectRequired && !needsEnrolment(next)) client.changeConnection(connectionFor(next));
+  else resetConnection();
 }
 
 export function setAutomaticRoute(on: boolean) {
   autoRoute = on;
-  routeVersion++;
   saveAutomaticRoute(on);
+  tellPhone();
   publishRoute();
-  if (on) void refreshRoute();
+  if (on) void seekTailscale();
 }
 
-async function probeRoute(route: DeviceRoute) {
-  const base = routeServers[route];
-  const request = new AbortController();
-  const timer = setTimeout(() => request.abort(), 1_800);
-  async function probe() {
-    const load = (path: string) =>
-      route === "tailscale"
-        ? fetch(`${base}${path}`, { signal: request.signal, redirect: "error" })
-        : fetchFrom(base, path, { signal: request.signal });
-    const response = await load("/api/device-connection");
-    if (response.status === 404 && (await load("/api/me")).ok) return { host: "", route };
-    if (!response.ok) return null;
-    return DeviceConnection.safeParse(await response.json()).data ?? null;
+const canMoveToTailscale = () =>
+  autoRoute && routeFor(server) === "cloudflare" && visible() && !redeeming && !getDevicePairing();
+
+function moveToTailscale(asked: ChittiClient, line: ClientSocket) {
+  if (asked !== client || !canMoveToTailscale()) return line.close();
+  if (connectRequired) {
+    line.close();
+    changeServer(tailscaleServer, false);
+    return;
   }
-  try {
-    return await Promise.race([
-      probe().catch(() => null),
-      new Promise<null>((resolve) => request.signal.addEventListener("abort", () => resolve(null), { once: true })),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  useServer(tailscaleServer, false);
+  client.adopt(line);
 }
 
-async function refreshRoute() {
-  if (!autoRoute || !routeFor(server) || AppState.currentState === "background" || redeeming || getDevicePairing())
-    return;
-  if (probing) {
-    checkAgain = true;
-    return;
-  }
-  probing = true;
-  const version = routeVersion;
+async function seekTailscale() {
+  if (seeking || !canMoveToTailscale()) return;
+  seeking = true;
+  const asked = client;
   try {
-    const probed: Partial<RouteReach> = {};
-    const result = await pickRoute(
-      async (route) => {
-        const answer = await probeRoute(route);
-        probed[route] = answer?.route === route ? "ok" : "down";
-        return answer;
-      },
-      Boolean(ChittiNotifications?.enrolledDevice(publicServer)),
-    );
-    if (version !== routeVersion) return;
-    if (Object.entries(probed).some(([route, value]) => reach[route as DeviceRoute] !== value)) {
-      reach = { ...reach, ...probed };
-      publishRoute();
-    }
-    if (!result || redeeming || getDevicePairing()) return;
-    const next = routeServers[result.route];
-    if (next !== server) {
-      changeServer(next, false);
-    }
-    if (result.host && result.host !== detectedHost) {
-      detectedHost = result.host;
-      publishRoute();
-    }
+    moveToTailscale(asked, await openRoute("tailscale", new AbortController().signal));
+  } catch {
   } finally {
-    probing = false;
-    if (checkAgain) {
-      checkAgain = false;
-      void refreshRoute();
-    }
+    seeking = false;
   }
 }
 
@@ -300,9 +309,9 @@ export async function pollDevicePairing(): Promise<PairingResult> {
       joined = { host: pairing.host, route: pairing.route };
       publishRoute();
     }
-    ChittiNotifications.configure(base, "chitti", enrollment);
+    tellPhone();
     resetConnection();
-    void refreshRoute();
+    void seekTailscale();
   }
   return result;
 }
@@ -321,13 +330,15 @@ export function finishJoining() {
 
 let network: string | null = null;
 NetInfo.addEventListener(({ isConnected, type }) => {
-  const moved = isConnected && network !== null && type !== network;
-  if (isConnected) network = type;
-  if (moved && server && !connectRequired) client.changeConnection(connectionFor(server));
-  void refreshRoute();
+  const next = isConnected ? type : "none";
+  const moved = network !== null && next !== network;
+  network = next;
+  if (!moved || next === "none") return;
+  client.reconnectNow();
+  void seekTailscale();
 });
-setInterval(() => visible() && void refreshRoute(), 15_000);
-void refreshRoute();
+setInterval(() => void seekTailscale(), 15_000);
+void seekTailscale();
 
 export function useMacRoute() {
   return useSyncExternalStore(
@@ -391,7 +402,8 @@ export function useApiResult<T>(
     const { views, hasState } = client.getSnapshot();
     return hasState ? views[view] + 1 : 0;
   });
-  const [result, setResult] = useState<{ base: string; value: T | null } | null>(null);
+  const mac = macAt(base);
+  const [result, setResult] = useState<{ mac: string; value: T | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -405,7 +417,7 @@ export function useApiResult<T>(
       setFailed(false);
       return load((url) => fetchFrom(base, url, { signal: request.signal }), path)
         .then((value) => {
-          if (!request.signal.aborted) setResult({ base, value });
+          if (!request.signal.aborted) setResult({ mac, value });
         })
         .catch(() => {
           if (!request.signal.aborted) setFailed(true);
@@ -420,8 +432,8 @@ export function useApiResult<T>(
       request.abort();
       clearInterval(timer);
     };
-  }, [path, everyMs, base, view, version, load, attempt]);
-  return { data: result?.base === base ? result.value : null, failed, loading, retry: () => setAttempt((n) => n + 1) };
+  }, [path, everyMs, base, mac, view, version, load, attempt]);
+  return { data: result?.mac === mac ? result.value : null, failed, loading, retry: () => setAttempt((n) => n + 1) };
 }
 
 export function useApi<T>(path: string, everyMs?: number) {
