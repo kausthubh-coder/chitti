@@ -14,15 +14,12 @@ import { WhoMayUse } from "./WhoMayUse";
 
 type Start = { name: string; link: Extract<McpLink, { type: "url" }> };
 
-const counted = (count: number, word: string) => `${count} ${word}`;
-
-export const toolCount = (server: McpServer) =>
-  [
-    mcpReads(server).length ? counted(mcpReads(server).length, "that read") : "",
-    mcpChanges(server).length ? counted(mcpChanges(server).length, "that change things") : "",
-  ]
-    .filter(Boolean)
-    .join(", ") || "No tools yet";
+function toolLine(server: McpServer) {
+  const reads = mcpReads(server).length;
+  const changes = mcpChanges(server).length;
+  if (!reads && !changes) return "It hasn't listed any tools yet.";
+  return `${reads} of its tools only read. ${changes} can change things, and ${changes === 1 ? "that one asks" : "those ask"} you first.`;
+}
 
 export function McpSheet({
   view,
@@ -41,10 +38,12 @@ export function McpSheet({
   const [link, setLink] = useState(first);
   const [name, setName] = useState(editing?.name ?? start?.name ?? "");
   const [withKey, setWithKey] = useState(Boolean(editing?.secrets.length));
-  const [header, setHeader] = useState(editing?.secrets[0] ?? "Authorization");
+  const shownHeader = editing?.secrets[0] ?? "Authorization";
+  const [header, setHeader] = useState(shownHeader);
   const [key, setKey] = useState("");
   const [clientId, setClientId] = useState(editing?.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
+  const [id, setId] = useState(editing?.id);
   const [result, setResult] = useState<McpResult>();
   const [wrong, setWrong] = useState<string | null>(null);
   const { opening, open, cancel } = useSignIn();
@@ -53,7 +52,6 @@ export function McpSheet({
     setKey("");
     setClientSecret("");
   });
-  const id = result?.server?.id ?? editing?.id;
   const server = view?.mcps.find((one) => one.id === id) ?? result?.server ?? editing;
   const tried = result !== undefined;
   const working = tried && server?.status === "working";
@@ -66,14 +64,10 @@ export function McpSheet({
 
   const connect = async () => {
     if (!parsed.success) return setWrong("Use a link that starts with https://.");
-    const saved = server?.secrets ?? [];
-    const secrets = withKey
-      ? key.trim()
-        ? [{ name: header.trim(), value: key.trim() }]
-        : saved.includes(header.trim())
-          ? [{ name: header.trim(), value: null }]
-          : []
-      : [];
+    const typed = withKey && key.trim() ? [{ name: header.trim(), value: key.trim() }] : [];
+    const kept = (server?.secrets ?? [])
+      .filter((saved) => (typed.length ? saved !== header.trim() && saved !== shownHeader : true))
+      .map((saved) => ({ name: saved, value: null }));
     const oauthClient = clientId.trim() ? { id: clientId.trim(), secret: clientSecret || null } : null;
     setWrong(null);
     setResult(undefined);
@@ -84,11 +78,12 @@ export function McpSheet({
         ...(id ? { id } : {}),
         name: name.trim() || guessed,
         link: parsed.data,
-        secrets,
+        secrets: [...typed, ...kept],
         oauthClient,
         ...(card ? { card } : {}),
       }),
     );
+    if (next?.server) setId(next.server.id);
     if (next) setResult(next.server || next.url || next.error ? next : { error: "That didn't work. Try again." });
   };
 
@@ -106,7 +101,7 @@ export function McpSheet({
           done="Added"
         />
         <WhoMayUse item={mcpApp(server.id)} view={view} />
-        <Help>{`Its tools: ${toolCount(server)}. The ones that change things ask you first.`}</Help>
+        <Help>{toolLine(server)}</Help>
       </ModalSheet>
     );
 

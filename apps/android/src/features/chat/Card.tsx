@@ -29,6 +29,7 @@ import { Markdown } from "../../ui/Markdown";
 import { LivePicture } from "../screen/LivePicture";
 import { screens } from "../screen/screenStore";
 import { useOpenScreen } from "../screen/useOpenScreen";
+import { ConnectAsk } from "./ConnectCard";
 import {
   Buttons,
   Choice,
@@ -279,6 +280,8 @@ function CardBody({ asked }: { asked: CardState }) {
   switch (card.type) {
     case "question":
       return <Question asked={asked} card={card} />;
+    case "connect":
+      return <ConnectAsk asked={asked} card={card} />;
     case "approval":
       return (
         <>
