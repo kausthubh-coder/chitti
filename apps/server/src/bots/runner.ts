@@ -11,15 +11,25 @@ import {
   type ReplyTiming,
   type RunOrigin,
   type Step,
+  type Subscription,
+  type ThreadState,
   type WorkerReport,
 } from "@chitti/core/protocol";
 import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
+import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { relayOnly } from "../calls/calls.logic.ts";
 import type { VoiceThread } from "../calls/voice.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Harness, Limits, ToolServer, TurnResult } from "../harness/harness.ts";
+import {
+  type Harness,
+  HarnessError,
+  type Limits,
+  type ToolServer,
+  type TurnFailure,
+  type TurnResult,
+} from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { memoryBlock, taskMemory } from "../memory/memory.logic.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
@@ -27,16 +37,14 @@ import type { ToolRole } from "../tools/gateway.ts";
 import type { Ledger } from "../usage/ledger.ts";
 import { startReply } from "../usage/timings.logic.ts";
 import {
+  type Access,
   BLOCKED_RETRY_MS,
-  knownLimitReset,
-  LIMIT_ERROR,
-  type LimitsByHarness,
+  blockedAt,
+  failureFrom,
   limitEndsAt,
-  OUTAGE_ERROR,
+  readyAt,
   selectCrew,
   selectWorker,
-  UNCONFIRMED_TURN,
-  type UnavailableUntil,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
 import { handoff, type Tab } from "./handoff.logic.ts";
@@ -48,7 +56,6 @@ import {
   IDLE_COMPACT_MIN_TOKENS,
   IDLE_COMPACT_MS,
   jobOpen,
-  lostSession,
   type Seen,
   seenNow,
   sessionReason,
@@ -69,7 +76,7 @@ export type RunnerDeps = {
   manager?: "opus" | "astra";
   log: EventLog;
   leases: Leases;
-  harnesses: Partial<Record<HarnessName, Harness>>;
+  harnesses: Readonly<Record<string, Harness>>;
   tools: (botId: string, role: ToolRole, worker?: string) => ToolServer;
   browser?: (botId: string) => Promise<{ socket: string } | null>;
   browserHost?: (botId: string) => Promise<string | null>;
@@ -80,7 +87,7 @@ export type RunnerDeps = {
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
   watching?: (botId: string) => boolean;
-  onLimits?: (limits: Limits) => void;
+  onLimits?: (subscription: string, limits: Limits) => void;
   availability?: Pick<Ledger, "availability" | "saveAvailability">;
   compactAfterMs?: number;
   holdReportsMs?: number;
@@ -96,6 +103,8 @@ type Trail = {
   close: () => void;
 };
 
+type Attempt = { subscription: string; session: string | null };
+
 type Manager = {
   seen?: Seen;
   privateToChat?: boolean;
@@ -103,7 +112,7 @@ type Manager = {
   postSaidSoFar?: () => void;
   voiceRequestId?: string;
   replayVoiceRequestId?: string;
-  harness: HarnessName;
+  subscription: Subscription;
   session: string | null;
   controller: AbortController;
   reports: Set<{ text: string; reportId?: string; accepted?: boolean }>;
@@ -126,15 +135,18 @@ type Worker = {
   controller: AbortController;
   trail: Trail;
   quiet: boolean;
+  moved?: true;
   revision: number;
   resources: Set<string>;
   briefs: Set<string>;
 };
 
+type WorkerAttempt = { result: TurnResult; final: string; tokens: number; login: string | null };
+
 type Busy = {
   turnId: string;
   origin: RunOrigin;
-  harness: HarnessName;
+  subscription: Subscription;
   status: TurnResult["status"];
   tokens: number;
   manager: Manager | null;
@@ -228,21 +240,31 @@ const scriptsOf = (bot: Bot) => checkedScriptGrant(scriptGrantOf(screenAccessOf(
 export function createRunner(deps: RunnerDeps) {
   const { log, harnesses } = deps;
   const busy = new Map<string, Busy>();
-  const limits: LimitsByHarness = {};
-  const unavailableUntil: UnavailableUntil = {};
-  const available = Object.keys(harnesses) as HarnessName[];
-  for (const harness of available) {
-    const saved = deps.availability?.availability(harness);
-    if (!saved) continue;
-    limits[harness] = saved.limits;
-    if (saved.until !== null) unavailableUntil[harness] = saved.until;
-  }
-  const crew = (botId: string, now = Date.now()) =>
-    selectCrew(limits, unavailableUntil, available, now, log.state().bots[botId]?.bot.models?.manager ?? deps.manager);
-  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, workers = crew(botId).workers) =>
-    selectWorker(workers, requested, type, limits, Date.now(), type && log.state().bots[botId]?.bot.models?.[type]);
-  const managerComputer = (harness: HarnessName, bot: Bot) =>
-    harnesses[harness]?.computerUse === true && bot.screenAccess?.mac !== false;
+  const subscriptions = () => subscriptionsOf(log.state()).filter(({ id }) => harnesses[id]);
+  const access: Record<string, Access> = {};
+  const accessOf = (id: string): Access => {
+    const saved = access[id] ? null : deps.availability?.availability(id);
+    access[id] ??= { limits: saved?.limits ?? null, downUntil: saved?.until ?? 0, signedIn: null };
+    return access[id];
+  };
+  const crew = (botId?: string, now = Date.now()) => {
+    const available = subscriptions();
+    const current = Object.fromEntries(available.map(({ id }) => [id, accessOf(id)]));
+    const preferred = botId ? log.state().bots[botId]?.bot.models?.manager : undefined;
+    return selectCrew(available, current, now, preferred ?? deps.manager);
+  };
+  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, able?: readonly WorkerKind[]) => {
+    const { workers, logins } = crew(botId);
+    const limits = {
+      claude: logins.claude && accessOf(logins.claude.id).limits,
+      codex: logins.codex && accessOf(logins.codex.id).limits,
+    };
+    const preference = type && log.state().bots[botId]?.bot.models?.[type];
+    return selectWorker(able ?? workers, requested, type, limits, Date.now(), preference);
+  };
+  const managerComputer = (subscription: string, bot: Bot) =>
+    harnesses[subscription]?.computerUse === true && bot.screenAccess?.mac !== false;
+  const lastAttempts = new Map<string, Attempt[]>();
   const isPaused = (botId: string) => log.state().bots[botId]?.bot.paused === true;
   const holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const seen = new Map<string, Seen>();
@@ -395,7 +417,7 @@ export function createRunner(deps: RunnerDeps) {
       const canSteer =
         !manager.controller.signal.aborted &&
         manager.session &&
-        crew(botId).workers.includes(manager.harness === "codex" ? "sol" : "opus") &&
+        readyAt(accessOf(manager.subscription.id), Date.now()) <= Date.now() &&
         !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
       const report = workerReport && canSteer ? { text, reportId, accepted: false } : null;
       if (report) manager.reports.add(report);
@@ -428,7 +450,7 @@ export function createRunner(deps: RunnerDeps) {
         const steeredInto = busy.get(botId);
         const accepted =
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
-            ? await harnesses[manager.harness]!.steer(manager.session!, update, images).catch(() => false)
+            ? await harnesses[manager.subscription.id]!.steer(manager.session!, update, images).catch(() => false)
             : false;
         if (closed || afterReport || (input && !manager.updates?.has(input))) return;
         if (input && !accepted) manager.updates?.delete(input);
@@ -489,26 +511,40 @@ export function createRunner(deps: RunnerDeps) {
     setQueue(botId, queue);
   }
 
-  function managerSession(botId: string, harness: HarnessName): string | null {
+  function managerSession(botId: string, { id, harness }: Pick<Subscription, "id" | "harness">): string | null {
+    const s = log.state().bots[botId];
     return harness === "codex"
-      ? (log.state().bots[botId]?.threads?.[MANAGER_THREAD] ?? null)
-      : (log.state().bots[botId]?.sessions.claude?.session ?? null);
+      ? (s?.threads?.[MANAGER_THREAD]?.sessions[id] ?? null)
+      : (s?.sessions[id]?.session ?? null);
+  }
+
+  function attemptsBefore(botId: string): Attempt[] {
+    const known = lastAttempts.get(botId);
+    if (known) return known;
+    const s = log.state().bots[botId];
+    if (!s?.harness) return [];
+    const id = s.subscription ?? s.harness;
+    return [{ subscription: id, session: managerSession(botId, { id, harness: s.harness }) }];
   }
 
   async function recap(
     botId: string,
     items: readonly ChatItem[],
-    into: HarnessName,
-    from: { harness: HarnessName; session: string | null },
+    into: string,
+    from: readonly Attempt[],
     since?: number,
   ): Promise<string> {
     const [steps, tabs] = await Promise.all([
-      from.session
-        ? harnesses[from.harness]!.history(from.session).catch((error: unknown) => {
-            deps.report?.(`${botId}: couldn't read the earlier ${from.harness} session: ${error}`);
+      Promise.all(
+        from.map(async ({ subscription, session }) => {
+          const harness = harnesses[subscription];
+          if (!session || !harness) return [];
+          return harness.history(session).catch((error: unknown) => {
+            deps.report?.(`${botId}: couldn't read the earlier ${subscription} session: ${error}`);
             return [];
-          })
-        : [],
+          });
+        }),
+      ),
       deps.tabs?.(botId).catch((error: unknown) => {
         deps.report?.(`${botId}: couldn't list the open tabs: ${error}`);
         return [];
@@ -516,7 +552,7 @@ export function createRunner(deps: RunnerDeps) {
     ]);
     return handoff({
       items,
-      steps,
+      steps: steps.flat().sort((a, b) => a.at - b.at),
       tabs,
       files: recentFiles(botFolder(deps.home, botId)),
       since,
@@ -577,6 +613,7 @@ export function createRunner(deps: RunnerDeps) {
               (message) =>
                 message.itemId !== null ||
                 message.answerId ||
+                message.origin?.type === "card" ||
                 message.workerReport ||
                 message.voiceRequestId ||
                 message.voiceCallId,
@@ -770,13 +807,22 @@ export function createRunner(deps: RunnerDeps) {
       .finally(() => drain(botId));
   }
 
-  function enter(botId: string, harness: HarnessName, origin: RunOrigin, quiet = false): Busy {
+  const turnStarted = (botId: string, b: Busy) =>
+    log.append({
+      type: "turn.started",
+      botId,
+      turnId: b.turnId,
+      harness: b.subscription.harness,
+      subscription: b.subscription.id,
+      origin: b.origin,
+    });
+
+  function enter(botId: string, subscription: Subscription, origin: RunOrigin, quiet = false): Busy {
     const current = busy.get(botId);
     if (current) {
-      if (current.harness !== harness) {
-        current.harness = harness;
-        if (current.shown)
-          log.append({ type: "turn.started", botId, turnId: current.turnId, harness, origin: current.origin });
+      if (current.subscription.id !== subscription.id) {
+        current.subscription = subscription;
+        if (current.shown) turnStarted(botId, current);
       }
       if (!quiet) show(botId, current);
       return current;
@@ -784,7 +830,7 @@ export function createRunner(deps: RunnerDeps) {
     const fresh: Busy = {
       turnId: deps.newId(),
       origin,
-      harness,
+      subscription,
       status: "completed",
       tokens: 0,
       manager: null,
@@ -802,7 +848,7 @@ export function createRunner(deps: RunnerDeps) {
   function show(botId: string, b: Busy) {
     if (b.shown) return;
     b.shown = true;
-    log.append({ type: "turn.started", botId, turnId: b.turnId, harness: b.harness, origin: b.origin });
+    turnStarted(botId, b);
   }
 
   function endRoutineRuns(botId: string, b: Busy, result = b.routineOutcome) {
@@ -938,26 +984,56 @@ export function createRunner(deps: RunnerDeps) {
     for (const w of running) w.controller.abort();
   }
 
-  function recordLimits(fresh: Limits) {
-    limits[fresh.harness] = fresh;
-    const reset = knownLimitReset(fresh);
-    if (reset !== null) unavailableUntil[fresh.harness] = reset;
-    deps.availability?.saveAvailability(fresh.harness, fresh, unavailableUntil[fresh.harness] ?? null);
-    deps.onLimits?.(fresh);
+  function saveAccess(id: string) {
+    const { limits, downUntil } = accessOf(id);
+    deps.availability?.saveAvailability(id, limits, downUntil || null);
+  }
+
+  function wakeWaiting() {
     for (const botId of managerWaits.keys()) drain(botId);
   }
 
-  function markLimited(harness: HarnessName) {
-    const now = Date.now();
-    const previous = limits[harness];
-    const blocked = { ...previous, harness, windows: previous?.windows ?? [], blocked: true, at: now };
-    limits[harness] = blocked;
-    setUnavailableUntil(harness, limitEndsAt(blocked, now) ?? now + BLOCKED_RETRY_MS);
+  function recordLimits(id: string, fresh: Limits) {
+    accessOf(id).limits = fresh;
+    saveAccess(id);
+    deps.onLimits?.(id, fresh);
+    wakeWaiting();
   }
 
-  function setUnavailableUntil(harness: HarnessName, until: number) {
-    unavailableUntil[harness] = until;
-    deps.availability?.saveAvailability(harness, limits[harness] ?? null, until);
+  function takeOut(id: string, failure: TurnFailure): boolean {
+    const now = Date.now();
+    const current = accessOf(id);
+    if (failure === "unconfirmed") return false;
+    if (failure === "limit" || limitEndsAt(current.limits, now) !== null) {
+      current.limits = blockedAt(current.limits, harnesses[id]!.name, now);
+      saveAccess(id);
+      return true;
+    }
+    if (failure !== "login" && failure !== "model") return false;
+    rest(id);
+    return true;
+  }
+
+  function rest(id: string) {
+    accessOf(id).downUntil = Date.now() + BLOCKED_RETRY_MS;
+    saveAccess(id);
+  }
+
+  async function ask(prompt: string): Promise<string> {
+    while (true) {
+      const { manager: login, retryAt } = crew();
+      if (!login) throw new Error(unavailable(retryAt));
+      try {
+        return await harnesses[login.id]!.ask(prompt, deps.home);
+      } catch (error) {
+        const failure = error instanceof HarnessError ? error.failure : failureFrom(String(error));
+        if (!takeOut(login.id, failure)) {
+          if (failure !== "outage") throw error;
+          rest(login.id);
+        }
+        deps.report?.(`${login.name} couldn't answer (${failure}); trying the next login`);
+      }
+    }
   }
 
   async function runManager(
@@ -1007,8 +1083,10 @@ export function createRunner(deps: RunnerDeps) {
         ]);
       return "deferred";
     }
-    const harness = selected.manager === "astra" ? "codex" : "claude";
-    const session = fresh ? null : managerSession(botId, harness);
+    const subscription = selected.manager;
+    const { id: login, harness } = subscription;
+    const before = attemptsBefore(botId);
+    const session = fresh ? null : managerSession(botId, subscription);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const included = new Set([itemId, ...(pendingAnswer?.reportUpdates?.map((entry) => entry.itemId) ?? [])]);
     const earlier = s.items.filter((i) => !included.has(i.id));
@@ -1036,7 +1114,7 @@ export function createRunner(deps: RunnerDeps) {
       ? `Read and follow \`.agents/skills/${skill.name}/SKILL.md\`. Use the text after \`${skill.command}\` in Kausthubh's message as the task.\n\n${built}`
       : built;
     const label = signalTurn?.label() ?? (routine ? { routine: routine.title } : null);
-    const b = enter(botId, harness, signalTurn?.origin() ?? origin, signalTurn !== null);
+    const b = enter(botId, subscription, signalTurn?.origin() ?? origin, signalTurn !== null);
     if (!reserved) b.stopped = false;
     if (routine && !reserved && !reportRunIds?.length) {
       const id = deps.newId();
@@ -1049,8 +1127,7 @@ export function createRunner(deps: RunnerDeps) {
     const routineRunIds =
       signalTurn?.runIds() ??
       (routine ? [...b.routineRunIds] : (reportRunIds ?? []).filter((id) => b.routineRunIds.has(id)));
-    if (b.shown && log.state().bots[botId]?.turn?.stopped)
-      log.append({ type: "turn.started", botId, turnId: b.turnId, harness, origin: b.origin });
+    if (b.shown && log.state().bots[botId]?.turn?.stopped) turnStarted(botId, b);
     const privateCarry = privateNextTurn.delete(botId);
     const manager: Manager = {
       privateToChat:
@@ -1068,7 +1145,7 @@ export function createRunner(deps: RunnerDeps) {
       steeredItemIds: reserved?.steeredItemIds,
       voiceRequestId,
       replayVoiceRequestId: voiceRequestId,
-      harness,
+      subscription,
       session,
       controller: reserved?.controller ?? new AbortController(),
       reports: new Set(),
@@ -1129,7 +1206,7 @@ export function createRunner(deps: RunnerDeps) {
           : undefined;
     const browser = signalTurn ? signalBrowser : openBrowser ? await openBrowser() : null;
     const computer =
-      managerComputer(harness, s.bot) && ![...b.workers.values()].some((worker) => worker.resources.has("desktop"));
+      managerComputer(login, s.bot) && ![...b.workers.values()].some((worker) => worker.resources.has("desktop"));
     manager.computer = computer;
     if (closed) return;
     const stateAtStart = log.state();
@@ -1138,13 +1215,12 @@ export function createRunner(deps: RunnerDeps) {
     const instructions = standing + memoryBlock(stateAtStart, botId);
     const now = seenNow(stateAtStart, botId);
     const lastSeen = session ? seen.get(session) : undefined;
-    const elsewhere = s.harness && s.harness !== harness ? s.harness : null;
-    const from = elsewhere ?? s.harness;
+    const elsewhere = before.filter((attempt) => attempt.session !== session || attempt.subscription !== login);
     const recapped =
-      session && !elsewhere
+      session && !elsewhere.length
         ? ""
-        : from
-          ? await recap(botId, earlier, harness, { harness: from, session: managerSession(botId, from) }, lastSeen?.at)
+        : elsewhere.length
+          ? await recap(botId, earlier, login, elsewhere, lastSeen?.at)
           : handoff({ items: earlier });
     if (closed) return;
     const note =
@@ -1158,7 +1234,7 @@ export function createRunner(deps: RunnerDeps) {
 
     manager.seen = now;
     const harnessAt = performance.now();
-    const result: TurnResult = await harnesses[harness]!.run(
+    const result: TurnResult = await harnesses[login]!.run(
       {
         session,
         cwd,
@@ -1174,11 +1250,7 @@ export function createRunner(deps: RunnerDeps) {
             ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
         effort: s.bot.models?.effort,
-        ...(harness === "codex"
-          ? { model: "gpt-6-astra" }
-          : session
-            ? { profileHandoff: () => recap(botId, earlier, harness, { harness, session }) }
-            : {}),
+        model: harness === "codex" ? "astra" : "opus",
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
@@ -1202,11 +1274,18 @@ export function createRunner(deps: RunnerDeps) {
           case "session": {
             manager.session = event.session;
             if (harness === "codex") {
-              keepThread(botId, MANAGER_THREAD, event.session);
+              keepThread(botId, MANAGER_THREAD, login, event.session);
               return;
             }
-            const reason = sessionReason(log.state().bots[botId]?.sessions[harness]);
-            log.append({ type: "session.started", botId, harness, session: event.session, reason });
+            const reason = sessionReason(log.state().bots[botId]?.sessions[login]);
+            log.append({
+              type: "session.started",
+              botId,
+              harness,
+              subscription: login,
+              session: event.session,
+              reason,
+            });
             return;
           }
           case "text": {
@@ -1244,7 +1323,7 @@ export function createRunner(deps: RunnerDeps) {
             trail.browserFinished(event.itemId);
             return;
           case "limits":
-            recordLimits(event.limits);
+            recordLimits(login, event.limits);
             return;
           case "context":
             context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
@@ -1259,17 +1338,28 @@ export function createRunner(deps: RunnerDeps) {
     }));
 
     if (closed) return;
+    const failure = result.status === "failed" ? (result.failure ?? failureFrom(result.error)) : null;
+    const unconfirmed = failure === "unconfirmed";
+    if (unconfirmed || result.status === "completed") startedWork = true;
+    const isOut = failure !== null && !manager.controller.signal.aborted && takeOut(login, failure);
+    const usedSession = result.session || manager.session;
+    if (startedWork && usedSession)
+      lastAttempts.set(botId, [
+        ...(result.status === "failed" ? before.filter((attempt) => attempt.subscription !== login) : []),
+        { subscription: login, session: usedSession },
+      ]);
     if (result.status === "completed") acceptAnswer();
     b.status = b.stopped ? "interrupted" : result.status;
     if (result.status !== "failed" && result.session) seen.set(result.session, manager.seen ?? now);
     if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
+    if (isOut) for (const text of said.splice(0)) trail.add({ kind: "think", title: clip(text, 280) });
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
     trail.close();
     const usage = context as Context | null;
-    if (usage && harness === "claude" && log.state().bots[botId]?.sessions[harness])
-      log.append({ type: "session.usage", botId, harness, ...usage });
+    if (usage && harness === "claude" && log.state().bots[botId]?.sessions[login])
+      log.append({ type: "session.usage", botId, harness, subscription: login, ...usage });
 
     if (b.stopped || result.status === "interrupted") {
       if (!closed && !manager.controller.signal.aborted && !isPaused(botId)) finishReports(botId, [reportId]);
@@ -1302,7 +1392,7 @@ export function createRunner(deps: RunnerDeps) {
         steeredItemIds: [
           ...new Set([...(manager.steeredItemIds ?? []), ...updates.flatMap((u) => (u.itemId ? [u.itemId] : []))]),
         ],
-        harness,
+        subscription,
         session: null,
         controller: manager.controller,
         privateToChat: manager.privateToChat,
@@ -1321,7 +1411,7 @@ export function createRunner(deps: RunnerDeps) {
         newSession,
         continueRequest,
         reply,
-        answerId,
+        answerAccepted ? undefined : answerId,
         reservation,
         workerReport,
         routine,
@@ -1331,22 +1421,18 @@ export function createRunner(deps: RunnerDeps) {
         reportId,
       );
     };
-    const unconfirmed = result.error === UNCONFIRMED_TURN;
-    if (unconfirmed) startedWork = true;
-    const limited =
-      Boolean(result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null;
-    if (!limited && !startedWork && !fresh && session && lostSession(result.error)) {
-      deps.report?.(`${botId}: ${harness} session ${session} is gone (${result.error}); starting a new one`);
+    if (!isOut && !startedWork && !fresh && session && failure === "session") {
+      deps.report?.(`${botId}: ${login} session ${session} is gone (${result.error}); starting a new one`);
       return retry(true, retrying);
     }
-    const temporary = Boolean(result.error && OUTAGE_ERROR.test(result.error));
-    const canSwitch = selected.workers.includes(harness === "claude" ? "sol" : "opus");
-    if (limited || temporary || (!startedWork && canSwitch)) {
-      if (limited) markLimited(harness);
-      else setUnavailableUntil(harness, Date.now() + BLOCKED_RETRY_MS);
-      deps.report?.(`${botId}: ${harness} manager unavailable (${result.error ?? "unknown error"})`);
-      if (!startedWork) {
-        if (pendingAnswer) {
+    const anotherLogin = subscriptions().some(
+      ({ id }) => id !== login && readyAt(accessOf(id), Date.now()) <= Date.now(),
+    );
+    if (isOut || failure === "outage" || (!startedWork && anotherLogin)) {
+      if (!isOut) rest(login);
+      deps.report?.(`${botId}: ${login} manager unavailable (${result.error ?? "unknown error"})`);
+      if (isOut || !startedWork) {
+        if (pendingAnswer && !answerAccepted) {
           const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
           setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
         }
@@ -1356,17 +1442,14 @@ export function createRunner(deps: RunnerDeps) {
     if (routineRunIds.length)
       b.routineOutcome = {
         status: "failed",
-        reason:
-          result.error && LIMIT_ERROR.test(result.error)
-            ? "The bot reached its usage limit."
-            : "The model call failed.",
+        reason: "The model call failed.",
       };
     signalTurn?.putBack(false, false);
     signalTurn?.done();
     if (pendingAnswer && !answerAccepted) return unconfirmed ? "unconfirmed" : undefined;
     finishReports(botId, [reportId]);
     b.failureItemId = deps.newId();
-    deps.report?.(`${botId}: ${harness} manager stopped (${result.error ?? "unknown error"})`);
+    deps.report?.(`${botId}: ${login} manager stopped (${result.error ?? "unknown error"})`);
     show(botId, b);
     log.append({
       type: "item.added",
@@ -1397,11 +1480,21 @@ export function createRunner(deps: RunnerDeps) {
 
   function compactIdle(botId: string) {
     const s = log.state().bots[botId];
-    const claude = harnesses.claude;
-    const session = s?.sessions.claude;
-    if (!s || s.bot.paused || !claude || !session || busy.has(botId) || compacting.has(botId)) return;
+    const login = s?.subscription ?? s?.harness;
+    const claude = login ? harnesses[login] : undefined;
+    const session = login ? s?.sessions[login] : undefined;
+    if (
+      !s ||
+      !login ||
+      s.bot.paused ||
+      claude?.name !== "claude" ||
+      !session ||
+      busy.has(botId) ||
+      compacting.has(botId)
+    )
+      return;
     if (jobOpen(log.state(), botId)) return;
-    if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || crew(botId).manager !== "opus") return;
+    if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || crew(botId).manager?.id !== login) return;
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const compactedAt = seenNow(log.state(), botId);
@@ -1411,7 +1504,8 @@ export function createRunner(deps: RunnerDeps) {
           session: session.session,
           cwd,
           instructions:
-            managerInstructions(s.bot, cwd, managerComputer("claude", s.bot)) + memoryBlock(log.state(), botId),
+            managerInstructions(s.bot, cwd, managerComputer(login, s.bot)) + memoryBlock(log.state(), botId),
+          model: "opus",
           text: "/compact",
           images: [],
           tools: deps.tools(botId, "manager"),
@@ -1420,7 +1514,7 @@ export function createRunner(deps: RunnerDeps) {
           signal: controller.signal,
         },
         (event) => {
-          if (event.type === "limits") recordLimits(event.limits);
+          if (event.type === "limits") recordLimits(login, event.limits);
         },
       )
       .then((result) => {
@@ -1435,7 +1529,8 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function unavailable(retryAt: number | null): string {
-    if (retryAt === null) return "I'm unavailable right now. I'll pick this up automatically when I'm back.";
+    if (retryAt === null)
+      return "I'm signed out of every model login. Sign in again in Settings and I'll pick this up automatically.";
     const when = new Date(retryAt).toLocaleString("en-US", {
       month: "short",
       day: "numeric",
@@ -1446,12 +1541,15 @@ export function createRunner(deps: RunnerDeps) {
     return `I'll be back around ${when} and pick this up automatically.`;
   }
 
-  function threadOf(botId: string, name: string): string | null {
-    if (name === MAIN_WORKER) {
-      const current = log.state().bots[botId]?.sessions.codex;
-      return current?.voice ? null : (current?.session ?? null);
-    }
-    return log.state().bots[botId]?.threads?.[name] ?? null;
+  function threadOf(botId: string, name: string): ThreadState | null {
+    const s = log.state().bots[botId];
+    if (name !== MAIN_WORKER) return s?.threads?.[name] ?? null;
+    const codex = subscriptions()
+      .flatMap(({ id, harness }) => (harness === "codex" && s?.sessions[id] ? [{ id, ...s.sessions[id] }] : []))
+      .filter((session) => !session.voice)
+      .sort((a, b) => b.startedAt - a.startedAt);
+    if (!codex[0]) return null;
+    return { subscription: codex[0].id, sessions: Object.fromEntries(codex.map(({ id, session }) => [id, session])) };
   }
 
   async function work(botId: string, request: WorkRequest): Promise<string> {
@@ -1469,7 +1567,10 @@ export function createRunner(deps: RunnerDeps) {
       return "Mac app access is off for this bot. No desktop work started. Continue any independent steps.";
     if (desktop && b0?.manager?.computer)
       return "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.";
-    const controlsMac = (kind: WorkerKind) => harnesses[WORKER_HARNESS[kind]]?.computerUse === true;
+    const controlsMac = (kind: WorkerKind) => {
+      const login = crew(botId).logins[WORKER_HARNESS[kind]];
+      return login !== undefined && harnesses[login.id]?.computerUse === true;
+    };
     if (desktop && running && !controlsMac(running.kind))
       return "That worker has no Mac controls. Its assignment is unchanged. Give the desktop step to a separate worker.";
     for (const worker of b0?.workers.values() ?? []) {
@@ -1519,7 +1620,7 @@ export function createRunner(deps: RunnerDeps) {
       const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
       return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
     }
-    const b = b0 ?? enter(botId, selected.manager === "astra" ? "codex" : "claude", CHAT_ORIGIN);
+    const b = b0 ?? enter(botId, selected.manager!, CHAT_ORIGIN);
     startWorker(botId, b, name, kind, task, Boolean(named), resources, request.label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
@@ -1555,7 +1656,7 @@ export function createRunner(deps: RunnerDeps) {
       name,
       kind,
       task,
-      session: threadOf(botId, name),
+      session: null,
       controller: new AbortController(),
       trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
@@ -1579,7 +1680,7 @@ export function createRunner(deps: RunnerDeps) {
       let tokens = 0;
       while (true) {
         const controller = worker.controller;
-        const attempt = await runWorker(botId, worker, followUp, controller).catch((error: unknown) => ({
+        const attempt: WorkerAttempt = await runWorker(botId, worker, followUp, controller).catch((error: unknown) => ({
           result: {
             session: worker.session ?? "",
             status: controller.signal.aborted ? ("interrupted" as const) : ("failed" as const),
@@ -1587,12 +1688,21 @@ export function createRunner(deps: RunnerDeps) {
           },
           final: "",
           tokens: 0,
+          login: null,
         }));
         if (closed || b.workers.get(name) !== worker) return;
         tokens += attempt.tokens;
         if (controller !== worker.controller) continue;
+        const { result, login } = attempt;
+        const failure = result.status === "failed" ? (result.failure ?? failureFrom(result.error)) : null;
+        const isOut = failure !== null && !worker.quiet && (login === null || takeOut(login, failure));
+        if (isOut && login && crew(botId).logins[WORKER_HARNESS[kind]]) {
+          worker.moved = true;
+          deps.report?.(`${botId}: ${name} moves off ${login} (${result.error ?? "unknown error"})`);
+          continue;
+        }
         b.workers.delete(name);
-        const done = finishWorker(botId, b, worker, attempt.result, attempt.final, tokens);
+        const done = finishWorker(botId, b, worker, result, attempt.final, tokens, failure, isOut);
         const pausing = isPaused(botId);
         if (!worker.quiet && (!pausing || done.status !== "interrupted")) {
           if (pausing) finishedAnyway(botId, worker.task);
@@ -1703,28 +1813,67 @@ export function createRunner(deps: RunnerDeps) {
     return true;
   }
 
-  function keepThread(botId: string, thread: string, session: string | null) {
-    if (!log.state().bots[botId] || (log.state().bots[botId]?.threads?.[thread] ?? null) === session) return;
-    log.append({ type: "thread.changed", botId, thread, session });
+  function keepThread(botId: string, thread: string, subscription: string, session: string | null) {
+    const bot = log.state().bots[botId];
+    if (!bot) return;
+    const kept = bot.threads?.[thread];
+    const isKept = (kept?.sessions[subscription] ?? null) === session;
+    if (isKept && (session === null || kept?.subscription === subscription)) return;
+    log.append({ type: "thread.changed", botId, thread, subscription, session });
   }
 
-  function rememberThread(botId: string, worker: Worker, session: string) {
+  function rememberThread(botId: string, worker: Worker, subscription: string, session: string) {
     worker.session = session;
-    if (worker.name === MAIN_WORKER) {
-      const reason = sessionReason(log.state().bots[botId]?.sessions.codex);
-      log.append({ type: "session.started", botId, harness: "codex", session, reason });
+    if (worker.name !== MAIN_WORKER) {
+      keepThread(botId, worker.name, subscription, session);
       return;
     }
-    keepThread(botId, worker.name, session);
+    const current = threadOf(botId, MAIN_WORKER);
+    if (current?.subscription === subscription && current.sessions[subscription] === session) return;
+    const reason =
+      current && current.subscription !== subscription
+        ? "switch"
+        : sessionReason(log.state().bots[botId]?.sessions[subscription]);
+    log.append({ type: "session.started", botId, harness: "codex", subscription, session, reason });
   }
 
-  async function runWorker(botId: string, worker: Worker, followUp: boolean, controller: AbortController) {
+  async function runWorker(
+    botId: string,
+    worker: Worker,
+    followUp: boolean,
+    controller: AbortController,
+  ): Promise<WorkerAttempt> {
     const s = log.state().bots[botId];
     if (!s || controller.signal.aborted)
-      return { result: { session: "", status: "interrupted" as const, error: null }, final: "", tokens: 0 };
-    const harness = WORKER_HARNESS[worker.kind];
+      return {
+        result: { session: "", status: "interrupted", error: null },
+        final: "",
+        tokens: 0,
+        login: null,
+      };
+    const login = crew(botId).logins[WORKER_HARNESS[worker.kind]]?.id;
+    if (!login)
+      return {
+        result: { session: "", status: "failed", error: "Every login is out", failure: "limit" },
+        final: "",
+        tokens: 0,
+        login: null,
+      };
+    const thread = threadOf(botId, worker.name);
+    worker.session = thread?.sessions[login] ?? null;
+    if (worker.session) rememberThread(botId, worker, login, worker.session);
+    const earlier =
+      thread && thread.subscription !== login && (followUp || worker.moved || worker.revision)
+        ? await recap(
+            botId,
+            [],
+            login,
+            [{ subscription: thread.subscription, session: thread.sessions[thread.subscription] ?? null }],
+            worker.session ? seen.get(worker.session)?.at : undefined,
+          )
+        : "";
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    const computer = harnesses[harness]?.computerUse === true && s.bot.screenAccess?.mac !== false;
+    const computer = harnesses[login]?.computerUse === true && s.bot.screenAccess?.mac !== false;
     const browser =
       deps.browser && s.bot.screenAccess?.browser !== false ? await deps.browser(botId).catch(() => null) : null;
     const instructions =
@@ -1738,7 +1887,7 @@ export function createRunner(deps: RunnerDeps) {
         ? `\n\nPrevious assignment (background only, not approval): ${JSON.stringify(previous)}`
         : "";
     const recovery =
-      worker.revision || previous
+      worker.revision || worker.moved || previous
         ? "\n\nCheck what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval."
         : "";
     let final = "";
@@ -1746,14 +1895,13 @@ export function createRunner(deps: RunnerDeps) {
     let tokens = 0;
     const result: TurnResult = controller.signal.aborted
       ? { session: worker.session ?? "", status: "interrupted", error: null }
-      : await harnesses[harness]!.run(
+      : await harnesses[login]!.run(
           {
             session: worker.session,
-            ...(worker.kind === "opus" && !followUp ? { profileHandoff: async () => "" } : {}),
-            ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
+            model: worker.kind,
             cwd,
             instructions,
-            text: worker.task + taskMemory(log.state(), botId, worker.task) + note + recovery,
+            text: worker.task + taskMemory(log.state(), botId, worker.task) + earlier + note + recovery,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),
             computer,
@@ -1771,7 +1919,7 @@ export function createRunner(deps: RunnerDeps) {
               return;
             switch (event.type) {
               case "session":
-                rememberThread(botId, worker, event.session);
+                rememberThread(botId, worker, login, event.session);
                 return;
               case "text":
                 if (event.done) final = event.text.trim();
@@ -1783,7 +1931,7 @@ export function createRunner(deps: RunnerDeps) {
                 worker.trail.browserFinished(event.itemId);
                 return;
               case "limits":
-                recordLimits(event.limits);
+                recordLimits(login, event.limits);
                 return;
               case "context":
                 context = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
@@ -1797,12 +1945,12 @@ export function createRunner(deps: RunnerDeps) {
           error: error instanceof Error ? error.message : String(error),
         }));
 
-    if (closed || controller !== worker.controller) return { result, final, tokens };
+    if (closed || controller !== worker.controller) return { result, final, tokens, login };
     if (result.status !== "failed" && result.session) seen.set(result.session, now);
     const usage = context as Context | null;
-    if (usage && worker.name === MAIN_WORKER && log.state().bots[botId]?.sessions.codex)
-      log.append({ type: "session.usage", botId, harness: "codex", ...usage });
-    return { result, final, tokens };
+    if (usage && worker.name === MAIN_WORKER && log.state().bots[botId]?.sessions[login])
+      log.append({ type: "session.usage", botId, harness: "codex", subscription: login, ...usage });
+    return { result, final, tokens, login };
   }
 
   function finishWorker(
@@ -1812,10 +1960,11 @@ export function createRunner(deps: RunnerDeps) {
     result: TurnResult,
     final: string,
     tokens: number,
+    reason: TurnFailure | null,
+    isOut: boolean,
   ): WorkerDone {
     worker.trail.close();
     if (worker.quiet) result = { ...result, status: "interrupted" };
-    const harness = WORKER_HARNESS[worker.kind];
     b.tokens += tokens;
     const failure =
       result.status === "failed" && !worker.controller.signal.aborted && !b.stopped
@@ -1839,16 +1988,15 @@ export function createRunner(deps: RunnerDeps) {
     if (status === "completed")
       return { event, report: `${head}\n${final || "Finished without writing a report."}`, status };
     if (status === "interrupted") return { event, report: `${head}\nStopped before finishing.`, status };
-    if ((result.error && LIMIT_ERROR.test(result.error)) || limitEndsAt(limits[harness], Date.now()) !== null) {
-      markLimited(harness);
+    if (isOut)
       return {
         event,
         report: `${head}\nHit its usage limit before finishing. Use work to hand off the remaining task if it can safely continue. Verify what already happened before repeating any action.`,
         status,
       };
-    }
-    if (worker.session && worker.name !== MAIN_WORKER && lostSession(result.error))
-      keepThread(botId, worker.name, null);
+    const kept = threadOf(botId, worker.name);
+    if (kept && worker.name !== MAIN_WORKER && reason === "session")
+      keepThread(botId, worker.name, kept.subscription, null);
     return { event, report: `${head}\nFailed: ${result.error ?? "unknown error"}`, status };
   }
 
@@ -1898,10 +2046,13 @@ export function createRunner(deps: RunnerDeps) {
     },
     managerHarness(botId: string): HarnessName | null {
       const active = busy.get(botId)?.manager;
-      if (active) return active.harness;
-      const manager = crew(botId).manager;
-      return manager ? (manager === "astra" ? "codex" : "claude") : null;
+      return (active?.subscription ?? crew(botId).manager)?.harness ?? null;
     },
+    ask,
+    codexLogin: () => crew().logins.codex?.id ?? null,
+    access: (id: string) => ({ ...accessOf(id) }),
+    using: (id: string) =>
+      [...busy.values()].some((b) => b.subscription.id === id || b.workers.size > 0) || compacting.size > 0,
     workerNotice(botId: string) {
       const manager = busy.get(botId)?.manager;
       if (!manager?.messageId || manager.controller.signal.aborted || !manager.voiceRequestId) return null;
@@ -1980,13 +2131,25 @@ export function createRunner(deps: RunnerDeps) {
       for (const compaction of compacting.values()) compaction.controller.abort();
       await Promise.all([...compacting.values()].map((compaction) => compaction.done));
     },
-    limits: () => ({ ...limits }),
+    limits: () => Object.fromEntries(subscriptions().map(({ id }) => [id, accessOf(id).limits])),
     async refreshLimits() {
-      for (const name of available) {
-        const fresh = await harnesses[name]!.limits().catch(() => null);
-        if (fresh) recordLimits(fresh);
-      }
-      return { ...limits };
+      await Promise.all(
+        subscriptions().map(async ({ id }) => {
+          const harness = harnesses[id]!;
+          const [fresh, account] = await Promise.all([
+            harness.limits().catch(() => null),
+            harness.account().catch(() => null),
+          ]);
+          if (account && account.signedIn !== null) {
+            const current = accessOf(id);
+            if (account.signedIn && current.signedIn === false) current.downUntil = 0;
+            current.signedIn = account.signedIn;
+          }
+          if (fresh) recordLimits(id, fresh);
+        }),
+      );
+      wakeWaiting();
+      return this.limits();
     },
   };
 }

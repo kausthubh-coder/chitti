@@ -31,6 +31,7 @@ import {
   RenameDeviceRequest,
   type ServerMessage,
   SignOutRequest,
+  SubscriptionAction,
   type TimingRoute,
   WebhookSetup,
 } from "@chitti/core/protocol";
@@ -706,6 +707,21 @@ export function startHttp(opts: {
       if (form instanceof Response) return form;
       const result = await disconnectOnePassword(chitti.connectionServices);
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+    }
+    if (url.pathname === "/api/subscriptions" && req.method === "GET")
+      return Response.json(await chitti.subscriptions.view(), { headers: NO_STORE });
+    if (url.pathname === "/api/subscriptions" && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = SubscriptionAction.safeParse(form);
+      if (!input.success)
+        return Response.json({ ok: false, error: "Check the login details." }, { status: 400, headers: NO_STORE });
+      try {
+        return Response.json({ ok: true, view: await chitti.subscriptions.act(input.data) }, { headers: NO_STORE });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "That didn't work.";
+        return Response.json({ ok: false, error: message }, { status: 409, headers: NO_STORE });
+      }
     }
     if (url.pathname === "/api/logins" && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);

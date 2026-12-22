@@ -66,9 +66,9 @@ const selfSteps: Record<string, string> = {
   WorkerReports: "worker reports",
   WorkerStopReportArrives: "stopped worker reports",
   ChittiRestarts: "Chitti restarts",
-  SubscriptionsRunOut: "both subscriptions run out",
+  SubscriptionsRunOut: "every login runs out",
   RunnerSeesLimit: "Chitti sees the limit",
-  SubscriptionsReset: "the subscriptions reset",
+  SubscriptionsReset: "a login resets",
   ManagerHitsLimit: "usage runs out mid-answer",
   TimerFires: "the reset time comes",
 };

@@ -59,11 +59,7 @@ export function openRoutineHistory(log: EventLog) {
     if (!run.outcome) {
       interruptedBots.add(run.botId);
       interruptedRuns.add(run.id);
-      const causes = new Set(run.causes.filter((cause) => cause.type !== "schedule").map((cause) => cause.sourceId));
-      const signalIds = (log.state().bots[run.botId]?.signals?.pending ?? [])
-        .map(({ signal }) => signal.id)
-        .filter((id) => causes.has(id));
-      log.append(...(signalIds.length ? [{ type: "signals.discarded" as const, botId: run.botId, signalIds }] : []), {
+      log.append({
         type: "routine.run.ended",
         id: run.id,
         botId: run.botId,

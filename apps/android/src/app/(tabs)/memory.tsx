@@ -236,7 +236,7 @@ export default function Memory() {
       ) : null}
       <Section title="Conversations" aside="fresh at a long pause or 85%">
         {Object.values(state.bots).flatMap((s) => {
-          const cur = s.harness ? s.sessions[s.harness] : undefined;
+          const cur = s.harness ? s.sessions[s.subscription ?? s.harness] : undefined;
           if (!cur) return [];
           const pct = cur.windowTokens ? Math.round((cur.usedTokens / cur.windowTokens) * 100) : 0;
           return [

@@ -52,6 +52,17 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
   expect(existsSync(join(dir, "plugins"))).toBe(false);
 });
 
+test("the runtime can't read a login added while Chitti runs", () => {
+  const { realHome, dir } = fakeHome();
+  installComputerUse(realHome, "26.1021.20", "new-node");
+  const denied = ["/secrets", "/chitti/events.sqlite*"];
+  const { cuaRepl } = prepareCodexHome(dir, realHome, undefined, () => denied);
+  const blocked = () => (cuaRepl!.env as Record<string, string>).NODE_REPL_DENIED_PATHS;
+  expect(blocked()).toBe("/secrets:/chitti/events.sqlite:/chitti/events.sqlite-wal:/chitti/events.sqlite-shm");
+  denied.push("/home/.claude-2/.credentials.json");
+  expect(blocked()).toEndWith(":/home/.claude-2/.credentials.json");
+});
+
 test("without the computer use plugin the bots' Codex gets no MCP servers and no hooks", () => {
   const { realHome, dir } = fakeHome();
   mkdirSync(computerUsePlugin(realHome), { recursive: true });

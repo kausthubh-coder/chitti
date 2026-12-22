@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createChitti } from "../app.ts";
 import { startHttp } from "../http/server.ts";
@@ -11,7 +11,7 @@ import { prepareCodexHome } from "./codex/codexHome.ts";
 import { FakeHarness } from "./fakeHarness.ts";
 
 const home = await mkdtemp(join(tmpdir(), "chitti-browser-runtime-"));
-const codexHome = prepareCodexHome(join(home, "codex"), homedir(), []);
+const codexHome = prepareCodexHome(join(home, "codex"));
 assert(codexHome.cuaRepl, "ChatGPT's computer use plugin is installed on this Mac");
 const app = createChitti({
   home,

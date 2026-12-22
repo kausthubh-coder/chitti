@@ -179,9 +179,9 @@ const started = performance.now();
 try {
   const scope = prepareCodexHome(join(home, "codex"));
   const report = (line: string) => console.log(`[chitti] ${line}`);
-  const claudeLogins = process.env.CHITTI_CLAUDE_CONFIG_DIR ? [process.env.CHITTI_CLAUDE_CONFIG_DIR] : [];
+  const claudeFolder = process.env.E2E_CLAUDE_FOLDER ?? null;
   const start = () => {
-    const claude = watched(new ClaudeHarness(report, scope.cuaRepl, claudeLogins));
+    const claude = watched(new ClaudeHarness(report, scope.cuaRepl, claudeFolder));
     const started = createChitti({
       home,
       manager,

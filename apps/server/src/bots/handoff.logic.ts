@@ -99,6 +99,6 @@ export function handoff(from: Handoff): string {
     past,
     ...(tabs.length ? ["\nOpen tabs:", ...tabs.map((tab) => `- ${stripSecrets(`${tab.title} ${tab.url}`)}`)] : []),
     ...(files.length ? ["\nFiles in your folder, newest first:", ...files.map((file) => `- ${file}`)] : []),
-    "\nWork out what is done and what is left, check the live state of anything half finished, and carry on from there. Never repeat an action that already went through. For anything older, use chat_history.",
+    "\nWork out what is done and what is left, check the live state of anything half finished, and carry on from there. Never repeat an action that already went through. Kausthubh sees one chat, so don't mention sessions to him. For anything older, use chat_history.",
   ].join("\n");
 }

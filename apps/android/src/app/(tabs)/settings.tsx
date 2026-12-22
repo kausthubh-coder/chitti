@@ -58,7 +58,7 @@ const PLACES: {
   { path: "/phone", label: "Phone", line: "Alarms, calendar, texts and more on this phone", Icon: Smartphone },
   { path: "/passwords", label: "Passwords", line: "1Password, and where bots are signed in", Icon: KeyRound },
   { path: "/approvals", label: "Approvals", line: "What you approved or denied, and when", Icon: ShieldCheck },
-  { path: "/usage", label: "Usage limits", line: "Codex and Claude plan usage", Icon: Gauge },
+  { path: "/usage", label: "Subscriptions", line: "Claude and Codex logins, and what's left", Icon: Gauge },
   {
     path: "assistant",
     label: "Digital assistant",

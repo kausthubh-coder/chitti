@@ -356,6 +356,7 @@ const restViews: Partial<Record<string, RestView>> = {
   "/api/connections": "connections",
   "/api/sign-ins": "signIns",
   "/api/usage": "usage",
+  "/api/subscriptions": "subscriptions",
   "/api/devices": "devices",
 };
 

@@ -525,7 +525,7 @@ for (const { limited, manager, worker, name } of [
       request.text.includes("work: check the server"),
     );
     expect(managerRequest).toBeDefined();
-    expect(managerRequest?.model).toBe(manager === "codex" ? "gpt-6-astra" : undefined);
+    expect(managerRequest?.model).toBe(manager === "codex" ? "astra" : "opus");
     const job = harnesses[worker].requests.find((request) => request.text === "check the server");
     expect(job?.tools.url).toBe(chitti.gateway.endpoint("infra", "worker").url);
     expect(job?.tools.token === chitti.gateway.endpoint("infra", "worker").token).toBe(true);
@@ -606,7 +606,7 @@ clockTest("a limit reported before a failed turn keeps its known reset", async (
   setSystemTime(now + 16 * 60_000);
   await send("Check it again");
   expect(claude.requests).toHaveLength(1);
-  expect(codex.requests.map((request) => request.model)).toEqual(["gpt-6-astra", "gpt-6-astra"]);
+  expect(codex.requests.map((request) => request.model)).toEqual(["astra", "astra"]);
   setSystemTime(limit.windows[0]!.resetsAt);
   await send("Is it fixed?");
   expect(claude.requests).toHaveLength(2);
@@ -865,34 +865,40 @@ for (const [kind, text, answer] of noticeCardCases) {
   });
 }
 
-clockTest("a card answer accepted by the backup is not sent again after its limit resets", async () => {
-  const app = bootSubscriptionReview();
-  const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
-  const attempts: { harness: string; session: string | null; text: string }[] = [];
-  for (const harness of [app.claude, app.codex]) {
-    const run = harness.run.bind(harness);
-    harness.run = (request, emit) => {
-      if (!request.answerId) return run(request, emit);
-      attempts.push({ harness: harness.name, session: request.session, text: request.text });
-      const resetsAt = reviewNow + (harness.name === "codex" ? reviewHour : 2 * reviewHour);
-      if (Date.now() >= resetsAt) return run(request, emit);
-      const session = request.session ?? `${harness.name}-first-answer`;
-      if (!request.session) emit({ type: "session", session });
-      if (harness.name === "codex") emit({ type: "accepted" });
-      harness.limitsValue = reviewLimit(harness, resetsAt);
-      emit({ type: "limits", limits: harness.limitsValue });
-      return Promise.resolve({ session, status: "failed", error: "Usage limit" });
-    };
-  }
-  await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
-  await fallbackWaitFor(() => attempts.length === 2 && !app.bot().turn);
-  expect(app.bot().queue).toBeUndefined();
-  setSystemTime(reviewNow + reviewHour);
-  await app.chitti.runner.refreshLimits();
-  await fallbackWaitFor(() => !app.bot().turn);
-  expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex"]);
-  expect(app.bot().queue).toBeUndefined();
-});
+clockTest(
+  "a card answer accepted by the backup is not delivered again when its turn resumes after the reset",
+  async () => {
+    const app = bootSubscriptionReview();
+    const itemId = await openReviewCard(app, "ask: Which backup? | A, B");
+    const attempts: { harness: string; session: string | null; text: string }[] = [];
+    for (const harness of [app.claude, app.codex]) {
+      const run = harness.run.bind(harness);
+      harness.run = (request, emit) => {
+        if (!request.answerId) return run(request, emit);
+        attempts.push({ harness: harness.name, session: request.session, text: request.text });
+        const resetsAt = reviewNow + (harness.name === "codex" ? reviewHour : 2 * reviewHour);
+        if (Date.now() >= resetsAt) return run(request, emit);
+        const session = request.session ?? `${harness.name}-first-answer`;
+        if (!request.session) emit({ type: "session", session });
+        if (harness.name === "codex") emit({ type: "accepted" });
+        harness.limitsValue = reviewLimit(harness, resetsAt);
+        emit({ type: "limits", limits: harness.limitsValue });
+        return Promise.resolve({ session, status: "failed", error: "Usage limit" });
+      };
+    }
+    await app.send({ type: "card.answer", botId: "infra", itemId, answer: { type: "option", key: "B" } });
+    await fallbackWaitFor(() => attempts.length === 2 && !app.bot().turn);
+    expect(app.bot().queue).toMatchObject([{ resume: true }]);
+    expect(outageNotices(app)).toHaveLength(1);
+    setSystemTime(reviewNow + reviewHour);
+    await app.chitti.runner.refreshLimits();
+    await fallbackWaitFor(() => !app.bot().turn && !app.bot().queue);
+    expect(attempts.map(({ harness }) => harness)).toEqual(["claude", "codex"]);
+    const resumed = app.codex.heard.filter((text) => text.includes("Kausthubh picked B"));
+    expect(resumed).toHaveLength(1);
+    expect(resumed[0]).toContain("Do not repeat actions that already succeeded.");
+  },
+);
 
 clockTest("review recheck: updates the same notice when a newly reported reset is later", async () => {
   const app = bootSubscriptionReview();
@@ -2512,6 +2518,9 @@ function writesAroundATool(): Heard {
       return { session: "m1", status: "completed", error: null };
     },
     steer: async () => false,
+    ask: async () => "",
+    account: async () => null,
+    signIn: () => Promise.reject(new Error("no sign-in here")),
     history: async () => [],
     limits: async () => null,
     close: async () => {},
@@ -2636,8 +2645,8 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   await dispatchOverHttp(port, { type: "chat.send", botId: "research", text: "work: compare two local files" });
   await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn && codex.requests.length >= 2);
   expect(claude.attempts).toBe(1);
-  expect(codex.requests[0]!.model).toBe("gpt-6-astra");
-  expect(codex.requests[1]!.model).toBeUndefined();
+  expect(codex.requests[0]!.model).toBe("astra");
+  expect(codex.requests[1]!.model).toBe("sol");
   expect(codex.requests[1]!.session).toBeNull();
   const items = chitti.log.state().bots.research!.items;
   expect(items.some((i) => i.kind === "error")).toBe(false);
@@ -2646,7 +2655,7 @@ test("a Claude outage continues through Astra and Sol, including follow-up messa
   await fallbackWaitFor(() => !chitti.log.state().bots.research!.turn);
   expect(claude.attempts).toBe(1);
   const followUp = codex.requests.find((request) => request.text.endsWith("Thank you"));
-  expect(followUp?.model).toBe("gpt-6-astra");
+  expect(followUp?.model).toBe("astra");
   expect(chitti.log.state().bots.research!.sessions.codex!.session).not.toBe(followUp?.session);
 });
 

@@ -1,6 +1,7 @@
 import type { SDKAssistantMessageError, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { LIMIT_ERROR, OUTAGE_ERROR } from "../../bots/crew.logic.ts";
 import { lostSession } from "../../bots/session.logic.ts";
+import type { TurnFailure } from "../harness.ts";
 
 export const CLAUDE_ERRORS = {
   quota: "Claude usage limit reached.",
@@ -13,6 +14,16 @@ export const CLAUDE_ERRORS = {
 } as const;
 
 export type ClaudeFailure = keyof typeof CLAUDE_ERRORS;
+
+export const TURN_FAILURES: Record<ClaudeFailure, TurnFailure> = {
+  quota: "limit",
+  login: "login",
+  model: "model",
+  outage: "outage",
+  denied: "failed",
+  session: "session",
+  failed: "failed",
+};
 
 export function claudeFailure(text: string, status?: number | null, hint?: SDKAssistantMessageError): ClaudeFailure {
   if (

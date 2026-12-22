@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { T3Options } from "./t3/t3.ts";
 
 export type Config = {
@@ -13,7 +12,6 @@ export type Config = {
   version: string;
   harness: "real" | "fake";
   manager: "opus" | "astra";
-  claudeProfiles: string[];
   seed: "lab" | null;
   sharedSkills: string | null;
   secretsDir: string;
@@ -50,17 +48,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (trustLocal && publicOrigin) throw new Error("CHITTI_TRUST_LOCAL=1 cannot be used with CHITTI_PUBLIC_ORIGIN");
   const manager = env.CHITTI_MANAGER?.trim() || "opus";
   if (manager !== "opus" && manager !== "astra") throw new Error("CHITTI_MANAGER must be opus or astra");
-  const primary = env.CHITTI_CLAUDE_CONFIG_DIR?.trim();
-  const fallback = env.CHITTI_CLAUDE_FALLBACK_CONFIG_DIR?.trim();
-  if (fallback && !primary) throw new Error("CHITTI_CLAUDE_FALLBACK_CONFIG_DIR requires CHITTI_CLAUDE_CONFIG_DIR");
-  const claudeProfiles = [primary, fallback].flatMap((dir) => {
-    if (!dir) return [];
-    if (!isAbsolute(dir) || !statSync(dir, { throwIfNoEntry: false })?.isDirectory())
-      throw new Error("Each Claude profile must be an existing absolute directory");
-    return [realpathSync(dir)];
-  });
-  if (new Set(claudeProfiles).size !== claudeProfiles.length)
-    throw new Error("Claude profiles must use distinct directories");
   const access = loadAccess(env, publicOrigin);
   if (publicOrigin && host !== "127.0.0.1") throw new Error("Public devices require HOST=127.0.0.1");
   return {
@@ -73,7 +60,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       "Chitti",
     home,
     manager,
-    claudeProfiles,
     trustLocal,
     publicOrigin,
     access,

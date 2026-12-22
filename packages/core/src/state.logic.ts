@@ -289,6 +289,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         ...next,
         rules: { ...state.rules, [`${event.botId ? `${event.botId}:` : ""}${event.app}:${event.group}`]: event.action },
       });
+    case "subscriptions.changed":
+      return { ...next, subscriptions: event.subscriptions };
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
@@ -898,8 +900,11 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         : mapItem(next, itemId, (item) => (item.kind === "bot" ? { ...item, text } : item));
     }
     case "thread.changed": {
-      const { [event.thread]: _previous, ...others } = s.threads ?? {};
-      const threads = event.session === null ? others : { ...others, [event.thread]: event.session };
+      const { [event.thread]: previous, ...others } = s.threads ?? {};
+      const subscription = event.subscription ?? (event.thread.startsWith("opus") ? "claude" : "codex");
+      const { [subscription]: _session, ...elsewhere } = previous?.sessions ?? {};
+      const sessions = event.session === null ? elsewhere : { ...elsewhere, [subscription]: event.session };
+      const threads = Object.keys(sessions).length ? { ...others, [event.thread]: { subscription, sessions } } : others;
       const { threads: _threads, ...rest } = s;
       return Object.keys(threads).length ? { ...rest, threads } : rest;
     }
@@ -936,13 +941,21 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "turn.started":
       return {
         ...s,
-        turn: { id: event.turnId, origin: event.origin ?? CHAT_ORIGIN, harness: event.harness, startedAt: event.at },
+        turn: {
+          id: event.turnId,
+          origin: event.origin ?? CHAT_ORIGIN,
+          harness: event.harness,
+          subscription: event.subscription ?? event.harness,
+          startedAt: event.at,
+        },
         harness: event.harness,
+        subscription: event.subscription ?? event.harness,
         heardAt: event.at,
       };
     case "turn.ended": {
       if (s.turn?.id !== event.turnId) return s;
-      const session = s.sessions[s.turn.harness];
+      const subscription = s.turn.subscription ?? s.turn.harness;
+      const session = s.sessions[subscription];
       const { routineRan, ...rest } = s;
       const keepRoutine = routineRan && routineRan.at > s.turn.startedAt ? { routineRan } : {};
       return {
@@ -950,7 +963,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...keepRoutine,
         turn: null,
         ...callResult(s, event),
-        sessions: session ? { ...s.sessions, [s.turn.harness]: { ...session, lastTurnAt: event.at } } : s.sessions,
+        sessions: session ? { ...s.sessions, [subscription]: { ...session, lastTurnAt: event.at } } : s.sessions,
       };
     }
     case "turn.stopped":
@@ -960,7 +973,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         ...s,
         sessions: {
           ...s.sessions,
-          [event.harness]: {
+          [event.subscription ?? event.harness]: {
             session: event.session,
             ...(event.voice ? { voice: true as const } : {}),
             startedAt: event.at,
@@ -971,13 +984,14 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         },
       };
     case "session.usage": {
-      const session = s.sessions[event.harness];
+      const subscription = event.subscription ?? event.harness;
+      const session = s.sessions[subscription];
       if (!session) return s;
       return {
         ...s,
         sessions: {
           ...s.sessions,
-          [event.harness]: { ...session, usedTokens: event.usedTokens, windowTokens: event.windowTokens },
+          [subscription]: { ...session, usedTokens: event.usedTokens, windowTokens: event.windowTokens },
         },
       };
     }

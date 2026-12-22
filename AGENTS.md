@@ -6,8 +6,9 @@ A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by a
 
 - **you**: the agent reading this file. **me**: Kausthubh, the developer. **user**: also Kausthubh, as the person using Chitti.
 - **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules.
-- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). The manager and each worker have separate sessions. Claude sessions stay with the subscription profile that started them.
+- **harness**: Codex (`codex app-server`) or Claude (Agent SDK). The manager and each worker have separate sessions. A session stays with the login that started it; when that login is out, the next one starts a new session with a record of the old one.
 - **manager / worker**: the manager writes every message he sees; it assigns independent tasks with the `work` tool and receives a report tagged with the worker’s name.
+- **login**: one Claude or Codex subscription Chitti may use, listed in order in Settings. A bot runs on the first one that is signed in and under its limit.
 - **card**: a chat item that needs him: blocked (live screen, Take over), approval (pay, submit), question (A to E).
 - **event log**: every change is an event in SQLite; read models and clients are built by replaying it.
 - **lease**: who may use a Chrome tab, a native app, a site account or the whole Mac right now.

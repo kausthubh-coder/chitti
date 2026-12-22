@@ -41,7 +41,12 @@ export function readComputerUse(realHome: string): ComputerUse | null {
   }
 }
 
-export function prepareCodexHome(dir: string, realHome = homedir(), denyRead: readonly string[] = []): CodexHome {
+export function prepareCodexHome(
+  dir: string,
+  realHome = homedir(),
+  signInFolder = join(realHome, ".codex"),
+  denyRead: () => readonly string[] = () => [],
+): CodexHome {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   const computerUse = readComputerUse(realHome);
@@ -51,8 +56,8 @@ export function prepareCodexHome(dir: string, realHome = homedir(), denyRead: re
   else rmSync(hooks, { force: true });
   rmSync(join(dir, "plugins"), { recursive: true, force: true });
   const auth = join(dir, "auth.json");
-  const source = join(realHome, ".codex", "auth.json");
-  if (linkTarget(auth) !== source) {
+  const source = join(signInFolder, "auth.json");
+  if (signInFolder !== dir && linkTarget(auth) !== source) {
     rmSync(auth, { force: true });
     symlinkSync(source, auth);
   }
@@ -66,7 +71,9 @@ export function prepareCodexHome(dir: string, realHome = homedir(), denyRead: re
     cuaRepl: computerUse
       ? {
           ...computerUse.server,
-          env: { ...macAppsEnv(computerUse.server, realHome, denyRead), CODEX_HOME: screenHome },
+          get env() {
+            return { ...macAppsEnv(computerUse.server, realHome, denyRead()), CODEX_HOME: screenHome };
+          },
         }
       : null,
   };

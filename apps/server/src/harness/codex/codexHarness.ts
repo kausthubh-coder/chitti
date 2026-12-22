@@ -1,17 +1,28 @@
 import type { CallSpeaker } from "@chitti/core/protocol";
 import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "../../calls/voice.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
-import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResult } from "../harness.ts";
-import { answerInput, TOOL_WAIT_MS } from "../harness.ts";
+import {
+  type Account,
+  answerInput,
+  type Harness,
+  HarnessError,
+  type HarnessEvent,
+  type Limits,
+  type LimitWindow,
+  type SignIn,
+  TOOL_WAIT_MS,
+  type TurnRequest,
+  type TurnResult,
+} from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
-import { CODEX_ERRORS, CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
+import { CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
 import { codexHistory } from "./codexHistory.logic.ts";
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
+import { newestModel } from "./codexModels.logic.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
 import { LiveHandoffs } from "./liveHandoffs.ts";
 
-export const CODEX_MODEL = "gpt-6.1-sol";
 export const CODEX_EFFORT = "xhigh";
 
 type RateWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
@@ -25,7 +36,7 @@ type ActiveTurn = {
   acknowledge: () => void;
   emit: (event: HarnessEvent) => void;
   texts: Map<string, string>;
-  done: (status: TurnResult["status"], error: string | null) => void;
+  done: (status: TurnResult["status"], rejection?: CodexRejection) => void;
 };
 
 type CodexTurn = {
@@ -37,9 +48,13 @@ type CodexTurn = {
 
 function finishTurn(turn: ActiveTurn, result: CodexTurn) {
   if (result.items?.some((item) => item.type !== "userMessage")) turn.worked = true;
-  if (result.status === "completed" || result.status === "interrupted") turn.done(result.status, null);
+  if (result.status === "completed" || result.status === "interrupted") turn.done(result.status);
   else turn.done("failed", codexTurnFailure(result.error));
 }
+
+type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort">;
+
+const readOnly = { type: "readOnly" as const, networkAccess: false };
 
 type CallListener = {
   on: (event: VoiceEvent) => void;
@@ -85,7 +100,7 @@ export function codexLimits(snapshot: RateSnapshot, at: number): Limits {
 export class CodexHarness implements Harness {
   readonly name = "codex" as const;
   private rpc: CodexRpc;
-  private catalog: Promise<Set<string> | null> | null = null;
+  private catalog: Promise<string[]> | null = null;
   private catalogExpires = 0;
   private prepared = new Set<string>();
   private loaded = new Map<string, string>();
@@ -93,6 +108,7 @@ export class CodexHarness implements Harness {
   private calls = new Map<string, CallListener>();
   private lastLimits: Limits | null = null;
   private skillsTrimmed: Promise<void> | null = null;
+  private signIns = new Map<string, (success: boolean) => void>();
 
   constructor(
     private readonly log: (line: string) => void = () => {},
@@ -129,19 +145,33 @@ export class CodexHarness implements Harness {
   }
 
   private async listModels() {
-    const models = new Set<string>();
+    const models: string[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
       const response: { data?: { model: string; hidden?: boolean }[]; nextCursor?: string } = await this.rpc.request(
         "model/list",
         { cursor },
       );
-      if (!Array.isArray(response.data)) return null;
-      for (const entry of response.data) if (!entry.hidden && entry.model) models.add(entry.model);
+      for (const entry of response.data ?? []) if (!entry.hidden && entry.model) models.push(entry.model);
       if (!response.nextCursor) return models;
       cursor = response.nextCursor;
     }
     throw new CodexRejection("outage");
+  }
+
+  private async model(family: "sol" | "astra") {
+    if (!this.catalog || Date.now() >= this.catalogExpires) {
+      const catalog = this.listModels();
+      this.catalog = catalog;
+      this.catalogExpires = Date.now() + 5 * 60_000;
+      catalog.catch(() => {
+        if (this.catalog === catalog) this.catalog = null;
+      });
+    }
+    const model = newestModel(await this.catalog, family);
+    if (model) return model;
+    this.catalog = null;
+    throw new CodexRejection("model");
   }
 
   private async openThread(request: TurnRequest, started: (session: string) => void): Promise<string> {
@@ -152,17 +182,8 @@ export class CodexHarness implements Harness {
       this.skillsTrimmed = null;
     }
     await this.trimBundledSkills();
-    if (!this.catalog || Date.now() >= this.catalogExpires) {
-      this.catalog = this.listModels();
-      this.catalogExpires = Date.now() + 5 * 60_000;
-    }
-    const models = await this.catalog;
-    if (!models) this.catalog = null;
-    const model =
-      request.model === "gpt-6-astra" && models?.has("gpt-6.3-astra")
-        ? "gpt-6.3-astra"
-        : (request.model ?? (models?.has("gpt-6.2-sol") ? "gpt-6.2-sol" : CODEX_MODEL));
-    if (models && !models.has(model)) throw new CodexRejection("model");
+    const family = request.model === "astra" ? "astra" : "sol";
+    const model = await this.model(family);
     const cuaRepl = this.home?.cuaRepl;
     const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const runtime = { ...cuaRepl, tool_timeout_sec: TOOL_WAIT_MS / 1000 };
@@ -173,7 +194,7 @@ export class CodexHarness implements Harness {
       "features.apps": false,
       "features.shell_tool": true,
       "features.multi_agent": false,
-      model_reasoning_effort: request.effort ?? (model.endsWith("-astra") ? "high" : CODEX_EFFORT),
+      model_reasoning_effort: request.effort ?? (family === "astra" ? "high" : CODEX_EFFORT),
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
         http_headers: { Authorization: `Bearer ${request.tools.token}` },
@@ -221,7 +242,7 @@ export class CodexHarness implements Harness {
         });
         this.loaded.set(threadId, binding);
       } catch (error) {
-        if (refreshing || !(error instanceof CodexRejection) || error.reason !== "session" || request.model)
+        if (refreshing || !(error instanceof CodexRejection) || error.reason !== "session" || family === "astra")
           throw error;
         threadId = null;
       }
@@ -250,15 +271,27 @@ export class CodexHarness implements Harness {
     } catch (error) {
       this.catalog = null;
       if (request.signal.aborted) return { session, status: "interrupted", error: null };
-      return {
-        session,
-        status: "failed",
-        error: error instanceof CodexRejection ? error.message : CODEX_ERRORS.outage,
-      };
+      const { message, failure } = error instanceof CodexRejection ? error : new CodexRejection("outage");
+      return { session, status: "failed", error: message, failure };
     }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };
+    return this.takeTurn(session, request, emit, {
+      type: "workspaceWrite",
+      writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
+      networkAccess: false,
+      excludeSlashTmp: true,
+      excludeTmpdirEnvVar: true,
+    });
+  }
 
-    if (this.active.has(session)) return { session, status: "failed", error: "The worker is still busy." };
+  private async takeTurn(
+    session: string,
+    request: TurnInput,
+    emit: (event: HarnessEvent) => void,
+    sandboxPolicy: Record<string, unknown>,
+  ): Promise<TurnResult> {
+    if (this.active.has(session))
+      return { session, status: "failed", error: "The worker is still busy.", failure: "failed" };
     let accepted = false;
     const accept = () => {
       if (accepted) return;
@@ -274,14 +307,17 @@ export class CodexHarness implements Harness {
         },
         emit,
         texts: new Map(),
-        done: (status, error) => {
+        done: (status, rejection) => {
           if (this.active.get(session) !== turn) return;
           this.active.delete(session);
-          if (status === "failed") {
-            if (error === CODEX_ERRORS.model || error === CODEX_ERRORS.login) this.catalog = null;
-            if (turn.worked || (error === CODEX_ERRORS.uncertain && !request.answerId)) accept();
+          if (!rejection) {
+            resolve({ session, status, error: null });
+            return;
           }
-          resolve({ session, status, error });
+          const { reason, message, failure } = rejection;
+          if (reason === "model" || reason === "login") this.catalog = null;
+          if (turn.worked || (reason === "uncertain" && !request.answerId)) accept();
+          resolve({ session, status, error: message, failure });
         },
       };
       this.active.set(session, turn);
@@ -294,18 +330,12 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: session,
-        sandboxPolicy: {
-          type: "workspaceWrite",
-          writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
-          networkAccess: false,
-          excludeSlashTmp: true,
-          excludeTmpdirEnvVar: true,
-        },
+        sandboxPolicy,
         input: codexInput(answerInput(request), request.images),
-        ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
+        ...(request.model === "astra" ? { effort: request.effort ?? "high" } : {}),
       });
       const turn = this.active.get(session);
-      if (!started?.turn?.id) throw new Error(CODEX_ERRORS.uncertain);
+      if (!started?.turn?.id) throw new CodexRejection("uncertain");
       if (turn) turn.turnId ??= started.turn.id;
       if (["failed", "completed", "interrupted"].includes(started.turn.status)) {
         if (turn) finishTurn(turn, started.turn);
@@ -315,11 +345,41 @@ export class CodexHarness implements Harness {
       }
     } catch (error) {
       const rejected = error instanceof CodexRejection && error.reason !== "rejected";
-      this.active.get(session)?.done("failed", rejected ? error.message : CODEX_ERRORS.uncertain);
+      this.active.get(session)?.done("failed", rejected ? error : new CodexRejection("uncertain"));
     }
     const result = await finished;
     request.signal.removeEventListener("abort", abort);
     return result;
+  }
+
+  async ask(prompt: string, cwd: string) {
+    await this.trimBundledSkills();
+    const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
+      cwd,
+      model: await this.model("sol"),
+      ephemeral: true,
+      sandbox: "read-only",
+      environments: [],
+      approvalPolicy: "never",
+      config: { "features.apps": false, "features.shell_tool": false, "features.multi_agent": false },
+    });
+    const threadId = opened.thread.id;
+    let answer = "";
+    try {
+      const result = await this.takeTurn(
+        threadId,
+        { text: prompt, images: [], signal: new AbortController().signal },
+        (event) => {
+          if (event.type === "text" && event.done) answer = event.text;
+        },
+        readOnly,
+      );
+      if (result.status !== "completed")
+        throw new HarnessError(result.failure ?? "failed", result.error ?? "Codex stopped before it answered.");
+      return answer;
+    } finally {
+      await this.rpc.request("thread/unsubscribe", { threadId });
+    }
   }
 
   async steer(session: string, text: string, images: string[]) {
@@ -342,7 +402,7 @@ export class CodexHarness implements Harness {
     await this.trimBundledSkills();
     const result = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
       cwd: thread.cwd,
-      model: "gpt-6.2-sol",
+      model: await this.model("sol"),
       ephemeral: true,
       sandbox: "read-only",
       environments: [],
@@ -536,6 +596,31 @@ export class CodexHarness implements Harness {
     return this.lastLimits;
   }
 
+  async account(): Promise<Account | null> {
+    const read = await this.rpc
+      .request<{ account?: { email?: string | null; planType?: string } | null }>("account/read", {})
+      .catch((error: unknown) => {
+        this.log(`Couldn't read the Codex login: ${error instanceof Error ? error.message : error}`);
+        return {} as { account?: undefined };
+      });
+    if (read.account === undefined) return null;
+    return { signedIn: !!read.account, name: read.account?.email ?? null, plan: read.account?.planType ?? null };
+  }
+
+  async signIn(): Promise<SignIn> {
+    const login = await this.rpc.request<{ loginId: string; verificationUrl: string; userCode: string }>(
+      "account/login/start",
+      { type: "chatgptDeviceCode" },
+    );
+    const done = new Promise<void>((resolve, reject) => {
+      this.signIns.set(login.loginId, (success) =>
+        success ? resolve() : reject(new Error("Codex did not finish the sign-in. Start it again.")),
+      );
+    });
+    done.catch(() => {});
+    return { url: login.verificationUrl, code: login.userCode, done, finish: () => done };
+  }
+
   async close() {
     await this.rpc.close();
   }
@@ -595,7 +680,9 @@ export class CodexHarness implements Harness {
       this.loaded.clear();
       this.prepared.clear();
       this.skillsTrimmed = null;
-      for (const turn of this.active.values()) turn.done("failed", CODEX_ERRORS.uncertain);
+      for (const turn of this.active.values()) turn.done("failed", new CodexRejection("uncertain"));
+      for (const finish of this.signIns.values()) finish(false);
+      this.signIns.clear();
       for (const call of this.calls.values()) {
         call.handoffs.close();
         if (call.failed) call.failed("Codex stopped unexpectedly");
@@ -606,6 +693,13 @@ export class CodexHarness implements Harness {
     }
     if (method === "account/updated") {
       this.catalog = null;
+      this.lastLimits = null;
+      return;
+    }
+    if (method === "account/login/completed") {
+      const loginId = String(params.loginId);
+      this.signIns.get(loginId)?.(params.success === true);
+      this.signIns.delete(loginId);
       return;
     }
     if (method === "account/rateLimits/updated") {

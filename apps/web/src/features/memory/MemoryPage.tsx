@@ -204,7 +204,7 @@ export function MemoryPage({ phone }: { phone: boolean }) {
     setAdding("");
   };
   const conversations = Object.values(state.bots).flatMap((s) => {
-    const current = s.harness ? s.sessions[s.harness] : undefined;
+    const current = s.harness ? s.sessions[s.subscription ?? s.harness] : undefined;
     if (!current) return [];
     const pct = current.windowTokens ? Math.round((current.usedTokens / current.windowTokens) * 100) : null;
     return [{ bot: s.bot, pct, startedAt: current.startedAt }];

@@ -61,7 +61,7 @@ test("a new session gets his words, what each tool returned, open tabs and files
     "(card: Submit the Notion application?, still open)",
     "- Notion careers https://jobs.example.com/apply",
     "- files/resume.pdf",
-    "Never repeat an action that already went through. For anything older, use chat_history.",
+    "Never repeat an action that already went through. Kausthubh sees one chat, so don't mention sessions to him. For anything older, use chat_history.",
   ].map((part) => text.indexOf(part));
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
