@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
+import type { Accounts } from "../connections/accounts.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
+import { emailedCode } from "./emailedCode.ts";
 import { type FakeLogin, fakeOp, fakeToken, totpNow } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
 import type { PasskeyStore } from "./passkeys.ts";
@@ -144,7 +147,34 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       },
     }),
   } as unknown as ChittiChrome;
-  const op = fakeOp(logins);
+  const op = fakeOp(structuredClone(logins));
+  const mail = {
+    inbox: {} as Record<string, object[]>,
+    reads: [] as string[],
+    args: {} as object,
+    unreadable: false,
+    onRead: () => {},
+  };
+  const accounts = {
+    connections: async () =>
+      Object.keys(mail.inbox).map((name) => ({
+        id: `gmail_${name}`,
+        name,
+        integration: "gmail",
+        identityLabel: null,
+        lastHealth: { status: "active" },
+      })),
+    call: async (path: string, args: object, _signal: AbortSignal, before: (account: object) => void) => {
+      const name = path.split("/")[1]!;
+      before({ id: `gmail_${name}`, name });
+      mail.reads.push(path);
+      mail.args = args;
+      if (mail.unreadable) return { text: "null", isError: false, structuredResult: undefined };
+      const messages = structuredClone(mail.inbox[name]!);
+      mail.onRead();
+      return { text: JSON.stringify(messages), isError: false, structuredResult: { messages } };
+    },
+  } as unknown as Accounts;
   const service = loginTools({
     leases: createLeases(log),
     chromeFor: async () => chrome,
@@ -152,7 +182,21 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
     log,
     cards,
+    emailedCode: emailedCode({ log, permissions: testPermissions(log), accounts, waitMs: 200, everyMs: 10 }),
   });
+  const mailTo = (name: string, code: string, extra: object = {}) =>
+    mail.inbox[name]!.push({
+      messageId: crypto.randomUUID(),
+      messageTimestamp: Date.now(),
+      sender: "Cengage <no-reply@cengage.com>",
+      subject: "Your sign-in code",
+      messageText: `Hi Rowan, your code is ${code}.`,
+      ...extra,
+    });
+  const giveMail = (...names: string[]) => {
+    for (const name of names) mail.inbox[name] = [];
+    log.append({ type: "bot.updated", botId: "school", patch: { apps: names.map((name) => `gmail/${name}`) } });
+  };
   const run = (botId = "school", input: Input = {}) =>
     service.tools[0]!.run({ site: "account.cengage.com", ...input }, { botId, signal: abort.signal });
   const refs = () =>
@@ -191,6 +235,9 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       .join();
   return {
     log,
+    mail,
+    mailTo,
+    giveMail,
     take,
     give,
     written,
@@ -329,9 +376,13 @@ test("an authenticator page with no saved TOTP is his to finish", async () => {
   const f = setup([{ ...SAVED, totp: undefined }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["code"] }]);
-  expect(await f.fill()).toBe(`The saved login has no authenticator code. ${ASK_HIM}`);
-  expect(f.card()).toBeUndefined();
-  expect(f.typed).toEqual([]);
+  const waiting = f.fill();
+  const card = await f.waitCard();
+  expect(card.card).toMatchObject({ box: { kind: "code", account: "student" } });
+  expect(f.mail.reads).toEqual([]);
+  await f.service.enter(card.id, "551902");
+  expect(await waiting).toStartWith("Chitti filled what he typed");
+  expect(f.typed).toEqual([{ code: "551902" }]);
 });
 
 test("saying no to a login stops retries until he writes again", async () => {
@@ -683,4 +734,178 @@ test("a site he turned off while the box was open gets nothing", async () => {
   expect((await f.service.enter(card.id, HIS)).ok).toBe(false);
   await waiting;
   expect(f.typed).toEqual([]);
+});
+
+const CODE_STEP: Step[] = [{ fields: ["password"] }, { fields: ["code"], text: "We emailed you a code." }, null];
+const MAILED = "Chitti filled the emailed code and the sign-in form is gone. Look at the page before you continue.";
+
+async function atCodeStep(f: ReturnType<typeof setup>) {
+  f.allow("school", "allow");
+  f.setSteps(CODE_STEP);
+  await f.fill();
+}
+
+test("an emailed code is found and typed by Chitti, and the bot, the log and the record never get it", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  f.mailTo("school", "482913");
+  const result = await f.fill();
+  expect(result).toBe(MAILED);
+  expect(f.typed.at(-1)).toEqual({ code: "482913" });
+  expect(f.card()).toBeUndefined();
+  expect(f.written()).toContain("gmail/school/GMAIL_FETCH_EMAILS");
+  expect(f.written()).not.toContain("482913");
+  expect(f.written()).not.toContain("Hi Rowan");
+});
+
+test("it waits for a mail that is still on its way, and works on a site with no saved login", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  const waiting = f.fill();
+  setTimeout(() => f.mailTo("school", "482913"), 40);
+  expect(await waiting).toBe(MAILED);
+  expect(f.typed).toEqual([{ code: "482913" }]);
+  expect(f.mail.reads.length).toBeGreaterThan(1);
+});
+
+test("the authenticator code is used first and the mailbox is left alone", async () => {
+  const f = setup([SAVED]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  f.mailTo("school", "482913");
+  expect(await f.fill()).toStartWith(DONE);
+  expect(f.typed.at(-1)!.code).not.toBe("482913");
+  expect(f.mail.reads).toEqual([]);
+});
+
+test("a code from before this sign-in, from another site, or one of two goes to the private box", async () => {
+  for (const fill of [
+    (f: ReturnType<typeof setup>) => f.mailTo("school", "482913", { messageTimestamp: Date.now() - 60_000 }),
+    (f: ReturnType<typeof setup>) => f.mailTo("school", "482913", { sender: "x@cengage-login.com" }),
+    (f: ReturnType<typeof setup>) => {
+      f.mailTo("school", "482913");
+      f.mailTo("school", "771204");
+    },
+  ]) {
+    const f = setup([{ ...SAVED, totp: undefined }]);
+    f.giveMail("school");
+    await atCodeStep(f);
+    fill(f);
+    const waiting = f.fill();
+    const card = await f.waitCard();
+    expect(card.card).toMatchObject({ box: { kind: "code", account: "student" } });
+    expect(f.typed).toHaveLength(1);
+    f.answer("school", card.id, { type: "dismissed" });
+    expect(await waiting).toBe(BOX_CLOSED);
+  }
+});
+
+test("Chitti asks for three mails from the site, and a reply it can't read is not taken as no mail", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  f.mailTo("school", "482913");
+  f.mail.unreadable = true;
+  const waiting = f.fill();
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(f.mail.reads).toHaveLength(1);
+  expect(f.mail.args).toMatchObject({ max_results: 3, query: expect.stringMatching(/^from:cengage\.com after:\d+ /) });
+  expect(f.typed).toHaveLength(1);
+});
+
+test("only a mailbox this bot may read without asking is opened", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school", "personal");
+  f.log.append({ type: "bot.updated", botId: "school", patch: { apps: ["gmail/school"] } });
+  await atCodeStep(f);
+  f.mailTo("personal", "771204");
+  f.mailTo("school", "482913");
+  expect(await f.fill()).toBe(MAILED);
+  expect(new Set(f.mail.reads)).toEqual(new Set(["gmail/school/GMAIL_FETCH_EMAILS"]));
+
+  for (const rule of [
+    { says: "asks" },
+    { says: "never" },
+    { says: "never", when: "the mail is from a bank" },
+  ] as const) {
+    const ruled = setup([{ ...SAVED, totp: undefined }]);
+    ruled.giveMail("school");
+    ruled.log.append({
+      type: "rule.saved",
+      rule: {
+        id: "r",
+        botId: "school",
+        kinds: ["read"],
+        where: { type: "app", app: "gmail", account: "school" },
+        savedAt: 1,
+        ...rule,
+      },
+    });
+    await atCodeStep(ruled);
+    ruled.mailTo("school", "482913");
+    const waiting = ruled.fill();
+    ruled.answer("school", (await ruled.waitCard()).id, { type: "dismissed" });
+    await waiting;
+    expect(ruled.mail.reads).toEqual([]);
+  }
+});
+
+test("losing the mailbox while it is being read means its code is not used", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  f.mailTo("school", "482913");
+  f.mail.onRead = () => void f.log.append({ type: "bot.updated", botId: "school", patch: { apps: [] } });
+  const waiting = f.fill();
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(f.typed).toHaveLength(1);
+});
+
+test("the emailed code is not typed when the field moved to another host while Chitti looked", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  f.mailTo("school", "482913");
+  f.mail.onRead = () => f.setSteps([{ fields: ["code"], host: "account-cengage.com" }]);
+  expect(await f.fill()).toStartWith("The page changed, so nothing was filled.");
+  expect(f.typed).toHaveLength(1);
+});
+
+test("a rejected emailed code is never typed twice; he gets the box", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  f.allow("school", "allow");
+  f.setSteps([{ fields: ["password"] }, { fields: ["code"] }, { fields: ["code"], text: "Wrong code." }]);
+  await f.fill();
+  f.mailTo("school", "482913");
+  expect(await f.fill()).toContain("Wrong code.");
+  const waiting = f.fill();
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(f.typed.filter((values) => values.code)).toEqual([{ code: "482913" }]);
+});
+
+test("ask_him goes straight to the box, and taking over stops the look", async () => {
+  const f = setup([{ ...SAVED, totp: undefined }]);
+  f.giveMail("school");
+  await atCodeStep(f);
+  const asked = f.fill("school", { ask_him: { account: null } });
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await asked;
+  expect(f.mail.reads).toEqual([]);
+
+  const g = setup([{ ...SAVED, totp: undefined }]);
+  g.giveMail("school");
+  await atCodeStep(g);
+  const looking = g.fill().catch((error) => error.message);
+  await Bun.sleep(30);
+  g.take();
+  g.mailTo("school", "482913");
+  expect(await looking).toBe("Kausthubh has the screen.");
+  expect(g.typed).toHaveLength(1);
+  expect(g.card()).toBeUndefined();
 });

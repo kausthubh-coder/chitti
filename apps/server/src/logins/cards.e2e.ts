@@ -46,6 +46,7 @@ const { tools, choices } = loginTools({
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
   cards: createCards(log, newId, 60_000),
+  emailedCode: async () => null,
 });
 const fillCard = tools.find((tool) => tool.name === "fill_card")!;
 const heard: string[] = [];

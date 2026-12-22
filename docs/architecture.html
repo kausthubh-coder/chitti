@@ -817,7 +817,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The bot calls <code>sign_in</code> again with the refs of the username, password or code field and of the button. Codex signs in the same way: the model points, trusted code checks and types.</li>
 <li>A saved 1Password login for the site of that field's frame is used if this bot may use it. A login saved for the exact host goes before one saved for another host of the site. The bot that saved it gets Allow. Other bots get a card: No, Once, Always. Several matches: you pick one on the card. Always on that pick covers later sign-ins and routines.</li>
 <li>Chitti types the values, presses the button, waits for the page to change and returns what it shows now. An answer of Once lasts for all steps of that sign-in, up to 10 minutes.</li>
-<li>When no saved login works, or a code went where the bot can't read it, the bot calls <code>sign_in</code> with <code>ask_him</code> and that one field. <code>sign_in</code> tells it to when no login is saved for the site, the login has no authenticator code, or 1Password isn't connected or doesn't answer.</li>
+<li>When the page wants a code and the login has no authenticator code, <code>logins/emailedCode.ts</code> looks in the Gmail accounts the bot may read without asking. It takes a code only from mail that came from the site's own domain after this step began, for up to a minute. With no mail, two codes or any doubt, you get the private box.</li>
+<li>When no saved login works, or a code went to your phone, the bot calls <code>sign_in</code> with <code>ask_him</code> and that one field. <code>sign_in</code> tells it to when no login is saved for the site, or 1Password isn't connected or doesn't answer.</li>
 <li>The card names the site and the account and has one private box. What you type goes to <code>/api/sign-in/enter</code>, and <code>enter</code> in <code>logins/loginTools.ts</code> types it into the page while the call waits. If the field moved to another host, nothing is typed.</li>
 <li>For a captcha, a passkey or a tap on your phone, the bot calls <code>need_you</code> (section 9) and you take over.</li>
 <li>At a checkout, the bot calls <code>fill_card</code> the same way (<code>logins/cardTools.ts</code>). You pick a saved card in the chat every time, Chitti types it, and the bot never sees the number. It presses no button. Paying needs its own approval card.</li>
@@ -827,7 +828,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tbody>
 <tr><td>Username, then password on the next page</td><td>Fills each one when the bot names it, one call per page.</td></tr>
 <tr><td>A list of accounts</td><td>Leaves it to the bot, which clicks the account like any other link.</td></tr>
-<tr><td>An authenticator code field</td><td>Types the saved TOTP code if the login has one.</td></tr>
+<tr><td>An authenticator code field</td><td>Types the saved TOTP code if the login has one. If not, looks for an emailed code, then shows you the private box.</td></tr>
 <tr><td>A password or code only you have</td><td>Shows you a card with one private box.</td></tr>
 <tr><td>A captcha, a passkey, anything else</td><td>Nothing. The bot calls <code>need_you</code>.</td></tr>
 </tbody></table></div>

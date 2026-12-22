@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, firefox, type Page } from "playwright-core";
 import { createChitti } from "../../apps/server/src/app.ts";
+import type { Accounts } from "../../apps/server/src/connections/accounts.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 import { fakeOp, fakeToken } from "../../apps/server/src/logins/fakeOp.ts";
 import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
-import { startSignInSite } from "../../apps/server/src/logins/signInFixture.ts";
+import { MAILED_CODE, startSignInSite } from "../../apps/server/src/logins/signInFixture.ts";
 import { onePassword } from "../../apps/server/src/logins/vault.ts";
 
 const out = resolve(".agents/reports/grok-runtime/private-box");
@@ -22,7 +23,15 @@ const host = new URL(site.url).hostname;
 const home = mkdtempSync(join(tmpdir(), "chitti-private-box-"));
 const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 const port = reservation.port;
+const inbox: object[] = [];
+const accounts = {
+  connections: async () => [
+    { id: "gmail_1", name: "school", integration: "gmail", identityLabel: null, lastHealth: { status: "active" } },
+  ],
+  call: async () => ({ text: "", isError: false, structuredResult: { messages: inbox } }),
+} as unknown as Accounts;
 const chitti = createChitti({
+  accounts,
   home,
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   headlessChrome: true,
@@ -169,9 +178,35 @@ try {
       console.log("ok", prefix, "typed it, page moved, Not now");
       await ctx.close();
     }
-  assert(!heard.join().includes(password), "the password came back in a message");
-  assert.deepEqual(filesWith(password), []);
-  console.log("ok the password is in no tool result, no message to the web app and no Chitti file");
+  assert(chitti.dispatch("mail", { type: "bot.update", botId, patch: { apps: ["gmail/school"] } }).ok);
+  await go(`${site.url}/mailed/login/code`);
+  const listed = await signIn({ site: host });
+  const [, code] = /^(\S+) text "Code"/m.exec(listed)!;
+  const [, submit] = /^(\S+) button /m.exec(listed)!;
+  setTimeout(
+    () =>
+      inbox.push({
+        messageTimestamp: Date.now(),
+        sender: `Test site <no-reply@${host}>`,
+        subject: "Your code",
+        messageText: `Your code is ${MAILED_CODE}.`,
+      }),
+    1_000,
+  );
+  const mailed = await signIn({ site: host, fields: { code, submit } });
+  heard.push(mailed);
+  assert.equal(
+    mailed,
+    "Chitti filled the emailed code and the sign-in form is gone. Look at the page before you continue.",
+  );
+  assert(site.seen.includes("/mailed/login/code code=ok"));
+  console.log("ok an emailed code is found and typed with no card");
+
+  for (const secret of [password, MAILED_CODE]) {
+    assert(!heard.join().includes(secret), "a secret came back in a message");
+    assert.deepEqual(filesWith(secret), []);
+  }
+  console.log("ok neither secret is in a tool result, a message to the web app or a Chitti file");
 } catch (error) {
   failed = true;
   console.error(String(error).replaceAll(password, "[password]"));

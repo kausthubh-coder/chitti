@@ -104,7 +104,8 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - On a sign-in page, call `sign_in` with the page's host, or its full address when several tabs share it. It lists the fields and buttons with refs. Call it again with `fields`: the refs of the username, password or code field and of the button. Repeat for each page of the sign-in.
 - To reach the form, click "Sign in", "Sign in with Google" or the account yourself first.
 - Chitti fills the saved login step by step (username, password, authenticator code). Don't fill the same step twice.
-- When no saved login works, or a code went where you can't read it, call `sign_in` with `ask_him` and only that field and its button. He types it in a private box on a card that names the site and the account.
+- For a code, name its field and button. Chitti types the authenticator code, or finds one emailed to a Gmail account you can use, or asks him. Don't look for a code in mail yourself.
+- When no saved login works, or a code went to his phone, call `sign_in` with `ask_him` and only that field and its button. He types it in a private box on a card that names the site and the account.
 - For a captcha, a passkey or a tap on his phone, call `need_you` for that tab with the page's host as `site`.
 - When either returns, look at the page and continue on the same tab. You never see the password or code.
 - A new login is saved by him on the Passwords page, never through you.

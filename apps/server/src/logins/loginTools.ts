@@ -1,5 +1,5 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type LoginChoices, type PrivateBox } from "@chitti/core/protocol";
+import { browserResource, type Card, CHAT_ORIGIN, type LoginChoices, type PrivateBox } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -11,6 +11,7 @@ import { defineTool } from "../tools/gateway.ts";
 import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
+import type { EmailedCode } from "./emailedCode.ts";
 import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
 import { type FillResult, type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
@@ -72,12 +73,14 @@ export function loginTools(deps: {
   passkeys: PasskeyStore;
   log: EventLog;
   cards: Cards;
+  emailedCode: EmailedCode;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
   const picks = new Map<string, { login: LoginItem; until: number }>();
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
+  const steps = new Map<string, { at: number; refs: string }[]>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -226,6 +229,13 @@ export function loginTools(deps: {
     };
   }
 
+  function stepBegan(key: string, page: PageFields, codeRef: string | undefined) {
+    const now = Date.now();
+    const earlier = (steps.get(key) ?? []).filter((step) => now - step.at < ONE_SIGN_IN_MS);
+    steps.set(key, [...earlier, { at: now, refs: refsOf(page) }]);
+    return earlier.findLast((step) => !codeRef || !step.refs.split(",").includes(codeRef))?.at ?? now;
+  }
+
   function refused(botId: string, host: string, savedCard: boolean) {
     const answer = deps.cards.refusal(
       botId,
@@ -251,7 +261,7 @@ export function loginTools(deps: {
     name: "sign_in",
     loaded: true,
     description:
-      "Sign in on the page open in your Chitti Chrome. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti types the login saved in 1Password for that field's site, presses the button and returns what the page shows next. Name the fields again for each next step. When no saved login works, or a code went where you can't read it, set ask_him: he types it in a private box. You never see passwords or codes. Never ask for one in chat.",
+      "Sign in on the page open in your Chitti Chrome. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti types the login saved in 1Password for that field's site, presses the button and returns what the page shows next. Name the fields again for each next step. For a code, name its field: Chitti types the authenticator code, or finds one emailed to a mailbox you can use, or asks him. When no saved login works, or a code went to his phone, set ask_him: he types it in a private box. You never see passwords or codes. Never ask for one in chat.",
     input: z.object({
       site: z
         .string()
@@ -270,7 +280,7 @@ export function loginTools(deps: {
         .object({
           username: z.string().max(40).optional(),
           password: z.string().max(40).optional(),
-          code: z.string().max(40).optional().describe("The authenticator code field"),
+          code: z.string().max(40).optional().describe("The field for a one-time code"),
           submit: z
             .string()
             .max(40)
@@ -285,7 +295,7 @@ export function loginTools(deps: {
         .optional()
         .describe("Ask him for the one password or code field you name. Type the username yourself first."),
     }),
-    async run({ site, reason, fields, ask_him }, { botId, signal }) {
+    async run({ site, reason, fields, ask_him }, { botId, signal, origin = CHAT_ORIGIN }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
@@ -328,6 +338,8 @@ export function loginTools(deps: {
         await deps.passkeys.attach(cdp, host);
         const tab = await signInPage(cdp, permit.signal);
         const page = await readWhenLoaded(tab);
+        const siteKey = `${botId}:${siteOf(host)}`;
+        const since = stepBegan(siteKey, page, fields?.code);
         if (!hasFields(page) && fields)
           return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
         if (!hasFields(page))
@@ -362,16 +374,14 @@ export function loginTools(deps: {
         if (!seen) return await changed();
         loginHost = seen[names[0]!]!.host;
         check();
-        if (ask_him) {
-          const [kind] = names;
-          if (names.length > 1 || !kind || kind === "username")
-            return "failed: with ask_him, name one field, the password or the code, and its button.";
+        const tabId = target.id;
+        const askHim = async (kind: PrivateBox["kind"], account: string | null) => {
           let before = page;
           const asked = await askInBox(
             botId,
             loginHost,
-            target.id,
-            { kind, account: ask_him.account || null },
+            tabId,
+            { kind, account },
             reason,
             permit.signal,
             async (value) => {
@@ -388,6 +398,27 @@ export function loginTools(deps: {
           if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
           if (asked.typed === "changed") return await changed();
           return await shown("what he typed", asked.typed, before);
+        };
+        const codeOnly = names.length === 1 && names[0] === "code";
+        const fillEmailedCode = async (account: string | null) => {
+          const code = await deps.emailedCode(botId, loginHost, since, origin, permit.signal);
+          permit.check();
+          if (!code) return await askHim("code", account);
+          check();
+          const found = await locate();
+          if (!found || found.code!.host !== loginHost) return await changed();
+          stage = "fill";
+          const before = await tab.read();
+          steps.set(siteKey, [{ at: Date.now() + 1000, refs: "" }]);
+          const typed = await tab.fill(loginHost, { code }, found);
+          if (typed === "changed") return await changed();
+          return await shown("the emailed code", typed, before);
+        };
+        if (ask_him) {
+          const [kind] = names;
+          if (names.length > 1 || !kind || kind === "username")
+            return "failed: with ask_him, name one field, the password or the code, and its button.";
+          return await askHim(kind, ask_him.account || null);
         }
         stage = "vault";
         const matching = (await deps.vault.list(true)).filter(
@@ -397,6 +428,7 @@ export function loginTools(deps: {
         const saved = exact.length ? exact : matching;
         const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
         if (saved.length && !items.length) return DECLINED;
+        if (!items.length && codeOnly) return await fillEmailedCode(null);
         if (!items.length) return `No saved login for ${loginHost}. ${ASK_HIM}`;
         const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
         const signInKey = `${botId}:${siteOf(loginHost)}`;
@@ -419,6 +451,7 @@ export function loginTools(deps: {
         const result = await deps.vault.fill(loginHost, login, names, (values) => tab.fill(loginHost, values, found));
         if (result === "changed") return await changed();
         if (result === "no-code") {
+          if (codeOnly) return await fillEmailedCode(login.account);
           picks.delete(signInKey);
           return `The saved login has no authenticator code. ${ASK_HIM}`;
         }
