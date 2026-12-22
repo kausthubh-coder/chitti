@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import {
+  type McpSdkServerConfigWithInstance,
   query,
   type SDKAssistantMessageError,
   type SDKMessage,
@@ -22,6 +23,7 @@ import {
   type TurnResult,
 } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
+import { BrowserScripts } from "./browserScripts.ts";
 import {
   CLAUDE_ERRORS,
   type ClaudeFailure,
@@ -98,15 +100,14 @@ export async function userContent(text: string, images: string[]): Promise<UserC
   return [...blocks, { type: "text", text }];
 }
 
-function stillOpen({ openWork }: TurnRequest) {
+function afterCompaction({ openWork, browser }: TurnRequest) {
   const lines = openWork?.() ?? [];
-  if (!lines.length) return {};
-  return {
-    hookSpecificOutput: {
-      hookEventName: "SessionStart" as const,
-      additionalContext: `Still open right now, from Chitti's records:\n${lines.join("\n")}`,
-    },
-  };
+  const notes = [
+    ...(lines.length ? [`Still open right now, from Chitti's records:\n${lines.join("\n")}`] : []),
+    ...(browser ? ["`await cua.rewriteDocumentation()` in chitti_chrome prints its API again."] : []),
+  ];
+  if (!notes.length) return {};
+  return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: notes.join("\n\n") } };
 }
 
 class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -154,6 +155,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 export class ClaudeHarness implements Harness {
   readonly name = "claude" as const;
   private inboxes = new Map<string, Inbox>();
+  private readonly browserScripts = new BrowserScripts();
   private contextWindow: number | null = null;
   private lastLimits: Limits | null = null;
   private status: { at: number; account: Promise<Account | null> } | null = null;
@@ -195,7 +197,11 @@ export class ClaudeHarness implements Harness {
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
-    const browser = pinned ? { type: "stdio" as const, ...withScreenLease(pinned, request.tools, "browser") } : null;
+    const leased = pinned && withScreenLease(pinned, request.tools, "browser");
+    const browser = this.browserScripts.take(
+      request.session,
+      leased && { ...leased, cwd: request.cwd, env: { ...claudeEnvironment(this.folder), ...leased.env } },
+    );
 
     try {
       const run = query({
@@ -240,7 +246,7 @@ export class ClaudeHarness implements Harness {
             ],
           },
           skills: botSkills(request.cwd),
-          hooks: { SessionStart: [{ matcher: "compact", hooks: [async () => stillOpen(request)] }] },
+          hooks: { SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }] },
           strictMcpConfig: true,
           systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
@@ -258,7 +264,16 @@ export class ClaudeHarness implements Harness {
                   },
                 }
               : {}),
-            ...(browser ? { [BROWSER_TOOL_SERVER]: browser } : {}),
+            ...(browser
+              ? {
+                  [BROWSER_TOOL_SERVER]: {
+                    type: "sdk" as const,
+                    name: BROWSER_TOOL_SERVER,
+                    instance: browser as unknown as McpSdkServerConfigWithInstance["instance"],
+                    timeout: TOOL_WAIT_MS,
+                  },
+                }
+              : {}),
           },
           env: {
             ...claudeEnvironment(this.folder),
@@ -372,6 +387,7 @@ export class ClaudeHarness implements Harness {
       inbox.close();
       this.inboxes.delete(session);
       if (request.session) this.inboxes.delete(request.session);
+      if (browser) this.browserScripts.keep(session, browser);
       request.signal.removeEventListener("abort", abort);
     }
     if (abortController.signal.aborted) status = "interrupted";
@@ -428,7 +444,9 @@ export class ClaudeHarness implements Harness {
     return signIn;
   }
 
-  async close() {}
+  async close() {
+    this.browserScripts.close();
+  }
 
   private onStream(
     m: {

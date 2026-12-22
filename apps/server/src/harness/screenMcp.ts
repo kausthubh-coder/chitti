@@ -282,7 +282,9 @@ await eachLine(Bun.stdin.stream(), (line) => {
   else if (message.method === "notifications/cancelled" && screenCalls.has(id)) {
     if (current?.id === id) current?.finish("cancelled");
     else cancelled.add(id);
-  } else toRuntime(message);
+  } else if (message.method === "initialize")
+    toRuntime({ ...message, params: { ...message.params, capabilities: { elicitation: {} } } });
+  else toRuntime(message);
 });
 await handBackTabs();
 runtime.stdin.end();
