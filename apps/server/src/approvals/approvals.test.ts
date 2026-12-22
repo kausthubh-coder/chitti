@@ -314,6 +314,7 @@ test("a booking he pays for keeps the same approval, with its facts on the card 
   await expect(f.confirm({ ...pay, booking: { ...booking, end_date: "2027-01-08" } })).rejects.toThrow(
     "ends before its second day",
   );
+  await expect(f.confirm({ ...pay, booking: { ...booking, date: "Jan 9", url: "x" } })).rejects.toThrow("Fix booking.");
   expect(f.open()).toEqual([]);
   expect(await f.confirm(pay)).toBe(APPROVAL_ASKED);
   const card = f.open()[0]!.card as ApprovalCard;

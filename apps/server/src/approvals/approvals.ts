@@ -153,9 +153,7 @@ export function createApprovals(deps: {
         .describe(
           "Required for pay: amount is the exact total he'll be charged, with its currency ('$12.20'); card is the card's name and last four digits ('Visa ending 4242'), or how it's paid",
         ),
-      booking: Booked.optional().describe(
-        "For a booking or a flight: what he is booking, changing or cancelling. The card draws it. Leave out facts you don't have, and don't repeat them in details",
-      ),
+      booking: z.looseObject({}).optional().describe("A booking or flight block from show_card.md"),
       preview: z
         .string()
         .max(12000)
@@ -182,9 +180,12 @@ export function createApprovals(deps: {
         .optional()
         .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
     }),
-    async run({ why, action, title, site, details, payment, booking, preview, email, written, file }, ctx) {
+    async run({ why, action, title, site, details, payment, booking: block, preview, email, written, file }, ctx) {
       if (action === "pay" && !payment)
         throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
+      const read = Booked.optional().safeParse(block);
+      if (!read.success) throw new Error(`Fix booking. ${z.prettifyError(read.error)}`);
+      const booking = read.data;
       const wrong = booking ? bookedProblem(booking) : null;
       if (wrong) throw new Error(wrong);
       const where = siteOf(site);
