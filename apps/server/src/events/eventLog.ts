@@ -188,7 +188,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const noticeLedgerId = db.query<{ id: string }, []>("SELECT id FROM notice_ledger WHERE slot = 1").get()!.id;
 
   const decode = (row: Row): ChittiEvent => ({
-    ...currentEvent(JSON.parse(row.payload) as EventBody),
+    ...currentEvent(JSON.parse(row.payload) as EventBody, row.at),
     seq: row.seq,
     at: row.at,
   });

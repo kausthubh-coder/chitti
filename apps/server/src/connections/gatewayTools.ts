@@ -6,8 +6,9 @@ import {
   type RunOrigin,
   type ToolUse,
 } from "@chitti/core/protocol";
-import { accountApprovalAction, GROUP_LABELS, ruleFor, ruleForOrigin, toolGroup } from "@chitti/core/rules.logic";
+import type { Act } from "@chitti/core/rules.logic";
 import { z } from "zod";
+import type { Permissions, Ruling } from "../approvals/permissions.ts";
 import { APPROVAL_SHOWN, type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -18,10 +19,15 @@ import { appKeyFor, botConnections, CATALOG, parseToolAddress, type ToolAddress 
 import { emailAttachments, emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
 import { recordHealth } from "./health.ts";
+import { toolKinds } from "./toolKinds.logic.ts";
 
 class AccountRevoked extends Error {}
 
+const actionOf = (kind: Act["kinds"][number]): ApprovalCard["action"] =>
+  kind === "read" || kind === "edit" ? "other" : kind;
+
 const MAX_RESULT = 12_000;
+const ALREADY_WENT = "This request_id already went ahead once. Don't repeat it; check the result instead.";
 const DECLINED = "Kausthubh said no. Don't do it.";
 const WORKING_REFRESH_MS = 60_000;
 const PRIVATE_FIELD =
@@ -36,23 +42,23 @@ function approvalPreview(value: unknown): string | undefined {
 
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
 
-export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | null, newId: () => string) {
+export function gatewayTools(
+  log: EventLog,
+  cards: Cards,
+  permissions: Permissions,
+  accounts: Accounts | null,
+  newId: () => string,
+) {
   const inFlight = new Map<string, { digest: string; result: Promise<string> }>();
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
 
-  function accountRule(address: ToolAddress, tool: string, group: ReturnType<typeof toolGroup>, origin: RunOrigin) {
-    const state = log.state();
-    if (group === "send" && toolGroup(tool) === "delete" && ruleFor(state, address.app, "delete") === "never")
-      return { group: "delete" as const, rule: "never" as const };
-    const action = accountApprovalAction(tool);
-    const rule = ruleForOrigin(
-      origin,
-      ruleFor(state, address.app, group),
-      action === "other" && group === "send" ? "send" : action,
-    );
-    return { group, rule };
-  }
+  const accountAct = (botId: string, { app, account }: ToolAddress, kinds: Act["kinds"], origin: RunOrigin): Act => ({
+    botId,
+    kinds,
+    place: { app, account },
+    origin,
+  });
 
   function markHealth({ app, account }: ToolAddress, health: AccountHealth, botId: string) {
     const at = Date.now();
@@ -173,8 +179,9 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
           const path = `${catalog.key}/${entry.name}/${tool.slug}`;
           const address = parseToolAddress(path);
           if (!address || !granted(address.app, address.account)) return [];
-          const { rule } = accountRule(address, path, toolGroup(path), origin);
-          const label = rule === "allow" ? "" : rule === "ask" ? " (asks Kausthubh first)" : " (not allowed)";
+          const act = accountAct(botId, address, toolKinds(path), origin);
+          const { says } = permissions.now(act);
+          const label = says === "does" ? "" : says === "asks" ? " (asks Kausthubh first)" : " (not allowed)";
           return `- ${path}${label}: ${tool.description.slice(0, 160)}`;
         }),
       );
@@ -218,9 +225,8 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
       if (!canUse(log.state().bots[botId]?.bot.apps ?? [], address.app, address.account)) {
         record({ botId, app: address.app, tool, outcome: "refused" });
-        const { group, rule } = accountRule(address, tool, toolGroup(tool, args), origin);
-        if (rule === "never")
-          return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${address.app}. Don't request account access for this action.`;
+        const { says, rule } = permissions.now(accountAct(botId, address, toolKinds(tool, args), origin));
+        if (says === "never") return permissions.refusal(rule, `do that in ${address.app}`);
         return accessDenied(address);
       }
       const requestDigest = actionDigest({ tool, args });
@@ -237,6 +243,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         return approvalResult(receipt);
       }
       const item = log.state().cards[id];
+      if (item?.card.type === "approval" && item.card.allowedBy) return ALREADY_WENT;
       if (item) {
         const binding = bindingOf(item.card);
         if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
@@ -267,7 +274,8 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     const { app, account } = address;
     const approvalSignal = cards.approvalSignal(botId, signal);
     const createdSeq = log.state().bots[botId]?.createdSeq;
-    const usualGroup = toolGroup(tool, args);
+    const kinds = toolKinds(tool, args);
+    const act = accountAct(botId, address, kinds, origin);
     let outcome: ToolUse["outcome"] = "allowed";
     let recorded = false;
     function recordOutcome(result: ToolUse["outcome"]) {
@@ -277,7 +285,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     function checkAccess(result?: CallResult) {
       const current = log.state().bots[botId];
       if (current?.createdSeq === createdSeq && canUse(current?.bot.apps ?? [], app, account)) return;
-      if (result && !result.isError && !result.providerError && usualGroup !== "read") {
+      if (result && !result.isError && !result.providerError && !kinds.includes("read")) {
         recordOutcome(outcome);
         throw new Error(`The action completed, but you no longer have access to ${app}/${account}. Don't repeat it.`);
       }
@@ -285,17 +293,17 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       throw new Error(accessDenied(address));
     }
     checkAccess();
-    const { group, rule } = accountRule(address, tool, usualGroup, origin);
-    if (rule === "never") {
+    const first = permissions.now(act);
+    if (first.says === "never") {
       recordOutcome("refused");
-      return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${app}. Tell him what you wanted to do instead.`;
+      return permissions.refusal(first.rule, `do that in ${app}`);
     }
-    const sensitiveAction = accountApprovalAction(tool);
-    const action = sensitiveAction === "other" && group === "send" ? "send" : sensitiveAction;
-    const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
+    const action = kinds.includes("send") ? "send" : actionOf(kinds[0]!);
+    const gmailSend = kinds.includes("send") && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
     const mailbox = typeof args.user_id === "string" ? args.user_id : "me";
-    const connected = rule === "ask" || approvalId ? await connectedAccount(address) : null;
+    const connected =
+      first.says === "asks" || first.rule || first.judge.length || approvalId ? await connectedAccount(address) : null;
     if (approvalSignal.aborted) {
       recordOutcome("declined");
       return UNANSWERED;
@@ -322,6 +330,10 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
           ? gmailSend.attachments
           : [];
       const title = why || `Let ${botId} use ${tool}?`;
+      const scope = {
+        kinds: kinds.filter((kind) => kind !== "pay" && kind !== "merge"),
+        where: { type: "app" as const, app, account },
+      };
       const shownAccount = identity ? `${app}/${account} (${identity})` : `${app}/${account}`;
       return email
         ? {
@@ -338,6 +350,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
               ...(attachments.length ? [["Attachments", attachments.join(", ")] as [string, string]] : []),
             ],
             about: { kind: "email", email: { ...email, from: email.from ?? identity ?? `${app}/${account}` } },
+            scope,
             confirm: "Send",
             decline: "Don't",
           }
@@ -350,11 +363,37 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
               ["Tool", address.method],
             ],
             preview: approvalPreview(args),
+            ...(action === "pay" || action === "merge" ? {} : { scope }),
             confirm: "Allow",
             decline: "Don't",
           };
     };
+    let wentAhead: string | null = null;
+    let ruling: Ruling = { says: first.says, again: () => permissions.now(act).says };
     if (connected) {
+      const card = approvalCard();
+      ruling = await permissions.check(
+        act,
+        card,
+        { tool, title: card.title, rows: card.rows, email: card.about, arguments: args },
+        approvalSignal,
+        !!approvalId,
+      );
+      checkAccess();
+      if (approvalSignal.aborted) {
+        recordOutcome("declined");
+        return UNANSWERED;
+      }
+      if (ruling.says === "never") {
+        recordOutcome("refused");
+        return permissions.refusal(ruling.rule, `do that in ${app}`);
+      }
+      if (ruling.says === "does") {
+        wentAhead = permissions.letThrough(botId, { ...card, origin }, ruling, request?.id);
+        if (!wentAhead) ruling = { says: "asks", again: ruling.again };
+      }
+    }
+    if (connected && (approvalId || ruling.says === "asks")) {
       const digest = actionDigest({ tool, connection: connected.id, identity, args, draft: raw });
       const changed = savedDraft ? CHANGED_DRAFT : CHANGED;
       try {
@@ -400,10 +439,10 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         if (!binding || !approval?.closedSeq || log.writtenSince(botId, approval.closedSeq)) throw new Error(CHANGED);
         if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
       }
-      const current = accountRule(address, tool, usualGroup, origin).rule;
+      const current = ruling.again();
       if (
         current === "never" ||
-        (!approvalId && current !== "allow") ||
+        (!approvalId && current !== "does") ||
         (connected && (actual.id !== connected.id || actual.identityLabel !== identity))
       )
         throw new Error(CHANGED);
@@ -420,6 +459,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         ),
       );
     } catch (error) {
+      if (wentAhead) permissions.didNotFinish(botId, ruling, wentAhead);
       if (approvalSignal.aborted && error === approvalSignal.reason) {
         recordOutcome("declined");
         return UNANSWERED;

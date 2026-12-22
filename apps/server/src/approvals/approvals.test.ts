@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
 import { CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
+import { settled } from "@chitti/core/settled.logic";
 import { botFolder } from "../bots/folders.ts";
 import { APPROVAL_ASKED, createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createApprovals } from "./approvals.ts";
+import { testPermissions } from "./testPermissions.ts";
 
 function fixture(total: string | null = null) {
   const home = mkdtempSync(join(tmpdir(), "chitti-approvals-"));
@@ -22,6 +24,7 @@ function fixture(total: string | null = null) {
   const cards = createCards(log, () => crypto.randomUUID());
   const shots: string[] = [];
   const approvals = createApprovals({
+    permissions: testPermissions(log),
     log,
     cards,
     newId: () => crypto.randomUUID(),
@@ -115,20 +118,23 @@ test("Always allow saves the grant, and the next same action on that site goes a
   await f.confirm(submit);
   f.answer({ type: "approve", always: true });
   expect(f.heard()).toBe(
-    'Kausthubh allowed "Submit your application to Acme?" and won\'t be asked again for submit on https://jobs.lever.co. Do it now yourself, then check the result on screen.',
+    'Kausthubh allowed "Submit your application to Acme?" and saved a rule, so he won\'t be asked for this again. Do it now yourself, then check the result on screen.',
   );
-  expect(f.log.state().bots.jobs!.grants).toMatchObject([{ site: "https://jobs.lever.co", action: "submit" }]);
+  expect(Object.values(f.log.state().rules)).toMatchObject([
+    { says: "does", botId: "jobs", kinds: ["submit"], where: { type: "site", site: "https://jobs.lever.co" } },
+  ]);
 
   expect(await f.confirm({ ...submit, title: "Submit your application to Birch?" })).toBe(
-    "Allowed by his saved approval for submit on https://jobs.lever.co. Do it now yourself, then check the result on screen.",
+    "His rule allows this. Do it now yourself, once, just as you described it. Then check the result on screen.",
   );
   const record = Object.values(f.log.state().cards).at(-1)!;
   expect(record.status).toBe("answered");
   expect(record.close).toMatchObject({ by: "chitti", answer: { type: "approve" } });
-  expect(f.log.state().bots.jobs!.items.at(-1)).toMatchObject({
-    kind: "steps",
-    steps: [{ kind: "you", title: "Allowed by your saved approval: submit on https://jobs.lever.co" }],
-  });
+  const line = f.log.state().bots.jobs!.items.at(-1);
+  expect(line?.kind === "card" && settled(line, "jobs")?.text).toBe(
+    "jobs can submit forms on jobs.lever.co without asking",
+  );
+  expect(Object.values(f.log.state().rules)[0]!.usedAt).toBeNumber();
 
   await f.confirm({ ...submit, site: "https://boards.greenhouse.io/acme" });
   await f.confirm({ ...submit, action: "send" });
@@ -158,7 +164,7 @@ test("three waiting submissions on one site are one group, and Allow all sends o
         `Kausthubh allowed "Submit your application to ${company}?" once. Do it now yourself, then check the result on screen.`,
     ),
   );
-  expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
+  expect(f.log.state().rules).toEqual({});
 });
 
 test("taking over from the card holds it, and giving the tab back closes it and wakes the bot", async () => {
@@ -173,7 +179,7 @@ test("taking over from the card holds it, and giving the tab back closes it and 
   expect(f.heard()).toBe(
     'Kausthubh took over for 4 seconds. Look at the screen, don\'t repeat what he did, and continue the task. He did not approve "Submit your application to Acme?".',
   );
-  expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
+  expect(f.log.state().rules).toEqual({});
 });
 
 test("a pay card carries the amount and card, and the page's total when it differs", async () => {

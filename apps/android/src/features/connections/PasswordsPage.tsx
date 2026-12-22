@@ -3,16 +3,16 @@ import { botName } from "@chitti/core/bots.logic";
 import {
   botsAllowedLogin,
   expiryLine,
+  LOGIN_CHOICES,
   offSites,
   onePasswordLine,
   type SignInsView,
   type Site,
-  siteApp,
   siteOff,
   sitesOf,
 } from "@chitti/core/logins.logic";
-import type { RuleAction } from "@chitti/core/protocol";
-import { loginRuleFor, RULE_CHOICES } from "@chitti/core/rules.logic";
+import type { LoginAccess } from "@chitti/core/protocol";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { Ban, KeyRound, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { postPrivate, useApi, useChitti, useNow } from "../../lib/store";
@@ -211,16 +211,15 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
               bot={s}
               title={botName(s.bot)}
               name={`${botName(s.bot)} signs in to ${host}`}
-              options={RULE_CHOICES}
-              picked={loginRuleFor(state, s.bot.id, login.id)}
+              options={LOGIN_CHOICES}
+              picked={loginAccessFor(state, s.bot.id, login.id)}
               disabled={off}
               onPick={(action) =>
                 save({
-                  type: "rule.set",
-                  app: `login:${login.id}`,
-                  group: "read",
+                  type: "login.access",
                   botId: s.bot.id,
-                  action: action as RuleAction,
+                  login: login.id,
+                  access: action as LoginAccess,
                 })
               }
             />
@@ -290,9 +289,7 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
           title="Never sign in here"
           on={siteOff(state, site)}
           disabled={off}
-          onChange={(on) =>
-            save({ type: "rule.set", app: siteApp(site), group: "read", action: on ? "never" : "allow" })
-          }
+          onChange={(on) => save({ type: "site.signIn", site, on: !on })}
         />
       </Group>
     </Page>

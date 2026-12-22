@@ -1,5 +1,7 @@
 import { expect, onTestFinished, setSystemTime, test } from "bun:test";
 import type { Command } from "@chitti/core/protocol";
+import { appDraft } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards } from "../cards/cards.ts";
 import { EXPIRED } from "../cards/execution.ts";
@@ -36,7 +38,7 @@ function setup(apps = original) {
   });
   expect(command({ type: "bot.create", id: botId, name: "Mail", job: "", apps }).ok).toBe(true);
   const { gateway, close } = runsApprovedCalls(log, cards, [
-    ...gatewayTools(log, cards, accounts, newId),
+    ...gatewayTools(log, cards, testPermissions(log), accounts, newId),
     ...managerTools({
       cards,
       log,
@@ -113,8 +115,11 @@ test("one in-chat decision unlocks the exact account for discovery and retry, bu
         "Access",
         "Only this named account, for this and future tasks until revoked. Access follows this name on reconnect.",
       ],
-      ["Current rules", "Read and search: allow. Draft and edit: allow. Delete: never."],
-      ["Separate approval", "Sending, paying and submitting still require your approval each time."],
+      ["Current rules", "Read and search: allowed. Draft and edit: allowed. Delete: never."],
+      [
+        "Separate approval",
+        "Payments always need your approval. Sending does too, unless you asked for it yourself or a rule allows it.",
+      ],
     ],
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
   });
@@ -140,7 +145,7 @@ test("one in-chat decision unlocks the exact account for discovery and retry, bu
   expect(await f.call("use_account", { tool: read, why }, "worker")).toBe("recorded by fake provider");
   expect(await f.call("use_account", { tool: "gmail/other/GMAIL_FETCH_EMAILS", why })).toContain("can't use");
   expect(await f.call("use_account", { tool: `${account}/GMAIL_DELETE_MESSAGE`, why })).toContain(
-    'don\'t allow "Delete"',
+    "Kausthubh doesn't let bots do that in gmail.",
   );
   const sending = f.call("use_account", {
     tool: `${account}/GMAIL_SEND_EMAIL`,
@@ -201,18 +206,22 @@ test("ungranted accounts expose no provider IDs, email aliases or private labels
 
 test("a Never rule cannot be fixed by granting access", async () => {
   const f = setup([]);
-  expect(f.command({ type: "rule.set", app: "gmail", group: "read", action: "never" }).ok).toBe(true);
+  expect(f.command({ type: "rule.save", draft: appDraft("gmail", "read", "never") }).ok).toBe(true);
   const denied = await f.call("use_account", { tool: read, why });
-  expect(denied).toContain("Don't request account access");
+  expect(denied).toBe(
+    `Kausthubh has a rule: "No bot can read in Gmail". Don't do it. Tell him what you wanted to do instead.`,
+  );
   const result = f.call(tool, { account, why: "Draft a reply" });
   const item = await f.open();
   expect(item.card.type === "approval" && item.card.rows).toContainEqual([
     "Current rules",
-    "Read and search: never. Draft and edit: allow. Delete: never.",
+    "Read and search: never. Draft and edit: allowed. Delete: never.",
   ]);
   expect(f.answer(item.id).ok).toBe(true);
   expect(await result).toContain("Access granted");
-  expect(await f.call("use_account", { tool: read, why })).toContain('don\'t allow "Read and search"');
+  expect(await f.call("use_account", { tool: read, why })).toContain(
+    'Kausthubh has a rule: "No bot can read in Gmail".',
+  );
   expect(f.sent).toEqual([]);
   expect(f.grants()).toEqual([account]);
 });
@@ -309,7 +318,7 @@ test.each(["name", "grants", "rules", "stop", "remove", "delete and reuse ID"])(
     const item = await f.open();
     if (change === "name") f.command({ type: "bot.update", botId, patch: { name: "Other" } });
     if (change === "grants") f.command({ type: "bot.update", botId, patch: { apps: ["drive/added"] } });
-    if (change === "rules") f.command({ type: "rule.set", app: "gmail", group: "read", action: "never" });
+    if (change === "rules") f.command({ type: "rule.save", draft: appDraft("gmail", "read", "never") });
     if (change === "stop") f.command({ type: "turn.stop", botId });
     if (change === "remove") expect(await removeAccount(f.services, "gmail", "school")).toEqual({ ok: true });
     if (change === "delete and reuse ID") {

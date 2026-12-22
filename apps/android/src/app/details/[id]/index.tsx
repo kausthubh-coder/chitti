@@ -140,7 +140,7 @@ function Body({ s }: { s: BotState }) {
       <Group label="Routines">
         {routines.length ? (
           routines.map((routine) => {
-            const stopped = routine.enabled ? watchStopReason(state, bot.apps, routine.schedule) : null;
+            const stopped = routine.enabled ? watchStopReason(state, bot.id, bot.apps, routine.schedule) : null;
             const last = lastRun(state, routine, now);
             const when = `${routine.enabled ? "" : "Paused · "}${describeTrigger(routine.schedule)}`;
             return (

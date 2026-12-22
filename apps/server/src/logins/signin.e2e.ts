@@ -43,7 +43,7 @@ const needYou = (reason: string) =>
       signal: new AbortController().signal,
     },
   );
-log.append({ type: "rule.set", app: "login:test-login", group: "read", botId: "school", action: "allow" });
+log.append({ type: "login.access", botId: "school", login: "test-login", access: "allow" });
 
 let failed = 0;
 function check(ok: unknown, label: string) {
@@ -194,7 +194,7 @@ try {
     username: email,
     password,
   });
-  log.append({ type: "rule.set", app: "login:campus-login", group: "read", botId: "school", action: "allow" });
+  log.append({ type: "login.access", botId: "school", login: "campus-login", access: "allow" });
 
   await go(onHost("login.campus.localhost", "/plain"));
   const subdomain = await signInOn("school", "login.campus.localhost");

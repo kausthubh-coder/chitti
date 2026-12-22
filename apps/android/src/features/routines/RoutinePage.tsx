@@ -37,7 +37,7 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
     save({ type: "routine.update", routineId: routine.id, patch });
   const timed = scheduleOf(routine);
   const stopped = routine.enabled
-    ? watchStopReason(state, state.bots[routine.botId]?.bot.apps ?? [], routine.schedule)
+    ? watchStopReason(state, routine.botId, state.bots[routine.botId]?.bot.apps ?? [], routine.schedule)
     : null;
   return (
     <>

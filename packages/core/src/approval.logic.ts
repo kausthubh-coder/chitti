@@ -1,6 +1,6 @@
 import { nameOf } from "./bots.logic.ts";
-import { type ApprovalCard, type AppState, GrantAction, type PullRequestFacts, type RunOrigin } from "./protocol.ts";
-import { ruleForOrigin } from "./rules.logic.ts";
+import { startedByHim } from "./origin.logic.ts";
+import type { ApprovalCard, AppState, PullRequestFacts, RuleDraft, RunOrigin } from "./protocol.ts";
 
 export function meetLink(value: string): { href: string; code: string } | null {
   const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());
@@ -26,26 +26,11 @@ export function approvalScreen(card: ApprovalCard): "tab" | "desktop" | null {
 
 export const siteLabel = (site: string) => (isWebSite(site) ? new URL(site).host : site);
 
-const DOES: Record<GrantAction, string> = {
-  submit: "submit forms",
-  send: "send messages",
-  post: "post",
-  delete: "delete things",
-  use: "use this",
-  other: "make other changes",
-};
-
-export function grantOffered(card: ApprovalCard): GrantAction | null {
-  const action = GrantAction.safeParse(card.action);
-  if (!card.site || !action.success) return null;
-  return ruleForOrigin(card.origin ?? { type: "chat" }, "allow", "submit") === "allow" ? action.data : null;
-}
-
-export function grantLabel(card: ApprovalCard, botName: string): string {
-  const action = GrantAction.safeParse(card.action);
-  if (!card.site || !action.success) return "";
-  const site = siteLabel(card.site);
-  return `Always allow ${botName} to ${action.data === "use" ? `use ${site}` : `${DOES[action.data]} on ${site}`}`;
+export function ruleOffered(card: ApprovalCard, botId: string): RuleDraft | null {
+  if (!startedByHim(card.origin ?? { type: "chat" }) || card.action === "pay" || card.action === "merge") return null;
+  const scope =
+    card.scope ?? (card.site ? { kinds: [card.action], where: { type: "site" as const, site: card.site } } : null);
+  return scope && { says: "does", botId, ...scope };
 }
 
 export type ChecksTone = "good" | "bad" | "wait" | "none";

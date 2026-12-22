@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { noticesOf } from "@chitti/core/notices.logic";
 import { type AppState, RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
+import { appDraft } from "@chitti/core/testRules";
 import { createChitti } from "../app.ts";
 import { phoneOn } from "../calls/callFixture.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
@@ -430,10 +431,10 @@ test("a webhook attached to a watch follows its automatic read rule", async () =
   });
   expect(await updated.json()).toMatchObject({ ok: true });
   const hook = await app.configure(app.id, "github");
-  for (const action of ["ask", "never"]) {
-    const rule = await app.command({ type: "rule.set", app: "gmail", group: "read", action });
+  for (const says of ["asks", "never"] as const) {
+    const rule = await app.command({ type: "rule.save", draft: appDraft("gmail", "read", says) });
     expect(await rule.json()).toMatchObject({ ok: true });
-    const text = body.replace("README", action);
+    const text = body.replace("README", says);
     const response = await app.request(new URL(hook.url).pathname, {
       method: "POST",
       body: text,
@@ -1013,10 +1014,10 @@ test("a GitHub webhook created manually follows the GitHub automatic read rule",
   const control = await app.request(path, { method: "POST", body, headers: signed(hook.secret, randomUUID()) });
   expect(control.status).toBe(202);
   await untilRunEnds(() => app.history(app.id));
-  for (const action of ["ask", "never"]) {
-    const response = await app.command({ type: "rule.set", app: "github", group: "read", action });
+  for (const says of ["asks", "never"] as const) {
+    const response = await app.command({ type: "rule.save", draft: appDraft("github", "read", says) });
     expect(await response.json()).toMatchObject({ ok: true });
-    const changed = body.replace("README", action);
+    const changed = body.replace("README", says);
     expect(
       (await app.request(path, { method: "POST", body: changed, headers: signed(hook.secret, randomUUID(), changed) }))
         .status,

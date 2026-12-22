@@ -1,5 +1,5 @@
-import type { RuleAction } from "@chitti/core/protocol";
-import { RULE_CHOICES } from "@chitti/core/rules.logic";
+import type { RuleSays } from "@chitti/core/protocol";
+import { appRuleCommand, SAYS_CHOICES } from "@chitti/core/rules.logic";
 import { sharedRules } from "@chitti/core/sharing.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { useChitti } from "../../lib/store";
@@ -10,8 +10,8 @@ export function SharedRules({ app, name }: { app: string; name: string }) {
   const { state } = useChitti();
   const { off, problem, save } = useSave();
   const rules = sharedRules(state, app);
-  const read = rules.find((rule) => rule.group === "read")?.current ?? "allow";
-  const stopped = read === "allow" ? 0 : watchesStoppedBy(state, app);
+  const read = rules.find((rule) => rule.kind === "read")?.current ?? "does";
+  const stopped = read === "does" ? 0 : watchesStoppedBy(state, app);
   return (
     <>
       <Group
@@ -25,15 +25,15 @@ export function SharedRules({ app, name }: { app: string; name: string }) {
           </>
         }
       >
-        {rules.map(({ group, label, current, fixed }) => (
+        {rules.map(({ kind, label, current, fixed }) => (
           <PickRow
-            key={group}
+            key={kind}
             title={label}
             name={`${label}, ${name}`}
-            options={fixed ? RULE_CHOICES.filter(({ value }) => value === "ask") : RULE_CHOICES}
+            options={fixed ? SAYS_CHOICES.filter(({ value }) => value === "asks" || value === current) : SAYS_CHOICES}
             picked={current}
             disabled={off}
-            onPick={(action) => save({ type: "rule.set", app, group, action: action as RuleAction })}
+            onPick={(says) => save(appRuleCommand(state.rules, app, kind, says as RuleSays))}
           />
         ))}
       </Group>

@@ -1,22 +1,9 @@
 import { canUse, toggleAccount } from "./access.logic.ts";
 import type { AccountRow } from "./connections.logic.ts";
-import {
-  botMayUsePhone,
-  PHONE_GROUP_LABELS,
-  phoneRuleFor,
-  pluginGroups,
-  pluginOfApp,
-  togglePhoneApp,
-} from "./phone.logic.ts";
-import {
-  botCanUsePlugin,
-  chittiPluginOfApp,
-  pluginRuleFor,
-  pluginRuleGroups,
-  togglePluginApp,
-} from "./plugins.logic.ts";
-import type { AppState, Bot, Command, ConnectionsView, RuleAction, ToolGroup } from "./protocol.ts";
-import { GROUP_LABELS, ruleFor } from "./rules.logic.ts";
+import { botMayUsePhone, PHONE_KIND_LABELS, phoneKinds, pluginOfApp, togglePhoneApp } from "./phone.logic.ts";
+import { botCanUsePlugin, chittiPluginOfApp, pluginKinds, togglePluginApp } from "./plugins.logic.ts";
+import type { AppState, Bot, Command, ConnectionsView, RuleKind, RuleSays } from "./protocol.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, saysFor } from "./rules.logic.ts";
 
 export const itemOf = ({ app, account }: AccountRow) => `${app.key}/${account.name}`;
 
@@ -48,29 +35,20 @@ export function accessTo(state: AppState, view: ConnectionsView | null, item: st
   };
 }
 
-type SharedRule = { group: ToolGroup; label: string; current: RuleAction; fixed: boolean };
+type SharedRule = { kind: RuleKind; label: string; current: RuleSays; fixed: boolean };
 
 export function sharedRules(state: AppState, app: string): SharedRule[] {
   const phone = pluginOfApp(app);
   const plugin = chittiPluginOfApp(app);
-  if (phone)
-    return pluginGroups(phone).map((group) => ({
-      group,
-      label: PHONE_GROUP_LABELS[group],
-      current: phoneRuleFor(state, phone.id, group),
-      fixed: false,
-    }));
-  if (plugin)
-    return pluginRuleGroups(plugin).map((group) => ({
-      group,
-      label: plugin.groups[group]!,
-      current: pluginRuleFor(state, plugin.id, group),
-      fixed: false,
-    }));
-  return (["read", "write", "send", "delete"] as const).map((group) => ({
-    group,
-    label: GROUP_LABELS[group],
-    current: ruleFor(state, app, group),
-    fixed: group === "send",
+  const labels: [RuleKind, string][] = phone
+    ? phoneKinds(phone).map((kind) => [kind, PHONE_KIND_LABELS[kind]!])
+    : plugin
+      ? pluginKinds(plugin).map((kind) => [kind, plugin.kinds[kind]!])
+      : ACCOUNT_KINDS.map((kind) => [kind, ACCOUNT_KIND_LABELS[kind]]);
+  return labels.map(([kind, label]) => ({
+    kind,
+    label,
+    current: saysFor(state, app, kind),
+    fixed: kind === "send" && !phone && !plugin,
   }));
 }

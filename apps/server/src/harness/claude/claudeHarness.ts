@@ -37,6 +37,7 @@ import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } fro
 import { claudeSandbox, toolRefusal } from "./scriptSandbox.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
+const QUICK_MODEL = "haiku";
 const MODEL_FAMILY = "opus";
 const STATUS_MS = 5 * 60_000;
 
@@ -169,6 +170,35 @@ export class ClaudeHarness implements Harness {
 
   get computerUse() {
     return !!this.cuaRepl && !!computerServer(this.cuaRepl);
+  }
+
+  async quick({ instructions, text, signal }: { instructions: string; text: string; signal: AbortSignal }) {
+    const abortController = new AbortController();
+    const abort = () => abortController.abort();
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const run = query({
+        prompt: text,
+        options: {
+          model: QUICK_MODEL,
+          tools: [],
+          maxTurns: 1,
+          cwd: tmpdir(),
+          abortController,
+          persistSession: false,
+          settingSources: [],
+          strictMcpConfig: true,
+          systemPrompt: instructions,
+          env: claudeEnvironment(this.folder),
+        },
+      });
+      for await (const message of run)
+        if (message.type === "result" && message.subtype === "success" && !message.is_error) return message.result;
+      throw new Error("Claude gave no answer.");
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {

@@ -1,6 +1,6 @@
 import { CODING_MODES, codingAccessOf, codingCommand, toggleProject } from "@chitti/core/coding.logic";
 import type { Bot, CodingAccess, CodingMode } from "@chitti/core/protocol";
-import { RULE_CHOICES } from "@chitti/core/rules.logic";
+import { SAYS_CHOICES } from "@chitti/core/rules.logic";
 import { useApiResult } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { ActRow, Group, PickRow, Problem, TextButton } from "../../ui/rows";
@@ -19,10 +19,10 @@ export function CodeRows({ bot }: { bot: Bot }) {
         <PickRow
           title="Start one"
           name="Start a coding thread"
-          options={RULE_CHOICES.filter(({ value }) => value !== "never")}
-          picked={access.unasked ? "allow" : "ask"}
+          options={SAYS_CHOICES.filter(({ value }) => value !== "never")}
+          picked={access.unasked ? "does" : "asks"}
           disabled={off}
-          onPick={(value) => pick({ ...access, unasked: value === "allow" })}
+          onPick={(value) => pick({ ...access, unasked: value === "does" })}
         />
         <PickRow
           title="In a thread"

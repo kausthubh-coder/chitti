@@ -1,15 +1,8 @@
 import { expect, test } from "bun:test";
-import {
-  botsAllowedLogin,
-  expiryLine,
-  matchesLogin,
-  offSites,
-  onePasswordLine,
-  siteApp,
-  siteOff,
-} from "./logins.logic.ts";
+import { botsAllowedLogin, expiryLine, matchesLogin, offSites, onePasswordLine, siteOff } from "./logins.logic.ts";
 import type { Bot, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { appRule, saved } from "./testRules.ts";
 
 const bot = (id: string, name?: string): Bot => ({
   id,
@@ -35,9 +28,9 @@ test("only bots set to Allow for that 1Password item can use it; Ask and Never c
     { type: "bot.created", bot: bot("school", "Scholar") },
     { type: "bot.created", bot: bot("inbox") },
     { type: "bot.created", bot: bot("infra") },
-    { type: "rule.set", app: "login:item-1", group: "read", botId: "school", action: "allow" },
-    { type: "rule.set", app: "login:item-1", group: "read", botId: "inbox", action: "never" },
-    { type: "rule.set", app: "login:item-2", group: "read", botId: "infra", action: "allow" },
+    { type: "login.access", login: "item-1", botId: "school", access: "allow" },
+    { type: "login.access", login: "item-1", botId: "inbox", access: "never" },
+    { type: "login.access", login: "item-2", botId: "infra", access: "allow" },
   ]);
   expect(botsAllowedLogin(state, "item-1").map((b) => b.id)).toEqual(["school"]);
   expect(botsAllowedLogin(state, "item-3")).toEqual([]);
@@ -53,12 +46,12 @@ test("search matches the host, the 1Password title or the account, ignoring case
   expect(matchesLogin(google, "stripe")).toBe(false);
 });
 
-test("a site is Off only while its rule is Never, and the Off list holds just those sites", () => {
+test("a site is Off only while sign-in is turned off for it, and the Off list holds just those sites", () => {
   const state = replay([
-    { type: "rule.set", app: siteApp("chase.com"), group: "read", action: "never" },
-    { type: "rule.set", app: siteApp("amazon.com"), group: "read", action: "never" },
-    { type: "rule.set", app: siteApp("amazon.com"), group: "read", action: "allow" },
-    { type: "rule.set", app: "gmail", group: "read", action: "never" },
+    { type: "site.signIn", site: "chase.com", on: false },
+    { type: "site.signIn", site: "amazon.com", on: false },
+    { type: "site.signIn", site: "amazon.com", on: true },
+    saved(appRule("gmail", "read", "never")),
   ]);
   expect(siteOff(state, "chase.com")).toBe(true);
   expect(siteOff(state, "amazon.com")).toBe(false);

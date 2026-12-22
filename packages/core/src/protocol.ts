@@ -270,17 +270,47 @@ export const ApprovalBinding = z.object({
 });
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 
-export const GrantAction = z.enum(["submit", "send", "post", "delete", "use", "other"]);
-export type GrantAction = z.infer<typeof GrantAction>;
-
-export const ApprovalGrant = z.strictObject({
-  id: z.uuid(),
-  site: z.string().min(1).max(300),
-  action: GrantAction,
-  grantedAt: z.number().int(),
-  cardId: z.string().nullable(),
+export const RuleKind = z.enum(["read", "edit", "send", "post", "submit", "delete", "use", "other"]);
+export type RuleKind = z.infer<typeof RuleKind>;
+export const RuleSays = z.enum(["does", "asks", "never"]);
+export type RuleSays = z.infer<typeof RuleSays>;
+export const RuleWhere = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("anywhere") }),
+  z.strictObject({ type: z.literal("site"), site: z.string().min(1).max(300) }),
+  z.strictObject({
+    type: z.literal("domain"),
+    domain: z.string().regex(/^(?=.{4,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
+  }),
+  z.strictObject({
+    type: z.literal("app"),
+    app: z.string().min(1).max(80),
+    account: z.string().min(1).max(128).optional(),
+  }),
+]);
+export type RuleWhere = z.infer<typeof RuleWhere>;
+export const RuleDraft = z.strictObject({
+  says: RuleSays,
+  botId: BotId.nullable(),
+  kinds: z.array(RuleKind).min(1).max(8),
+  where: RuleWhere,
+  when: z.string().trim().min(1).max(300).optional(),
+  inRoutines: z.literal(true).optional(),
 });
-export type ApprovalGrant = z.infer<typeof ApprovalGrant>;
+export type RuleDraft = z.infer<typeof RuleDraft>;
+export const Rule = RuleDraft.extend({
+  id: z.string().min(1).max(400),
+  savedAt: z.number().int(),
+  usedAt: z.number().int().optional(),
+});
+export type Rule = z.infer<typeof Rule>;
+export const RuleChange = z.strictObject({
+  was: Rule.optional(),
+  draft: RuleDraft.nullable(),
+  said: z.string().min(1).max(600),
+});
+export type RuleChange = z.infer<typeof RuleChange>;
+export const LoginAccess = z.enum(["allow", "ask", "never"]);
+export type LoginAccess = z.infer<typeof LoginAccess>;
 
 export const RunOrigin = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat") }),
@@ -338,6 +368,14 @@ export const ApprovalCard = z.object({
   reviewInChat: z.literal(true).optional(),
   scriptAccess: z
     .strictObject({ internet: z.literal(true).optional(), folder: z.string().min(1).max(1024).optional() })
+    .optional(),
+  scope: RuleDraft.pick({ kinds: true, where: true }).optional(),
+  ruleChange: RuleChange.optional(),
+  allowedBy: z
+    .union([
+      z.object({ rule: z.string(), text: z.string() }),
+      z.object({ message: z.string(), said: z.string(), failed: z.literal(true).optional() }),
+    ])
     .optional(),
   confirm: z.string(),
   decline: z.string(),
@@ -671,7 +709,7 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("values"), values: CardValues }),
-  z.object({ type: z.literal("approve"), always: z.literal(true).optional() }),
+  z.object({ type: z.literal("approve"), always: z.literal(true).optional(), rule: RuleDraft.optional() }),
   z.object({ type: z.literal("decline") }),
   z.object({
     type: z.literal("handled"),
@@ -779,11 +817,6 @@ export type CardState = {
 };
 
 export const TEAM = "team";
-
-export const ToolGroup = z.enum(["read", "write", "send", "delete"]);
-export type ToolGroup = z.infer<typeof ToolGroup>;
-export const RuleAction = z.enum(["allow", "ask", "never"]);
-export type RuleAction = z.infer<typeof RuleAction>;
 
 export const PluginId = z.enum(["handoff", "t3", "cto", "health"]);
 export type PluginId = z.infer<typeof PluginId>;
@@ -1355,6 +1388,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     text: z.string(),
     attachments: z.array(Attachment).optional(),
     spoken: z.literal(true).optional(),
+    notHisWords: z.literal(true).optional(),
     ...Talk,
   }),
   z.object({
@@ -1396,6 +1430,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     handoff: NoteHandoff.optional(),
     t3Thread: z.string().optional(),
     reset: z.literal(true).optional(),
+    rule: z.object({ id: z.string(), undo: z.array(Rule) }).optional(),
   }),
   CallItem,
 ]);
@@ -1456,8 +1491,11 @@ export const EventBody = z.discriminatedUnion("type", [
     patch: Bot.omit({ id: true, createdAt: true }).partial(),
   }),
   z.object({ type: z.literal("bot.deleted"), botId: z.string() }),
-  z.object({ type: z.literal("grant.added"), botId: BotId, grant: ApprovalGrant }),
-  z.object({ type: z.literal("grant.removed"), botId: BotId, grantId: z.uuid() }),
+  z.object({ type: z.literal("rule.saved"), rule: Rule }),
+  z.object({ type: z.literal("rule.removed"), ruleId: z.string() }),
+  z.object({ type: z.literal("rule.used"), ruleId: z.string() }),
+  z.object({ type: z.literal("login.access"), botId: BotId, login: z.string(), access: LoginAccess }),
+  z.object({ type: z.literal("site.signIn"), site: z.string(), on: z.boolean() }),
   z.object({ type: z.literal("item.added"), item: ChatItem }),
   z.object({
     type: z.literal("steps.updated"),
@@ -1468,6 +1506,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("card.failed"), botId: z.string(), itemId: z.string() }),
   z.object({ type: z.literal("card.login"), botId: z.string(), itemId: z.string(), login: z.string() }),
   z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number() }),
@@ -1615,13 +1654,6 @@ export const EventBody = z.discriminatedUnion("type", [
     resource: z.string(),
     holder: z.string().nullable(),
     epoch: z.number().int(),
-  }),
-  z.object({
-    type: z.literal("rule.set"),
-    app: z.string(),
-    group: ToolGroup,
-    action: RuleAction,
-    botId: BotId.optional(),
   }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({ type: z.literal("notifications.set"), on: z.boolean() }),
@@ -1875,14 +1907,11 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
-  z.object({
-    type: z.literal("rule.set"),
-    app: z.string(),
-    group: ToolGroup,
-    action: RuleAction,
-    botId: BotId.optional(),
-  }),
-  z.object({ type: z.literal("grant.remove"), botId: BotId, grantId: z.uuid() }),
+  z.object({ type: z.literal("rule.save"), draft: RuleDraft, id: z.string().optional() }),
+  z.object({ type: z.literal("rule.remove"), ruleId: z.string() }),
+  z.object({ type: z.literal("rule.undo"), botId: BotId, itemId: z.string() }),
+  z.object({ type: z.literal("login.access"), botId: BotId, login: z.string().min(1).max(300), access: LoginAccess }),
+  z.object({ type: z.literal("site.signIn"), site: z.string().min(1).max(253), on: z.boolean() }),
   z.object({
     type: z.literal("screen.take"),
     botId: z.string().nullable(),
@@ -2258,7 +2287,6 @@ export type BotState = {
   cutOff?: string[];
   reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
-  grants?: ApprovalGrant[];
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
   call?: {
     id: string;
@@ -2321,7 +2349,9 @@ export type AppState = {
       cards: string[];
     }
   >;
-  rules: Record<string, RuleAction>;
+  rules: Record<string, Rule>;
+  loginAccess: Record<string, LoginAccess>;
+  sitesOff: Record<string, true>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;
   reconnectNotices?: Record<string, true>;

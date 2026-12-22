@@ -2,7 +2,8 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, openRequests, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
-import type { Live, NoteHandoff } from "@chitti/core/protocol";
+import type { ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react-native";
@@ -106,13 +107,40 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
+  const { state } = useChitti();
+  const { c } = useTheme();
+  const [error, setError] = useState("");
+  if (!canUndo(state, line)) return <Centered>{line.text}</Centered>;
+  return (
+    <View style={{ alignSelf: "center", alignItems: "center", flexDirection: "row", maxWidth: "100%" }}>
+      <View style={{ flexShrink: 1 }}>
+        <Centered>{error || line.text}</Centered>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={12}
+        style={{ paddingRight: 12 }}
+        onPress={async () => {
+          const receipt = await getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id });
+          if (!receipt.ok) setError(receipt.error);
+        }}
+      >
+        <T v="meta" color={c.ink} style={{ fontFamily: FONTS.semibold }}>
+          Undo
+        </T>
+      </Pressable>
+    </View>
+  );
+}
+
 const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
   const { c } = useTheme();
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
-      return <Centered>{item.text}</Centered>;
+      return item.rule ? <RuleNote line={item} /> : <Centered>{item.text}</Centered>;
     case "steps":
       return <Centered>{stepsLine(item.steps.filter((step) => step.kind === "you"))}</Centered>;
     case "error":
