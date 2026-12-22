@@ -1,4 +1,5 @@
-import type { EventBody } from "@chitti/core/protocol";
+import type { EventBody, RuleDraft, RuleKind, RuleSays } from "@chitti/core/protocol";
+import { appRuleCommand } from "@chitti/core/rules.logic";
 
 type OldCard = {
   type: string;
@@ -32,7 +33,48 @@ function cardNow({ signIn: _, ...card }: OldCard) {
   };
 }
 
-export function currentEvent(stored: EventBody): EventBody {
+type OldRules =
+  | {
+      type: "grant.added";
+      botId: string;
+      grant: { id: string; site: string; action: Exclude<RuleKind, "read" | "edit">; grantedAt: number };
+    }
+  | { type: "grant.removed"; grantId: string }
+  | {
+      type: "rule.set";
+      app: string;
+      group: "read" | "write" | "send" | "delete";
+      action: "allow" | "ask" | "never";
+      botId?: string;
+    };
+
+const SAYS: Record<"allow" | "ask" | "never", RuleSays> = { allow: "does", ask: "asks", never: "never" };
+
+function ruleNow(event: OldRules, at: number): EventBody {
+  if (event.type === "grant.removed") return { type: "rule.removed", ruleId: event.grantId };
+  if (event.type === "grant.added") {
+    const { id, site, action, grantedAt } = event.grant;
+    const draft: RuleDraft = { says: "does", botId: event.botId, kinds: [action], where: { type: "site", site } };
+    return { type: "rule.saved", rule: { ...draft, id, savedAt: grantedAt } };
+  }
+  const { app, group, action, botId } = event;
+  if (botId && app.startsWith("login:"))
+    return { type: "login.access", botId, login: app.slice("login:".length), access: action };
+  if (!botId && app.startsWith("site:"))
+    return { type: "site.signIn", site: app.slice("site:".length), on: action !== "never" };
+  const kind = group === "write" ? "edit" : group;
+  const id = `${botId ? `${botId}:` : ""}${app}:${kind}`;
+  const hadNoEffect = botId || (kind === "send" && !app.startsWith("phone.") && !(app === "plugin.t3" && action === "never"));
+  const command = hadNoEffect ? null : appRuleCommand({}, app, kind, SAYS[action]);
+  return command?.type === "rule.save"
+    ? { type: "rule.saved", rule: { ...command.draft, id, savedAt: at } }
+    : { type: "rule.removed", ruleId: id };
+}
+
+export function currentEvent(stored: EventBody, at: number): EventBody {
+  const { type } = stored as { type: string };
+  if (type === "grant.added" || type === "grant.removed" || type === "rule.set")
+    return ruleNow(stored as unknown as OldRules, at);
   const event = stored as OldEvent;
   if (event.type === "card.answered") return { ...event, answer: answerNow(event.answer) } as EventBody;
   if (event.type === "card.closed" && event.close?.answer)
