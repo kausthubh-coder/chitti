@@ -3,9 +3,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PhoneRequest } from "@chitti/core/protocol";
+import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
+import { APPROVAL_SHOWN, createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { ACCESS_ASKED, createPhone, PHONE_APPROVAL_ASKED } from "./phone.ts";
+import { ACCESS_ASKED, createPhone } from "./phone.ts";
 import { phoneTools } from "./phoneTools.ts";
 
 const NOW = new Date("2026-10-27T09:00").getTime();
@@ -26,9 +28,12 @@ function setup({
     });
   let n = 0;
   const told: string[] = [];
+  const newId = () => `id-${++n}`;
+  const cards = createCards(log, newId);
   const phone = createPhone({
     log,
-    newId: () => `id-${++n}`,
+    cards,
+    newId,
     tellBot: (_, text) => told.push(text),
     grant: (botId, app) => {
       const bot = log.state().bots[botId]!.bot;
@@ -39,9 +44,13 @@ function setup({
   });
   let wakes = 0;
   phone.onWake(() => wakes++);
-  const tools = Object.fromEntries(phoneTools(() => phone).map((t) => [t.name, t]));
-  const use = (name: string, args: Record<string, unknown>) =>
-    tools[name]!.run(args, { botId: "school", signal: new AbortController().signal });
+  const made = phoneTools(() => phone);
+  runsApprovedCalls(log, cards, made);
+  const tools = Object.fromEntries(made.map((t) => [t.name, t]));
+  const use = (name: string, input: Record<string, unknown>) =>
+    tools[name]!.run(input, { botId: "school", signal: new AbortController().signal, call: { tool: name, input } });
+  const answer = (id: string, type: "approve" | "decline") =>
+    closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type } });
   async function phoneAnswers(data: (r: PhoneRequest) => unknown, device = "pixel") {
     for (let i = 0; i < 50; i++) {
       const requests = phone.pull(device);
@@ -57,7 +66,19 @@ function setup({
     return item;
   };
   const activity = () => log.state().activity.map((a) => `${a.app} ${a.tool} ${a.outcome}`);
-  return { log, phone, use, phoneAnswers, told, lastCard, activity, wakes: () => wakes };
+  return {
+    log,
+    cards,
+    phone,
+    use,
+    answer,
+    outcome: () => hisAnswer(log, APPROVAL_SHOWN),
+    phoneAnswers,
+    told,
+    lastCard,
+    activity,
+    wakes: () => wakes,
+  };
 }
 
 test("an allowed read goes to the phone and comes back as plain lines", async () => {
@@ -130,9 +151,9 @@ test("Once allows the plugin for a while without saving it", async () => {
 });
 
 test("sending a text asks first and shows exactly what will be sent", async () => {
-  const { use, phone, phoneAnswers, told, lastCard, activity, log } = setup();
+  const { use, answer, outcome, phoneAnswers, lastCard, activity } = setup();
   expect(await use("phone_messages", { action: "send", to: "(919) 555-0142", text: "Running 10 late" })).toBe(
-    PHONE_APPROVAL_ASKED,
+    APPROVAL_SHOWN,
   );
   const card = lastCard();
   expect(card.card).toEqual({
@@ -149,24 +170,21 @@ test("sending a text asks first and shows exactly what will be sent", async () =
     confirm: "Send",
     decline: "Don't",
   });
-  const answer = { type: "approve" } as const;
-  closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer });
-  expect(phone.answered("school", card, answer)).toBe(true);
+  answer(card.id, "approve");
   const sent = await phoneAnswers(() => ({ sent: true }));
   expect(sent.args).toEqual({ to: "9195550142", text: "Running 10 late" });
-  await Bun.sleep(5);
-  expect(told).toEqual(["[Phone] Kausthubh approved: text 9195550142. Sent the text from his phone."]);
+  expect(await outcome()).toEqual({ text: "Sent the text from his phone.", isError: false });
   expect(activity()).toEqual(["phone.messages messages.send approved"]);
 });
 
 test("a declined text is never sent", async () => {
-  const { use, phone, told, lastCard, activity } = setup();
+  const { use, answer, outcome, phone, lastCard, activity } = setup();
   await use("phone_messages", { action: "send", to: "9195550142", text: "hi" });
-  phone.answered("school", lastCard(), { type: "decline" });
+  answer(lastCard().id, "decline");
+  expect((await outcome()).text).toBe(
+    `Kausthubh said no to "Let school text 9195550142?". Don't do it; tell him briefly what you'll do instead.`,
+  );
   expect(phone.pull("pixel")).toEqual([]);
-  expect(told).toEqual([
-    "[Phone] Kausthubh said no to letting you text 9195550142. Don't try again; tell him briefly what you'll do instead.",
-  ]);
   expect(activity()).toEqual(["phone.messages messages.send declined"]);
 });
 
@@ -213,11 +231,12 @@ test("a request is only handed to the phone it was meant for", async () => {
 });
 
 test("after a restart, Always on an open card still saves the access and the bot is told to retry", async () => {
-  const { use, lastCard, log, told } = setup({ apps: [] });
+  const { use, lastCard, log, cards, told } = setup({ apps: [] });
   await use("phone_alarms", { action: "list" });
   const card = lastCard();
   const restarted = createPhone({
     log,
+    cards,
     newId: () => "after",
     tellBot: (_, text) => told.push(text),
     grant: (botId, app) => {
@@ -263,7 +282,7 @@ test("No on one access card settles every open card for that plugin", async () =
 });
 
 test("a card answered after the rule became Never doesn't run", async () => {
-  const { use, phone, lastCard, log, told, activity } = setup();
+  const { use, phone, answer, outcome, lastCard, log, activity } = setup();
   await use("phone_messages", { action: "send", to: "9195550142", text: "hi", why: "Say hi to Mom" });
   const card = lastCard();
   expect(card.card.type === "approval" && card.card.title).toBe("Let school text 9195550142?");
@@ -273,12 +292,9 @@ test("a card answered after the rule became Never doesn't run", async () => {
     ["To", "9195550142"],
   ]);
   log.append({ type: "rule.set", app: "phone.messages", group: "send", action: "never" });
-  phone.answered("school", card, { type: "approve" });
-  await Bun.sleep(5);
+  answer(card.id, "approve");
+  expect((await outcome()).text).toBe("Kausthubh's access or rules changed, so Chitti didn't text 9195550142.");
   expect(phone.pull("pixel")).toEqual([]);
-  expect(told).toEqual([
-    "[Phone] Kausthubh approved: text 9195550142. Kausthubh's access or rules changed, so Chitti didn't text 9195550142.",
-  ]);
   expect(activity()).toEqual(["phone.messages messages.send refused"]);
 });
 
@@ -348,9 +364,10 @@ test("Once ends when he removes the bot's access", async () => {
 
 test("a timer approved later still runs for its length from the moment it runs", async () => {
   let clock = NOW;
-  const { log, told } = setup({ apps: [] });
+  const { log, cards, told } = setup({ apps: [] });
   const phone = createPhone({
     log,
+    cards,
     newId: () => `t-${Math.random()}`,
     tellBot: (_, t) => told.push(t),
     grant: () => {},
@@ -376,7 +393,7 @@ test("deleting an event names it on the card and needs its current title", async
     "Give the event's current title from events (event_title).",
   );
   expect(await use("phone_calendar", { action: "delete", event_id: "77", event_title: "Dentist" })).toBe(
-    PHONE_APPROVAL_ASKED,
+    APPROVAL_SHOWN,
   );
   const card = lastCard();
   expect(card.card.type === "approval" && card.card.title).toBe('Let school delete "Dentist" from your calendar?');
@@ -386,15 +403,13 @@ test("a long title listed by events can be passed back to delete it", async () =
   const { use, lastCard } = setup();
   const title = `Office hours ${"about the final project ".repeat(9)}`.trim();
   expect(title.length).toBeGreaterThan(200);
-  expect(await use("phone_calendar", { action: "delete", event_id: "5", event_title: title })).toBe(
-    PHONE_APPROVAL_ASKED,
-  );
+  expect(await use("phone_calendar", { action: "delete", event_id: "5", event_title: title })).toBe(APPROVAL_SHOWN);
   const card = lastCard().card;
   expect(card.type === "approval" && card.title).toBe(`Let school delete "${title}" from your calendar?`);
 });
 
 test("phone access keeps each goal through review, and a reworded retry sends the exact text only once", async () => {
-  const { use, phone, lastCard, log } = setup({ apps: [] });
+  const { use, phone, answer: decide, phoneAnswers, lastCard, log } = setup({ apps: [] });
   const send = (why: string, text = "Here is the Atlas guide.") =>
     use("phone_messages", { action: "send", to: "2025550146", text, why });
   await send("Share the Atlas guide with Mira.");
@@ -436,18 +451,14 @@ test("phone access keeps each goal through review, and a reworded retry sends th
     },
   ]);
   const first = open()[0]!;
-  closeCard(log, first.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
-  phone.answered("school", first, { type: "approve" });
-  expect(phone.pull("pixel")).toEqual([
-    {
-      id: first.id,
-      botId: "school",
-      plugin: "messages",
-      action: "send",
-      args: { to: "2025550146", text: "Here is the Atlas guide." },
-    },
-  ]);
-  phone.complete({ id: first.id, ok: true, data: { sent: true } });
+  decide(first.id, "approve");
+  expect(await phoneAnswers(() => ({ sent: true }))).toEqual({
+    id: first.id,
+    botId: "school",
+    plugin: "messages",
+    action: "send",
+    args: { to: "2025550146", text: "Here is the Atlas guide." },
+  });
   expect(phone.pull("pixel")).toEqual([]);
   expect(open()).toHaveLength(1);
 });

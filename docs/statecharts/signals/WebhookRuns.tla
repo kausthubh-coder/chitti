@@ -22,7 +22,8 @@ Init ==
 RunState == <<goodPosts, badPosts, seen, pending, cap, running, taken, started, acted, ended, notices,
               unsignedAccepted, tookOver, restarted>>
 
-\* ledger.ts writes the approval and routine.webhook.provisioning together. Setup can start after a restart.
+\* The kept call survives a restart, so an approved setup always reaches the commit that writes
+\* routine.webhook.provisioning. ApprovedCall.tla checks that step. This model joins the yes and that commit.
 YouApproveSetup ==
   /\ setup.phase = "approval"
   /\ setup' = [setup EXCEPT !.phase = "queued", !.approved = TRUE, !.job = TRUE]

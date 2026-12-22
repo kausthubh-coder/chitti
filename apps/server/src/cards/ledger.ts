@@ -95,6 +95,7 @@ export function routeClose(card: CardState, close: CardClose) {
         ? ({ kind: "none" } as const)
         : ({ kind: "phone", requestId: card.waiter.requestId, answer } as const);
     case "message": {
+      if (card.waiter.runs) return { kind: "none" } as const;
       if (card.type === "phone-access")
         return close.via === "chitti"
           ? ({ kind: "none" } as const)
@@ -113,19 +114,6 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
   const close = { ...details, commandId };
   const route = routeClose(card, close);
   const events: EventBody[] = [{ type: "card.closed", botId: card.botId, itemId, close }];
-  if (
-    card.waiter.kind === "routine-webhook" &&
-    close.status === "answered" &&
-    close.answer?.type === "approve" &&
-    close.via !== "call" &&
-    close.via !== "notification"
-  ) {
-    const { target, request } = card.waiter;
-    const botId = target?.botId ?? card.botId;
-    const bot = state.bots[botId];
-    if (bot && (!target || bot.createdSeq === target.createdSeq))
-      events.push({ type: "routine.webhook.provisioning", approvalId: card.id, botId, request });
-  }
   if (route.kind === "queue") {
     const bot = state.bots[card.botId];
     events.push({
@@ -192,7 +180,9 @@ export function restartCards(log: EventLog) {
   const lost = Object.values(state.cards).filter(
     (card) =>
       card.status === "open" &&
-      (card.waiter.kind === "tool" || card.waiter.kind === "routine-webhook" || over.includes(card.heldBy ?? "")),
+      (["tool", "routine-webhook"].includes(card.waiter.kind) ||
+        (card.waiter.kind === "phone" && card.type === "approval") ||
+        over.includes(card.heldBy ?? "")),
   );
   if (takeOvers.length || lost.length) {
     const id = `restart-cards:${state.seq}`;

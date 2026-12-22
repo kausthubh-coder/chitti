@@ -33,14 +33,14 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     description:
       "List the T3 Code threads you started: project, status, PR and the latest line from each. Running threads report back by themselves; you don't need to check on them.",
     input: z.object({}),
-    async run(_, { botId, signal }) {
+    async run(_, ctx) {
+      const { botId } = ctx;
       return gate.perform(
         "t3",
         "read",
         botId,
-        "t3_threads",
+        ctx,
         { title: `Let ${botId} read its T3 threads?`, rows: [] },
-        signal,
         () => ({}),
         async () => {
           const mine = Object.values(log.state().t3Threads)
@@ -61,14 +61,14 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       thread: threadId,
       messages: z.number().int().min(1).max(10).optional().describe("How many latest messages (default 3)"),
     }),
-    async run({ thread: id, messages }, { botId, signal }) {
+    async run({ thread: id, messages }, ctx) {
+      const { botId } = ctx;
       return gate.perform(
         "t3",
         "read",
         botId,
-        "t3_thread",
+        ctx,
         { title: `Let ${botId} read T3 thread ${id}?`, rows: [["Thread", id]] },
-        signal,
         () => ({ thread: id, messages }),
         async () => {
           const owner = log.state().t3Threads[id]?.botId;
@@ -126,7 +126,8 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         .optional()
         .describe("True when he wants to read a plan before any code is written. He starts the build from the card."),
     }),
-    async run(input, { botId, signal }) {
+    async run(input, ctx) {
+      const { botId } = ctx;
       if (!available(botId)) return "T3 Code is unavailable for this bot.";
       const { name } = client().mayStart(botId, input);
       const begin = async () => {
@@ -143,7 +144,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         "t3",
         "write",
         botId,
-        "t3_start",
+        ctx,
         {
           always: true,
           title: `Start coding work in ${name}?`,
@@ -156,7 +157,6 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
           preview: input.brief,
           confirm: "Start",
         },
-        signal,
         () => ({ ...input, access: access() }),
         begin,
       );
@@ -187,10 +187,11 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     description:
       "Merge a T3 Code thread's current pull request after its checks pass, when he asks. Chitti shows him an approval card bound to the commit and tells the thread when GitHub confirms the merge.",
     input: z.object({ thread: threadId }),
-    async run({ thread: id }, { botId, signal }) {
+    async run({ thread: id }, ctx) {
+      const { botId } = ctx;
       const owner = log.state().t3Threads[id]?.botId;
       if (owner !== botId) return owner ? `That thread belongs to ${owner}.` : "Chitti didn't start that thread.";
-      return askToMerge({ log, gate, t3: client() }, id, signal);
+      return askToMerge({ log, gate, t3: client() }, id, ctx);
     },
   });
 

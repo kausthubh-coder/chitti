@@ -288,10 +288,7 @@ export function decide(
         throw new Rejected("That card was already answered.");
       }
       const c = card.card;
-      if (
-        (command.via === "call" || command.via === "notification") &&
-        (card.waiter.kind === "routine-webhook" || (c.type === "approval" && c.answerOnCard))
-      )
+      if ((command.via === "call" || command.via === "notification") && c.type === "approval" && c.answerOnCard)
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
       if (card.heldBy || (a.type === "handled" && (a.how === "took-over" || a.outcome)))
@@ -457,7 +454,7 @@ export function decide(
           card.botId === command.botId &&
           card.status === "open" &&
           (card.waiter.kind === "tool" ||
-            (resetting && card.waiter.kind === "message") ||
+            (card.waiter.kind === "message" && (resetting || card.waiter.runs)) ||
             card.heldBy !== null ||
             (card.card.type === "approval" && card.card.site !== undefined)),
       );

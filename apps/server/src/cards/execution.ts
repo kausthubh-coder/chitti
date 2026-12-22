@@ -64,24 +64,3 @@ export function approvalResult(receipt: { result: string | null; error: string |
   if (receipt.result !== null) return receipt.result;
   throw new Error(receipt.error ?? UNKNOWN);
 }
-
-export async function runApproved(
-  log: EventLog,
-  botId: string,
-  id: string,
-  digest: string,
-  run: () => string | Promise<string>,
-  now = Date.now(),
-): Promise<string> {
-  const { previous } = claimApproval(log, botId, id, digest, (answer) => answer?.type === "approve", now);
-  if (previous) return approvalResult(previous);
-  try {
-    const result = await run();
-    log.finishApproval(id, result, null);
-    return result;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : UNKNOWN;
-    log.finishApproval(id, null, reason);
-    throw error;
-  }
-}

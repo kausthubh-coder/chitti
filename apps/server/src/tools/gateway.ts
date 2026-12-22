@@ -10,7 +10,15 @@ export type ToolRole = "manager" | "worker" | "thread";
 
 export const THREAD_CALLER = "t3:";
 
-export type ToolContext = { botId: string; signal: AbortSignal; origin?: RunOrigin };
+export type ToolCall = { tool: string; input: unknown };
+
+export type ToolContext = {
+  botId: string;
+  signal: AbortSignal;
+  origin?: RunOrigin;
+  call?: ToolCall;
+  approval?: string;
+};
 
 type ToolResult = string | { text: string; jpeg: string };
 
@@ -109,7 +117,12 @@ export function createToolGateway(
             isError: true,
           };
         try {
-          const result = await tool.run(parsed.data, { botId, signal, origin });
+          const result = await tool.run(parsed.data, {
+            botId,
+            signal,
+            origin,
+            call: { tool: name, input: parsed.data },
+          });
           const content =
             typeof result === "string"
               ? [{ type: "text", text: result }]
@@ -190,7 +203,16 @@ export function createToolGateway(
     }
   }
 
-  return { endpoint, revoke, handle, handleThread, tools: () => tools.map((t) => t.name) };
+  function runApproved(call: ToolCall, ctx: ToolContext & { origin: RunOrigin }, worker?: string) {
+    const tool = byName.get(call.tool);
+    if (!tool) throw new Error(`No tool named ${call.tool}.`);
+    return toolRun.run({ botId: ctx.botId, origin: ctx.origin, worker }, async () => {
+      const result = await tool.run(tool.input.parse(call.input), { ...ctx, call });
+      return typeof result === "string" ? result : result.text;
+    });
+  }
+
+  return { endpoint, revoke, handle, handleThread, runApproved, tools: () => tools.map((t) => t.name) };
 }
 
 export function threadToken(home: string) {

@@ -1515,7 +1515,12 @@ test("browser requests cannot drain the phone queue before the shipped Android p
   const controller = new AbortController();
   const awake = Promise.withResolvers<void>();
   const off = app.chitti.phone.onWake(awake.resolve);
-  const task = app.chitti.phone.call("infra", "calendar", { action: "calendars" }, null, controller.signal);
+  const task = app.chitti.phone.call(
+    { botId: "infra", signal: controller.signal },
+    "calendar",
+    { action: "calendars" },
+    null,
+  );
   try {
     await awake.promise;
     const path = "/api/phone/requests?device=phone-fixture";

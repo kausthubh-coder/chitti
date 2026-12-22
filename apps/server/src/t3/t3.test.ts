@@ -6,6 +6,7 @@ import type { Bot, CardAnswer, CodingAccess } from "@chitti/core/protocol";
 import { threadCard, threadStage } from "@chitti/core/t3Card.logic";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
 import { elsewhereSince } from "../bots/session.logic.ts";
+import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { type EventLog, openEventLog } from "../events/eventLog.ts";
@@ -130,8 +131,17 @@ function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opu
       ...(engineeringModel ? { engineeringModel } : {}),
     });
   const t3 = boot();
+  const made = t3Tools({ log, gate: pluginGate(log, cards, newId), t3: () => t3 });
+  const approved = runsApprovedCalls(log, cards, made);
+  servers.push(approved.close);
   const tools = Object.fromEntries(
-    t3Tools({ log, gate: pluginGate(log, cards, newId), t3: () => t3 }).map((t) => [t.name, t]),
+    made.map((tool) => {
+      const run: typeof tool.run = async (input, ctx) => {
+        const reply = await tool.run(input, { ...ctx, call: { tool: tool.name, input } });
+        return typeof reply === "string" ? (await hisAnswer(log, reply)).text : reply;
+      };
+      return [tool.name, { ...tool, run }];
+    }),
   );
   const ctx = { botId: "cto", signal: new AbortController().signal };
   const statePath = join(dir, "state.json");
@@ -556,7 +566,9 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
   });
   expect(readFileSync(join(dir, "gh.log"), "utf8")).toStartWith("pr view https://github.com/k/kriyan/pull/9 --json");
   closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
-  expect(await asking).toBe("Kausthubh said no. Don't do it.");
+  expect(await asking).toBe(
+    `Kausthubh said no to "Merge PR #9 into main?". Don't do it; tell him briefly what you'll do instead.`,
+  );
   t3.close();
   log.close();
 });
@@ -727,7 +739,9 @@ test("a bot that must ask starts nothing until he approves the card, then runs i
     confirm: "Start",
   });
   answerCard(log, first.id, { type: "decline" });
-  expect(await refused).toBe("Kausthubh said no. Don't do it.");
+  expect(await refused).toBe(
+    `Kausthubh said no to "Start coding work in kriyan?". Don't do it; tell him briefly what you'll do instead.`,
+  );
   expect(api.launches()).toEqual([]);
 
   const approved = tools.t3_start!.run(START, ctx);
@@ -1015,7 +1029,6 @@ test("Merge from the card opens one approval, and saying no merges nothing", asy
     log,
     gate: pluginGate(log, cards, () => crypto.randomUUID()),
     t3,
-    tell: (botId, text) => told.push({ botId, text }),
   });
   const post = async (path: string, body: object = {}) => {
     const response = await routes(

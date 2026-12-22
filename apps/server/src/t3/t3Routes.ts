@@ -1,5 +1,6 @@
 import { T3Answer, T3Model, T3NewWork, T3Reply, type ThreadDetail } from "@chitti/core/protocol";
 import type { z } from "zod";
+import { APPROVAL_SHOWN } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import type { T3 } from "./t3.ts";
@@ -26,10 +27,9 @@ export function t3Routes(deps: {
   log: EventLog;
   gate: PluginGate;
   t3: T3 | null;
-  tell: (botId: string, text: string) => void;
   sample?: Record<string, ThreadDetail>;
 }) {
-  const { log, gate, t3, tell, sample } = deps;
+  const { log, gate, t3, sample } = deps;
   const merging = new Set<string>();
 
   async function merge(client: T3, threadId: string) {
@@ -53,23 +53,17 @@ export function t3Routes(deps: {
       );
     if (merging.has(threadId) || asked()) return;
     merging.add(threadId);
-    let shown = false;
-    const flow = askToMerge({ log, gate, t3: client }, threadId, new AbortController().signal)
-      .catch((error) => (error instanceof Error ? error.message : "The merge didn't go through."))
-      .finally(() => merging.delete(threadId));
-    const ended = flow.then((result) => ({ result }));
-    while (!shown) {
-      const early = await Promise.race([ended, Bun.sleep(50)]);
-      if (early) throw new Error(early.result);
-      shown = asked();
+    const ctx = {
+      botId: tracked.botId,
+      signal: new AbortController().signal,
+      call: { tool: "t3_merge", input: { thread: threadId } },
+    };
+    try {
+      const reply = await askToMerge({ log, gate, t3: client }, threadId, ctx, true);
+      if (reply !== APPROVAL_SHOWN) throw new Error(reply);
+    } finally {
+      merging.delete(threadId);
     }
-    void flow.then((result) => {
-      if (result.startsWith("Merged") || result.startsWith("Kausthubh said no")) return;
-      tell(
-        tracked.botId,
-        `[T3] Kausthubh asked Chitti to merge PR #${tracked.pr!.number} and it didn't happen: ${result}`,
-      );
-    });
   }
 
   async function act(client: T3, req: Request, threadId: string, action: string): Promise<void> {

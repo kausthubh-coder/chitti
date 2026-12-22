@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accessCommand, botAccess } from "@chitti/core/botAccess.logic";
+import { hisAnswer } from "../cards/approvedCalls.fixture.ts";
 import { boot, botId, waitFor } from "../commands/approvalReview.fixture.ts";
 
 async function fixture() {
@@ -30,7 +31,7 @@ async function fixture() {
   const configure = (data: unknown) => writeFileSync(join(app.home, "health.json"), JSON.stringify(data));
   const check = async (args = {}) => {
     const { result } = await app.mcp("tools/call", { name: "service_health", arguments: args });
-    return result.content[0].text as string;
+    return (await hisAnswer(app.chitti.log, result.content[0].text)).text;
   };
   const toggle = async () => {
     const state = app.chitti.log.state();

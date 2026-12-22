@@ -1,12 +1,12 @@
 import { expect, onTestFinished, setSystemTime, test } from "bun:test";
 import type { Command } from "@chitti/core/protocol";
+import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards } from "../cards/cards.ts";
 import { EXPIRED } from "../cards/execution.ts";
 import { botId, fakeProvider, sender, waitFor } from "../commands/approvalReview.fixture.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { managerTools } from "../commands/managerTools.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { createToolGateway } from "../tools/gateway.ts";
 import { gatewayTools } from "./gatewayTools.ts";
 import { addAccount, connectionsView, removeAccount, stopAccountSignIns } from "./view.ts";
 
@@ -30,11 +30,12 @@ function setup(apps = original) {
   const services = { log, accounts, dispatch, logins: null, kriyanAuth: null };
   onTestFinished(async () => {
     cards.stopApprovals(botId);
+    await close();
     await stopAccountSignIns(services);
     log.close();
   });
   expect(command({ type: "bot.create", id: botId, name: "Mail", about: "", apps }).ok).toBe(true);
-  const gateway = createToolGateway("http://localhost", [
+  const { gateway, close } = runsApprovedCalls(log, cards, [
     ...gatewayTools(log, cards, accounts, newId),
     ...managerTools({
       cards,
@@ -60,7 +61,7 @@ function setup(apps = original) {
         signal,
       }),
     );
-    return (await response.json()).result.content[0].text as string;
+    return (await hisAnswer(log, (await response.json()).result.content[0].text)).text;
   }
   const posted = () => Object.values(log.state().cards);
   const open = async () => {
@@ -252,7 +253,7 @@ test("after a refusal even a changed reason waits for a new message from Kausthu
   const f = setup();
   const result = f.call(tool, request);
   expect(f.answer((await f.open()).id, "decline").ok).toBe(true);
-  expect(await result).toContain("declined");
+  expect(await result).toContain("said no");
   expect(await f.call(tool, { account, why: "Retry" })).toContain("declined");
   expect(f.posted()).toHaveLength(1);
   expect(f.command({ type: "chat.send", botId, text: "Ask again now" }).ok).toBe(true);
@@ -329,7 +330,7 @@ test("a pending reconnect blocks approval even if the original alias still resol
   const link = await addAccount(f.services, { app: "gmail", name: "school", reconnect: true });
   expect(link.url).toBeDefined();
   expect(f.answer(item.id).ok).toBe(false);
-  expect(await result).toContain("No access was granted");
+  expect(await result).toContain("Nothing was done");
   f.command({ type: "chat.send", botId, text: "Try again." });
   expect(await f.call(tool, request)).toContain("No access was granted");
   expect(f.posted()).toHaveLength(1);
@@ -378,7 +379,7 @@ test.each(["stop", "expiry", "edit"])("%s after approval during final lookup pre
   await checking.promise;
   try {
     if (change === "stop") f.log.append({ type: "turn.stopped", botId, turnId: "stopped" });
-    if (change === "expiry") setSystemTime(Date.now() + 60 * 60_000);
+    if (change === "expiry") setSystemTime(Date.now() + 25 * 60 * 60_000);
     if (change === "edit") f.command({ type: "bot.update", botId, patch: { apps: ["github/new"] } });
     release.resolve();
     const text = await result;

@@ -8,12 +8,16 @@ import type {
   ChittiEvent,
   EventBody,
   Notice,
+  ToolUse,
 } from "@chitti/core/protocol";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { applyEvent, emptyState, replayCall, withTurnOutcome } from "@chitti/core/state.logic";
+import type { ToolCall } from "../tools/gateway.ts";
 import { toolOrigin } from "../tools/runContext.ts";
 
 export type EventLog = ReturnType<typeof openEventLog>;
+
+export type WaitingCall = ToolCall & { caller: string; use?: Pick<ToolUse, "app" | "tool">; quiet?: true };
 
 type Row = { seq: number; at: number; payload: string };
 type ApprovalRow = Omit<ApprovalRecord, "card" | "together"> & { card: string; together: number | null };
@@ -71,6 +75,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     result TEXT,
     error TEXT
   )`);
+  db.run("CREATE TABLE IF NOT EXISTS waiting_calls (item_id TEXT PRIMARY KEY, call TEXT NOT NULL)");
   db.run(`CREATE TABLE IF NOT EXISTS chat_uploads (
     bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
     digest TEXT NOT NULL, size INTEGER NOT NULL, message TEXT, position INTEGER, PRIMARY KEY(bot_id,path)
@@ -426,6 +431,17 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     registerWorkspaceUpload: (botId: string, path: string, digest: string, size: number) =>
       registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
     approvalRun: (itemId: string) => approvalRun.get(itemId),
+    keepCall: (itemId: string, call: WaitingCall) => {
+      db.run("INSERT INTO waiting_calls (item_id, call) VALUES (?, ?)", [itemId, JSON.stringify(call)]);
+    },
+    waitingCalls: () =>
+      db
+        .query<{ item_id: string; call: string }, []>("SELECT item_id, call FROM waiting_calls")
+        .all()
+        .map(({ item_id, call }) => ({ itemId: item_id, call: JSON.parse(call) as WaitingCall })),
+    dropCall: (itemId: string) => {
+      db.run("DELETE FROM waiting_calls WHERE item_id = ?", [itemId]);
+    },
     startApproval: (itemId: string, requestDigest?: string) =>
       startApproval.run(itemId, requestDigest ?? null).changes === 1,
     finishApproval: (itemId: string, result: string | null, error: string | null) => {

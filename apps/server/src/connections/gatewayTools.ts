@@ -8,10 +8,10 @@ import {
 } from "@chitti/core/protocol";
 import { accountApprovalAction, GROUP_LABELS, ruleFor, ruleForOrigin, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import { type Cards, UNANSWERED } from "../cards/cards.ts";
-import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
+import { APPROVAL_SHOWN, type Cards, UNANSWERED } from "../cards/cards.ts";
+import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { defineTool } from "../tools/gateway.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { requestAccountAccess } from "./accountAccess.ts";
 import { type Accounts, type CallResult, type Connection, callerMistake } from "./accounts.ts";
 import { appKeyFor, botConnections, CATALOG, parseToolAddress, type ToolAddress } from "./catalog.logic.ts";
@@ -194,7 +194,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     name: "use_account",
     loaded: true,
     description:
-      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some ask him first (you wait), some are never allowed.",
+      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some show him a card first and run when he allows it, some are never allowed.",
     input: z.object({
       tool: z.string().describe("The tool's full address from account_tools"),
       arguments: z.record(z.string(), z.unknown()).default({}),
@@ -211,7 +211,8 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         .max(200)
         .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
-    async run({ tool, arguments: args, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
+    async run({ tool, arguments: args, why, request_id }, ctx) {
+      const { botId, origin = CHAT_ORIGIN } = ctx;
       if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
       const address = parseToolAddress(tool);
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
@@ -223,7 +224,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         return accessDenied(address);
       }
       const requestDigest = actionDigest({ tool, args });
-      if (!request_id) return callAccount(address, tool, args, why, botId, signal, origin);
+      if (!request_id || ctx.approval) return callAccount(address, tool, args, why, ctx);
       const id = `account-approval-${actionDigest([botId, log.state().bots[botId]?.createdSeq, request_id])}`;
       const running = inFlight.get(id);
       if (running) {
@@ -240,10 +241,11 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         const binding = bindingOf(item.card);
         if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
         if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+        if (item.status === "open" || item.close?.answer?.type === "approve") return APPROVAL_SHOWN;
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
       }
-      const result = callAccount(address, tool, args, why, botId, signal, origin, { id, requestDigest });
+      const result = callAccount(address, tool, args, why, ctx, { id, requestDigest });
       inFlight.set(id, { digest: requestDigest, result });
       try {
         return await result;
@@ -258,11 +260,10 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     tool: string,
     args: Record<string, unknown>,
     why: string,
-    botId: string,
-    signal: AbortSignal,
-    origin: RunOrigin,
+    ctx: ToolContext,
     request?: { id: string; requestDigest: string },
   ): Promise<string> {
+    const { botId, signal, origin = CHAT_ORIGIN, approval: approvalId } = ctx;
     const { app, account } = address;
     const approvalSignal = cards.approvalSignal(botId, signal);
     const createdSeq = log.state().bots[botId]?.createdSeq;
@@ -294,7 +295,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
     const mailbox = typeof args.user_id === "string" ? args.user_id : "me";
-    const connected = rule === "ask" ? await connectedAccount(address) : null;
+    const connected = rule === "ask" || approvalId ? await connectedAccount(address) : null;
     if (approvalSignal.aborted) {
       recordOutcome("declined");
       return UNANSWERED;
@@ -311,8 +312,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       recordOutcome("failed");
       throw new Error("Chitti couldn't read the Gmail draft, so it wasn't sent.");
     }
-    const digest = (draft: string | null) => actionDigest({ tool, connection: connected?.id, identity, args, draft });
-    const cardFor = (title: string, confirm: string, sender: string | null): ApprovalCard => {
+    const approvalCard = (): ApprovalCard => {
       const email = raw ? emailFromRaw(raw) : gmailSend && "email" in gmailSend ? gmailSend.email : null;
       if (gmailSend && !email)
         throw new Error("Chitti couldn't show this email for approval. Review and send it in Gmail.");
@@ -321,23 +321,24 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         : gmailSend && "attachments" in gmailSend
           ? gmailSend.attachments
           : [];
-      const shownAccount = sender ? `${app}/${account} (${sender})` : `${app}/${account}`;
+      const title = why || `Let ${botId} use ${tool}?`;
+      const shownAccount = identity ? `${app}/${account} (${identity})` : `${app}/${account}`;
       return email
         ? {
             type: "approval",
             action: "send",
-            title: title || `Send "${email.subject}"?`,
+            title,
             rows: [
               ["Account", shownAccount],
-              ...(mailbox !== "me" && mailbox !== sender ? [["Mailbox", mailbox] as [string, string]] : []),
+              ...(mailbox !== "me" && mailbox !== identity ? [["Mailbox", mailbox] as [string, string]] : []),
               ...(gmailSend && "reference" in gmailSend && gmailSend.reference ? [gmailSend.reference] : []),
               ...(!savedDraft && args.include_signature !== false
                 ? [["Signature", "Gmail may append the account signature"] as [string, string]]
                 : []),
               ...(attachments.length ? [["Attachments", attachments.join(", ")] as [string, string]] : []),
             ],
-            about: { kind: "email", email: { ...email, from: email.from ?? sender ?? `${app}/${account}` } },
-            confirm: confirm === "Allow" ? "Send" : confirm,
+            about: { kind: "email", email: { ...email, from: email.from ?? identity ?? `${app}/${account}` } },
+            confirm: "Send",
             decline: "Don't",
           }
         : {
@@ -349,25 +350,24 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
               ["Tool", address.method],
             ],
             preview: approvalPreview(args),
-            confirm,
+            confirm: "Allow",
             decline: "Don't",
           };
     };
-    let approvalId: string | undefined;
-    if (rule === "ask") {
-      checkAccess();
-      const { id, answer } = await cards.askApproval(
-        botId,
-        cardFor(why || `Let ${botId} use ${tool}?`, "Allow", identity),
-        digest(raw),
-        approvalSignal,
-        request,
-      );
-      if (answer?.type !== "approve" || approvalSignal.aborted) {
-        recordOutcome("declined");
-        return !approvalSignal.aborted && answer ? DECLINED : UNANSWERED;
+    if (connected) {
+      const digest = actionDigest({ tool, connection: connected.id, identity, args, draft: raw });
+      const changed = savedDraft ? CHANGED_DRAFT : CHANGED;
+      try {
+        const waiting = cards.askApproval(ctx, botId, approvalCard(), digest, {
+          ...request,
+          changed,
+          use: { app, tool },
+        });
+        if (waiting) return waiting;
+      } catch (error) {
+        recordOutcome("refused");
+        throw error;
       }
-      approvalId = id;
       outcome = "approved";
     }
 
@@ -410,35 +410,13 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     }
 
     try {
-      if (!approvalId)
-        return await finish(
-          await accountCall(
-            address,
-            botId,
-            (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
-            true,
-            approvalSignal,
-          ),
-        );
-      checkAccess();
-      const latest = savedDraft
-        ? await rawOf(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal)
-        : raw;
-      approvalSignal.throwIfAborted();
-      checkAccess();
-      if (latest !== raw) {
-        outcome = "refused";
-        return CHANGED_DRAFT;
-      }
-      return await runApproved(log, botId, approvalId, digest(latest), async () =>
-        finish(
-          await accountCall(
-            address,
-            botId,
-            (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
-            true,
-            approvalSignal,
-          ),
+      return await finish(
+        await accountCall(
+          address,
+          botId,
+          (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
+          true,
+          approvalSignal,
         ),
       );
     } catch (error) {

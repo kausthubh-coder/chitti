@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activityFor } from "@chitti/core/notify.logic";
-import type { Card, ChatItemOf } from "@chitti/core/protocol";
+import type { Card, ChatItemOf, PhoneRequest } from "@chitti/core/protocol";
 import { type AppOptions, createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
@@ -61,6 +61,18 @@ function post(app: ReturnType<typeof createChitti>, id: string, card: Card) {
     type: "item.added",
     item: { id, botId: "school", kind: "card", at: Date.now(), answer: null, card },
   });
+}
+
+async function phoneSends(app: ReturnType<typeof createChitti>, count: number, data: object = { sent: true }) {
+  const requests: PhoneRequest[] = [];
+  while (app.log.waitingCalls().length || requests.length < count) {
+    for (const request of app.phone.pull("pixel")) {
+      requests.push(request);
+      app.phone.complete({ id: request.id, ok: true, data });
+    }
+    await Bun.sleep(5);
+  }
+  return requests;
 }
 
 function tool(app: ReturnType<typeof createChitti>, name: string, args: object) {
@@ -315,9 +327,7 @@ test("OnlyNewestCopyAsks (review): approving an old phone approval cannot dispat
     });
   const oldReceipt = approve(older!.id);
   expect(approve(latest!.id).ok).toBe(true);
-  const requests = app.phone.pull("pixel");
-  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
-  await Bun.sleep(5);
+  const requests = await phoneSends(app, 1);
   await idle(app);
   expect([oldReceipt.ok, requests.length]).toEqual([false, 1]);
   expect(app.log.state().cards[older!.id]?.status).toBe("superseded");
@@ -487,15 +497,13 @@ test("DistinctActionsStayOpen: two texts to the same number keep separate approv
       answer: { type: "approve" },
     }),
   );
-  const requests = app.phone.pull("pixel");
-  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
-  await Bun.sleep(10);
+  const requests = await phoneSends(app, 2);
   await idle(app);
   expect(receipts.map(({ ok }) => ok)).toEqual([true, true]);
   expect(requests.map(({ args }) => args.text)).toEqual(texts);
 });
 
-test("OnlyNewestCopyAsks: the phone dispatcher drops the held request when a true re-ask replaces it", async () => {
+test("OnlyNewestCopyAsks: the kept phone request is dropped when a true re-ask replaces it", async () => {
   const { app } = boot();
   app.log.append(
     { type: "bot.updated", botId: "school", patch: { apps: ["phone.messages"] } },
@@ -508,7 +516,7 @@ test("OnlyNewestCopyAsks: the phone dispatcher drops the held request when a tru
     await tool(app, "phone_messages", { action: "send", to: "+19195550142", text: "Running late" });
   const [older, latest] = Object.values(app.log.state().cards);
   expect(older?.status).toBe("superseded");
-  app.phone.answered("school", older!, { type: "approve" });
+  expect(app.log.waitingCalls().map(({ itemId }) => itemId)).toEqual([latest!.id]);
   expect(
     app.dispatch("latest", {
       type: "card.answer",
@@ -517,9 +525,7 @@ test("OnlyNewestCopyAsks: the phone dispatcher drops the held request when a tru
       answer: { type: "approve" },
     }).ok,
   ).toBe(true);
-  const requests = app.phone.pull("pixel");
-  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { sent: true } });
-  await Bun.sleep(10);
+  const requests = await phoneSends(app, 1);
   await idle(app);
   expect(requests.map(({ args }) => args.text)).toEqual(["Running late"]);
 });
@@ -624,9 +630,7 @@ test("DistinctActionsStayOpen: cancelling different alarms produces two approval
       answer: { type: "approve" },
     }),
   );
-  const requests = app.phone.pull("pixel");
-  for (const request of requests) app.phone.complete({ id: request.id, ok: true, data: { cancelled: true } });
-  await Bun.sleep(10);
+  const requests = await phoneSends(app, 2, { cancelled: true });
   await idle(app);
   expect(receipts.map(({ ok }) => ok)).toEqual([true, true]);
   expect(requests.map(({ args }) => args.id)).toEqual(alarms);

@@ -1,8 +1,9 @@
 import { botMayUsePlugin, plugin, pluginApp, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { ApprovalCard, PluginId, ToolGroup } from "@chitti/core/protocol";
-import { type Cards, UNANSWERED } from "../cards/cards.ts";
-import { actionDigest, CHANGED, runApproved } from "../cards/execution.ts";
+import type { Cards } from "../cards/cards.ts";
+import { actionDigest } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import type { ToolContext } from "../tools/gateway.ts";
 
 export type PluginGate = ReturnType<typeof pluginGate>;
 
@@ -23,15 +24,15 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       id: PluginId,
       group: ToolGroup,
       botId: string,
-      tool: string,
+      ctx: ToolContext,
       ask: Pick<ApprovalCard, "title" | "rows" | "preview" | "about"> &
-        Partial<Pick<ApprovalCard, "action" | "confirm">> & { always?: true },
-      signal: AbortSignal,
+        Partial<Pick<ApprovalCard, "action" | "confirm">> & { always?: true; quiet?: true; cardId?: string },
       payload: () => unknown | Promise<unknown>,
       run: () => string | Promise<string>,
     ): Promise<string> {
-      const { always, ...card } = ask;
-      const record = (outcome: "allowed" | "approved" | "declined" | "refused") =>
+      const { always, quiet, cardId, ...card } = ask;
+      const tool = ctx.call?.tool ?? id;
+      const record = (outcome: "allowed" | "approved" | "refused") =>
         log.append({
           type: "tool.used",
           use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome },
@@ -56,29 +57,17 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         record("refused");
         return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
       }
-      if (rule === "ask" || ask.action === "merge" || always) {
-        const approvalSignal = cards.approvalSignal(botId, signal);
-        const digest = async () => actionDigest({ plugin: id, tool, payload: await payload() });
-        const { id: approvalId, answer } = await cards.askApproval(
+      if (ctx.approval || rule === "ask" || ask.action === "merge" || always) {
+        const waiting = cards.askApproval(
+          ctx,
           botId,
           { type: "approval", action: "other", confirm: "Allow", decline: "Don't", ...card },
-          await digest(),
-          approvalSignal,
+          actionDigest({ plugin: id, tool, payload: await payload() }),
+          { id: cardId, quiet, use: { app: pluginApp(id), tool } },
         );
-        if (answer?.type !== "approve" || approvalSignal.aborted) {
-          record("declined");
-          return answer && !approvalSignal.aborted ? "Kausthubh said no. Don't do it." : UNANSWERED;
-        }
-        const actual = await digest();
-        if (approvalSignal.aborted) return UNANSWERED;
-        if (!stillAllowed()) {
-          record("refused");
-          throw new Error(CHANGED);
-        }
-        return runApproved(log, botId, approvalId, actual, () => {
-          record("approved");
-          return execute();
-        });
+        if (waiting) return waiting;
+        record("approved");
+        return execute();
       }
       record("allowed");
       return execute();

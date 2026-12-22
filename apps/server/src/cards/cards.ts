@@ -2,10 +2,11 @@ import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
 import { type ApprovalCard, type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
 import { z } from "zod";
-import type { EventLog } from "../events/eventLog.ts";
-import { defineTool } from "../tools/gateway.ts";
+import type { EventLog, WaitingCall } from "../events/eventLog.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
+import { approvalResult, bindingOf, CHANGED, claimApproval } from "./execution.ts";
 import { closeCard, postCard } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
@@ -23,6 +24,9 @@ export type Until = () => Promise<boolean | "done" | "back">;
 
 export const ASKED =
   "Question shown. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
+
+export const APPROVAL_SHOWN =
+  "Approval card shown. It isn't done yet. If he allows it within 24 hours, Chitti does it and the result arrives as a new message. Don't call this again or ask him separately. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const APPROVAL_ASKED =
   "Approval card shown. Don't do it until he allows it. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
@@ -107,7 +111,7 @@ export function createCards(
     return work;
   }
 
-  function waiterFor(botId: string, card: Card, decisionId?: string): CardWaiter {
+  function waiterFor(botId: string, card: Card, decisionId?: string, runs?: true): CardWaiter {
     const work = assignment(botId);
     return card.type === "dynamic" && !hasFields(card)
       ? { kind: "none" }
@@ -115,6 +119,7 @@ export function createCards(
           kind: "message",
           ...(work ? { worker: work.worker, workId: work.id, revision: work.revision ?? 0 } : {}),
           ...(decisionId ? { decisionId } : {}),
+          ...(runs ? { runs } : {}),
         };
   }
 
@@ -137,7 +142,6 @@ export function createCards(
     signal: AbortSignal,
     until: Until | null = null,
     id = newId(),
-    waiter?: Extract<CardWaiter, { kind: "routine-webhook" }>,
   ): Promise<CardAnswer | null> {
     if (signal.aborted || !log.state().bots[botId]) return null;
     const at = Date.now();
@@ -190,7 +194,7 @@ export function createCards(
         botId,
         id,
         card,
-        waiter ?? { kind: "tool", tool: toolFor(card), turnId: log.state().bots[botId]?.turn?.id ?? null },
+        { kind: "tool", tool: toolFor(card), turnId: log.state().bots[botId]?.turn?.id ?? null },
         at,
       );
     });
@@ -329,30 +333,33 @@ export function createCards(
     ask,
     show,
     assignment,
-    async askApproval(
+    askApproval(
+      { botId: caller, call, approval }: ToolContext,
       botId: string,
       card: ApprovalCard,
       digest: string,
-      signal: AbortSignal,
-      options?: { id?: string; waiter?: Extract<CardWaiter, { kind: "routine-webhook" }>; requestDigest?: string },
-    ) {
-      const id = options?.id ?? newId();
-      const answer = await ask(
-        botId,
-        {
-          ...card,
-          execution: {
-            digest,
-            expiresAt: Date.now() + waitMs,
-            ...(options?.requestDigest ? { requestDigest: options.requestDigest } : {}),
-          },
-        },
-        signal,
-        null,
-        id,
-        options?.waiter,
-      );
-      return { id, answer };
+      options: {
+        id?: string;
+        requestDigest?: string;
+        changed?: string;
+        expiresAt?: number;
+      } & Pick<WaitingCall, "use" | "quiet"> = {},
+    ): string | null {
+      const { id = newId(), requestDigest, changed, expiresAt = Infinity, use, quiet } = options;
+      if (approval) {
+        if (bindingOf(log.state().cards[approval]?.card)?.digest !== digest) throw new Error(changed ?? CHANGED);
+        const { previous } = claimApproval(log, botId, approval, digest, (answer) => answer?.type === "approve");
+        return previous && approvalResult(previous);
+      }
+      if (!call) throw new Error("This tool can't ask for approval here.");
+      const execution = {
+        digest,
+        expiresAt: Math.min(expiresAt, Date.now() + DEFERRED_APPROVAL_MS),
+        ...(requestDigest ? { requestDigest } : {}),
+      };
+      log.keepCall(id, { ...call, caller, use, quiet });
+      postCard(log, botId, id, { ...card, execution }, waiterFor(botId, card, undefined, true));
+      return APPROVAL_SHOWN;
     },
     approvalSignal(botId: string, requestSignal?: AbortSignal) {
       const bot = log.state().bots[botId];

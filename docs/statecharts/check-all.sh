@@ -39,6 +39,7 @@ run bot WorkerReports.tla WorkerReports.cfg ""
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts
 run card ApprovalExecution.tla ApprovalExecution.cfg ""
+run card ApprovedCall.tla ApprovedCall.cfg ""
 run card RunApproval.tla RunApproval.cfg ""
 run card CardGroup.tla CardGroup.cfg group-view.ts
 run signals Signals.tla Signals.cfg view.ts

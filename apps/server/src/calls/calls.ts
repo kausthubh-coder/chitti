@@ -220,7 +220,7 @@ export function createCalls(deps: CallsDeps) {
     const others = Object.values(log.state().cards).some(
       (c) => c.botId === card.botId && c.id !== card.id && c.status === "open" && needsHim(c.card),
     );
-    return sayYesCard(card.card) && !others && card.waiter?.kind !== "routine-webhook";
+    return sayYesCard(card.card) && !others;
   }
 
   function sounded(a: Active) {

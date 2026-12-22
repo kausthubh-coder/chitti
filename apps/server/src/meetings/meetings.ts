@@ -5,10 +5,11 @@ import { browserResource } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { Cards } from "../cards/cards.ts";
-import { actionDigest, claimApproval, EXPIRED } from "../cards/execution.ts";
+import { actionDigest } from "../cards/execution.ts";
+import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
-import { defineTool } from "../tools/gateway.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { MEET_GUEST, type MeetPage } from "./meetPage.ts";
 
 const ADMISSION_MS = 10 * 60_000;
@@ -16,6 +17,8 @@ const ALONE_MS = 2 * 60_000;
 const LOBBY_MS = 45_000;
 const LOST_PAGE_MS = 15_000;
 const TRANSCRIPT_CHARS = 12_000;
+const UNKNOWN_END_MS = 60 * 60_000;
+const JOIN_TITLE = "Join Google Meet and take notes?";
 
 type MeetingOptions = {
   open: (botId: string, url: string, check: () => void) => Promise<MeetPage>;
@@ -23,7 +26,7 @@ type MeetingOptions = {
   pollMs?: number;
 };
 
-type Job = { id: string; controller: AbortController; done: Promise<void> };
+type Job = { id: string; approvalId: string; controller: AbortController; done: Promise<void> };
 
 const transcriptPath = (id: string) => `meetings/${id}.txt`;
 const transcriptLink = (id: string) => `[Transcript](page:${transcriptPath(id)})`;
@@ -101,32 +104,54 @@ export function createMeetings(
     say(bot.id, `Chitti restarted and left the meeting.${link}`);
   }
 
-  async function run(botId: string, room: URL, job: Job) {
-    const signal = job.controller.signal;
-    const digest = (url: string) =>
-      actionDigest({ tool: "join_meet", room: url, guest: MEET_GUEST, camera: false, mic: false, captions: true });
-    const joinUrl = new URL(room);
-    joinUrl.searchParams.set("hl", "en");
-    const { id: approvalId, answer } = await cards.askApproval(
-      botId,
+  function ask(ctx: ToolContext, room: URL, ends: Date | null) {
+    return cards.askApproval(
+      ctx,
+      ctx.botId,
       {
         type: "approval",
-        title: "Join Google Meet and take notes?",
+        title: JOIN_TITLE,
         action: "submit",
         answerOnCard: true,
         rows: [
           ["Meeting", room.href],
+          ...(ends
+            ? [["Ends", ends.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })] as [string, string]]
+            : []),
           ["Guest name", MEET_GUEST],
           ["Capture", "Live captions. Camera and mic off."],
         ],
         confirm: "Ask to join",
         decline: "Don't join",
       },
-      digest(joinUrl.href),
-      signal,
+      actionDigest({
+        tool: "join_meet",
+        room: room.href,
+        guest: MEET_GUEST,
+        camera: false,
+        mic: false,
+        captions: true,
+      }),
+      { quiet: true, expiresAt: ends?.getTime() ?? Date.now() + UNKNOWN_END_MS },
     );
-    if (answer?.type !== "approve" || signal.aborted || !log.state().bots[botId]) return;
+  }
 
+  const pendingCard = (botId: string) =>
+    log
+      .waitingCalls()
+      .map(({ itemId }) => log.state().cards[itemId])
+      .find(
+        (card) =>
+          card?.botId === botId &&
+          card.status === "open" &&
+          card.card.type === "approval" &&
+          card.card.title === JOIN_TITLE,
+      );
+
+  async function run(botId: string, room: URL, job: Job) {
+    const { signal } = job.controller;
+    const joinUrl = new URL(room);
+    joinUrl.searchParams.set("hl", "en");
     const resource = browserResource(botId);
     if (log.state().bots[botId]?.bot.screenAccess?.browser === false) return;
     const holder = `meeting:${job.id}`;
@@ -138,7 +163,11 @@ export function createMeetings(
 
     const check = () => leases.checkScreen(resource, holder);
     const status = (value: "joining" | "live") =>
-      log.append({ type: "meeting.changed", botId, meeting: { id: job.id, approvalId, status: value, at: now() } });
+      log.append({
+        type: "meeting.changed",
+        botId,
+        meeting: { id: job.id, approvalId: job.approvalId, status: value, at: now() },
+      });
     let page: MeetPage | undefined;
     let recording: ReturnType<typeof transcript> | undefined;
     let reason = "I left the meeting.";
@@ -147,7 +176,6 @@ export function createMeetings(
       status("joining");
       if (signal.aborted) return;
       page = await opts.open(botId, joinUrl.href, check);
-      let claimed = false;
       let phase: "lobby" | "waiting" | "live" = "lobby";
       let deadline = now() + LOBBY_MS;
       let aloneSince: number | null = null;
@@ -163,22 +191,6 @@ export function createMeetings(
           break;
         }
         check();
-        if (phase === "lobby") {
-          const execution = log.state().cards[approvalId]?.card;
-          if (execution?.type !== "approval" || !execution.execution || execution.execution.expiresAt <= Date.now())
-            throw new Error(EXPIRED);
-          if (!claimed) {
-            const { previous } = claimApproval(
-              log,
-              botId,
-              approvalId,
-              digest(joinUrl.href),
-              (answer) => answer?.type === "approve",
-            );
-            if (previous) return;
-            claimed = true;
-          }
-        }
         const view = await page.step(phase);
         if (view.state === "denied") {
           reason = phase === "live" ? "I lost access to the meeting." : "Google Meet didn't let me join as a guest.";
@@ -189,7 +201,6 @@ export function createMeetings(
           break;
         }
         if (view.state === "requested") {
-          log.finishApproval(approvalId, "Asked to join Google Meet.", null);
           phase = "waiting";
           deadline = at + ADMISSION_MS;
         }
@@ -255,14 +266,16 @@ export function createMeetings(
   function stop(botId: string) {
     const job = active.get(botId);
     job?.controller.abort();
-    return Boolean(job);
+    const card = pendingCard(botId);
+    if (card) closeCard(log, card.id, { status: "withdrawn", why: "stopped", by: "you", via: "chitti" });
+    return Boolean(job ?? card);
   }
 
   return {
     stop,
     stopsFromChat(botId: string, text: string) {
       return (
-        active.has(botId) &&
+        (active.has(botId) || !!pendingCard(botId)) &&
         /^(?:stop(?: taking (?:meeting )?notes)?|leave (?:the |this )?meeting)[.!]?$/i.test(text.trim())
       );
     },
@@ -276,16 +289,31 @@ export function createMeetings(
         name: "take_meeting_notes",
         managerOnly: true,
         description:
-          "Take notes in a Google Meet when Kausthubh asks in chat or a routine tells you to. This opens the required approval card and returns right away. Chitti joins as a signed-out guest only after he approves on the card. Don't ask separately or open the meeting in a browser. End your turn and wait for the transcript.",
-        input: z.object({ url: z.string().max(2048) }),
-        async run({ url }, { botId }) {
+          "Take notes in a Google Meet when Kausthubh asks in chat or a routine tells you to. This opens the required approval card and returns right away. Chitti joins as a signed-out guest only after he approves on the card, and the card closes when the meeting ends. Don't ask separately or open the meeting in a browser. End your turn and wait for the transcript.",
+        input: z.object({
+          url: z.string().max(2048),
+          ends_at: z.iso
+            .datetime({ offset: true })
+            .optional()
+            .describe(
+              "When the meeting ends, from the calendar event or his message. Without it the card closes after an hour.",
+            ),
+        }),
+        async run({ url, ends_at }, ctx) {
+          const { botId, approval: approvalId } = ctx;
           const room = roomUrl(url);
           const bot = log.state().bots[botId]?.bot;
           if (!bot || bot.paused || shuttingDown) return "This bot isn't available to join the meeting.";
           if (bot.screenAccess?.browser === false) return "Chrome is off for this bot.";
-          if (active.has(botId)) return "This bot already has a meeting open or waiting for approval.";
+          if (active.has(botId) || (!approvalId && pendingCard(botId)))
+            return "This bot already has a meeting open or waiting for approval.";
+          const ends = ends_at ? new Date(ends_at) : null;
+          if (ends && ends.getTime() <= Date.now()) return "That meeting is already over.";
+          if (ask(ctx, room, ends) || !approvalId)
+            return "The approval card is up. Chitti will take it from here if he approves.";
           const job: Job = {
             id: newId(),
+            approvalId,
             controller: new AbortController(),
             done: Promise.resolve()
               .then(() => run(botId, room, job))
@@ -296,7 +324,7 @@ export function createMeetings(
               .finally(() => active.delete(botId)),
           };
           active.set(botId, job);
-          return "The approval card is up. Chitti will take it from here if he approves.";
+          return "Joining the meeting.";
         },
       }),
       defineTool({
