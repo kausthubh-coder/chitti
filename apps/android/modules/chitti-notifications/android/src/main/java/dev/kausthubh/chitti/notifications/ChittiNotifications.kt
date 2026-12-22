@@ -1,5 +1,6 @@
 package dev.kausthubh.chitti.notifications
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -43,7 +44,7 @@ object ChittiNotifications {
   @Volatile var botOnScreen: String? = null
   private const val MESSAGE_PREFS = "chitti-inbox"
   @Volatile private var inboxInstance: ChittiInbox? = null
-  @Volatile var latestActivity: android.app.Notification? = null
+  @Volatile var latestActivity: Notification? = null
 
   fun configure(context: Context, server: String, scheme: String, enrollmentServer: String?) {
     prefs(context).edit().putString("server", server).putString("scheme", scheme)
@@ -257,13 +258,15 @@ object ChittiNotifications {
       val built = when (action.optString("type")) {
         "open" -> NotificationCompat.Action(0, label, openIntent(context, action.optString("path", "/b/$botId"), requestCode))
         "app" -> NotificationCompat.Action(0, label, appIntent(context, action.optString("app"), action.optString("path", "/b/$botId"), requestCode))
-        "answer" -> NotificationCompat.Action(
+        "answer" -> NotificationCompat.Action.Builder(
           0,
           label,
           actionIntent(context, ChittiActionReceiver.ACTION_ANSWER, botId, itemId, requestCode, mutable = false) {
             putExtra("answer", action.getJSONObject("answer").toString())
           },
         )
+          .setAuthenticationRequired(true)
+          .build()
         else -> null
       } ?: continue
       builder.addAction(built)
@@ -380,6 +383,7 @@ object ChittiNotifications {
       .addRemoteInput(RemoteInput.Builder(ChittiActionReceiver.REPLY_KEY).setLabel("Reply to $title").build())
       .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
       .setShowsUserInterface(false)
+      .setAuthenticationRequired(true)
       .build()
     val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
       .setSmallIcon(R.drawable.chitti_mark)
@@ -435,6 +439,17 @@ object ChittiNotifications {
       .setAutoCancel(true)
       .setContentIntent(openIntent(context, "/b/$botId", botId.hashCode()))
     notify(context, MESSAGE_TAG, botId.hashCode(), builder)
+  }
+
+  fun replyLocked(context: Context, botId: String, text: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val shown = manager.activeNotifications.firstOrNull { it.tag == MESSAGE_TAG && it.id == botId.hashCode() }
+      ?: return replied(context, botId, "Unlock your phone, then send it again: $text")
+    val kept = Notification.Builder.recoverBuilder(context, shown.notification)
+      .setOnlyAlertOnce(true)
+      .setRemoteInputHistory(arrayOf("Not sent. Unlock your phone, then send it again: $text"))
+      .build()
+    manager.notify(MESSAGE_TAG, botId.hashCode(), kept)
   }
 
   fun onScreen(context: Context?, botId: String?) {
