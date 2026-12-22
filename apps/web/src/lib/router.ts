@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 export type Route =
   | { name: "home" }
-  | { name: "bot"; botId: string; page?: string }
+  | { name: "bot"; botId: string; page?: string; thread?: string }
   | { name: "settings" }
   | { name: "routines" }
   | { name: "connections" }
@@ -16,6 +16,8 @@ export type Route =
 export function parse(pathname: string): Route {
   const page = /^\/b\/([a-z][a-z0-9-]*)\/page\/(.+)$/.exec(pathname);
   if (page) return { name: "bot", botId: page[1]!, page: decodeURIComponent(page[2]!) };
+  const thread = /^\/b\/([a-z][a-z0-9-]*)\/thread\/([^/]+)$/.exec(pathname);
+  if (thread) return { name: "bot", botId: thread[1]!, thread: decodeURIComponent(thread[2]!) };
   const bot = /^\/b\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
@@ -38,7 +40,7 @@ export const pathOf = (route: Route) =>
   route.name === "home"
     ? "/"
     : route.name === "bot"
-      ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : ""}`
+      ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : route.thread ? `/thread/${encodeURIComponent(route.thread)}` : ""}`
       : route.name === "memory" && route.importId
         ? `/memory/import${route.importId === "new" ? "" : `/${route.importId}`}`
         : `/${route.name}`;

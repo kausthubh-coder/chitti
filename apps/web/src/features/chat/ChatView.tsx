@@ -33,6 +33,7 @@ import { calls } from "../call/callSession";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
 import { watch } from "../screen/screenStore";
+import { ThreadCard } from "../threads/ThreadCard";
 import { WorkActivity } from "./Activity";
 import { AddSelection } from "./AddSelection";
 import { ApprovalGroupCard, useGroupOutcome } from "./ApprovalGroup";
@@ -43,7 +44,6 @@ import { type DraftStore, draftFor } from "./drafts";
 import { Exchange } from "./Exchange";
 import { FindChat } from "./FindChat";
 import { Message, type Opened } from "./Message";
-import { ThreadCard } from "./ThreadCard";
 import { useReplySpeech } from "./useReplySpeech";
 
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {

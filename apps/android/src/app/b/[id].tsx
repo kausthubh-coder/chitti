@@ -49,10 +49,10 @@ import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
-import { ThreadAsk, ThreadCard } from "../../features/chat/ThreadCard";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
+import { AskedBy, ThreadCard } from "../../features/threads/ThreadCard";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
@@ -228,7 +228,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
 function ThreadAskFor({ botId, title }: { botId: string; title: string }) {
   const { state } = useChitti();
   const bot = state.bots[botId]?.bot;
-  return <ThreadAsk title={title} botName={bot ? botName(bot) : botId} />;
+  return <AskedBy title={title} botName={bot ? botName(bot) : botId} />;
 }
 
 const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {

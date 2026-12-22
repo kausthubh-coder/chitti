@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { ThreadDetail } from "@chitti/core/protocol";
 import { chromium, firefox, type Page } from "playwright-core";
 import { createChitti } from "../../apps/server/src/app.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
@@ -20,7 +21,7 @@ type Fixture = {
 export async function checkChat(
   suite: string,
   run: (fixture: Fixture) => Promise<void>,
-  options: { empty?: boolean } = {},
+  options: { empty?: boolean; sampleThreads?: Record<string, ThreadDetail> } = {},
 ) {
   const out = resolve(".agents/reports/grok-runtime", suite);
   mkdirSync(out, { recursive: true });
@@ -42,6 +43,7 @@ export async function checkChat(
           toolsBaseUrl: base,
           harnesses: { codex: new FakeHarness("codex", 10, 40), claude: new FakeHarness("claude", 10) },
           sharedSkills: join(home, "skills"),
+          sampleThreads: options.sampleThreads,
         });
         if (!options.empty) seedLab(chitti.log);
         reservation.stop();
@@ -71,7 +73,7 @@ export async function checkChat(
                 document.documentElement.scrollWidth <= innerWidth + 1 &&
                 [
                   ...document.querySelectorAll(
-                    ".dyn-review,.exchange-sheet[open],.inbox-settings,.md-codebar,.copy-manual,.np-access",
+                    ".dyn-review,.exchange-sheet[open],.inbox-settings,.md-codebar,.copy-manual,.np-access,.t3card,.threadview,.bot-coding",
                   ),
                 ].every((node) => {
                   const r = node.getBoundingClientRect();

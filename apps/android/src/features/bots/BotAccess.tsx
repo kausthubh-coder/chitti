@@ -35,7 +35,7 @@ import { InboxAccess } from "./InboxAccess";
 const icons = { Accounts: Layers, Plugins: Plug, Logins: KeyRound, Phone: Smartphone };
 const screenIcons = { browser: Globe, mac: Monitor, downloads: Download, internet: Earth, folders: FolderOpen };
 
-function useSave() {
+export function useSave() {
   const { status } = useChitti();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

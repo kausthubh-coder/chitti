@@ -45,6 +45,33 @@ test("new bots get the next unused color and refuse duplicate names", () => {
   });
 });
 
+test("a bot gets coding work only when he gives it, and then it asks before it starts", () => {
+  const safe = { projects: null, mode: "auto", unasked: false };
+  const plain = decide(emptyState(), { type: "bot.create", id: "money", about: "", apps: ["gmail"] }, 10, id)[0];
+  if (plain?.type !== "bot.created") throw new Error("expected bot.created");
+  expect(plain.bot.coding).toBeUndefined();
+  expect(
+    decide(emptyState(), { type: "bot.create", id: "cto", about: "", apps: ["plugin.t3"] }, 10, id)[0],
+  ).toMatchObject({
+    bot: { coding: safe },
+  });
+
+  const given = (bot: typeof plain.bot, patch: { apps: string[] }) =>
+    decide(
+      { ...emptyState(), seq: 1, bots: { money: { bot, items: [], turn: null, harness: null, sessions: {} } } },
+      { type: "bot.update", botId: "money", patch },
+      11,
+      id,
+    )[0];
+  expect(given(plain.bot, { apps: ["plugin.t3"] })).toMatchObject({ patch: { apps: ["plugin.t3"], coding: safe } });
+  const earlier = { ...plain.bot, apps: ["plugin.t3"] };
+  expect(given(earlier, { apps: ["plugin.t3", "gmail"] })).toEqual({
+    type: "bot.updated",
+    botId: "money",
+    patch: { apps: ["plugin.t3", "gmail"] },
+  });
+});
+
 test("answering a question echoes the choice as his message; a second answer is refused", () => {
   const card = {
     kind: "card" as const,

@@ -24,6 +24,7 @@ import { fcmFromFile } from "./push/fcm.ts";
 import { startPush } from "./push/push.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
+import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
@@ -66,6 +67,7 @@ const chitti = createChitti({
   enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
+  sampleThreads: config.seed === "lab" ? labThreads() : undefined,
   logins: {
     source:
       config.seed === "lab"

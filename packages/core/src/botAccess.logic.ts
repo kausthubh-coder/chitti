@@ -1,5 +1,6 @@
 import { canUse } from "./access.logic.ts";
 import { botName, nameOf } from "./bots.logic.ts";
+import { codingAccessOf } from "./coding.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
 import { matchesLogin, siteOff } from "./logins.logic.ts";
 import { PHONE_GROUP_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneRuleFor, pluginGroups } from "./phone.logic.ts";
@@ -157,7 +158,11 @@ export function pluginOptions(state: AppState, botId?: string) {
       label: p.groups[group]!,
       action: pluginRuleFor(state, p.id, group),
     }));
-    if (p.id === "t3") rules.unshift({ label: "Start and message threads", action: "allow" });
+    if (p.id === "t3")
+      rules.unshift({
+        label: "Start coding work",
+        action: botId && codingAccessOf(state.bots[botId]?.bot).unasked ? "allow" : "ask",
+      });
     return {
       plugin: p,
       key,

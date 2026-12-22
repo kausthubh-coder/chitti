@@ -14,6 +14,7 @@ import { Routines } from "../routines/Routines";
 import { saveSidebar, useSidebarPreferences } from "../sidebar/preferences";
 import { botKey, preferBot } from "../sidebar/preferences.logic";
 import { BotAccess, BotPermissions } from "./BotAccess";
+import { BotCoding } from "./BotCoding";
 import { BotVoice } from "./BotVoice";
 import { CallHistory } from "./CallHistory";
 import { Models } from "./Models";
@@ -548,6 +549,7 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
       </div>
       <SidebarPlace key={`${botId}-${s.createdSeq}`} botId={botId} />
       <BotAccess bot={s.bot} />
+      <BotCoding key={`coding-${botId}`} bot={s.bot} />
       <BotPermissions bot={s.bot} />
       <Instructions key={`${botId}-${s.bot.instructions ?? ""}`} botId={botId} saved={s.bot.instructions ?? ""} />
       <BotVoice key={`voice-${botId}-${s.createdSeq}`} bot={s.bot} />
@@ -558,8 +560,8 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
       <section className="sec" aria-labelledby={`advanced-${botId}`}>
         <h3 id={`advanced-${botId}`}>Advanced</h3>
         <div className="panel">
-          <Models key={botId} bot={s.bot} />
-          <ChromeHistory key={botId} botId={botId} />
+          <Models key={`models-${botId}`} bot={s.bot} />
+          <ChromeHistory key={`chrome-${botId}`} botId={botId} />
         </div>
       </section>
       <section className="sec" aria-label="Delete">

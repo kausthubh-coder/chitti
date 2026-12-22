@@ -1,8 +1,11 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { nameOf } from "@chitti/core/bots.logic";
+import { codingAccessOf, mayCodeIn } from "@chitti/core/coding.logic";
 import { botMayUsePlugin, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
-import type { PullRequestFacts, RunOrigin, T3Thread } from "@chitti/core/protocol";
-import { threadInProgress } from "@chitti/core/t3Card.logic";
+import type { PullRequestFacts, RunOrigin, T3Answer, T3Model, T3Thread, ThreadDetail } from "@chitti/core/protocol";
+import { type ThreadStage, threadInProgress, threadStage } from "@chitti/core/t3Card.logic";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
@@ -10,20 +13,47 @@ import {
   lastJson,
   observe,
   pullRequestFacts,
+  pullRequestState,
   type RawPullRequestView,
   resultMessage,
   sent,
-  started,
+  type ThreadFacts,
   threadView,
 } from "./t3.logic.ts";
+import {
+  EFFORT_OPTIONS,
+  type FileDiff,
+  filesOf,
+  fullDiff,
+  latestTurn,
+  modelChoices,
+  pendingAsk,
+  type Snapshot,
+  threadDetail,
+  threadFacts,
+  totalsOf,
+} from "./t3Api.logic.ts";
+import { type T3Providers, TOKEN_TTL, t3Api } from "./t3Api.ts";
 
 export type T3Options = {
   bin: string;
   gh: string;
   baseDir: string | null;
+  dataDir: string;
   projects: string;
   model: string | null;
   checkEveryMs?: number;
+  checkPullRequestEveryMs?: number;
+};
+
+export type NewWork = {
+  project: string;
+  brief: string;
+  title: string;
+  worktree?: string;
+  branch?: string;
+  model?: "astra";
+  plan?: boolean;
 };
 
 export type T3 = ReturnType<typeof createT3>;
@@ -32,10 +62,23 @@ const COMMAND_MS = 60_000;
 const GH_MS = 20_000;
 const CHECK_EVERY_MS = 10_000;
 const FIRST_CHECK_MS = 1_500;
-export const STOP_MESSAGE =
-  "[Chitti] Kausthubh pressed Stop on this thread. Stop now: start nothing new, leave the work as it is, and end your turn with one line on where you stopped.";
-const OPUS = { provider: "claudeAgent", model: "claude-opus-5-5", option: "effort=high" };
-const ASTRA = { provider: "codex", model: "gpt-6.3-astra", option: "reasoningEffort=high" };
+const PENDING_CHECKS_MS = 60_000;
+const SETTLED_CHECKS_MS = 5 * 60_000;
+const FOLLOW_PULL_REQUEST_MS = 3 * 24 * 60 * 60_000;
+const PROVIDERS_MS = 10 * 60_000;
+const KEEP_HIS_RUNS = 50;
+const KEEP_HE_SAID = 20;
+const KEEP_DIFFS = 20;
+const CHECKS_APPEAR_MS = 60_000;
+const CONTINUE: Partial<Record<ThreadStage, string>> = {
+  failing: "The pull request's checks failed. Read the failures, fix them and push to the same branch.",
+  conflicts: "The pull request conflicts with its base branch. Resolve the conflicts and push to the same branch.",
+  failed: "That turn failed. Check what is done, then try again from there.",
+};
+const GONE = "Chitti isn't following that thread.";
+const SECRET = "looks like it holds a key, token or password. T3 threads never get secrets.";
+const OPUS = { provider: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
+const ASTRA = { provider: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] };
 
 export function createT3(
   options: T3Options,
@@ -49,8 +92,13 @@ export function createT3(
   const { log } = deps;
   const checkEvery = options.checkEveryMs ?? CHECK_EVERY_MS;
   const firstCheck = Math.min(FIRST_CHECK_MS, checkEvery);
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new Map<string, { due: number; timer: ReturnType<typeof setTimeout> }>();
   const failures = new Map<string, number>();
+  const touched = new Map<string, number>();
+  const diffs = new Map<string, { turn: number; files: FileDiff[] }>();
+  const refreshing = new Set<string>();
+  let offered: { list: T3Providers; until: number } | null = null;
+  let unreadable = false;
   let closed = false;
 
   function enabled(botId: string) {
@@ -58,11 +106,10 @@ export function createT3(
     return pluginOn(state, "t3") && botMayUsePlugin(state.bots[botId]?.bot.apps ?? [], "t3");
   }
 
-  async function run(args: string[], stdin: string | null = null): Promise<unknown> {
-    if (stdin !== null && looksLikeKey(stdin))
-      throw new Error("That message looks like it holds a key, token or password. T3 threads never get secrets.");
+  async function print(command: string[], args: string[], stdin: string | null = null): Promise<string> {
+    if (stdin !== null && looksLikeKey(stdin)) throw new Error(`That message ${SECRET}`);
     const baseDir = options.baseDir ? ["--base-dir", options.baseDir] : [];
-    const proc = Bun.spawn([options.bin, ...args.slice(0, 2), ...baseDir, ...args.slice(2)], {
+    const proc = Bun.spawn([options.bin, ...command, ...baseDir, ...args], {
       stdin: stdin === null ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
@@ -73,47 +120,87 @@ export function createT3(
       new Response(proc.stderr).text(),
       proc.exited,
     ]).finally(() => clearTimeout(timer));
-    const command = `t3 ${args.slice(0, 2).join(" ")}`;
-    if (code !== 0) throw new Error(`${command} failed: ${cliError(stderr) || `exit ${code}`}`);
-    if (!args.includes("--json")) return null;
+    if (code !== 0) throw new Error(`t3 ${command.join(" ")} failed: ${cliError(stderr) || `exit ${code}`}`);
+    return stdout;
+  }
+
+  async function run(verb: string, args: string[], stdin: string | null = null): Promise<unknown> {
+    const stdout = await print(["thread", verb], ["--json", ...args], stdin);
     try {
       return lastJson(stdout);
     } catch {
-      throw new Error(`${command} printed no JSON.`);
+      throw new Error(`t3 thread ${verb} printed no JSON.`);
     }
   }
 
-  function projectPath(project: string): string {
+  const server = t3Api({
+    dataDir: options.dataDir,
+    async issueToken() {
+      const scopes = ["orchestration:read", "orchestration:operate"].flatMap((scope) => ["--scope", scope]);
+      const printed = await print(
+        ["auth", "session", "issue"],
+        [...scopes, "--ttl", TOKEN_TTL, "--label", "Chitti", "--token-only"],
+      );
+      const token = printed.trim().split("\n").at(-1)?.trim();
+      if (!token) throw new Error("T3 Code didn't let Chitti sign in.");
+      return token;
+    },
+  });
+
+  function projectPath(project: string): { path: string; name: string } {
     const path = isAbsolute(project) ? project : resolve(join(options.projects, project));
     if (!existsSync(path)) throw new Error(`No project folder at ${path}.`);
     const within = relative(realpathSync(options.projects), realpathSync(path));
     if (!within || within === ".." || within.startsWith(`..${sep}`) || !statSync(path).isDirectory())
       throw new Error("Choose a project folder under the configured projects directory.");
-    return realpathSync(path);
+    return { path: realpathSync(path), name: within };
+  }
+
+  function workFolder(botId: string, project: string) {
+    const folder = projectPath(project);
+    if (!mayCodeIn(codingAccessOf(log.state().bots[botId]?.bot), folder.name))
+      throw new Error(
+        `${nameOf(log.state(), botId)} isn't allowed to do coding work in ${folder.name}. Kausthubh can add it in this bot's settings under Coding.`,
+      );
+    return folder;
   }
 
   async function show(threadId: string, messages = 3) {
-    const result = threadView.safeParse(
-      await run(["thread", "show", "--json", "--messages", String(messages), threadId]),
-    );
+    const result = threadView.safeParse(await run("show", ["--messages", String(messages), threadId]));
     if (!result.success || result.data.thread.threadId !== threadId)
       throw new Error("T3 did not return the requested thread.");
     return result.data;
   }
 
-  async function ensureProject(path: string) {
-    const known = await run(["thread", "list", "--json", "--project", path]).then(
-      () => true,
-      () => false,
-    );
-    if (!known) await run(["project", "add", path]);
+  async function projectId(path: string): Promise<string> {
+    const find = async () =>
+      (await server.projects()).find(
+        (p) => p.workspaceRoot === path || (existsSync(p.workspaceRoot) && realpathSync(p.workspaceRoot) === path),
+      )?.id;
+    const known = await find();
+    if (known) return known;
+    await print(["project", "add"], [path]);
+    const added = await find();
+    if (!added) throw new Error(`T3 Code didn't add ${path} as a project.`);
+    return added;
+  }
+
+  async function baseBranch(path: string): Promise<string> {
+    const git = async (...args: string[]) => {
+      const proc = Bun.spawn(["git", "-C", path, ...args], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      const [printed, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+      return code === 0 ? printed.trim() : "";
+    };
+    const remote = await git("rev-parse", "--abbrev-ref", "origin/HEAD");
+    return remote.replace(/^origin\//, "") || (await git("branch", "--show-current")) || "main";
   }
 
   function pickModel(botId: string, requested?: "astra") {
     if (options.model && options.model !== "auto") {
       if (requested === "astra") return ASTRA;
       const [provider, model] = options.model.split("/");
-      return provider && model ? { provider, model, option: null } : null;
+      if (!provider || !model) throw new Error("Chitti's T3 model setting needs a provider and a model.");
+      return { provider, model, options: [] };
     }
     const kind = deps.engineeringModel ? deps.engineeringModel(botId, requested) : (requested ?? "opus");
     if (!kind) throw new Error("Both model plans are at their limits right now. No thread was started.");
@@ -126,19 +213,65 @@ export function createT3(
   }
 
   function watch(threadId: string, delay = checkEvery) {
-    if (closed || timers.has(threadId)) return;
-    timers.set(
-      threadId,
-      setTimeout(() => {
-        timers.delete(threadId);
-        void check(threadId);
-      }, delay),
-    );
+    if (closed) return;
+    const due = Date.now() + delay;
+    const waiting = timers.get(threadId);
+    if (waiting && waiting.due <= due) return;
+    clearTimeout(waiting?.timer);
+    const timer = setTimeout(() => {
+      timers.delete(threadId);
+      void check(threadId);
+    }, delay);
+    timers.set(threadId, { due, timer });
   }
 
-  async function check(threadId: string) {
+  function follow(thread: T3Thread) {
+    if (threadInProgress(thread)) return watch(thread.id);
+    if (thread.pr?.state !== "open" || Date.now() - Date.parse(thread.updatedAt) > FOLLOW_PULL_REQUEST_MS) return;
+    const settled = thread.checks && !thread.checks.pending && thread.checks.passed + thread.checks.failed > 0;
+    watch(thread.id, options.checkPullRequestEveryMs ?? (settled ? SETTLED_CHECKS_MS : PENDING_CHECKS_MS));
+  }
+
+  function touch(threadId: string) {
+    touched.set(threadId, (touched.get(threadId) ?? 0) + 1);
+  }
+
+  function heSaid(thread: T3Thread, text: string): T3Thread {
+    const said = { at: Date.now(), text: text.length > 500 ? `${text.slice(0, 499)}…` : text };
+    return { ...thread, heSaid: [...(thread.heSaid ?? []), said].slice(-KEEP_HE_SAID) };
+  }
+
+  async function changedFiles(threadId: string, view: Snapshot): Promise<FileDiff[]> {
+    const turn = latestTurn(view);
+    if (!turn) return [];
+    const known = diffs.get(threadId);
+    if (known?.turn === turn) return known.files;
+    const parsed = fullDiff.safeParse(await server.diff(threadId, turn));
+    const files = parsed.success ? filesOf(parsed.data.diff) : [];
+    diffs.delete(threadId);
+    diffs.set(threadId, { turn, files });
+    if (diffs.size > KEEP_DIFFS) diffs.delete(diffs.keys().next().value!);
+    return files;
+  }
+
+  async function factsOf(threadId: string): Promise<ThreadFacts | undefined> {
+    try {
+      const view = await server.snapshot(threadId);
+      const files = await changedFiles(threadId, view);
+      unreadable = false;
+      return { ...threadFacts(view), ...(files.length ? { changes: totalsOf(files) } : {}) };
+    } catch (error) {
+      if (!unreadable) deps.report?.(`T3 details of ${threadId} failed: ${error}`);
+      unreadable = true;
+      return undefined;
+    }
+  }
+
+  async function check(threadId: string, evenIfIdle = false) {
     const tracked = log.state().t3Threads[threadId];
-    if (closed || !tracked || !threadInProgress(tracked) || !log.state().bots[tracked.botId]) return;
+    if (closed || !tracked || !log.state().bots[tracked.botId]) return;
+    if (!evenIfIdle && !threadInProgress(tracked)) return followPullRequest(threadId);
+    const seen = touched.get(threadId);
     let view: Awaited<ReturnType<typeof show>>;
     try {
       view = await show(threadId);
@@ -156,37 +289,77 @@ export function createT3(
       watch(threadId);
       return;
     }
+    const facts = await factsOf(threadId);
     const before = log.state().t3Threads[threadId];
-    if (!before || before.runId !== tracked.runId) return watch(threadId);
-    const after = observe(before, view, Date.now());
+    if (closed || !before) return;
+    if (touched.get(threadId) !== seen) return watch(threadId, firstCheck);
+    const after = observe(before, view, Date.now(), facts);
+    const ended = threadInProgress(before) && !threadInProgress(after);
+    if (ended) {
+      delete after.checks;
+      delete after.prHold;
+    }
     record(after);
     const news = resultMessage(before, after, view);
     if (news && enabled(after.botId) && pluginRuleFor(log.state(), "t3", "read") === "allow")
       deps.tell(after.botId, news, { type: "handoff", fromBotId: `t3:${threadId}` });
-    if (threadInProgress(after)) watch(threadId);
+    if (ended) await followPullRequest(threadId);
+    else follow(after);
   }
 
-  async function message(threadId: string, text: string) {
-    const result = sent.safeParse(await run(["thread", "send", "--json", threadId, "-"], text));
+  function refresh(threadId: string) {
+    if (refreshing.has(threadId)) return;
+    refreshing.add(threadId);
+    void check(threadId, true).finally(() => refreshing.delete(threadId));
+  }
+
+  async function followPullRequest(threadId: string) {
+    const pr = log.state().t3Threads[threadId]?.pr;
+    if (pr?.state !== "open") return;
+    const seen = await viewPullRequest(pr);
+    const now = log.state().t3Threads[threadId];
+    if (closed || !now || now.pr?.url !== pr.url) return;
+    if (seen) {
+      const { checks: _, prHold: __, ...rest } = now;
+      const { state, prHold } = pullRequestState(seen.raw);
+      const { checks } = seen.facts;
+      const unregistered =
+        !(checks.passed + checks.failed + checks.pending) && Date.now() - Date.parse(now.updatedAt) < CHECKS_APPEAR_MS;
+      record({
+        ...rest,
+        pr: { ...pr, state },
+        ...(state === "open" && !unregistered ? { checks } : {}),
+        ...(state === "open" && prHold ? { prHold } : {}),
+      });
+    }
+    follow(log.state().t3Threads[threadId]!);
+  }
+
+  async function message(threadId: string, text: string, his = false) {
+    touch(threadId);
+    const result = sent.safeParse(await run("send", [threadId, "-"], text));
     if (!result.success || result.data.threadId !== threadId)
       throw new Error("T3 did not confirm the message. Read the thread before sending it again.");
+    touch(threadId);
     const known = log.state().t3Threads[threadId];
     const queued = result.data.delivery === "queued";
     if (known) {
-      const { stopAskedAt: _, ...rest } = known;
-      record({
+      const { stopAskedAt: _, planReady: __, error: ___, ask: ____, ...rest } = known;
+      const next: T3Thread = {
         ...rest,
         runId: result.data.runId,
         status: queued ? "queued" : "running",
         waiting: false,
         updatedAt: new Date().toISOString(),
-      });
+        ...(his ? { hisRuns: [...(rest.hisRuns ?? []), result.data.runId].slice(-KEEP_HIS_RUNS) } : {}),
+      };
+      record(his ? heSaid(next, `He wrote to it: ${text}`) : next);
       watch(threadId, firstCheck);
     }
     return { queued };
   }
 
-  async function pullRequest(pr: { url: string; number: number }): Promise<PullRequestFacts | null> {
+  async function viewPullRequest(pr: { url: string; number: number }) {
     const proc = Bun.spawn(
       [
         options.gh,
@@ -194,14 +367,16 @@ export function createT3(
         "view",
         pr.url,
         "--json",
-        "title,headRefName,headRefOid,baseRefName,additions,deletions,changedFiles,statusCheckRollup",
+        "title,headRefName,headRefOid,baseRefName,additions,deletions,changedFiles,statusCheckRollup,state,isDraft,mergeable",
       ],
       { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
     );
     const timer = setTimeout(() => proc.kill(), GH_MS);
     try {
       const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      return code === 0 ? pullRequestFacts(pr, JSON.parse(stdout) as RawPullRequestView) : null;
+      if (code !== 0) return null;
+      const raw = JSON.parse(stdout) as RawPullRequestView;
+      return { raw, facts: pullRequestFacts(pr, raw) };
     } catch {
       return null;
     } finally {
@@ -209,11 +384,31 @@ export function createT3(
     }
   }
 
-  for (const thread of Object.values(log.state().t3Threads)) if (threadInProgress(thread)) watch(thread.id);
+  async function providers(): Promise<T3Providers> {
+    if (!offered || offered.until < Date.now())
+      offered = { list: await server.providers(), until: Date.now() + PROVIDERS_MS };
+    return offered.list;
+  }
+
+  function followed(threadId: string): T3Thread {
+    const tracked = log.state().t3Threads[threadId];
+    if (!tracked) throw new Error(GONE);
+    return tracked;
+  }
+
+  function idle(threadId: string): T3Thread {
+    const tracked = followed(threadId);
+    if (threadInProgress(tracked)) throw new Error("The thread is already working.");
+    return tracked;
+  }
+
+  for (const thread of Object.values(log.state().t3Threads)) follow(thread);
 
   const api = {
     show,
-    pullRequest,
+    async pullRequest(pr: { url: string; number: number }): Promise<PullRequestFacts | null> {
+      return (await viewPullRequest(pr))?.facts ?? null;
+    },
     async merge(url: string, head: string) {
       const proc = Bun.spawn([options.gh, "pr", "merge", url, "--match-head-commit", head, "--squash"], {
         stdin: "ignore",
@@ -227,57 +422,62 @@ export function createT3(
         clearTimeout(timer);
       }
     },
-    async start(
-      botId: string,
-      input: { project: string; brief: string; title: string; worktree?: string; branch?: string; model?: "astra" },
-    ) {
+    async projects(): Promise<string[]> {
+      const folders = await readdir(options.projects, { withFileTypes: true }).catch(() => []);
+      return folders
+        .filter((f) => f.isDirectory() && !f.name.startsWith(".") && existsSync(join(options.projects, f.name, ".git")))
+        .map((f) => f.name)
+        .sort((a, b) => a.localeCompare(b));
+    },
+    mayStart(botId: string, input: NewWork) {
       if (!enabled(botId)) throw new Error("T3 Code is unavailable for this bot.");
-      if (looksLikeKey(input.brief))
-        throw new Error("That brief looks like it holds a key, token or password. T3 threads never get secrets.");
-      const path = projectPath(input.project);
+      if (looksLikeKey(input.brief)) throw new Error(`That brief ${SECRET}`);
+      return workFolder(botId, input.project);
+    },
+    async start(botId: string, input: NewWork, by: "bot" | "you" = "bot") {
+      const { path, name } = api.mayStart(botId, input);
+      const { mode } = codingAccessOf(log.state().bots[botId]?.bot);
       const model = pickModel(botId, input.model);
-      await ensureProject(path);
-      const result = started.safeParse(
-        await run(
-          [
-            "thread",
-            "start",
-            "--json",
-            "--title",
-            input.title,
-            ...(input.worktree ? ["--worktree", input.worktree] : []),
-            ...(input.branch ? ["--branch", input.branch] : []),
-            ...(model ? ["--provider", model.provider, "--model", model.model] : []),
-            ...(model?.option ? ["--option", model.option] : []),
-            path,
-            "-",
-          ],
-          input.brief,
-        ),
-      );
-      if (!result.success) throw new Error("T3 did not return a thread id. Check the project's threads in T3 Code.");
-      const { threadId, runId } = result.data;
-      if (enabled(botId))
-        record({
-          id: threadId,
-          botId,
+      const { threadId, runId } = await server
+        .launch({
+          projectId: await projectId(path),
           title: input.title,
-          project: input.project,
-          status: "running",
-          waiting: false,
-          pr: null,
-          updatedAt: new Date().toISOString(),
-          runId,
-          ...(model ? { model: model.model } : {}),
+          model,
+          mode,
+          plan: input.plan === true,
+          worktree: input.worktree ?? (by === "you" ? await baseBranch(path) : null),
+          branch: input.branch ?? null,
+          text: input.brief,
+        })
+        .catch((error) => {
+          throw new Error(`T3 Code didn't start the thread: ${error instanceof Error ? error.message : error}`);
         });
+      const thread: T3Thread = {
+        id: threadId,
+        botId,
+        title: input.title,
+        project: isAbsolute(input.project) ? name : input.project,
+        status: "running",
+        waiting: false,
+        pr: null,
+        updatedAt: new Date().toISOString(),
+        runId,
+        model: model.model,
+        mode,
+        ...(model.options[0] ? { effort: model.options[0].value } : {}),
+        ...(by === "you" ? { hisRuns: [runId] } : {}),
+      };
+      if (enabled(botId)) record(by === "you" ? heSaid(thread, `He started it himself: ${input.brief}`) : thread);
       watch(threadId, firstCheck);
-      return { threadId, model: model?.model ?? null };
+      return { threadId, model: model.model };
     },
     async send(botId: string, threadId: string, text: string) {
       const known = log.state().t3Threads[threadId];
       if (!known) throw new Error("Chitti didn't start that thread, so bots can't message it. Ask Kausthubh.");
       if (known.botId !== botId) throw new Error("Another bot owns this thread.");
       if (!enabled(botId)) throw new Error("T3 Code is unavailable for this bot.");
+      if (!mayCodeIn(codingAccessOf(log.state().bots[botId]?.bot), known.project))
+        throw new Error(`You aren't allowed to do coding work in ${known.project} anymore. Ask Kausthubh.`);
       return message(threadId, text);
     },
     async deliver(threadId: string, text: string) {
@@ -287,20 +487,135 @@ export function createT3(
       return (await show(threadId, 0)).thread.title;
     },
     async reply(threadId: string, text: string) {
-      if (!log.state().t3Threads[threadId]) throw new Error("Chitti isn't following that thread.");
-      await message(threadId, text);
+      followed(threadId);
+      await message(threadId, text, true);
+    },
+    async answer(threadId: string, { ask: askId, answers, decision }: T3Answer) {
+      followed(threadId);
+      const ask = pendingAsk(await server.snapshot(threadId));
+      if (ask?.id !== askId) {
+        void check(threadId, true);
+        throw new Error("That was already answered, or the thread moved on.");
+      }
+      const given = Object.values(answers ?? {}).flat();
+      if (given.some(looksLikeKey)) throw new Error(`That answer ${SECRET}`);
+      if (ask.kind === "approval" ? !decision : ask.questions.some((q) => !answers?.[q.id]?.length))
+        throw new Error("Answer every question first.");
+      touch(threadId);
+      await server.dispatch({
+        type: "runtime-request.respond",
+        threadId,
+        requestId: askId,
+        ...(ask.kind === "approval" ? { decision } : { answers }),
+      });
+      const what =
+        ask.kind === "approval"
+          ? `He ${decision === "accept" ? "allowed" : "refused"} this: ${[ask.text, ask.command].filter(Boolean).join(": ")}`
+          : ask.questions
+              .map((q) => `He answered "${q.question}" with "${[answers![q.id]].flat().join(", ")}"`)
+              .join(". ");
+      record(heSaid(followed(threadId), what));
+      await check(threadId, true);
     },
     async stop(threadId: string) {
-      const tracked = log.state().t3Threads[threadId];
-      if (!tracked) throw new Error("Chitti isn't following that thread.");
+      const tracked = followed(threadId);
       if (!threadInProgress(tracked) || tracked.stopAskedAt !== undefined) return;
-      await message(threadId, STOP_MESSAGE);
-      const after = log.state().t3Threads[threadId];
-      if (after) record({ ...after, stopAskedAt: Date.now() });
+      touch(threadId);
+      record({ ...tracked, stopAskedAt: Date.now() });
+      try {
+        const { runs } = (await server.snapshot(threadId)).projection;
+        for (const run of runs)
+          if (run.status === "queued") await server.dispatch({ type: "queued-run.cancel", threadId, runId: run.id });
+        await server.dispatch({ type: "thread.stop", threadId, reason: "Stopped from Chitti" });
+      } catch (error) {
+        const { stopAskedAt: _, ...rest } = followed(threadId);
+        record(rest);
+        throw error;
+      }
+      record(heSaid(followed(threadId), "He stopped it."));
+      await check(threadId, true);
+    },
+    async continue(threadId: string) {
+      const stage = threadStage(idle(threadId));
+      if (stage === "failed") {
+        const { runs, turnItems } = (await server.snapshot(threadId)).projection;
+        const last = runs.at(-1);
+        const began = turnItems.some(
+          (t) => t.runId === last?.id && ["assistant_message", "reasoning"].includes(t.type),
+        );
+        if (last && !began) {
+          const retried = await server.dispatch({ type: "prepared-run.retry", threadId, runId: last.id }).then(
+            () => true,
+            () => false,
+          );
+          if (retried) {
+            touch(threadId);
+            const { error: _, ...rest } = followed(threadId);
+            record(heSaid({ ...rest, status: "running", runId: last.id }, "He pressed Try again."));
+            return watch(threadId, firstCheck);
+          }
+        }
+      }
+      await message(threadId, CONTINUE[stage] ?? "Continue where you left off.", true);
+    },
+    async build(threadId: string) {
+      if (!idle(threadId).planReady) throw new Error("There's no plan waiting.");
+      await server.dispatch({ type: "thread.interaction-mode.set", threadId, interactionMode: "default" });
+      await message(threadId, "The plan is approved. Build it.", true);
+    },
+    async configure(threadId: string, { model, effort }: T3Model) {
+      followed(threadId);
+      const view = await server.snapshot(threadId);
+      const { providerInstanceId } = view.projection.thread;
+      const offered = await providers();
+      const choice = modelChoices(view, offered).find((m) => m.id === model);
+      if (!choice || (effort && !choice.efforts.some((e) => e.id === effort)))
+        throw new Error("T3 Code doesn't offer that for this thread.");
+      const option = offered
+        .find((p) => p.instanceId === providerInstanceId)
+        ?.models.find((m) => m.slug === model)
+        ?.capabilities?.optionDescriptors?.find((o) => EFFORT_OPTIONS.includes(o.id))?.id;
+      await run("configure", [
+        ...["--provider", providerInstanceId, "--model", model],
+        ...(effort && option ? ["--option", `${option}=${effort}`] : []),
+        threadId,
+      ]);
+      touch(threadId);
+      const { effort: _, ...rest } = followed(threadId);
+      record(
+        heSaid(
+          { ...rest, model, ...(effort ? { effort } : {}) },
+          `He changed its model to ${choice.label}${effort ? ` with ${effort} effort` : ""}.`,
+        ),
+      );
+    },
+    async detail(threadId: string): Promise<ThreadDetail> {
+      followed(threadId);
+      const view = await server.snapshot(threadId);
+      const [files, models] = await Promise.all([
+        changedFiles(threadId, view).catch(() => []),
+        providers().catch(() => []),
+      ]);
+      const tracked = followed(threadId);
+      const working = view.projection.runs.some((r) =>
+        ["preparing", "queued", "starting", "running", "waiting"].includes(r.status),
+      );
+      if (working !== threadInProgress(tracked) || pendingAsk(view)?.id !== tracked.ask?.id) refresh(threadId);
+      return threadDetail(view, tracked, files, models);
+    },
+    async diff(threadId: string, path: string): Promise<string[]> {
+      followed(threadId);
+      const files = await changedFiles(threadId, await server.snapshot(threadId));
+      const file = files.find((f) => f.path === path);
+      if (!file) throw new Error("That file isn't in the thread's changes anymore.");
+      return file.lines;
+    },
+    follow(threadId: string) {
+      return followPullRequest(threadId);
     },
     close() {
       closed = true;
-      for (const timer of timers.values()) clearTimeout(timer);
+      for (const { timer } of timers.values()) clearTimeout(timer);
       timers.clear();
     },
   };

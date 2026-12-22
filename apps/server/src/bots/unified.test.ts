@@ -166,6 +166,35 @@ test("a resumed Claude session hears a changed assignment once, and after a rest
   expect(f.claude.records[3]).toContain("Exam on May 4.");
 });
 
+test("a bot hears once what he told its coding thread, also when its session starts over", async () => {
+  const f = fixture();
+  const said = 'He wrote to it: Use "Goodbye", not "Farewell".';
+  f.app.log.append({
+    type: "t3.thread",
+    thread: {
+      id: "thread:notes",
+      botId,
+      title: "Add farewell()",
+      project: "notes",
+      status: "completed",
+      waiting: false,
+      pr: null,
+      updatedAt: new Date().toISOString(),
+      heSaid: [{ at: Date.now(), text: said }],
+    },
+  });
+  f.chat("How is it going?");
+  await f.idle();
+  f.chat("Thanks");
+  await f.idle();
+  f.models({ manager: "astra" });
+  f.chat("And now?");
+  await f.idle();
+  expect(f.claude.records[0]).toContain(said);
+  expect(f.claude.records[1]).not.toContain(said);
+  expect(f.codex.records[0]).toContain(said);
+});
+
 test("worker preferences respect explicit choices, capability, usage and outages", async () => {
   const f = fixture();
   f.models({ execution: "opus", design: "astra" });

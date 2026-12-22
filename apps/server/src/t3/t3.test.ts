@@ -1,16 +1,19 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Bot } from "@chitti/core/protocol";
-import { threadCard } from "@chitti/core/t3Card.logic";
+import type { Bot, CardAnswer, CodingAccess } from "@chitti/core/protocol";
+import { threadCard, threadStage } from "@chitti/core/t3Card.logic";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
+import { catchUp, seenNow } from "../bots/session.logic.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
-import { openEventLog } from "../events/eventLog.ts";
+import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { pluginGate } from "../plugins/plugins.ts";
 import { createToolGateway } from "../tools/gateway.ts";
-import { createT3, STOP_MESSAGE, type T3Options } from "./t3.ts";
+import { createT3, type T3Options } from "./t3.ts";
+import { fakeT3Api } from "./t3Api.fixture.ts";
+import { t3Routes } from "./t3Routes.ts";
 import { t3Tools } from "./t3Tools.ts";
 
 const FAKE_T3 = `
@@ -28,22 +31,14 @@ const fail = (text) => { console.error("[15:47:45.024] ERROR (#1): " + text + "\
 const flag = (name) => args[args.indexOf(name) + 1];
 const run = (id, n) => "run:thread:" + id + ":ordinal:" + n;
 const [group, verb] = args;
+if (group === "auth") {
+  console.log("fake-token");
+  process.exit(0);
+}
 if (group === "project" && verb === "add") {
   state.projects.push(args.at(-1));
   save();
   console.log("Added project p1");
-} else if (group === "thread" && verb === "list") {
-  if (!state.projects.includes(flag("--project"))) fail("No T3 Code project matches '" + flag("--project") + "'.");
-  console.log(JSON.stringify(Object.values(state.threads)));
-} else if (group === "thread" && verb === "start") {
-  if (state.failStart) fail(state.failStart);
-  const project = args.at(-2);
-  if (!state.projects.includes(project)) fail("No T3 Code project matches '" + project + "'.");
-  const id = "mcp:t" + (Object.keys(state.threads).length + 1);
-  state.threads[id] = { threadId: id, title: flag("--title"), status: "running", runs: 1, activeRunId: run(id, 1), latestRunId: run(id, 1), pendingRequestCount: 0, pullRequests: [], providerInstanceId: flag("--provider"), model: flag("--model"), worktreePath: null, branch: null, updatedAt: "2026-12-21T06:00:00.000Z" };
-  state.messages[id] = [{ role: "user", text: stdin, runId: run(id, 1) }];
-  save();
-  console.log(JSON.stringify({ threadId: id, projectId: "p1", runId: run(id, 1) }));
 } else if (group === "thread" && verb === "show") {
   const target = args.at(-1);
   const thread = state.threads[target];
@@ -60,6 +55,10 @@ if (group === "project" && verb === "add") {
   state.messages[target].push({ role: "user", text: stdin, runId });
   save();
   console.log(JSON.stringify({ threadId: target, runId, status: queued ? "queued" : "running", delivery: queued ? "queued" : "started" }));
+} else if (group === "thread" && verb === "configure") {
+  Object.assign(state.threads[args.at(-1)], { model: flag("--model") });
+  save();
+  console.log("{}");
 } else fail("unknown command");
 `;
 
@@ -86,6 +85,11 @@ type FakeThread = {
   error?: string;
 };
 
+const servers: (() => void)[] = [];
+afterAll(() => {
+  for (const stop of servers) stop();
+});
+
 function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opus" | "astra" | null) {
   const dir = mkdtempSync(join(tmpdir(), "chitti-t3-"));
   const bin = join(dir, "t3");
@@ -107,10 +111,13 @@ function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opu
     `#!/bin/sh\necho "$@" >> "${join(dir, "gh.log")}"\ncat "${join(dir, "pr.json")}" 2>/dev/null || exit 1\n`,
   );
   chmodSync(gh, 0o755);
+  const api = fakeT3Api(dir);
+  servers.push(api.stop);
   const options: T3Options = {
     bin,
     gh,
     baseDir: null,
+    dataDir: dir,
     projects: join(dir, "dev"),
     model: "auto",
     checkEveryMs: 20,
@@ -164,6 +171,7 @@ function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opu
   };
   return {
     dir,
+    api,
     kriyan,
     log,
     cards,
@@ -217,32 +225,29 @@ test("T3 tools show up only for bots he gave T3 Code to, while it's on", async (
 });
 
 test("a bot hands work to T3 and the thread's result comes back to its chat once", async () => {
-  const { kriyan, log, told, t3, tools, ctx, calls, finish, until, settle } = setup();
+  const { api, kriyan, log, told, t3, tools, ctx, calls, finish, until, settle } = setup();
   expect(await tools.t3_start!.run({ ...START, worktree: "main" }, ctx)).toBe(
     "Started T3 thread mcp:t1 in kriyan on claude-opus-5-5. Its result will arrive in this chat as a [T3] message; there's nothing to check until then.",
   );
-  expect(calls().map((c) => c.args)).toEqual([
-    ["thread", "list", "--json", "--project", kriyan],
+  expect(calls().map((c) => c.args.slice(0, 3))).toEqual([
+    ["auth", "session", "issue"],
     ["project", "add", kriyan],
-    [
-      "thread",
-      "start",
-      "--json",
-      "--title",
-      "Fix the login bug",
-      "--worktree",
-      "main",
-      "--provider",
-      "claudeAgent",
-      "--model",
-      "claude-opus-5-5",
-      "--option",
-      "effort=high",
-      kriyan,
-      "-",
-    ],
   ]);
-  expect(calls()[2]!.stdin).toBe(START.brief);
+  expect(api.launches()).toMatchObject([
+    {
+      projectId: `project:${kriyan}`,
+      title: "Fix the login bug",
+      modelSelection: {
+        instanceId: "claudeAgent",
+        model: "claude-opus-5-5",
+        options: [{ id: "effort", value: "high" }],
+      },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "worktree", baseRef: "main" },
+      initialMessage: { text: START.brief },
+    },
+  ]);
   expect(log.state().t3Threads["mcp:t1"]).toMatchObject({
     botId: "cto",
     project: "kriyan",
@@ -282,7 +287,7 @@ test("a T3 command that fails says why instead of only its exit code", async () 
   knowsKriyan();
   setState({ ...state(), failStart: "Provider claudeAgent is at its usage limit until 5:38 PM." });
   await expect(tools.t3_start!.run(START, ctx)).rejects.toThrow(
-    "t3 thread start failed: Provider claudeAgent is at its usage limit until 5:38 PM.",
+    "T3 Code didn't start the thread: Provider claudeAgent is at its usage limit until 5:38 PM.",
   );
   expect(log.state().t3Threads).toEqual({});
   t3.close();
@@ -304,11 +309,14 @@ test("a project that isn't a folder under ~/dev is refused before T3 runs", asyn
 
 test("Chitti picks the model by usage and never starts a thread when both plans are out", async () => {
   let pick: "opus" | "astra" | null = "astra";
-  const { log, t3, tools, ctx, calls, knowsKriyan } = setup({}, () => pick);
+  const { api, log, t3, tools, ctx, calls, knowsKriyan } = setup({}, () => pick);
   knowsKriyan();
   await tools.t3_start!.run(START, ctx);
-  expect(calls().at(-1)!.args).toContain("gpt-6.3-astra");
-  expect(calls().at(-1)!.args).toContain("reasoningEffort=high");
+  expect(api.launches()[0]!.modelSelection).toEqual({
+    instanceId: "codex",
+    model: "gpt-6.3-astra",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  });
   pick = null;
   const before = calls().length;
   await expect(tools.t3_start!.run(START, ctx)).rejects.toThrow(
@@ -613,24 +621,24 @@ test("a tracked thread is one card in its bot's chat that updates in place as th
   log.close();
 });
 
-test("Stop asks a running thread to stop once, and Reply goes to the thread as his message", async () => {
-  const { log, t3, tools, ctx, calls, finish, until, knowsKriyan } = setup();
+test("Stop interrupts a running thread once and drops what was queued, and Reply goes to the thread as his message", async () => {
+  const { api, log, told, t3, tools, ctx, calls, until, knowsKriyan } = setup();
   knowsKriyan();
   await tools.t3_start!.run(START, ctx);
-  await t3.stop("mcp:t1");
-  await t3.stop("mcp:t1");
-  const stops = calls().filter((c) => c.args[1] === "send");
-  expect(stops).toEqual([{ args: ["thread", "send", "--json", "mcp:t1", "-"], stdin: STOP_MESSAGE }]);
+  await tools.t3_send!.run({ thread: "mcp:t1", message: "Also cover the expired token." }, ctx);
+  await Promise.all([t3.stop("mcp:t1"), t3.stop("mcp:t1")]);
+  expect(api.commands()).toMatchObject([
+    { type: "queued-run.cancel", threadId: "mcp:t1", runId: "run:thread:mcp:t1:ordinal:2" },
+    { type: "thread.stop", threadId: "mcp:t1" },
+  ]);
+  await until(() => log.state().t3Threads["mcp:t1"]?.status === "interrupted");
   expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
-    status: "Stopping",
-    line: "Asked to stop after this turn",
+    status: "Stopped",
     canStop: false,
+    next: { action: "continue", label: "Continue" },
   });
-
-  finish("mcp:t1", "Working on the fixture.");
-  finish("mcp:t1", "Stopped after the fixture change.");
-  await until(() => log.state().t3Threads["mcp:t1"]?.status === "completed");
   expect(log.state().t3Threads["mcp:t1"]!.stopAskedAt).toBeUndefined();
+  expect(told[0]!.text).toContain("ended without finishing (interrupted)");
 
   await t3.reply("mcp:t1", "Keep the old fixture and open the PR.");
   expect(calls().findLast((c) => c.args[1] === "send")).toEqual({
@@ -674,4 +682,379 @@ test("the engineer skill comes with the T3 plugin and tells the bot results arri
   const skill = readFileSync(join(folder, ".agents", "skills", "engineer", "SKILL.md"), "utf8");
   expect(skill).toContain("t3_start");
   expect(skill).toContain("[T3]");
+});
+
+const answerCard = (log: EventLog, id: string, answer: CardAnswer) =>
+  closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer });
+const CODING: CodingAccess = { projects: ["kriyan"], mode: "auto-accept-edits", unasked: false };
+const QUESTION = {
+  items: [
+    {
+      id: "ask-1",
+      type: "user_input_request",
+      runId: "run:thread:mcp:t1:ordinal:1",
+      requestId: "request-1",
+      questions: [
+        {
+          id: "Which colour?",
+          question: "Which colour?",
+          options: [
+            { label: "Red", description: "Warm" },
+            { label: "Blue", description: "Cool" },
+          ],
+        },
+      ],
+    },
+  ],
+  requests: [{ id: "request-1", status: "pending" }],
+};
+
+test("a bot that must ask starts nothing until he approves the card, then runs in the mode he chose", async () => {
+  const { api, log, t3, tools, ctx, cardsNow, cardAfter, knowsKriyan } = setup();
+  knowsKriyan();
+  log.append({ type: "bot.updated", botId: "cto", patch: { coding: CODING } });
+  const refused = tools.t3_start!.run({ ...START, worktree: "main" }, ctx);
+  const first = await cardAfter(0);
+  expect(first.card).toMatchObject({
+    type: "approval",
+    title: "Start coding work in kriyan?",
+    rows: [
+      ["Work", "Fix the login bug"],
+      ["Permissions", "Auto-accept edits"],
+      ["Where", "New worktree from main"],
+    ],
+    preview: START.brief,
+    confirm: "Start",
+  });
+  answerCard(log, first.id, { type: "decline" });
+  expect(await refused).toBe("Kausthubh said no. Don't do it.");
+  expect(api.launches()).toEqual([]);
+
+  const approved = tools.t3_start!.run(START, ctx);
+  const second = await cardAfter(1);
+  answerCard(log, second.id, { type: "approve" });
+  expect(await approved).toStartWith("Started T3 thread mcp:t1 in kriyan");
+  expect(api.launches()).toMatchObject([{ runtimeMode: "auto-accept-edits" }]);
+  expect(cardsNow()).toHaveLength(2);
+  t3.close();
+  log.close();
+});
+
+test("a bot can't start or steer work in a project he didn't allow, and he sees no card for it", async () => {
+  const { dir, api, log, t3, tools, ctx, cardsNow, knowsKriyan } = setup();
+  knowsKriyan();
+  mkdirSync(join(dir, "dev", "bank"));
+  await tools.t3_start!.run(START, ctx);
+  log.append({ type: "bot.updated", botId: "cto", patch: { coding: { ...CODING, projects: ["krida"] } } });
+  await expect(tools.t3_start!.run({ ...START, project: "bank" }, ctx)).rejects.toThrow(
+    "cto isn't allowed to do coding work in bank.",
+  );
+  await expect(tools.t3_send!.run({ thread: "mcp:t1", message: "One more thing." }, ctx)).rejects.toThrow(
+    "You aren't allowed to do coding work in kriyan anymore.",
+  );
+  expect(cardsNow()).toEqual([]);
+  expect(api.launches()).toHaveLength(1);
+  t3.close();
+  log.close();
+});
+
+test("a bot can't read a thread it didn't start", async () => {
+  const { log, t3, tools, ctx, calls, knowsKriyan } = setup();
+  knowsKriyan();
+  log.append({ type: "bot.created", bot: { ...cto, id: "school" } });
+  await tools.t3_start!.run(START, ctx);
+  t3.close();
+  const before = calls().length;
+  expect(await tools.t3_thread!.run({ thread: "mcp:t1" }, { ...ctx, botId: "school" })).toBe(
+    "Another bot owns this thread.",
+  );
+  expect(await tools.t3_thread!.run({ thread: "mcp:his" }, ctx)).toBe("Chitti didn't start that thread.");
+  expect(calls().length).toBe(before);
+  log.close();
+});
+
+test("he answers a thread's question from Chitti, once, and the bot learns what he said", async () => {
+  const { api, log, told, t3, tools, ctx, state, setState, until, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run(START, ctx);
+  Object.assign(api.details("mcp:t1"), structuredClone(QUESTION));
+  const s = state();
+  s.threads["mcp:t1"]!.pendingRequestCount = 1;
+  setState(s);
+  await until(() => log.state().t3Threads["mcp:t1"]?.ask !== undefined);
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    stage: "question",
+    status: "Question for you",
+    line: "Which colour?",
+  });
+  expect(log.state().t3Threads["mcp:t1"]!.ask).toEqual({
+    id: "request-1",
+    kind: "question",
+    text: "Which colour?",
+    question: "Which colour?",
+    options: ["Red", "Blue"],
+  });
+  expect(told.map((t) => t.text)).toEqual([
+    `[T3] T3 thread "Fix the login bug" (mcp:t1) in kriyan needs Kausthubh's answer. He can answer on its card in this chat. It asks:\nWhich colour?\n- Red\n- Blue`,
+  ]);
+
+  await expect(t3.answer("mcp:t1", { ask: "request-1", answers: {} })).rejects.toThrow("Answer every question first.");
+  await t3.answer("mcp:t1", { ask: "request-1", answers: { "Which colour?": "Blue" } });
+  expect(api.commands()).toMatchObject([
+    {
+      type: "runtime-request.respond",
+      threadId: "mcp:t1",
+      requestId: "request-1",
+      answers: { "Which colour?": "Blue" },
+    },
+  ]);
+  const after = log.state().t3Threads["mcp:t1"]!;
+  expect(after.ask).toBeUndefined();
+  expect(after.waiting).toBe(false);
+  await expect(t3.answer("mcp:t1", { ask: "request-1", answers: { "Which colour?": "Red" } })).rejects.toThrow(
+    "That was already answered, or the thread moved on.",
+  );
+  const seen = seenNow(log.state(), "cto", after.heSaid![0]!.at - 1);
+  expect(catchUp(log.state(), "cto", seen)).toBe(
+    `\n\nKausthubh dealt with your T3 threads himself. Don't repeat or contradict this:\n- "Fix the login bug" (mcp:t1): He answered "Which colour?" with "Blue"`,
+  );
+  expect(catchUp(log.state(), "cto", seenNow(log.state(), "cto"))).toBe("");
+  t3.close();
+  log.close();
+});
+
+test("he refuses what a thread wants to do, and the thread gets exactly that decision", async () => {
+  const { api, log, t3, tools, ctx, state, setState, until, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run(START, ctx);
+  Object.assign(api.details("mcp:t1"), {
+    items: [
+      {
+        id: "ok-1",
+        type: "approval_request",
+        requestId: "request-2",
+        requestKind: "command",
+        prompt: "STRIPE_KEY=abc123 bun run deploy",
+      },
+    ],
+    requests: [{ id: "request-2", status: "pending" }],
+  });
+  const s = state();
+  s.threads["mcp:t1"]!.pendingRequestCount = 1;
+  setState(s);
+  await until(() => log.state().t3Threads["mcp:t1"]?.ask?.kind === "approval");
+  expect(log.state().t3Threads["mcp:t1"]!.ask!.text).toBe("Run a command: STRIPE_KEY=[hidden] bun run deploy");
+  await t3.answer("mcp:t1", { ask: "request-2", decision: "decline" });
+  expect(api.commands()).toMatchObject([
+    { type: "runtime-request.respond", requestId: "request-2", decision: "decline" },
+  ]);
+  expect(log.state().t3Threads["mcp:t1"]!.heSaid!.at(-1)!.text).toBe(
+    "He refused this: Run a command: STRIPE_KEY=[hidden] bun run deploy",
+  );
+  t3.close();
+  log.close();
+});
+
+test("a finished thread's card moves from changes to checks to ready to merge as GitHub reports", async () => {
+  const { dir, api, log, t3, tools, ctx, finish, until, knowsKriyan } = setup({ checkPullRequestEveryMs: 20 });
+  knowsKriyan();
+  const pr = (statusCheckRollup: object[], more: object = {}) =>
+    writeFileSync(
+      join(dir, "pr.json"),
+      JSON.stringify({
+        title: "Fix login",
+        headRefName: "fix",
+        headRefOid: "a".repeat(40),
+        baseRefName: "main",
+        additions: 2,
+        deletions: 1,
+        changedFiles: 1,
+        state: "OPEN",
+        statusCheckRollup,
+        ...more,
+      }),
+    );
+  const check = (conclusion: string) => ({ status: "COMPLETED", conclusion });
+  const stage = () => threadStage(log.state().t3Threads["mcp:t1"]!);
+  await tools.t3_start!.run(START, ctx);
+  api.details("mcp:t1").diff =
+    "diff --git a/login.ts b/login.ts\nindex 1..2 100644\n--- a/login.ts\n+++ b/login.ts\n@@ -1,2 +1,3 @@\n-old\n+new\n+newer\n";
+  pr([check("SUCCESS"), { status: "IN_PROGRESS" }]);
+  finish("mcp:t1", "PR #9 is up.", {
+    pullRequests: [{ url: "https://github.com/k/kriyan/pull/9", number: 9, state: "open" }],
+  });
+  await until(() => stage() === "checking");
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    changes: { files: "1 file", additions: 2, deletions: 1 },
+    checks: { label: "1 of 2 checks passed", tone: "busy" },
+  });
+  pr([check("SUCCESS"), check("FAILURE")]);
+  await until(() => stage() === "failing");
+  pr([check("SUCCESS"), check("SUCCESS")], { mergeable: "CONFLICTING" });
+  await until(() => stage() === "conflicts");
+  pr([check("SUCCESS"), check("SUCCESS")]);
+  await until(() => stage() === "ready");
+  pr([check("SUCCESS")], { state: "MERGED" });
+  await until(() => stage() === "merged");
+  t3.close();
+  log.close();
+});
+
+test("the thread view shows who said what, steps, answers, files and the plan, without secrets or full paths", async () => {
+  const { api, log, t3, tools, ctx, state, setState, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run(START, ctx);
+  await t3.reply("mcp:t1", "Keep the old fixture.");
+  const s = state();
+  setState(s);
+  const run = (n: number) => `run:thread:mcp:t1:ordinal:${n}`;
+  const at = (second: number) => ({ startedAt: `2026-12-21T06:00:0${second}.000Z` });
+  Object.assign(api.details("mcp:t1"), {
+    diff: "diff --git a/.env b/.env\nnew file mode 100644\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+PASSWORD=hunter2\n",
+    requests: [{ id: "r", status: "resolved", answers: { q: "Red" } }],
+    items: [
+      { id: "1", type: "user_message", runId: run(1), creationSource: "web", text: START.brief, ...at(1) },
+      {
+        id: "2",
+        type: "dynamic_tool",
+        toolName: "Read",
+        input: { file_path: "/Users/x/dev/kriyan/login.ts" },
+        ...at(2),
+      },
+      { id: "3", type: "command_execution", input: "API_TOKEN=abc123xyz bun test", exitCode: 1, ...at(3) },
+      { id: "4", type: "file_change", fileName: "/Users/x/dev/kriyan/login.ts", operation: "edit", ...at(4) },
+      {
+        id: "5",
+        type: "user_input_request",
+        requestId: "r",
+        questions: [{ id: "q", question: "Which colour?", options: [] }],
+        ...at(5),
+      },
+      { id: "6", type: "user_message", messageId: "async-answer:r", text: "Which colour?\nRed", ...at(5) },
+      { id: "7", type: "user_message", runId: run(2), creationSource: "mcp", text: "Keep the old fixture.", ...at(6) },
+      { id: "8", type: "assistant_message", runId: run(2), text: "Set DB_URL=postgres://a:secret1@db/x", ...at(7) },
+      { id: "9", type: "todo_list", steps: [{ text: "Write the test", status: "completed" }], ...at(7) },
+    ],
+  });
+  const detail = await t3.detail("mcp:t1");
+  expect(
+    detail.items.map((i) =>
+      i.kind === "message"
+        ? `${i.who}: ${i.text}`
+        : i.kind === "steps"
+          ? i.steps.map((step) => `${step.kind} ${step.title}${step.failed ? " (failed)" : ""}`)
+          : i.kind === "answered"
+            ? `${i.asked} ${i.answer}`
+            : i.kind,
+    ),
+  ).toEqual([
+    `bot: ${START.brief}`,
+    ["tool Read login.ts", "command API_TOKEN=[hidden] bun test (failed)", "edit Edited login.ts"],
+    "Which colour? Red",
+    "you: Keep the old fixture.",
+    "agent: [private line hidden]",
+  ]);
+  expect(detail.todo).toEqual([{ text: "Write the test", status: "completed" }]);
+  expect(detail.files).toEqual([{ path: ".env", change: "added", additions: 1, deletions: 0 }]);
+  expect(await t3.diff("mcp:t1", ".env")).toEqual(["Chitti doesn't show this file because it can hold secrets."]);
+  expect(JSON.stringify(detail)).not.toMatch(/hunter2|abc123xyz|secret1|\/Users\/x/);
+  t3.close();
+  log.close();
+});
+
+test("he approves a plan or changes the model, and T3 gets exactly that", async () => {
+  const { api, log, t3, tools, ctx, calls, finish, until, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run({ ...START, plan: true }, ctx);
+  expect(api.launches()).toMatchObject([{ interactionMode: "plan" }]);
+  await expect(t3.build("mcp:t1")).rejects.toThrow("The thread is already working.");
+  api.details("mcp:t1").items = [
+    { id: "p", type: "proposed_plan", runId: "run:thread:mcp:t1:ordinal:1", markdown: "1. Fix it" },
+  ];
+  finish("mcp:t1", "Here is my plan.");
+  await until(() => log.state().t3Threads["mcp:t1"]?.planReady === true);
+  expect(threadCard(log.state().t3Threads["mcp:t1"]!, Date.now())).toMatchObject({
+    status: "Plan ready",
+    next: { action: "build", label: "Start building" },
+  });
+  await expect(t3.configure("mcp:t1", { model: "gpt-9" })).rejects.toThrow("T3 Code doesn't offer that");
+  await t3.configure("mcp:t1", { model: "claude-sonnet-5-5", effort: "low" });
+  expect(calls().findLast((c) => c.args[1] === "configure")!.args).toEqual([
+    "thread",
+    "configure",
+    "--json",
+    "--provider",
+    "claudeAgent",
+    "--model",
+    "claude-sonnet-5-5",
+    "--option",
+    "effort=low",
+    "mcp:t1",
+  ]);
+  await t3.build("mcp:t1");
+  expect(api.commands()).toMatchObject([{ type: "thread.interaction-mode.set", interactionMode: "default" }]);
+  expect(calls().findLast((c) => c.args[1] === "send")!.stdin).toBe("The plan is approved. Build it.");
+  expect(log.state().t3Threads["mcp:t1"]!.planReady).toBeUndefined();
+  t3.close();
+  log.close();
+});
+
+test("Merge from the card opens one approval, and saying no merges nothing", async () => {
+  const { dir, log, told, cards, t3, tools, ctx, cardsNow, finish, until, settle, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run(START, ctx);
+  const routes = t3Routes({
+    log,
+    gate: pluginGate(log, cards, () => crypto.randomUUID()),
+    t3,
+    tell: (botId, text) => told.push({ botId, text }),
+  });
+  const post = async (path: string, body: object = {}) => {
+    const response = await routes(
+      new Request(`http://127.0.0.1${path}`, { method: "POST", body: JSON.stringify(body) }),
+      path,
+    );
+    return { status: response.status, ...((await response.json()) as { ok: boolean; error?: string }) };
+  };
+  const merge = "/api/t3/threads/mcp%3At1/merge";
+  expect(await post(merge)).toEqual({ status: 409, ok: false, error: "That thread has no open pull request." });
+  const facts = (conclusion: string) =>
+    writeFileSync(
+      join(dir, "pr.json"),
+      JSON.stringify({
+        title: "Fix login",
+        headRefName: "fix",
+        headRefOid: "a".repeat(40),
+        baseRefName: "main",
+        additions: 2,
+        deletions: 1,
+        changedFiles: 1,
+        state: "OPEN",
+        statusCheckRollup: [{ status: "COMPLETED", conclusion }],
+      }),
+    );
+  facts("FAILURE");
+  finish("mcp:t1", "PR #9 is up.", {
+    pullRequests: [{ url: "https://github.com/k/kriyan/pull/9", number: 9, state: "open" }],
+  });
+  await until(() => log.state().t3Threads["mcp:t1"]?.checks !== undefined);
+  expect(await post(merge)).toEqual({ status: 409, ok: false, error: "The pull request's checks aren't green yet." });
+  expect(cardsNow()).toEqual([]);
+  facts("SUCCESS");
+  const before = told.length;
+  expect(await post(merge)).toEqual({ status: 200, ok: true });
+  expect(await post(merge)).toEqual({ status: 200, ok: true });
+  expect(cardsNow()).toHaveLength(1);
+  expect(cardsNow()[0]!.card).toMatchObject({ type: "approval", action: "merge", confirm: "Merge #9" });
+  answerCard(log, cardsNow()[0]!.id, { type: "decline" });
+  await settle();
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).not.toContain("pr merge");
+  expect(told).toHaveLength(before);
+  expect(await post("/api/t3/threads/mcp%3At1/reply", { text: " " })).toEqual({
+    status: 400,
+    ok: false,
+    error: "Write a reply first.",
+  });
+  t3.close();
+  log.close();
 });
