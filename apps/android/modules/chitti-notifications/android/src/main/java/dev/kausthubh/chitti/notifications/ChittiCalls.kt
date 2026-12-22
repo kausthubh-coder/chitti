@@ -111,7 +111,10 @@ object ChittiCalls {
   private const val START_MS = 10_000L
   private const val NOTICE_MS = 8_000L
   private const val TELL_PLAYED_MS = 50L
-  private val lines by lazy { OkHttpClient.Builder().followRedirects(false).pingInterval(10, TimeUnit.SECONDS).build() }
+  private const val SIGN_IN_AGAIN = 4401
+  private val lines by lazy {
+    OkHttpClient.Builder().followRedirects(false).connectTimeout(2, TimeUnit.SECONDS).pingInterval(2, TimeUnit.SECONDS).build()
+  }
   private var startedAt = 0L
 
   private fun timing(step: String) {
@@ -465,6 +468,9 @@ object ChittiCalls {
     private val playout = CallPlayout()
     private val joins = Executors.newSingleThreadScheduledExecutor()
     private var dropped = false
+    @Volatile private var joining: String? = null
+    @Volatile private var unanswered: String? = null
+    @Volatile private var tries = 0
     private val clearNotice = Runnable { update(mine) { it.copy(notice = null) } }
 
     fun start() {
@@ -500,7 +506,9 @@ object ChittiCalls {
     private fun join(rejected: String?) {
       if (closed) return
       try {
-        val server = ChittiNotifications.server(context)?.trimEnd('/') ?: throw IllegalStateException("no server")
+        val servers = ChittiNotifications.servers(context)
+        val server = servers.find { it != unanswered } ?: servers.firstOrNull() ?: throw IllegalStateException("no server")
+        joining = server
         val enrolled = ChittiNotifications.deviceServer(context)
         val token = enrolled?.let { ChittiDevice.session(context, it, rejected, server) ?: throw IllegalStateException("no session") }
         val request = Request.Builder().url("$server/api/calls/$callId/audio").header("Origin", server)
@@ -512,6 +520,7 @@ object ChittiCalls {
         if (closed) opened.cancel()
       } catch (error: Exception) {
         Log.i(TAG, "call line didn't open: ${error.message}")
+        unanswered = joining
         rejoin()
       }
     }
@@ -519,6 +528,9 @@ object ChittiCalls {
     private inner class Line(val renewable: String?) : WebSocketListener() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
         tellHold(webSocket)
+        unanswered = null
+        tries = 0
+        joining?.let { ChittiNotifications.answeredOn(context, it) }
         synchronized(ChittiCalls) {
           if (closed || mine != generation || !dropped) return
           dropped = false
@@ -546,7 +558,10 @@ object ChittiCalls {
         webSocket.close(code, null)
       }
 
-      override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost("closed $code")
+      override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        if (code == SIGN_IN_AGAIN && this === line) runCatching { joins.execute { join(null) } }
+        else lost("closed $code")
+      }
 
       override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
         if (response?.code == 401 && renewable != null) runCatching { joins.execute { join(renewable) } }
@@ -556,6 +571,7 @@ object ChittiCalls {
       private fun lost(why: String) {
         if (closed || this !== line) return
         Log.i(TAG, "call line dropped: $why")
+        unanswered = joining
         rejoin()
       }
     }
@@ -571,7 +587,7 @@ object ChittiCalls {
           set(state.copy(phase = "connecting", reconnecting = true, heard = null, saying = null))
         }
       }
-      runCatching { joins.schedule({ join(null) }, 1, TimeUnit.SECONDS) }
+      runCatching { joins.schedule({ join(null) }, if (tries++ == 0) 0L else 1L, TimeUnit.SECONDS) }
     }
 
     private fun handle(event: JSONObject) {
@@ -678,9 +694,8 @@ object ChittiCalls {
   }
 
   private fun post(context: Context, path: String, body: JSONObject): JSONObject? {
-    val server = ChittiNotifications.server(context) ?: return null
     return try {
-      val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}$path", "POST", body, readTimeout = 45_000)
+      val connection = ChittiDevice.connect(context, path, "POST", body, readTimeout = 45_000, repeatable = path == "/api/commands")
       try {
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream

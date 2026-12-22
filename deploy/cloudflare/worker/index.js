@@ -1,5 +1,18 @@
 const ORIGIN = "https://chitti.kausthubh2007.workers.dev";
 const DROP = ["x-chitti-public-origin", "x-chitti-client-ip", "cf-access-jwt-assertion"];
+const MAC_OFF_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="10"><meta name="color-scheme" content="light dark"><title>Your Mac is off</title><body style="font:17px/1.5 system-ui;display:grid;place-content:center;min-height:90vh;margin:0;padding:24px;text-align:center"><h1 style="font-size:22px;margin:0 0 8px">Your Mac is off or not answering</h1><p style="margin:0">Wake it or turn it on. This page opens Chitti when it's back.</p></body></html>`;
+
+function macUnreachable(request) {
+  const page = request.headers.get("sec-fetch-mode") === "navigate";
+  return new Response(page ? MAC_OFF_PAGE : JSON.stringify({ error: "mac_unreachable" }), {
+    status: 503,
+    headers: {
+      "content-type": page ? "text/html; charset=utf-8" : "application/json",
+      "cache-control": "no-store",
+      "x-chitti-mac": "unreachable",
+    },
+  });
+}
 
 export default {
   async fetch(request, env) {
@@ -15,6 +28,10 @@ export default {
     headers.set("x-forwarded-proto", "https");
     const init = { method: request.method, headers, redirect: "manual" };
     if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
-    return env.CHITTI.fetch(new Request(target, init));
+    try {
+      return await env.CHITTI.fetch(new Request(target, init));
+    } catch {
+      return macUnreachable(request);
+    }
   },
 };

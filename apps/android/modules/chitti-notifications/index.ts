@@ -78,7 +78,7 @@ type Native = {
   ): EventSubscription;
   addListener(event: "onUpdateStatus", listener: (update: { status: UpdateStatus }) => void): EventSubscription;
   addListener(event: "onDeviceRemoved", listener: (device: { server: string }) => void): EventSubscription;
-  configure(server: string, scheme: string, enrollmentServer: string | null): void;
+  configure(server: string, scheme: string, enrollmentServer: string | null, fallback: string | null): void;
   enrolledDevice(server: string): string | null;
   deviceRemoved(server: string): boolean;
   enrolDevice(server: string, code: string, name: string): Promise<EnrolResult>;

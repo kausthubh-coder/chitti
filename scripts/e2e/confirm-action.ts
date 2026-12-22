@@ -375,14 +375,14 @@ async function rules() {
   ask("What can you do without asking me right now?");
   await settled("the list");
   hear();
-  const listed = Object.values(chitti.log.state().items).find((item) => item.kind === "note" && item.rules);
+  const listed = bot().items.findLast((item) => item.kind === "note" && item.rules);
   assert(listed?.kind === "note", "He should see the rules as a list he can tap.");
   assert.deepEqual(
     listed.rules,
     saved().map(({ id }) => id),
   );
   say(`[rules] listed: ${listed.text}`);
-  await shoot("listed", listed.id);
+  for (const { page, name } of views) await page.screenshot({ path: join(out, `listed-${name}.png`) });
 
   ask("Actually, always ask me before you send anything from this mail page.");
   await settled("the stricter rule");

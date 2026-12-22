@@ -2,6 +2,7 @@ import { handoffOpen } from "./chat.logic.ts";
 import type { AppState, BotState, ChatItem, ChittiEvent, RestView } from "./protocol.ts";
 import { ITEMS_KEPT } from "./state.logic.ts";
 
+const ITEMS_SAVED = 40;
 const LATEST_KINDS = ["bot", "user", "steps", "error", "card", "note", "call"] as const;
 
 function staysInSummary(s: BotState, item: ChatItem) {
@@ -28,9 +29,22 @@ export function summaryState(state: AppState, open?: string): AppState {
   return { ...state, bots };
 }
 
-export function listToKeep(state: AppState): AppState {
+function savedItems(s: BotState, saved?: BotState): ChatItem[] {
+  const settled =
+    s.partial && saved?.bot.createdAt === s.bot.createdAt
+      ? saved.items.filter((item) => !staysInSummary(saved, item) && !s.items.some(({ id }) => id === item.id))
+      : [];
+  const latest = new Set(summaryItems(s));
+  const items = [...settled, ...s.items].sort((a, b) => a.at - b.at);
+  return items.filter((item, index) => latest.has(item) || index >= items.length - ITEMS_SAVED);
+}
+
+export function listToKeep(state: AppState, saved?: AppState | null): AppState {
   const cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.status === "open"));
-  return { ...summaryState(state), cards, memory: {}, activity: [] };
+  const bots: Record<string, BotState> = {};
+  for (const [id, s] of Object.entries(state.bots))
+    bots[id] = { ...s, items: savedItems(s, saved?.bots[id]), partial: true };
+  return { ...state, bots, cards, memory: {}, activity: [] };
 }
 
 export function withChat(state: AppState, chat: BotState): AppState {

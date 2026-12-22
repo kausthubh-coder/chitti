@@ -28,6 +28,7 @@ import {
   type Receipt,
   RenameDeviceRequest,
   RuleWords,
+  SESSION_EXPIRED_CODE,
   type ServerMessage,
   SignOutRequest,
   SubscriptionAction,
@@ -147,7 +148,7 @@ function rejectedDeviceSession(removed: boolean) {
 }
 
 function closeExpiredPublicSocket(ws: Socket) {
-  ws.close(4401, "Session expired");
+  ws.close(SESSION_EXPIRED_CODE, "Session expired");
 }
 
 function legacyClose(event: ChittiEvent): ChittiEvent {
@@ -162,6 +163,7 @@ export function startHttp(opts: {
   webDist: string;
   version: string;
   hostName?: string;
+  publicOrigin?: string | null;
   trustLocal?: boolean;
   chitti: Chitti;
   whoIs: WhoIs;
@@ -169,12 +171,16 @@ export function startHttp(opts: {
 }) {
   const { chitti, publicIngress } = opts;
   const host = opts.hostName ?? "Chitti";
-  const appState = () => ({ ...chitti.log.state(), ...(opts.hostName ? { hostName: host } : {}) });
+  const appState = () => ({
+    ...chitti.log.state(),
+    ...(opts.hostName ? { hostName: host } : {}),
+    ...(opts.publicOrigin ? { publicOrigin: opts.publicOrigin } : {}),
+  });
   const devices = publicIngress?.devices;
   const auth = devices ? deviceAuth(devices) : null;
   const nativeAuth = devices
     ? nativeDeviceAuth(devices, host, (id) => {
-        closeDeviceSockets(id, 4401, "Session replaced");
+        closeDeviceSockets(id, SESSION_EXPIRED_CODE, "Session replaced");
         chitti.viewsChanged("devices");
       })
     : null;

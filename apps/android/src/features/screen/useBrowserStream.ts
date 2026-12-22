@@ -1,5 +1,5 @@
 import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
-import { type BrowserInput, BrowserMessage, type PageDialog } from "@chitti/core/protocol";
+import { type BrowserInput, BrowserMessage, type PageDialog, SESSION_EXPIRED_CODE } from "@chitti/core/protocol";
 import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -148,8 +148,14 @@ export function useBrowserStream(
           setFrame(null);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = ({ code }) => {
         if (active.current !== ws) return;
+        if (code === SESSION_EXPIRED_CODE) {
+          active.current = null;
+          session.current = null;
+          setReadyClaim(undefined);
+          return void update();
+        }
         disconnect();
         setMessage("Reconnecting to the browser…");
         retry = setTimeout(() => {

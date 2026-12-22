@@ -19,11 +19,26 @@ import { isLoaded, type Past, withChat, withPast } from "./sync.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
+export type OfflineReason = "mac-off" | "no-internet" | null;
+
+export function offlineLine(why: OfflineReason) {
+  if (why === "mac-off") return "Your Mac is off or asleep.";
+  if (why === "no-internet") return "No internet. Retrying…";
+  return "Can't reach the Mac. Retrying…";
+}
+
+const CHECK_EVERY_MS = 2_000;
+const QUICK_ANSWER_MS = 400;
+const ANSWER_MS = 1_200;
+const STALE_ATTEMPT_MS = 1_500;
+const RENEW_AFTER_MS = 50 * 60_000;
+const attemptLimit = (attempt: number) => Math.min(15_000, 4_000 * 2 ** attempt);
 
 export type ClientSnapshot = {
   state: AppState;
   live: Record<string, Live>;
   status: ConnectionStatus;
+  offline: OfflineReason;
   hasState: boolean;
   via: "catchup" | "live";
   views: Record<RestView, number>;
@@ -56,6 +71,7 @@ export type ClientOptions = {
   retryMs?: (attempt: number) => number;
   onSynced?: () => void;
   onSocketClose?: (code: number | undefined) => void;
+  whyOffline?: (error: unknown) => OfflineReason | Promise<OfflineReason>;
   onPhone?: () => void;
   onNotices?: (notices: NoticesMessage) => void;
   visible?: () => boolean;
@@ -96,11 +112,12 @@ export function createClient(options: ClientOptions) {
   let connection: Pick<ClientOptions, "url" | "openSocket"> = options;
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as ClientSocket);
   const newId = options.newId ?? randomId;
-  const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
+  const retryMs = options.retryMs ?? ((n: number) => Math.min(5_000, 400 * 2 ** n));
   let snapshot: ClientSnapshot = {
     state: options.saved ?? emptyState(),
     live: {},
     status: "connecting",
+    offline: null,
     hasState: false,
     via: "catchup",
     views: noViews(),
@@ -110,13 +127,19 @@ export function createClient(options: ClientOptions) {
   let opened: string | null = null;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
-  const chatSends = new Map<string, ReturnType<typeof Promise.withResolvers<Receipt | null>>>();
+  const chatSends = new Map<
+    string,
+    { command: Command; result: ReturnType<typeof Promise.withResolvers<Receipt | null>> }
+  >();
   const interruptChats = () => {
-    for (const send of chatSends.values()) send.resolve(null);
+    for (const { result } of chatSends.values()) result.resolve(null);
     chatSends.clear();
   };
   let socket: ClientSocket | null = null;
-  let opening: AbortController | null = null;
+  let opening: { stop: () => void; at: number } | null = null;
+  let openedAt = 0;
+  let silence: ReturnType<typeof setTimeout> | null = null;
+  let suspect = false;
   let timingReady = false;
   const now = options.timing?.now ?? (() => performance.now());
   const timeLifecycle = options.timing && options.timing.appLifecycle !== false && options.url;
@@ -157,7 +180,7 @@ export function createClient(options: ClientOptions) {
     for (const listener of listeners) listener();
   };
 
-  function hello(ws: ClientSocket) {
+  function hello(ws: ClientSocket, notices = true) {
     if (sync) sync.hello = now();
     ws.send(
       JSON.stringify({
@@ -167,58 +190,129 @@ export function createClient(options: ClientOptions) {
         cardLedger: true,
         chatsOnOpen: true,
         ...(chat ? { open: chat } : {}),
-        ...(options.onNotices ? { notices: true } : {}),
+        ...(options.onNotices && notices ? { notices: true } : {}),
         ...(options.timing ? { timings: true } : {}),
       }),
     );
   }
 
-  function retry() {
-    set({ status: "offline", live: {} });
-    if (!stopped) timer = setTimeout(connect, retryMs(attempt++));
+  function stopOpening() {
+    const attempted = opening;
+    opening = null;
+    attempted?.stop();
+  }
+
+  function expectWithin(ms: number | null, otherwise?: () => void) {
+    if (silence) clearTimeout(silence);
+    silence =
+      ms === null
+        ? null
+        : setTimeout(() => {
+            silence = null;
+            otherwise?.();
+          }, ms);
+  }
+
+  function replaceSilent() {
+    suspect = true;
+    connect();
+  }
+
+  function stopListening() {
+    expectWithin(null);
+    suspect = false;
+    const previous = socket;
+    socket = null;
+    if (!previous) return;
+    previous.onopen = null;
+    previous.onclose = null;
+    previous.onmessage = null;
+    previous.close();
   }
 
   function connect() {
     if (stopped || opening || !connection.url) return;
+    if (timer) clearTimeout(timer);
+    timer = null;
     if (sync) sync.connecting ??= now();
-    if (!connection.openSocket) {
-      attach(open(connection.url));
+    const cancel = new AbortController();
+    const limit = setTimeout(() => failed(null), attemptLimit(attempt));
+    const attempted = {
+      at: Date.now(),
+      stop() {
+        clearTimeout(limit);
+        cancel.abort();
+      },
+    };
+    opening = attempted;
+    const succeeded = (ws: ClientSocket) => {
+      if (opening !== attempted || stopped) return ws.close();
+      clearTimeout(limit);
+      opening = null;
+      attach(ws);
+    };
+    const failed = (error: unknown, code?: number) => {
+      if (opening !== attempted) return;
+      stopOpening();
+      if (stopped || (socket && !suspect)) return;
+      stopListening();
+      interruptChats();
+      if (code !== undefined) options.onSocketClose?.(code);
+      retry(error);
+    };
+    if (connection.openSocket) {
+      connection.openSocket(connection.url, cancel.signal).then(succeeded, failed);
       return;
     }
-    const pending = new AbortController();
-    opening = pending;
-    connection.openSocket(connection.url, pending.signal).then(
-      (ws) => {
-        if (opening !== pending || stopped) {
-          ws.close();
-          return;
-        }
-        opening = null;
-        attach(ws);
+    const ws = open(connection.url);
+    const leave = () => {
+      ws.onopen = null;
+      ws.onclose = null;
+      ws.close();
+    };
+    cancel.signal.addEventListener("abort", leave, { once: true });
+    ws.onopen = () => succeeded(ws);
+    ws.onclose = (e) => failed(null, (e as { code?: number } | null)?.code);
+    ws.onerror = () => ws.close();
+  }
+
+  function retry(error: unknown) {
+    timingReady = false;
+    set({ status: "offline", live: {} });
+    timer = setTimeout(connect, retryMs(attempt++));
+    if (!options.whyOffline) return;
+    void Promise.resolve(options.whyOffline(error)).then(
+      (offline) => {
+        if (snapshot.status === "offline" && snapshot.offline !== offline) set({ offline });
       },
-      () => {
-        if (opening !== pending) return;
-        opening = null;
-        if (!stopped) retry();
-      },
+      () => {},
     );
   }
 
+  function check() {
+    if (!timeLifecycle || socket?.readyState !== 1 || opening || silence) return;
+    if (Date.now() - openedAt > RENEW_AFTER_MS) return connect();
+    hello(socket, false);
+    expectWithin(ANSWER_MS, replaceSilent);
+  }
+
+  function heard() {
+    expectWithin(null);
+    if (!suspect) return;
+    suspect = false;
+    stopOpening();
+  }
+
   function attach(ws: ClientSocket) {
+    const replaced = socket !== null;
+    stopListening();
     let synced = false;
     socket = ws;
-    ws.onopen = () => {
-      attempt = 0;
-      if (sync) sync.opened = now();
-      hello(ws);
-      asked = null;
-      set({ status: "online", ...(connectedBefore ? { views: bumped(snapshot.views, RestViews.options) } : {}) });
-      connectedBefore = true;
-      askChat();
-      for (const [commandId, { command }] of pending) ws.send(JSON.stringify({ type: "command", commandId, command }));
-    };
+    openedAt = Date.now();
+    timingReady = false;
     ws.onmessage = (e) => {
       if (socket !== ws) return;
+      heard();
       const receivedAt = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
       if (message.type === "snapshot" || message.type === "catchup") {
@@ -235,11 +329,13 @@ export function createClient(options: ClientOptions) {
         flushTimings();
         if (!synced) {
           synced = true;
+          attempt = 0;
           options.onSynced?.();
         }
-      } else if (message.type === "event")
-        set({ ...withEvents({ ...snapshot, state: received }, [message.event]), via: "live" });
-      else if (message.type === "chat") set({ state: withChat(received, message.bot), via: "catchup" });
+      } else if (message.type === "event") {
+        if (message.event.seq > received.seq)
+          set({ ...withEvents({ ...snapshot, state: received }, [message.event]), via: "live" });
+      } else if (message.type === "chat") set({ state: withChat(received, message.bot), via: "catchup" });
       else if (message.type === "changed") set({ views: bumped(snapshot.views, message.views) });
       else if (message.type === "live") {
         const live = { ...snapshot.live };
@@ -252,7 +348,7 @@ export function createClient(options: ClientOptions) {
         options.onNotices?.(message);
       } else if (message.type === "receipt") {
         interactions?.receipt(message.receipt, receivedAt);
-        chatSends.get(message.receipt.commandId)?.resolve(message.receipt);
+        chatSends.get(message.receipt.commandId)?.result.resolve(message.receipt);
         chatSends.delete(message.receipt.commandId);
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
         pending.delete(message.receipt.commandId);
@@ -260,7 +356,7 @@ export function createClient(options: ClientOptions) {
     };
     ws.onclose = (e) => {
       if (socket !== ws) return;
-      socket = null;
+      stopListening();
       timingReady = false;
       const code = (e as { code?: number } | null)?.code;
       interruptChats();
@@ -270,12 +366,35 @@ export function createClient(options: ClientOptions) {
           pending.delete(commandId);
           resolve({ commandId, ok: false, error: "Chitti couldn't read that change." });
         }
-      retry();
+      if (stopped || opening) return;
+      if (!synced) return retry(null);
+      set({ status: "connecting", live: {} });
+      connect();
     };
     ws.onerror = () => ws.close();
-    if (ws.readyState === 1) ws.onopen(null);
-    else if (ws.readyState > 1) ws.onclose(null);
+    if (ws.readyState > 1) return ws.onclose(null);
+    if (sync) sync.opened = now();
+    hello(ws);
+    expectWithin(attemptLimit(attempt), () => {
+      attempt++;
+      replaceSilent();
+    });
+    asked = null;
+    set({
+      status: "online",
+      offline: null,
+      ...(replaced ? { live: {} } : {}),
+      ...(connectedBefore ? { views: bumped(snapshot.views, RestViews.options) } : {}),
+    });
+    connectedBefore = true;
+    askChat();
+    for (const [commandId, { command }] of [...pending, ...chatSends])
+      ws.send(JSON.stringify({ type: "command", commandId, command }));
   }
+
+  const watching = setInterval(() => {
+    if (options.visible?.() ?? true) check();
+  }, CHECK_EVERY_MS);
 
   connect();
 
@@ -290,7 +409,9 @@ export function createClient(options: ClientOptions) {
     }
     return new Promise((resolve) => {
       pending.set(commandId, { command, resolve });
-      if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
+      if (socket?.readyState !== 1) return;
+      socket.send(JSON.stringify({ type: "command", commandId, command }));
+      if (!silence) expectWithin(QUICK_ANSWER_MS, check);
     });
   };
 
@@ -310,7 +431,7 @@ export function createClient(options: ClientOptions) {
       };
     },
     forgetChatSend(commandId: string) {
-      chatSends.get(commandId)?.resolve(null);
+      chatSends.get(commandId)?.result.resolve(null);
       chatSends.delete(commandId);
     },
     sendChatOnce(
@@ -319,13 +440,14 @@ export function createClient(options: ClientOptions) {
       retry = false,
     ): Promise<Receipt | null> {
       const active = chatSends.get(commandId);
-      if (active && !retry) return active.promise;
+      if (active && !retry) return active.result.promise;
       if (socket?.readyState !== 1 || stopped) return Promise.resolve(null);
-      const result = active ?? Promise.withResolvers<Receipt | null>();
-      chatSends.set(commandId, result);
+      const result = active?.result ?? Promise.withResolvers<Receipt | null>();
+      chatSends.set(commandId, { command, result });
       interactions?.sent(commandId, command, false);
       try {
         socket.send(JSON.stringify({ type: "command", commandId, command }));
+        if (!silence) expectWithin(QUICK_ANSWER_MS, check);
       } catch {
         chatSends.delete(commandId);
         result.resolve(null);
@@ -370,31 +492,33 @@ export function createClient(options: ClientOptions) {
       if (options.visible?.() ?? true) interactions?.approvalClosed(itemId);
     },
     reconnectNow(resuming = false) {
-      if (resuming && timeLifecycle && !sync && !stopped) {
-        if (timingReady || socket?.readyState !== 1) {
-          const started = now();
-          sync = { phase: "resume", started, ...(socket?.readyState === 0 ? { connecting: started } : {}) };
-        }
-        if (sync && socket?.readyState === 1) hello(socket);
+      if (stopped) return;
+      if (resuming && timeLifecycle && !sync && (timingReady || socket?.readyState !== 1)) {
+        const started = now();
+        sync = { phase: "resume", started, ...(opening ? { connecting: started } : {}) };
       }
-      if (socket || opening || stopped) return;
-      if (timer) clearTimeout(timer);
-      attempt = 0;
-      connect();
+      if (opening && Date.now() - opening.at > STALE_ATTEMPT_MS) stopOpening();
+      if (opening) return;
+      if (socket?.readyState !== 1) {
+        attempt = 0;
+        connect();
+      } else if (timeLifecycle) {
+        hello(socket, false);
+        if (resuming) expectWithin(QUICK_ANSWER_MS, replaceSilent);
+        else replaceSilent();
+      }
+    },
+    adopt(ws: ClientSocket) {
+      if (stopped) return ws.close();
+      stopOpening();
+      attach(ws);
     },
     changeConnection(next: Pick<ClientOptions, "url" | "openSocket">) {
       if (stopped) return;
       interruptChats();
       connection = next;
-      if (timer) clearTimeout(timer);
-      opening?.abort();
-      opening = null;
-      const previous = socket;
-      socket = null;
-      if (previous) {
-        previous.onopen = null;
-        previous.close();
-      }
+      stopOpening();
+      stopListening();
       attempt = 0;
       timingReady = false;
       set({ status: "connecting", live: {} });
@@ -404,8 +528,9 @@ export function createClient(options: ClientOptions) {
       stopped = true;
       interruptChats();
       if (timer) clearTimeout(timer);
-      opening?.abort();
-      socket?.close();
+      clearInterval(watching);
+      stopOpening();
+      stopListening();
       for (const [commandId, { resolve }] of pending)
         resolve({ commandId, ok: false, error: "The connection closed." });
       pending.clear();

@@ -24,6 +24,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 object ChittiDevice {
   const val HEADER = "x-chitti-device"
+  private const val MAC_HEADER = "x-chitti-mac"
+  private const val FIRST_ROUTE_MS = 2_000
   private const val KEYSTORE = "AndroidKeyStore"
   private const val STORAGE_KEY = "chitti-device-storage"
   private val lock = Any()
@@ -207,7 +209,7 @@ object ChittiDevice {
     require(origin.scheme == "https" && origin.host != null && origin.rawAuthority == origin.host +
       (if (origin.port == -1) "" else ":${origin.port}") && origin.rawPath.isEmpty() && origin.rawQuery == null &&
       origin.rawFragment == null)
-    val connection = request("$server/api/devices/native$path", method, body?.toString()?.toByteArray(), 10_000, 10_000,
+    val connection = request("$server/api/devices/native$path", method, body?.toString()?.toByteArray(), 4_000, 10_000,
       mapOf("content-type" to "application/json"), marker)
     return try {
       val status = connection.responseCode
@@ -220,6 +222,18 @@ object ChittiDevice {
   }
 
   fun connect(
+    context: Context,
+    path: String,
+    method: String = "GET",
+    body: JSONObject? = null,
+    readTimeout: Int = 10_000,
+    repeatable: Boolean = false,
+  ): HttpURLConnection = firstReached(ChittiNotifications.servers(context), repeatable) { server, last ->
+    connectTo(context, "$server$path", method, body, connectTimeout = if (last) 10_000 else FIRST_ROUTE_MS,
+      readTimeout = readTimeout, server = server).also { ChittiNotifications.answeredOn(context, server) }
+  }
+
+  fun connectTo(
     context: Context,
     url: String,
     method: String = "GET",
@@ -234,12 +248,16 @@ object ChittiDevice {
     val bytes = body?.toString()?.toByteArray()
     val fields = if (body == null) headers else headers + ("content-type" to "application/json")
     if (target == null || deviceServer == null) return request(url, method, bytes, connectTimeout, readTimeout, fields, null)
-    val token = session(context, deviceServer, null, target) ?: throw IOException("Connect to Chitti again")
+    fun signIn(rejected: String?) = try {
+      session(context, deviceServer, rejected, target)
+    } catch (error: IOException) {
+      throw NotReached(error)
+    } ?: throw IOException("Connect to Chitti again")
+    val token = signIn(null)
     val connection = request(url, method, bytes, connectTimeout, readTimeout, fields, token)
     if (connection.responseCode != 401) return connection
     connection.disconnect()
-    val fresh = session(context, deviceServer, token, target) ?: throw IOException("Connect to Chitti again")
-    return request(url, method, bytes, connectTimeout, readTimeout, fields, fresh)
+    return request(url, method, bytes, connectTimeout, readTimeout, fields, signIn(token))
   }
 
   private fun request(
@@ -250,19 +268,37 @@ object ChittiDevice {
       connectTimeout = connectMs
       readTimeout = readMs
       instanceFollowRedirects = false
+      doOutput = body != null
       for ((key, value) in headers) setRequestProperty(key, value)
       if (token != null) setRequestProperty(HEADER, token)
     }
     try {
-      if (body != null) {
-        connection.doOutput = true
-        connection.outputStream.use { it.write(body) }
+      try {
+        connection.connect()
+      } catch (error: IOException) {
+        throw NotReached(error)
       }
-      connection.responseCode
+      if (body != null) connection.outputStream.use { it.write(body) }
+      if (connection.responseCode == 503 && connection.getHeaderField(MAC_HEADER) == "unreachable") throw NotReached()
       return connection
     } catch (error: Exception) {
       connection.disconnect()
       throw error
     }
   }
+}
+
+internal class NotReached(cause: Throwable? = null) : IOException("Couldn't reach the Mac", cause)
+
+internal fun <T> firstReached(servers: List<String>, repeatable: Boolean, ask: (String, Boolean) -> T): T {
+  var failure: IOException = NotReached()
+  for ((index, server) in servers.withIndex()) {
+    try {
+      return ask(server, index == servers.lastIndex)
+    } catch (error: IOException) {
+      if (error !is NotReached && !repeatable) throw error
+      failure = error
+    }
+  }
+  throw failure
 }
