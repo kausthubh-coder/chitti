@@ -79,7 +79,7 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   return (
     <>
       <button type="button" className="live-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={24} dot={false} />
+        <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={24} />
         <span className={s.bot.paused ? "ell" : "ell shimmer"} role="status">
           {words}
         </span>
@@ -91,7 +91,7 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
           <Steps steps={steps} />
           {helpers.map((work) => (
             <div key={work.id} className="hp">
-              <Avatar bot={s.bot} face="working" size={22} dot={false} />
+              <Avatar bot={s.bot} face="working" size={22} />
               <span>
                 {work.label || work.task.split("\n", 1)[0]}
                 <small>{work.stopping ? "Stopping" : lasted(now - work.startedAt)}</small>

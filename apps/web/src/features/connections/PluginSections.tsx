@@ -77,7 +77,7 @@ function PhoneDetail({ plugin, on }: { plugin: PhonePlugin; on: boolean }) {
                 client.send({ type: "bot.update", botId: b.id, patch: { apps: togglePhoneApp(b.apps, plugin.id) } })
               }
             >
-              <Avatar bot={b} face="resting" size={18} dot={false} />
+              <Avatar bot={b} face="resting" size={18} />
               {botName(b)}
             </button>
           );
@@ -143,7 +143,7 @@ export function PhoneSection() {
                   {users.length ? (
                     <span className="stack">
                       {users.slice(0, 4).map((b) => (
-                        <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
+                        <Avatar key={b.id} bot={b} face="resting" size={22} />
                       ))}
                     </span>
                   ) : null}
@@ -192,7 +192,7 @@ function PluginDetail({ plugin }: { plugin: ChittiPlugin }) {
                 client.send({ type: "bot.update", botId: b.id, patch: { apps: togglePluginApp(b.apps, plugin.id) } })
               }
             >
-              <Avatar bot={b} face="resting" size={18} dot={false} />
+              <Avatar bot={b} face="resting" size={18} />
               {botName(b)}
             </button>
           );
@@ -279,7 +279,7 @@ export function PluginsSection() {
                   {users.length ? (
                     <span className="stack">
                       {users.slice(0, 4).map((b) => (
-                        <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
+                        <Avatar key={b.id} bot={b} face="resting" size={22} />
                       ))}
                     </span>
                   ) : null}

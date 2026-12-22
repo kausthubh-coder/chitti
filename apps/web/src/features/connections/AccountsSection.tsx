@@ -49,7 +49,7 @@ export function BotPicker({ app, name }: { app: ConnectionApp; name: string }) {
               })
             }
           >
-            <Avatar bot={b} face="resting" size={18} dot={false} />
+            <Avatar bot={b} face="resting" size={18} />
             {botName(b)}
           </button>
         );
@@ -252,7 +252,7 @@ function AccountItem({
             {users.length ? (
               <span className="stack">
                 {users.slice(0, 4).map((b) => (
-                  <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
+                  <Avatar key={b.id} bot={b} face="resting" size={22} />
                 ))}
               </span>
             ) : null}

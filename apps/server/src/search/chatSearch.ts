@@ -1,6 +1,6 @@
 import { isTalk } from "@chitti/core/chat.logic";
 import type { ChatHits, ChatItem, ChittiEvent, EventBody } from "@chitti/core/protocol";
-import { searchIndex } from "@chitti/core/search.logic";
+import { namedChat, searchIndex } from "@chitti/core/search.logic";
 import { filesIn, isSearchable, readText, SEARCHED_FILES } from "../bots/folders.ts";
 import { chatHistory, HISTORY_EVENTS } from "../bots/history.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -12,7 +12,12 @@ const ITEMS_AFTER = 40;
 
 export type ChatSearch = ReturnType<typeof openChatSearch>;
 
-export function openChatSearch(log: EventLog, folderOf: (botId: string) => string, report?: (line: string) => void) {
+export function openChatSearch(
+  log: EventLog,
+  folderOf: (botId: string) => string,
+  bots: () => { id: string; name: string }[],
+  report?: (line: string) => void,
+) {
   const index = searchIndex<Found>();
   const chats = new Map<string, ReturnType<typeof chatHistory>>();
   const files = new Map<string, Map<string, string>>();
@@ -94,8 +99,15 @@ export function openChatSearch(log: EventLog, folderOf: (botId: string) => strin
       filesChanged(event.item.botId);
   });
 
+  const findIn = (query: string, botId: string | null): ChatHits[] =>
+    byChat(index.find(query, { limit: MOST_FOUND, ...(botId ? { only: (doc) => doc.botId === botId } : {}) }), query);
+
   return {
-    find: (query: string): ChatHits[] => byChat(index.find(query, { limit: MOST_FOUND }), query),
+    find(query: string, botId: string | null = null): ChatHits[] {
+      const named = botId ? null : namedChat(query, bots());
+      const inside = named ? findIn(named.query, named.botId) : [];
+      return inside.length ? inside : findIn(query, botId);
+    },
     around(botId: string, itemId: string): ChatItem[] | null {
       const items = [...(chats.get(botId)?.byId.values() ?? [])]
         .map(({ item, answer }): ChatItem => (item.kind === "card" ? { ...item, answer } : item))

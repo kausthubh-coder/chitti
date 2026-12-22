@@ -1,3 +1,4 @@
+import { isLoaded } from "@chitti/core/sync.logic";
 import { useEffect } from "react";
 import { client } from "./store";
 
@@ -27,6 +28,10 @@ function land(itemId: string, showMessage: (itemId: string) => void) {
   requestAnimationFrame(() => {
     jump();
     if (document.getElementById(`m-${itemId}`)) showMessage(itemId);
+    const card = document.getElementById(`request-${itemId}`);
+    if (!card) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
   });
 }
 
@@ -36,7 +41,8 @@ export function useReveal(botId: string, ready: boolean, show: (itemId: string) 
     const go = () => {
       if (wanted?.botId !== botId) return;
       const { itemId } = wanted;
-      if (!isOpen(itemId) && !client.getSnapshot().state.bots[botId]?.items.some(({ id }) => id === itemId)) return;
+      const s = client.getSnapshot().state.bots[botId];
+      if (!s || !(isOpen(itemId) || isLoaded(s, itemId))) return;
       wanted = null;
       requestAnimationFrame(() => land(itemId, show));
     };

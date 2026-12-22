@@ -262,7 +262,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   }}
                 />
               ) : (
-                <Avatar bot={bot} face={avatarFace(s)} size={28} dot={false} />
+                <Avatar bot={bot} face={avatarFace(s)} size={28} />
               )}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T v="label" lines={1} style={{ fontWeight: "600" }}>
@@ -497,7 +497,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           {isDriving ? (
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.need }} />
           ) : (
-            <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />
+            <Avatar bot={bot} face={avatarFace(s)} size={18} />
           )}
           <T v="cap">{isDriving ? "You have it" : name}</T>
         </View>

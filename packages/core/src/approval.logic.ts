@@ -93,10 +93,12 @@ export function paymentView(card: ApprovalCard) {
   return {
     title: reason ? `${reason[0]?.toUpperCase()}${reason.slice(1)}` : card.title,
     amount: amount ?? null,
-    rows: [
-      ["Site", card.site ? siteLabel(card.site) : "Not given"],
-      ["Card", paysWith ?? "Not given"],
-    ] as [string, string][],
+    rows: (
+      [
+        ["Site", card.site ? siteLabel(card.site) : "Not given"],
+        ["Card", paysWith ?? "Not given"],
+      ] as [string, string][]
+    ).filter(([name]) => !card.rows.some(([other]) => other === name)),
     warning: pageTotal
       ? `The page says ${pageTotal}${amount ? `, not ${amount}` : ""}. Check it before you pay.`
       : amount

@@ -46,10 +46,25 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
         const rows = list.locator(".bot");
         const pins = list.locator(".pin");
         const row = (id) => list.locator(`[data-chat="${id}"]`);
-        await rows.nth(bots.length - 1).waitFor();
+        const spot = list.locator('[data-kind="spot"]');
+        const waiting = list.locator('.bot[data-state="need"]');
+        await spot.waitFor();
+        assert.equal(await list.locator("[data-row]").count(), bots.length);
         assert.equal(await pins.count(), 0);
-        assert((await list.getByRole("img", { name: "Needs you" }).count()) > 0);
         const shot = (name) => page.screenshot({ path: join(out, `${engine.name()}-${width}-${scheme}-${name}.png`) });
+        await shot("spot");
+        const line = await waiting.evaluateAll((all) => all.map((el) => el.dataset.chat));
+        const first = await spot.getAttribute("data-row");
+        for (const next of [...line, null]) {
+          await spot.getByRole("button", { name: /^Skip / }).click();
+          await (next
+            ? list.locator(`[data-kind="spot"][data-row="${next}"]`).waitFor()
+            : spot.waitFor({ state: "detached" }));
+        }
+        assert.deepEqual(
+          (await waiting.evaluateAll((all) => all.map((el) => el.dataset.chat))).toSorted(),
+          [first, ...line].toSorted(),
+        );
         await shot("0-pins");
         const choose = async (id, item) => {
           await row(id).click({ button: "right" });
@@ -77,6 +92,10 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
         });
         await choose(picked[1], "Unpin");
         await pins.nth(2).waitFor({ state: "detached" });
+        await choose(picked[1], "Hide until it needs you");
+        await row(picked[1]).waitFor({ state: "detached" });
+        await list.getByRole("button", { name: "Undo" }).click();
+        await row(picked[1]).waitFor();
         await row(picked[0]).focus();
         await page.keyboard.press("End");
         assert.equal(
@@ -89,7 +108,7 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
         assert.deepEqual(errors, []);
         await ctx.close();
         console.log(
-          `ok     ${engine.name()} ${width} ${scheme}: 0, 1 and 3 pins, fourth refused, unpin, keyboard, open a chat`,
+          `ok     ${engine.name()} ${width} ${scheme}: one bot in front, skip, 0, 1 and 3 pins, fourth refused, unpin, hide and undo, keyboard, open a chat`,
         );
       }
   } finally {

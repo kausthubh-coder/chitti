@@ -128,7 +128,7 @@ function Shell({
   }, [full, driving, phone, standalone]);
   const name = botName(s.bot);
   const what = view.screen === "tab" ? `${name}'s browser` : "The Mac";
-  const face = <Avatar bot={s.bot} face={avatarFace(s)} size={24} dot={false} />;
+  const face = <Avatar bot={s.bot} face={avatarFace(s)} size={24} />;
   const title = (
     <>
       <b>{pending ? "Connecting" : driving ? "You have the screen" : name}</b>

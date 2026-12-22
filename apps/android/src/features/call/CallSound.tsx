@@ -67,7 +67,7 @@ export function CallFace({ bot, size }: { bot: Bot; size: number }) {
   });
   return (
     <Animated.View style={style}>
-      <Avatar bot={bot} face={face} size={size} dot={false} />
+      <Avatar bot={bot} face={face} size={size} />
     </Animated.View>
   );
 }

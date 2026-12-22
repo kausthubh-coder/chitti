@@ -18,6 +18,7 @@
   --ink2: oklch(38% 0.008 70);
   --ink3: oklch(50% 0.008 70);
   --on-ink: oklch(99% 0 0);
+  --unread: oklch(56.7% 0.2045 257.4);
   --need: oklch(52% 0.19 35);
   --ok: oklch(62% 0.15 150);
   --hover: oklch(0% 0 0 / 0.04);
@@ -56,6 +57,7 @@
   --ink2: oklch(78% 0.01 80);
   --ink3: oklch(66% 0.012 75);
   --on-ink: oklch(17% 0.006 70);
+  --unread: oklch(62% 0.19 257.4);
   --need: oklch(72% 0.15 38);
   --ok: oklch(74% 0.13 150);
   --hover: oklch(100% 0 0 / 0.05);

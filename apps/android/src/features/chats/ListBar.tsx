@@ -1,25 +1,38 @@
+import { botName } from "@chitti/core/bots.logic";
+import type { Bot } from "@chitti/core/protocol";
 import { router } from "expo-router";
 import { Search, Settings, SquarePen, X } from "lucide-react-native";
 import type { RefObject } from "react";
-import { TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { TYPE, useBubbles, useTheme } from "../../lib/theme";
+import { Avatar } from "../../ui/Avatar";
 import { LiquidFill } from "../../ui/Glass";
-import { IconButton, useFloat } from "../../ui/kit";
+import { IconButton, T, useFloat } from "../../ui/kit";
 
 export const LIST_BAR_SPACE = 88;
 
 export function ListBar({
   input,
   query,
+  searching,
+  scope,
   onQuery,
+  onScope,
+  onFocus,
+  onClose,
   onSubmit,
 }: {
   input: RefObject<TextInput | null>;
   query: string;
+  searching: boolean;
+  scope: Bot | undefined;
   onQuery: (query: string) => void;
+  onScope: (botId: string | null) => void;
+  onFocus: () => void;
+  onClose: () => void;
   onSubmit: () => void;
 }) {
   const { c } = useTheme();
@@ -50,9 +63,11 @@ export function ListBar({
           paddingBottom: insets.bottom + 12,
         }}
       >
-        <IconButton label="Settings" onPress={() => router.push("/settings")}>
-          <Settings size={23} color={c.ink} strokeWidth={1.75} />
-        </IconButton>
+        {searching ? null : (
+          <IconButton label="Settings" onPress={() => router.push("/settings")}>
+            <Settings size={23} color={c.ink} strokeWidth={1.75} />
+          </IconButton>
+        )}
         <View
           style={[
             {
@@ -70,12 +85,39 @@ export function ListBar({
         >
           {bubbles ? <LiquidFill radius={22} dense /> : null}
           <Search size={18} color={c.ink3} strokeWidth={2} />
+          {scope ? (
+            <Pressable
+              onPress={() => onScope(null)}
+              accessibilityRole="button"
+              accessibilityLabel={`Search all chats, not only ${botName(scope)}`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                height: 32,
+                maxWidth: "45%",
+                paddingLeft: 4,
+                paddingRight: 10,
+                borderRadius: 16,
+                backgroundColor: c.bubble2,
+              }}
+            >
+              <Avatar bot={scope} face="resting" size={24} />
+              <T v="cap" lines={1} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20 }}>
+                {botName(scope)}
+              </T>
+            </Pressable>
+          ) : null}
           <TextInput
             ref={input}
             value={query}
             onChangeText={onQuery}
+            onFocus={onFocus}
+            onKeyPress={(e) => {
+              if (e.nativeEvent.key === "Backspace" && !query && scope) onScope(null);
+            }}
             onSubmitEditing={onSubmit}
-            placeholder="Search"
+            placeholder={scope ? "" : "Search"}
             placeholderTextColor={c.ink3}
             accessibilityLabel="Search bots and messages"
             autoCorrect={false}
@@ -84,22 +126,16 @@ export function ListBar({
             submitBehavior="submit"
             style={[TYPE.body, { flex: 1, color: c.ink, paddingVertical: 8 }]}
           />
-          {query ? (
-            <IconButton
-              label="Clear search"
-              size={44}
-              onPress={() => {
-                onQuery("");
-                input.current?.blur();
-              }}
-            >
-              <X size={18} color={c.ink3} strokeWidth={2} />
-            </IconButton>
-          ) : null}
         </View>
-        <IconButton label="New bot" onPress={() => router.push("/new")}>
-          <SquarePen size={23} color={c.ink} strokeWidth={1.75} />
-        </IconButton>
+        {searching ? (
+          <IconButton label="Close search" onPress={onClose}>
+            <X size={23} color={c.ink} strokeWidth={1.75} />
+          </IconButton>
+        ) : (
+          <IconButton label="New bot" onPress={() => router.push("/new")}>
+            <SquarePen size={23} color={c.ink} strokeWidth={1.75} />
+          </IconButton>
+        )}
       </View>
     </KeyboardStickyView>
   );

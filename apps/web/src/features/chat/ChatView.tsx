@@ -112,7 +112,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
   const editable = !current.text && !current.files.length && !current.reply && !saved.length;
   return (
     <div className="hello first-steps">
-      <Avatar bot={s.bot} face="resting" size={68} dot={false} />
+      <Avatar bot={s.bot} face="resting" size={68} />
       <b>{botName(s.bot)}</b>
       <span>{jobLine(s.bot.job) || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
@@ -488,7 +488,7 @@ export function ChatView({
               aria-expanded={infoOpen}
               aria-label={`${name}: details`}
             >
-              <Avatar bot={s.bot} face={avatarFace(s)} size={40} dot={false} />
+              <Avatar bot={s.bot} face={avatarFace(s)} size={40} />
               <span className="nm">
                 <span className="ell">{name}</span>
                 <ChevronRight className="i s" aria-hidden />

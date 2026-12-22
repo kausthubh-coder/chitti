@@ -88,6 +88,7 @@ await checkChat(
     await hits.first().click();
     await landedOn("#call-ring");
     await shot("landed-call");
+    assert.equal(await page.getByText("Some messages in between aren't shown").count(), 1);
 
     await search("approved library", /Approved · Pay \$12\.20/);
     await hits.first().click();
@@ -103,7 +104,7 @@ await checkChat(
     await page.goto(base);
     await page.keyboard.press("Control+k");
     await box.fill("the");
-    await page.getByText("No results for “the”").waitFor();
+    await page.getByText("Nothing about “the”").waitFor();
     if (!touch) await shot("common-word");
   },
   { empty: true },
