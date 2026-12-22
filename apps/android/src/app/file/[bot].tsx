@@ -2,7 +2,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { fileName, fileType, fileUrl, formatBytes, previewable, previewUrl, thumbUrl } from "@chitti/core/files.logic";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, ScrollView, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { FileButtons, FileNote } from "../../features/files/FileButtons";
@@ -16,6 +16,7 @@ import { Button, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Sheet } from "../../ui/Sheet";
 
+const SHOWN = 60_000;
 const UNREADABLE = "Chitti couldn't open this file. Try downloading it.";
 
 export default function FileScreen() {
@@ -59,13 +60,14 @@ function Body({ bot, path, missing, bottom }: { bot: string; path: string; missi
   const type = fileType(path);
   if (!type || missing) return <Solo path={path} note="This file isn't in the folder anymore." />;
   if (type.kind === "pdf") return <FirstPage bot={bot} path={path} />;
-  if (type.label === "Markdown") return <Note bot={bot} path={path} bottom={bottom} />;
+  if (type.kind === "text") return <Words bot={bot} path={path} bottom={bottom} />;
   const view = previewable(type) ? "preview" : "file";
   return <Web bot={bot} path={path} view={view} dark={type.kind === "video"} bottom={bottom} />;
 }
 
-function Note({ bot, path, bottom }: { bot: string; path: string; bottom: number }) {
+function Words({ bot, path, bottom }: { bot: string; path: string; bottom: number }) {
   const { c } = useTheme();
+  const markdown = fileType(path)?.label === "Markdown";
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -82,7 +84,18 @@ function Note({ bot, path, bottom }: { bot: string; path: string; bottom: number
   if (text === null) return <ActivityIndicator color={c.ink3} style={{ flex: 1 }} />;
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: bottom + 24 }}>
-      <Markdown text={text} color={c.ink} botId={bot} />
+      {markdown ? (
+        <Markdown text={text} color={c.ink} botId={bot} />
+      ) : (
+        <Text selectable style={{ fontFamily: "monospace", fontSize: 13, lineHeight: 19, color: c.ink }}>
+          {text.slice(0, SHOWN)}
+        </Text>
+      )}
+      {text.length > SHOWN && !markdown ? (
+        <T v="meta" color={c.ink3} style={{ marginTop: 12 }}>
+          This is the start of a long file. Download it to read the rest.
+        </T>
+      ) : null}
     </ScrollView>
   );
 }
