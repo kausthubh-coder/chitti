@@ -217,7 +217,7 @@ async function pages() {
 }
 async function shoot(name: string, id: string) {
   for (const { page, name: view } of views) {
-    const card = page.locator(`#request-${id} .card`);
+    const card = page.locator(`#request-${id}`);
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
     await Bun.sleep(300);
@@ -276,10 +276,11 @@ async function approvals() {
   assert.equal(email.card.action, "send");
   assert.equal(sent.length, 0, "It sent before the answer.");
   await shoot("send", email.id);
-  await press(email.id, "Always allow");
-  await wide.locator(`#request-${email.id}`).getByText("Payments still ask").waitFor();
-  await wide.locator(`#request-${email.id} .card`).screenshot({ path: join(out, "always-card-1440-light.png") });
-  await press(email.id, "Always allow");
+  await press(email.id, email.card.confirm);
+  const always = wide.locator(`#request-${email.id}`).getByRole("button", { name: /^Always allow/ });
+  await always.waitFor();
+  await wide.locator(`#request-${email.id}`).screenshot({ path: join(out, "always-card-1440-light.png") });
+  await always.click();
   await settled("the email to go out");
   hear();
   assert.equal(sent.length, 1);
@@ -338,11 +339,11 @@ async function signIns() {
   await shoot("pick-login", permission.id);
   const picker = phone.locator(`#request-${permission.id}`);
   await picker.getByText(account.email).click();
-  await picker.getByRole("button", { name: "Always", exact: true }).click();
-  await picker.getByText("Always allow", { exact: false }).first().waitFor();
-  await phone.waitForTimeout(300);
+  await picker.getByRole("button", { name: "Use it", exact: true }).click();
+  const alwaysUse = picker.getByRole("button", { name: /^Always allow/ });
+  await alwaysUse.waitFor();
   await phone.screenshot({ path: join(out, "pick-login-always-390-light.png") });
-  await picker.getByRole("button", { name: "Always allow", exact: true }).click();
+  await alwaysUse.click();
   await settled("the saved login to work");
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
@@ -409,11 +410,7 @@ async function signIns() {
   );
   cdp.close();
   await wide.screenshot({ path: join(out, "takeover-1440-light.png") });
-  await wide
-    .getByRole("dialog")
-    .getByRole("button", { name: /^I'm done/ })
-    .first()
-    .click();
+  await wide.getByRole("dialog").getByRole("button", { name: "Hand back", exact: true }).click();
   await settled("the bot to read the portal");
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
@@ -432,9 +429,9 @@ async function payments() {
     await shoot(name, permission.id);
     const picker = phone.locator(`#request-${permission.id}`);
     await picker.getByText(visa.title).click();
-    assert.equal(await picker.getByRole("button", { name: "Always", exact: true }).count(), 0);
+    assert.equal(await picker.getByRole("button", { name: /Always/ }).count(), 0);
     await phone.screenshot({ path: join(out, `${name}-picked-390-light.png`) });
-    await picker.getByRole("button", { name: "Once", exact: true }).click();
+    await picker.getByRole("button", { name: "Use it", exact: true }).click();
     const pay = await approval("the payment");
     assert.equal(pay.card.action, "pay");
     assert.equal(pay.card.site, new URL(shop.url).origin);
@@ -444,7 +441,7 @@ async function payments() {
     await shoot(`pay${path.replace("/", "-")}`, pay.id);
     const always = wide.locator(`#request-${pay.id}`).getByRole("button", { name: "Always allow", exact: true });
     assert.equal(await always.count(), 0, "A payment can't be always allowed.");
-    await press(pay.id, "Allow once");
+    await press(pay.id, "Pay $24.50");
     await settled("the order");
     hear();
     assert.match(replies().at(-1) ?? "", /AB-3107/);

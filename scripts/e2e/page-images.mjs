@@ -103,7 +103,7 @@ try {
       const label = viewer.locator("figcaption");
       const activate = (trigger) => (phone ? trigger.tap() : trigger.press("Enter"));
       const focused = async (trigger) =>
-        assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
+        trigger.elementHandle().then((el) => page.waitForFunction((node) => node === document.activeElement, el));
       const settle = () =>
         page.getByRole("dialog").evaluate(async (el) => {
           await Promise.all(el.getAnimations().map((animation) => animation.finished));
@@ -207,6 +207,7 @@ try {
       }
       if (theme === "light") {
         await button("Close").click();
+        await page.waitForURL(`${base}/b/errands`);
         const composer = page.getByRole("textbox", { name: "Message errands" });
         const source = `page:${folder}/south%20bank.png`;
         const title = `Survey ${folder.split("-").at(-1)} at ${width}`;
@@ -232,6 +233,7 @@ try {
         assert.equal(await file.locator("figcaption").count(), 0);
         assert.equal(await file.getByRole("link", { name: "Download" }).getAttribute("download"), "south bank.png");
         await button("Close").click();
+        await page.waitForURL(`${base}/b/errands`);
         await focused(card);
         const blocks = ["First reading", "Second reading"].map((alt) => ({
           type: "image",

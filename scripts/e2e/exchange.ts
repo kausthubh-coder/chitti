@@ -23,57 +23,46 @@ await checkChat("exchange", async ({ page, chitti, base, shot }) => {
   const url = `${base}/b/travel`;
   await page.goto(url);
   const row = page
-    .locator(".handoff .note.hand")
+    .locator(".chat .ev")
     .filter({ hasText: /budget/i })
     .last();
   await row.click();
-  const view = page.getByRole("button", { name: "View exchange" });
-  await view.click();
-  const panel = page.getByRole("dialog", { name: /Exchange between/i });
-  await panel.getByText("Read only · 3 of 3 exchanges").waitFor();
-  assert.equal(await panel.locator("article").count(), 3);
-  assert(!((await panel.textContent()) ?? "").includes("Private calendar"));
-  assert.match((await panel.textContent()) ?? "", /Follow-up to “How much can we spend/);
-  await panel.getByText("Note · No answer requested").waitFor();
-  await shot("both");
-  const input = panel.getByRole("searchbox");
-  await input.fill("Shuttle $9");
-  assert.equal(await panel.locator("article").count(), 1);
-  await input.fill("private");
-  await panel.getByText("No messages match your search.").waitFor();
-  await input.fill("");
-  await panel.getByText("Read only · 3 of 3 exchanges").waitFor();
-  await page.keyboard.press("Escape");
-  await panel.waitFor({ state: "detached" });
-  assert(await view.evaluate((node) => document.activeElement === node));
-  await page.getByRole("button", { name: /: details$/ }).click();
-  await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
-  const settings = page.locator(".inbox-settings");
-  await settings.getByRole("button", { name: /Bot inbox/ }).click();
-  await settings.getByRole("button", { name: "Selected bots" }).click();
-  const sender = settings.getByRole("checkbox", { name: /budget/i });
-  await sender.waitFor();
-  assert(await sender.isChecked());
-  await sender.click();
-  await settings
-    .locator(".inbox-sender")
+  const said = page.locator(".evbody");
+  await said.getByText("Can we include the shuttle?").waitFor();
+  await said.getByText("Yes. The shuttle adds $9.").waitFor();
+  await said.getByRole("button", { name: "Open budget" }).waitFor();
+  await shot("said");
+  await row.click();
+  await said.waitFor({ state: "detached" });
+  const senders = async () => {
+    await page.getByRole("button", { name: /: details$/ }).click();
+    const pane = page.getByRole("complementary", { name: /details$/ });
+    await pane.getByRole("button", { name: /^Can use/ }).click();
+    await pane.getByRole("button", { name: /^Who may message it/ }).click();
+    return pane;
+  };
+  const allowed = () => log.state().bots.travel?.bot.handoffFrom;
+  const settled = (on: string) => page.locator(`[role=switch][aria-checked="${on}"]`);
+  const pane = await senders();
+  const anyone = pane.getByRole("switch", { name: /^Any bot/ });
+  if ((await anyone.getAttribute("aria-checked")) === "true") await anyone.click();
+  await settled("true")
     .filter({ hasText: /budget/i })
-    .locator("input:not(:checked)")
+    .click();
+  await settled("false")
+    .filter({ hasText: /budget/i })
     .waitFor();
-  await settings.getByText("Saving…").waitFor({ state: "hidden" });
-  await page.waitForFunction(
-    () => document.querySelector<HTMLInputElement>(".inbox-settings fieldset")?.disabled === false,
-  );
-  assert(!log.state().bots.travel?.bot.handoffFrom?.includes("budget"));
-  assert(log.state().bots.travel?.bot.handoffFrom?.includes("calendar"));
+  assert(!allowed()?.includes("budget"));
+  assert(allowed()?.includes("calendar"));
   await shot("inbox");
   await page.reload();
-  await page.getByRole("button", { name: /: details$/ }).click();
-  await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
-  await settings.getByRole("button", { name: /Bot inbox/ }).click();
-  await sender.waitFor();
-  assert(!(await sender.isChecked()));
-  await settings.getByRole("button", { name: "All with Handoffs" }).click();
-  await settings.getByText("Includes bots you enable later.").waitFor();
-  assert.equal(log.state().bots.travel?.bot.handoffFrom, null);
+  await senders();
+  await settled("false")
+    .filter({ hasText: /budget/i })
+    .waitFor();
+  await anyone.click();
+  await settled("true")
+    .filter({ hasText: /^Any bot/ })
+    .waitFor();
+  assert.equal(allowed(), null);
 });

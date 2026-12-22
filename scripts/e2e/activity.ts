@@ -59,16 +59,22 @@ try {
         });
         assert(create.ok);
         await page.goto(`${base}/b/travel`);
-        const input = page.locator(".comp textarea");
+        const input = page.locator(".fld textarea");
         await input.fill("split: Compare the morning trains | Find a return after 5");
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        const toggle = page.getByRole("button", { name: /^Activity/ });
-        const openProfile = async () => {
-          if (!(await toggle.isVisible())) await page.getByRole("button", { name: /: details$/ }).click();
-        };
-        await openProfile();
-        await page.locator('button[title*="2 helpers working"]').waitFor();
-        const work = chitti.log.state().bots[botId]!.works![1]!;
+        const line = page.locator(".live-line");
+        await line.waitFor();
+        const works = () => chitti.log.state().bots[botId]!.works ?? [];
+        while (works().length < 2) await Bun.sleep(100);
+        const [first, second] = works();
+        await line.click();
+        const steps = page.locator(".steps").last();
+        await steps.locator(".hp").nth(1).waitFor();
+        await page.screenshot({ path: join(out, `${prefix}-helpers.png`) });
+        assert(await steps.evaluate((node) => node.getBoundingClientRect().right <= innerWidth + 1));
+        await steps.locator(".hp").first().getByRole("button", { name: /^Stop/ }).click();
+        while (works().some((work) => work.id === first!.id)) await Bun.sleep(100);
+        assert.equal(works()[0]?.id, second!.id);
         chitti.log.append({
           type: "item.added",
           item: {
@@ -77,7 +83,7 @@ try {
             id: "choice",
             botId,
             at: Date.now(),
-            waiter: { kind: "message", worker: work.worker, workId: work.id, revision: 0 },
+            waiter: { kind: "message", worker: second!.worker, workId: second!.id, revision: 0 },
             card: {
               type: "question",
               prompt: "Which station works for the return?",
@@ -88,67 +94,12 @@ try {
             },
           },
         });
-        await toggle.filter({ hasText: "1 waiting for you" }).click();
-        const panel = page.getByRole("dialog", { name: /Activity for/ });
-
-        await panel.getByRole("button", { name: /Which station/ }).waitFor();
-        assert.equal(await panel.locator("details").count(), 2);
-        const first = panel.locator("details").first();
-        await first.locator("summary").click();
-        await first.getByRole("button", { name: "Stop Sol", exact: true }).click();
-        await page.screenshot({ path: join(out, `${prefix}-helpers.png`) });
-        assert(
-          await panel.evaluate(
-            (node) => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth + 1,
-          ),
-        );
-        await first.getByRole("button", { name: "Stop this assignment" }).click();
-        await panel.getByText(/Sol · Stopped/).waitFor();
-        await panel.getByRole("button", { name: /Which station/ }).click();
-        await panel.waitFor({ state: "detached" });
-        const q = page.locator("#request-choice .card");
-        await q.waitFor();
-        await page.waitForFunction(() => document.activeElement === document.querySelector("#request-choice .card"));
-        await q.getByRole("button", { name: /Riverside/ }).click();
-        await q.waitFor({ state: "detached" });
-        await openProfile();
-        await page
-          .locator(".bp-actions button[aria-haspopup=dialog]:not([title])")
-          .waitFor({ timeout: 17000 })
-          .catch(async (error) => {
-            const snapshot = chitti.log.state().bots[botId]!;
-            console.log(
-              "HELPER",
-              JSON.stringify({
-                label: await toggle.textContent(),
-                running: snapshot.works,
-                history: snapshot.recentWork,
-                reports: snapshot.reports,
-                queue: snapshot.queue,
-                turn: snapshot.turn,
-                last: snapshot.items.slice(-4),
-                errors,
-              }).slice(0, 2400),
-            );
-            await page.screenshot({ path: join(out, `${prefix}-failure.png`) });
-            throw error;
-          });
-        await toggle.click();
-        await panel.getByText(/Sol 2 · Finished/).waitFor();
-        await panel.getByText(/Answered ·/).waitFor();
-        const last = panel.locator("details").first();
-        await last.locator("summary").click();
-        await last.getByText("Helper report", { exact: true }).waitFor();
-        await page.screenshot({ path: join(out, `${prefix}-history.png`) });
-        await page.keyboard.press("Escape");
-        await panel.waitFor({ state: "detached" });
-        assert(await toggle.evaluate((n) => document.activeElement === n));
+        const question = page.locator("#request-choice");
+        await question.locator(".cop").filter({ hasText: "Riverside" }).click();
+        await page.locator(".cfold").getByText("Riverside").waitFor();
+        await line.waitFor({ state: "detached", timeout: 17000 });
         assert.deepEqual(errors, []);
-        console.log(
-          "ok",
-          prefix,
-          "two assignments, scoped stop, surviving prompt, jump to choice, report, history, focus",
-        );
+        console.log("ok", prefix, "two helpers under the working line, one stopped, a question answered");
       } finally {
         await ctx.close();
         server.stop(true);

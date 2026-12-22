@@ -317,7 +317,13 @@ function useStickToBottom(bot: BotState | undefined, unsent: string | undefined)
   });
   const jump = () => {
     const el = ref.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (!el) return;
+    const target = el.scrollHeight - el.clientHeight;
+    const settle = () => {
+      if (Math.abs(el.scrollTop - target) < 2) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("scrollend", settle, { once: true });
+    el.scrollTo({ top: target, behavior: "smooth" });
   };
   const composer = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -329,6 +335,7 @@ function useStickToBottom(bot: BotState | undefined, unsent: string | undefined)
       if (stuck.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(node);
+    if (ref.current?.firstElementChild) observer.observe(ref.current.firstElementChild);
     return () => observer.disconnect();
   }, []);
   return { ref, onScroll, away, stuck, jump, composer };

@@ -2,8 +2,8 @@ import { chromium, firefox } from "playwright-core";
 import { PNG } from "pngjs";
 
 const [base = "http://127.0.0.1:5022", bot = "inbox"] = process.argv.slice(2);
-const CONTENT = ".cx .chatbar>*,.cx .comp>*,.cx .chat>*{visibility:hidden!important}";
-const NO_FADES = `${CONTENT}.cx .chatbar,.cx .chatbar::before,.cx .comp::before{background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}`;
+const CONTENT = ".cx .hd>*,.cx .comp>*,.cx .chat>*{visibility:hidden!important}";
+const NO_FADES = `${CONTENT}.cx .hd,.cx .hd::before,.cx .comp::before{background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}`;
 const SIZES = [
   { name: "desk", width: 2000, height: 945 },
   { name: "phone", width: 390, height: 844 },
@@ -40,8 +40,8 @@ for (const [browserName, type] of [
       const withFades = await capture(CONTENT);
       const ground = await capture(NO_FADES);
       const col = await page.evaluate(() => {
-        const r = document.querySelector(".cx [class*=bot-]:is(.col, .pscreen)").getBoundingClientRect();
-        const list = document.querySelector(".cx .chatbar ~ .scroll").getBoundingClientRect();
+        const r = document.querySelector(".cx :is(.col, .pscreen):has(> .hd)").getBoundingClientRect();
+        const list = document.querySelector(".cx .hd ~ .scroll").getBoundingClientRect();
         const comp = document.querySelector(".cx .comp").getBoundingClientRect();
         return { left: r.left, width: r.width, underComposer: list.bottom >= comp.bottom - 1 };
       });
@@ -57,10 +57,10 @@ for (const [browserName, type] of [
       await page.locator(".comp textarea").fill(Array.from({ length: 6 }, (_, i) => `Line ${i + 1}`).join("\n"));
       await page.waitForTimeout(300);
       const tall = await page.evaluate(() => {
-        const list = document.querySelector(".cx .chatbar ~ .scroll");
+        const list = document.querySelector(".cx .hd ~ .scroll");
         list.scrollTop = list.scrollHeight;
         const last = [...document.querySelectorAll(".cx .chat > *")].at(-1).getBoundingClientRect();
-        const field = document.querySelector(".cx .comp .field").getBoundingClientRect();
+        const field = document.querySelector(".cx .fld").getBoundingClientRect();
         return {
           lastBottom: Math.round(last.bottom),
           fieldTop: Math.round(field.top),

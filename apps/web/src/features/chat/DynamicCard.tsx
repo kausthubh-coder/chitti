@@ -469,7 +469,9 @@ export function DynamicForm({ asked, card }: { asked: CardState; card: DynamicCa
   const move = (to: number) => {
     save({ step: to, draft });
     requestAnimationFrame(() =>
-      root.current?.querySelector<HTMLElement>(".cfield :is(input,select,textarea,button)")?.focus(),
+      root.current
+        ?.querySelector<HTMLElement>(":is(.cfield :is(input, select, textarea, button), .ckv button)")
+        ?.focus(),
     );
   };
   const next = () => {
