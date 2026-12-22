@@ -87,14 +87,18 @@ export function RuleSheet({
   return (
     <Sheet
       title={title}
-      action={{ label: "Save", ready: ready !== null && !off }}
+      action={{ label: "Save", ready: ready !== null && !stricter && !off }}
       onClose={onClose}
       onSubmit={() => ready && finish(command(ready))}
     >
       <p className="rulesays" aria-live="polite">
         {ready ? sentenceIn(state, ready) : kinds.length ? "Which website?" : "What is it about?"}
       </p>
-      <Problem>{problem}</Problem>
+      <Problem>
+        {stricter
+          ? `A stricter rule comes first: “${sentenceIn(state, stricter)}”. Change or remove that one to save this.`
+          : problem}
+      </Problem>
       <Segments
         label="What happens"
         options={SAYS_CHOICES}
@@ -123,11 +127,7 @@ export function RuleSheet({
           )}
         </fieldset>
       </Group>
-      <Group
-        help={
-          stricter ? `This rule is stricter, so it still comes first: “${sentenceIn(state, stricter)}”.` : undefined
-        }
-      >
+      <Group>
         <PickRow
           title="Who"
           name="Who"
@@ -157,6 +157,8 @@ export function RuleSheet({
             }}
           />
         )}
+      </Group>
+      <Group>
         <Field
           label="Only if"
           placeholder="Always"

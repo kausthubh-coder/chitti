@@ -5,6 +5,9 @@
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
+.cx .rulesays + .ghelp {
+  padding: 0 4px 16px;
+}
 .cx .rulesays + .segs,
 .cx .rulesays + .ghelp + .segs {
   margin-bottom: 24px;

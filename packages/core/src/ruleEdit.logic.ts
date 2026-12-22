@@ -1,9 +1,9 @@
 import { nameOf } from "./bots.logic.ts";
+import { stampLabel } from "./chat.logic.ts";
 import { PHONE_KIND_LABELS, phoneKinds, pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp, pluginKinds } from "./plugins.logic.ts";
 import type { AppState, Rule, RuleDraft, RuleKind, RuleSays, RuleWhere } from "./protocol.ts";
-import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, ruleSentence, saysFor, whereText } from "./rules.logic.ts";
-import { dayLabel } from "./voice.logic.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, isWeb, ruleSentence, saysFor, whereText } from "./rules.logic.ts";
 
 const KIND_LABELS: Record<RuleKind, string> = {
   read: "Read",
@@ -12,7 +12,7 @@ const KIND_LABELS: Record<RuleKind, string> = {
   post: "Post",
   submit: "Submit forms",
   delete: "Delete",
-  use: "Use it",
+  use: "Use Mac apps",
   other: "Anything else",
 };
 
@@ -51,11 +51,14 @@ export const rulesForApp = (state: Pick<AppState, "rules">, app: string, account
   );
 
 export function lastUsed(rule: Rule, now: number): string {
-  if (rule.says !== "does") return `Saved ${inLine(dayLabel(rule.savedAt, now))}`;
-  return rule.usedAt ? `Last used ${inLine(dayLabel(rule.usedAt, now))}` : "Not used yet";
+  if (rule.says !== "does") return `Saved ${dayOf(rule.savedAt, now)}`;
+  return rule.usedAt ? `Last used ${dayOf(rule.usedAt, now)}` : "Not used yet";
 }
 
-const inLine = (day: string) => (day === "Today" || day === "Yesterday" ? day.toLowerCase() : day);
+function dayOf(at: number, now: number): string {
+  const { day } = stampLabel(at, now);
+  return day === "Today" || day === "Yesterday" ? day.toLowerCase() : day;
+}
 
 function appKinds(app: string): { kind: RuleKind; label: string }[] {
   const phone = pluginOfApp(app);
@@ -70,12 +73,14 @@ export function kindChoices({ where, kinds }: RuleDraft): { kind: RuleKind; labe
   const usual = (Object.keys(KIND_LABELS) as RuleKind[]).filter((kind) =>
     where.type === "anywhere" || where.type === "app" ? true : kind !== "read" && kind !== "edit",
   );
-  const offered = own.length ? own : usual.map((kind) => ({ kind, label: KIND_LABELS[kind] }));
+  const web = where.type === "domain" || (where.type === "site" && isWeb(where.site));
+  const labelOf = (kind: RuleKind) => (kind === "use" && web ? "Download files" : KIND_LABELS[kind]);
+  const offered = own.length ? own : usual.map((kind) => ({ kind, label: labelOf(kind) }));
   return [
     ...offered,
     ...kinds
       .filter((kind) => !offered.some((each) => each.kind === kind))
-      .map((kind) => ({ kind, label: KIND_LABELS[kind] })),
+      .map((kind) => ({ kind, label: labelOf(kind) })),
   ];
 }
 
