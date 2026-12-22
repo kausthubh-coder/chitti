@@ -124,9 +124,10 @@ export function Sheet({ title, action, file, onClose = () => router.back(), tall
 }
 
 export function ModalSheet({ onClose, ...sheet }: SheetProps & { onClose: () => void }) {
+  const { height } = useWindowDimensions();
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <GestureHandlerRootView style={{ flex: 1 }}>
+      <GestureHandlerRootView style={{ height }}>
         <Sheet {...sheet} onClose={onClose} />
       </GestureHandlerRootView>
     </Modal>

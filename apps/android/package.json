@@ -47,5 +47,10 @@
     "@types/node": "22",
     "@types/react": "~19.2.2",
     "typescript": "~6.0.3"
+  },
+  "reanimated": {
+    "staticFeatureFlags": {
+      "FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS": false
+    }
   }
 }
