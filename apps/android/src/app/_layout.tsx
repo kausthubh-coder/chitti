@@ -22,6 +22,7 @@ import { useOutbox } from "../features/chat/outbox";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
+import { SHEETS } from "../lib/covered";
 import { feel } from "../lib/haptics";
 import { useChatLinks } from "../lib/openChat";
 import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
@@ -102,11 +103,10 @@ function Shell() {
         >
           <Stack.Screen name="index" options={{ animation: "none" }} />
           <Stack.Screen name="b/[id]" dangerouslySingular />
-          <Stack.Screen name="card/[bot]/[item]" options={OVER} />
-          <Stack.Screen name="new" options={OVER} />
+          {SHEETS.map((name) => (
+            <Stack.Screen key={name} name={name} options={OVER} />
+          ))}
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
-          <Stack.Screen name="file/[bot]" options={OVER} />
-          <Stack.Screen name="share" options={OVER} />
           <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
         </Stack>
       </RoomForCall>
