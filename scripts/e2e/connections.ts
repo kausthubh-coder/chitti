@@ -51,8 +51,8 @@ await checkChat(
       };
       const logosLoaded = () =>
         page.waitForFunction(() =>
-          [...document.querySelectorAll<HTMLImageElement>("[role=dialog] .logo img")].every(
-            (logo) => logo.complete || logo.getBoundingClientRect().top > innerHeight,
+          [...document.querySelectorAll<HTMLImageElement>("dialog .logo img")].every(
+            (logo) => logo.naturalWidth > 0 || logo.getBoundingClientRect().top > innerHeight,
           ),
         );
       const signInWith = async (name: string) => {
