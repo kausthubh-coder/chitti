@@ -36,6 +36,7 @@ export function CallButton({ s }: { s: BotState }) {
         gap: 6,
         height: 32,
         marginVertical: 8,
+        marginRight: 8,
         paddingLeft: 10,
         paddingRight: 12,
         borderRadius: 16,
