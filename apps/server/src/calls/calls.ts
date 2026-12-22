@@ -89,7 +89,6 @@ export function createCalls(deps: CallsDeps) {
   const inbox: { r: Running; input: CallInput }[] = [];
   let working = false;
   let closing = false;
-  void deps.voices?.choices();
 
   const world = (r: Running | null, botId: string): World => ({
     now: Date.now(),

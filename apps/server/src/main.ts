@@ -73,6 +73,7 @@ const devices = config.publicOrigin
   ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
   : null;
 const accounts = config.seed === "lab" ? labComposio() : composioFromSecrets(config.secretsDir);
+const voices = botsCodex ? createVoices(callVoices, report) : null;
 const chitti: Chitti = createChitti({
   home: config.home,
   hostName: config.hostName,
@@ -81,7 +82,7 @@ const chitti: Chitti = createChitti({
   harnesses,
   openHarness,
   manager: config.manager,
-  voices: botsCodex ? createVoices(callVoices, report) : null,
+  voices,
   callKey: elevenLabsKey(elevenLabsSecret),
   sharedSkills: config.sharedSkills,
   accounts,
@@ -109,6 +110,7 @@ const chitti: Chitti = createChitti({
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
   report,
 });
+void voices?.choices();
 if (config.seed === "lab") {
   if (Object.keys(chitti.log.state().bots).length === 0) {
     seedLab(chitti.log);
