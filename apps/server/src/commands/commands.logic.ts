@@ -122,6 +122,7 @@ export function decide(
             id: command.id,
             color: command.color ?? appearance.color,
             blob: command.blob ?? appearance.blob,
+            ...(command.accessory ? { accessory: command.accessory } : {}),
             ...(name && name !== command.id ? { name } : {}),
             ...(command.primary ? { primary: true } : {}),
             job,

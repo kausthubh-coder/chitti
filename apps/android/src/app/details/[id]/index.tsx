@@ -78,8 +78,8 @@ function Hero({ s }: { s: BotState }) {
   const doing = activity(s, false);
   const job = jobLine(bot.job);
   return (
-    <View style={{ alignItems: "center", gap: 2 }}>
-      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={96} dot={false} />
+    <View style={{ alignItems: "center", gap: 2, paddingTop: 32 }}>
+      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={120} dot={false} playful />
       {renaming ? (
         <Rename bot={bot} onDone={() => setRenaming(false)} />
       ) : (

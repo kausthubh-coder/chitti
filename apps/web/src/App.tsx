@@ -15,7 +15,7 @@ import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
 import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
-import { AvatarOnline, followPointer } from "./ui/Avatar";
+import { AvatarOnline } from "./ui/Avatar";
 import { Bubble } from "./ui/bubbles";
 import { LargePage } from "./ui/LargePage";
 import { Offline } from "./ui/Offline";
@@ -38,10 +38,8 @@ function Main() {
   useChatBadge(bots, hasState && status === "online");
   const [creating, setCreating] = useState(false);
   const [info, setInfo] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
-  useEffect(() => (root.current ? followPointer(root.current) : undefined), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k") return;
@@ -108,7 +106,7 @@ function Main() {
   );
 
   return (
-    <div ref={root} className={`cx ${phone ? "phone" : `desk${botId && info ? "" : " wide"}`}`}>
+    <div className={`cx ${phone ? "phone" : `desk${botId && info ? "" : " wide"}`}`}>
       <div className="list-under" inert={phone && away}>
         <ChatList
           route={route}

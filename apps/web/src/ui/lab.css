@@ -170,12 +170,15 @@
   display: inline-block;
 }
 
-/* Avatars: blobs whose faces show what the bot is doing; a dot marks only what needs you */
+/* Avatars: the face shows the state; a dot marks only what needs you */
 .cx .av {
   position: relative;
   flex: none;
   display: inline-grid;
   place-items: center;
+  transition:
+    filter 0.4s ease-out,
+    opacity 0.4s ease-out;
 }
 .cx .av svg {
   width: 100%;
@@ -194,9 +197,6 @@
   border-radius: 50%;
   box-shadow: 0 0 0 2.5px var(--bg);
 }
-.cx .side .av {
-  --av-edge: var(--side);
-}
 .cx .av .st.need {
   background: var(--need);
 }
@@ -205,219 +205,13 @@
     opacity: 0.4;
   }
 }
-.cx .av.blob .body,
-.cx .av.blob .eyes,
-.cx .av.blob .mouth,
-.cx .av.blob .voice-happy {
-  transform-box: fill-box;
+.cx .av[data-face="offline"] {
+  filter: saturate(0.45);
+  opacity: 0.72;
 }
-.cx .av.blob .body {
-  transform-origin: 50% 100%;
-}
-.cx .av.blob .eyes,
-.cx .av.blob .mouth {
-  transform-origin: 50% 50%;
-}
-.cx .av.blob .eyes {
-  transition: transform 70ms ease-out;
-}
-.cx .av.blob.blink .eyes {
-  transform: scaleY(0.12);
-}
-.cx .av.blob .pp {
-  transition: transform 120ms ease-out;
-}
-.cx .av.blob .sat {
-  transform-box: view-box;
-  transform-origin: 12px 12px;
-}
-.cx .av.blob[data-loop="drift"] .pp {
-  animation: cx-av-drift 3.2s ease-in-out infinite;
-}
-.cx .av.blob[data-loop="scan"] .pp {
-  animation: cx-av-scan 1.8s ease-in-out infinite;
-}
-.cx .av.blob[data-loop="scan"] .body {
-  animation: cx-av-nod 1.8s ease-in-out infinite;
-}
-.cx .av.blob[data-loop="scan"] .sat {
-  animation: cx-av-orbit 6s linear infinite;
-}
-.cx .av.blob[data-loop="ringing"] .body {
-  animation: cx-av-ring 1.8s ease-in-out infinite;
-}
-.cx .av.blob[data-loop="ringing"] .arcs {
-  animation: cx-av-arcs 1.8s ease-out infinite;
-}
-.cx .av.blob[data-loop="talk"] .mouth {
-  animation: cx-av-talk 0.42s ease-in-out infinite alternate;
-}
-.cx .av.blob[data-off] *,
-.cx .av.blob[data-off] {
-  animation-play-state: paused !important;
-}
-.cx .av.blob[data-voice] .eyes {
-  opacity: calc(1 - (var(--level, 0) - 0.14) * 7);
-  transition: opacity 140ms linear;
-}
-.cx .av.blob[data-voice] .voice-happy {
-  opacity: calc((var(--level, 0) - 0.14) * 7);
-  transition: opacity 140ms linear;
-}
-.cx .av.blob[data-voice] .voice-mouth {
-  transform: scaleY(calc(0.15 + var(--level, 0) * 0.95));
-  opacity: calc(var(--level, 0) * 10);
-  transition: transform 70ms linear;
-}
-.cx .av.blob[data-face="offline"] .body {
-  filter: grayscale(0.85);
-  opacity: 0.6;
-}
-.cx .av.blob.arrive-pop .body {
-  animation: cx-av-pop 380ms var(--out) 1;
-}
-.cx .av.blob.arrive-hop .body {
-  animation: cx-av-hop 520ms var(--out) 1;
-}
-.cx .av.blob.arrive-shiver .body {
-  animation: cx-av-shiver 420ms ease-out 1;
-}
-.cx .av.blob.arrive-settle .body {
-  animation: cx-av-settle 420ms var(--out) 1;
-}
-.cx .bot:hover .av.blob:not([data-loop]) .body,
-.cx .who:hover .av.blob:not([data-loop]) .body {
-  animation: cx-wiggle 0.5s ease-in-out;
-}
-@keyframes cx-av-drift {
-  0%,
-  100% {
-    transform: translateX(-0.9px);
-  }
-  50% {
-    transform: translate(0.6px, -0.1px);
-  }
-}
-@keyframes cx-av-scan {
-  0%,
-  100% {
-    transform: translateX(-0.85px);
-  }
-  50% {
-    transform: translateX(0.85px);
-  }
-}
-@keyframes cx-av-nod {
-  0%,
-  100% {
-    transform: rotate(0);
-  }
-  25% {
-    transform: rotate(-3deg) translateY(-0.3px);
-  }
-  75% {
-    transform: rotate(3deg) translateY(-0.3px);
-  }
-}
-@keyframes cx-av-orbit {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes cx-av-ring {
-  0%,
-  26%,
-  100% {
-    transform: rotate(0);
-  }
-  4% {
-    transform: rotate(-7deg);
-  }
-  9% {
-    transform: rotate(7deg);
-  }
-  14% {
-    transform: rotate(-6deg);
-  }
-  19% {
-    transform: rotate(4deg);
-  }
-}
-@keyframes cx-av-arcs {
-  0%,
-  22% {
-    opacity: 1;
-  }
-  40%,
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes cx-av-talk {
-  from {
-    transform: scaleY(0.3);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-@keyframes cx-av-pop {
-  30% {
-    transform: scale(1.1, 0.88);
-  }
-  62% {
-    transform: scale(0.95, 1.06);
-  }
-}
-@keyframes cx-av-hop {
-  18% {
-    transform: scale(1.1, 0.88);
-  }
-  45% {
-    transform: translateY(-3px) scale(0.94, 1.07);
-  }
-  72% {
-    transform: scale(1.06, 0.95);
-  }
-}
-@keyframes cx-av-shiver {
-  15% {
-    transform: translateX(-0.8px);
-  }
-  30% {
-    transform: translateX(0.8px);
-  }
-  45% {
-    transform: translateX(-0.6px);
-  }
-  60% {
-    transform: translateX(0.5px);
-  }
-  75% {
-    transform: translateX(-0.3px);
-  }
-}
-@keyframes cx-av-settle {
-  from {
-    transform: scale(1.04, 0.96);
-  }
-}
-@keyframes cx-wiggle {
-  25% {
-    transform: rotate(-8deg);
-  }
-  75% {
-    transform: rotate(8deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cx .av.blob[data-voice] .eyes {
-    opacity: 1;
-  }
-  .cx .av.blob[data-voice] .voice-happy,
-  .cx .av.blob[data-voice] .voice-mouth {
-    opacity: 0;
-  }
+.cx .av[data-playful] {
+  cursor: grab;
+  touch-action: none;
 }
 
 /* Desktop shell: chats, chat, profile */
@@ -551,11 +345,11 @@
   display: grid;
   grid-template-columns: minmax(88px, 1fr) minmax(0, auto) minmax(88px, 1fr);
   align-items: start;
-  padding: 8px 12px 14px;
+  padding: 16px 12px 14px;
   pointer-events: none;
 }
 .cx.phone .chatbar {
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 6px 14px;
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) 6px 14px;
 }
 .cx .chatbar > * {
   pointer-events: auto;
