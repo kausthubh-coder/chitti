@@ -99,6 +99,7 @@ export function setChatOnScreen(botId: string | null) {
 export const getClient = () => client;
 export const getServer = () => server ?? "";
 export const serverChosen = () => server !== null;
+export const currentMac = () => (routeFor(server) ? "home" : getServer());
 
 export const needsDeviceLogin = () => connectRequired;
 export const needsCodeFor = (base: string) => needsEnrolment(base);

@@ -76,6 +76,13 @@ function wantedIn(query: string, unfinished: boolean): Wanted[] {
   );
 }
 
+function commonPhrase(query: string): RegExp | null {
+  const words = wordsIn(query);
+  if (words.length < 2 || words.some((word) => !COMMON.has(word))) return null;
+  const apart = words.map((word) => [...word].join("['’]?")).join("[^\\p{L}\\p{N}]+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${apart}(?![\\p{L}\\p{N}])`, "giu");
+}
+
 function withinTypos(typed: string, word: string, typos: number, unfinished: boolean): boolean {
   let at = 0;
   while (at < typed.length && typed[at] === word[at]) at++;
@@ -200,6 +207,13 @@ export function searchIndex<T extends Searchable>() {
     const best = (a: Scored, b: Scored) =>
       Math.round(b.score * 10) - Math.round(a.score * 10) || b.entry.doc.at - a.entry.doc.at;
     type Scored = ReturnType<typeof score>[number];
+    const common = commonPhrase(query);
+    if (common)
+      return docs
+        .flatMap((entry) => (entry && entry.doc.text.search(common) >= 0 ? [{ entry, score: 0 }] : []))
+        .sort(best)
+        .slice(0, limit)
+        .map(({ entry }) => entry.doc);
     if (!anyWord && (!wanted.length || (wanted.length === 1 && wanted[0]!.word.length === 1))) {
       const start = typed.at(-1);
       if (!start) return [];
@@ -253,13 +267,20 @@ export function excerpt(text: string, query: string, lead: number, chars: number
     end: match.index + match[0].length,
     word: wordOf(wordsIn(match[0])[0] ?? ""),
   }));
-  const hits = wanted
-    .flatMap((want) => {
-      const exact = spots.filter(({ word }) => closeness(want, word, false));
-      const found = exact.length ? exact : spots.filter(({ word }) => closeness(want, word, true));
-      return found.map(({ start, end }) => ({ start, end, want }));
-    })
-    .sort((a, b) => a.start - b.start);
+  const common = commonPhrase(query);
+  const hits = common
+    ? [...flat.matchAll(common)].map(({ index, 0: found }) => ({
+        start: index,
+        end: index + found.length,
+        want: found,
+      }))
+    : wanted
+        .flatMap((want) => {
+          const exact = spots.filter(({ word }) => closeness(want, word, false));
+          const found = exact.length ? exact : spots.filter(({ word }) => closeness(want, word, true));
+          return found.map(({ start, end }) => ({ start, end, want }));
+        })
+        .sort((a, b) => a.start - b.start);
   const reach = chars - lead;
   let first = hits[0];
   let most = 0;
