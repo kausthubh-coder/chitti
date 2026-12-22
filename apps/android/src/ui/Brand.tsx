@@ -2,9 +2,11 @@ import { appLogo, BRANDS } from "@chitti/core/brands";
 import { pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
 import { ArrowLeftRight, Code2, Smartphone } from "lucide-react-native";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Path, SvgUri } from "react-native-svg";
+import Svg, { Path, SvgXml } from "react-native-svg";
 import { FONTS } from "../lib/theme";
+import { drawableLogo } from "./logo.logic";
 
 export function Brand({
   name,
@@ -45,14 +47,7 @@ export function Brand({
           <Path d={mark[1]} fill={`#${mark[0]}`} />
         </Svg>
       ) : fetchLogo ? (
-        <SvgUri
-          key={name}
-          uri={appLogo(name)}
-          width={size * 0.56}
-          height={size * 0.56}
-          onError={ignore}
-          fallback={<Letter name={name} size={size} />}
-        />
+        <FetchedLogo key={name} name={name} size={size} />
       ) : (
         <Letter name={name} size={size} />
       )}
@@ -66,6 +61,36 @@ function Letter({ name, size }: { name: string; size: number }) {
       {name.replace(/^mcp\./, "")[0]?.toUpperCase()}
     </Text>
   );
+}
+
+const logos = new Map<string, Promise<string | null>>();
+
+function loadLogo(name: string) {
+  const known = logos.get(name);
+  if (known) return known;
+  const loading = fetch(appLogo(name))
+    .then(async (response) => (response.ok ? drawableLogo(await response.text()) : null))
+    .catch(() => {
+      logos.delete(name);
+      return null;
+    });
+  logos.set(name, loading);
+  return loading;
+}
+
+function FetchedLogo({ name, size }: { name: string; size: number }) {
+  const [svg, setSvg] = useState<string | null>();
+  useEffect(() => {
+    let here = true;
+    void loadLogo(name).then((loaded) => here && setSvg(loaded));
+    return () => {
+      here = false;
+    };
+  }, [name]);
+  const letter = <Letter name={name} size={size} />;
+  if (svg === undefined) return null;
+  if (svg === null) return letter;
+  return <SvgXml xml={svg} width={size * 0.56} height={size * 0.56} onError={ignore} fallback={letter} />;
 }
 
 const ignore = () => {};
