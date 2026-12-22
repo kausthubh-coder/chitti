@@ -80,16 +80,21 @@ function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[
   const card = item.card;
   if (card.type !== "login-permission") return null;
   const selected = data?.some((login) => login.ref === choice);
+  const thing = card.saved ?? "login";
+  const onceOnly = Boolean(item.fromThread || card.saved);
   return (
     <>
-      <T v="sub">Choose a login for {card.host}</T>
+      <T v="sub">
+        Choose a {thing} for {card.host}
+      </T>
       {card.reason && <T color={c.ink2}>{card.reason}</T>}
+      {card.frames && <T color={c.ink2}>The card form on this page is from {card.frames.join(" and ")}.</T>}
       {failed ? (
-        <Button title="Retry loading logins" onPress={retry} />
+        <Button title={`Retry loading ${thing}s`} onPress={retry} />
       ) : !data ? (
-        <T color={c.ink2}>Loading logins…</T>
+        <T color={c.ink2}>Loading {thing}s…</T>
       ) : !data.length ? (
-        <T color={c.ink2}>No logins are available for this request.</T>
+        <T color={c.ink2}>No {thing}s are available for this request.</T>
       ) : (
         <View style={{ backgroundColor: c.field, borderRadius: 14 }}>
           {data.map(({ ref, title, account }, index) => (
@@ -122,7 +127,7 @@ function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[
                 <T>{title}</T>
                 {account && account !== title && (
                   <T v="meta" color={c.ink2}>
-                    {account}
+                    {card.saved ? `Ends in ${account}` : account}
                   </T>
                 )}
               </View>
@@ -131,9 +136,11 @@ function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[
         </View>
       )}
       <T v="meta" color={c.ink2}>
-        {item.fromThread
-          ? "The login you pick is used for this sign-in only."
-          : `Always lets ${nameOf(state, item.botId)} use the login you pick on ${card.host} from now on.`}
+        {card.saved
+          ? "Chitti fills in the card you pick, this time only. The bot won't see the number. It asks you again before it pays."
+          : item.fromThread
+            ? "The login you pick is used for this sign-in only."
+            : `Always lets ${nameOf(state, item.botId)} use the login you pick on ${card.host} from now on.`}
       </T>
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
         <Button
@@ -141,11 +148,11 @@ function LoginPicker({ item, busy, answer }: Pick<Parameters<typeof SignInCard>[
           disabled={!!busy}
           onPress={() => answer("no", { type: "login-permission", decision: "no" })}
         />
-        {(item.fromThread ? (["once"] as const) : (["once", "always"] as const)).map((decision) => (
+        {(onceOnly ? (["once"] as const) : (["once", "always"] as const)).map((decision) => (
           <Button
             key={decision}
             title={decision === "once" ? "Once" : "Always"}
-            primary={decision === (item.fromThread ? "once" : "always")}
+            primary={decision === (onceOnly ? "once" : "always")}
             disabled={!!busy || failed || !selected}
             onPress={() => answer(decision, { type: "login-permission", decision, choice })}
           />

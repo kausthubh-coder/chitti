@@ -5,7 +5,7 @@ export type LoginValues = Partial<Record<FieldName, string>>;
 export type FillResult = "submitted" | "filled" | "changed" | "disabled";
 export type PageControl = { ref: string; host: string; kind: "field" | "button"; type: string; label: string };
 export type PageFields = { controls: PageControl[]; text: string; settled: boolean };
-type FoundControl = { sessionId: string | undefined; objectId: string; host: string };
+export type FoundControl = { sessionId: string | undefined; objectId: string; host: string };
 export type FoundControls = Partial<Record<FieldName | "submit", FoundControl>>;
 
 type DomNode = {
@@ -19,6 +19,7 @@ type DomNode = {
 type PageDocument = { sessionId: string | undefined; loaderId: string };
 
 const FIELD_TYPES = ["text", "email", "tel", "number", "password"];
+const CARD_FIELD_TYPES = [...FIELD_TYPES, "month", "select"];
 const MAX_CONTROLS = 60;
 
 async function followFrames(cdp: Cdp, signal: AbortSignal) {
@@ -62,7 +63,7 @@ function controlsIn(root: DomNode) {
   const visit = (node: DomNode) => {
     const attributes = node.attributes ?? [];
     const role = attributes[attributes.indexOf("role") + 1];
-    if (["INPUT", "BUTTON"].includes(node.nodeName) || (attributes.includes("role") && role === "button"))
+    if (["INPUT", "BUTTON", "SELECT"].includes(node.nodeName) || (attributes.includes("role") && role === "button"))
       found.push(node);
     for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) visit(child);
     if (node.contentDocument) visit(node.contentDocument);
@@ -81,26 +82,32 @@ function describeControl(this: HTMLElement, fieldTypes: string[]) {
   )
     return null;
   const input = this.tagName === "INPUT" ? (this as HTMLInputElement) : null;
-  const button = !input || ["submit", "button", "image"].includes(input.type);
-  if (input && !button && (!fieldTypes.includes(input.type) || input.disabled || input.readOnly)) return null;
+  const select = this.tagName === "SELECT" ? (this as HTMLSelectElement) : null;
+  const button = !select && (!input || ["submit", "button", "image"].includes(input.type));
+  const type = button ? "button" : select ? "select" : input!.type;
+  if (!button && (!fieldTypes.includes(type) || (input ?? select)!.disabled || input?.readOnly)) return null;
   const labelledBy = (this.getAttribute("aria-labelledby") ?? "")
     .split(/\s+/)
     .map((id) => (id ? this.ownerDocument.getElementById(id)?.innerText : ""))
     .join(" ");
   const label = [
     input?.labels?.[0]?.innerText,
+    [...(select?.labels?.[0]?.childNodes ?? [])]
+      .filter((node) => !node.contains(select))
+      .map((node) => node.textContent)
+      .join(" "),
     button ? (input ? input.value : this.innerText) : "",
     this.getAttribute("aria-label"),
     labelledBy,
     input?.placeholder,
     this.title,
-    input?.name,
+    (input ?? select)?.name,
     this.id,
   ].find((text) => text?.trim());
   return {
     host: page.location.hostname,
     kind: button ? ("button" as const) : ("field" as const),
-    type: input && !button ? input.type : "button",
+    type,
     label: (label ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
     text: button ? "" : this.ownerDocument.body.innerText.slice(0, 800),
     value: input && !button ? input.value : "",
@@ -115,6 +122,7 @@ function hideSecret(this: HTMLElement) {
 async function readFields(
   cdp: Cdp,
   documentsOf: () => Promise<PageDocument[]>,
+  fieldTypes: string[],
   signal: AbortSignal,
   typedSecrets: string[],
 ): Promise<PageFields> {
@@ -136,7 +144,7 @@ async function readFields(
     for (const node of controlsIn(root).slice(0, 300)) {
       const seen = await objectFor(cdp, sessionId, node.backendNodeId, signal)
         .then(async (objectId) => {
-          const control = await readFrom(cdp, sessionId, objectId, describeControl, [{ value: FIELD_TYPES }], signal);
+          const control = await readFrom(cdp, sessionId, objectId, describeControl, [{ value: fieldTypes }], signal);
           if (control?.value && typedSecrets.some((secret) => secret.includes(control.value)))
             await readFrom(cdp, sessionId, objectId, hideSecret, [], signal);
           return control;
@@ -290,7 +298,8 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
   const documentsOf = await followFrames(cdp, signal);
   const typedSecrets: string[] = [];
   return {
-    read: () => readFields(cdp, documentsOf, signal, typedSecrets),
+    read: () => readFields(cdp, documentsOf, FIELD_TYPES, signal, typedSecrets),
+    readCardForm: () => readFields(cdp, documentsOf, CARD_FIELD_TYPES, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
     fill(host: string, values: LoginValues, found: FoundControls) {
       typedSecrets.push(...[values.password, values.code].filter((value) => value !== undefined));

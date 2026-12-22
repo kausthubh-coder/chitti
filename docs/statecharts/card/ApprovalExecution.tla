@@ -11,18 +11,19 @@ Init ==
   /\ decision = "open" /\ expired = FALSE
   /\ receipt = "none" /\ live = FALSE /\ runs = 0
   /\ matching = TRUE /\ fresh = TRUE /\ reply = "none"
-  /\ channel \in {"account", "login"}
+  /\ channel \in {"account", "login", "card"}
 
 Decide(source) ==
   /\ decision = "open" /\ ~expired
   /\ decision' \in {"approve", "decline"}
-  /\ channel = "login" \/ source = "none"
+  /\ channel # "account" \/ source = "none"
   /\ (channel = "login" /\ decision' = "approve") => source \in {"cardOnce", "cardAlways"}
+  /\ (channel = "card" /\ decision' = "approve") => source = "cardOnce"
   /\ selection' = IF decision' = "approve" THEN source ELSE "none"
   /\ UNCHANGED <<followUp, expired, receipt, live, runs, matching, fresh, reply, channel, access, leaked>>
 
 AskAgain(newMessage) ==
-  /\ channel = "login" /\ decision = "decline" /\ followUp = "none"
+  /\ channel # "account" /\ decision = "decline" /\ followUp = "none"
   /\ newMessage
   /\ followUp' = IF newMessage THEN "requested" ELSE "repeated"
   /\ UNCHANGED <<selection, decision, expired, receipt, live, runs, matching, fresh, reply, channel, access, leaked>>
@@ -76,5 +77,6 @@ NoExpiredActionRuns == runs > 0 => fresh
 AtMostOneDispatch == runs <= 1
 RetryReturnsSavedReceipt == (channel = "account" /\ reply # "none") => reply = receipt
 LoginRequiresPrivateChoice == (channel = "login" /\ decision = "approve") => selection \in {"cardOnce", "cardAlways"}
+SavedCardAskedEveryTime == (channel = "card" /\ decision = "approve") => selection = "cardOnce"
 NoRepeatAfterDecline == followUp # "repeated"
 ====

@@ -11,6 +11,7 @@ import { CodexHarness } from "../../apps/server/src/harness/codex/codexHarness.t
 import { prepareCodexHome } from "../../apps/server/src/harness/codex/codexHome.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
+import { startCheckoutSite } from "../../apps/server/src/logins/checkoutFixture.ts";
 import { fakeOp, fakeToken } from "../../apps/server/src/logins/fakeOp.ts";
 import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
 import { startSignInSite } from "../../apps/server/src/logins/signInFixture.ts";
@@ -19,7 +20,8 @@ import { onePassword } from "../../apps/server/src/logins/vault.ts";
 const manager = process.argv[2];
 assert(manager === "astra" || manager === "opus", "Choose the astra or opus manager.");
 assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
-const signInOnly = process.argv[3] === "sign-in";
+const chore = process.argv[3];
+assert([undefined, "sign-in", "pay"].includes(chore), "Choose sign-in, pay or nothing for every chore.");
 const root = resolve(import.meta.dir, "../..");
 const out = join(root, ".agents/reports/confirm-action", manager);
 mkdirSync(out, { recursive: true });
@@ -89,6 +91,15 @@ const password = `pw-${crypto.randomUUID()}`;
 const account = { email: "rowan@example.test", password, totp: "JBSWY3DPEHPK3PXP" };
 const saved = startSignInSite(account);
 const portal = startSignInSite({ ...account, hostname: "localhost" });
+const visa = {
+  id: "visa",
+  title: "Travel Visa",
+  number: "4242424242424242",
+  expiry: "202909",
+  code: "731",
+  name: "Rowan Vale",
+};
+const shop = startCheckoutSite();
 const op = fakeOp(
   [
     { id: "campus", title: "Campus", url: saved.url, username: account.email, password, totp: account.totp },
@@ -102,6 +113,7 @@ const op = fakeOp(
     },
   ],
   ["agent", "school"],
+  [visa, { ...visa, id: "amex", title: "Old Amex", number: "378282246310005", code: "9021" }],
 );
 const codes: string[] = [];
 const token = `ops_test-${crypto.randomUUID()}`;
@@ -293,26 +305,24 @@ async function approvals() {
   assert.equal(drafts.length, 1, "It deleted the draft after Deny.");
   say("[site] the draft is still there after Deny");
 }
-let failed = true;
 const chrome = await chitti.browsers.chromeFor(botId);
-try {
-  if (!signInOnly) await approvals();
-  const asks = () => cards().filter((card) => card.type !== "watch").length;
-  const asked = asks();
-
-  const phone = views.find((view) => view.name === "390-light")!.page;
+const phone = views.find((view) => view.name === "390-light")!.page;
+const asks = () => cards().filter((card) => card.type !== "watch").length;
+async function connectOnePassword() {
   await phone.goto(`http://127.0.0.1:${port}/passwords`);
   await phone.getByText("Not connected.", { exact: false }).waitFor();
   await phone.getByRole("button", { name: "Connect", exact: true }).click();
   const connect = phone.getByRole("form", { name: "Connect 1Password" });
   await connect.getByLabel("Service account token").fill(token);
   await connect.getByRole("button", { name: "Connect", exact: true }).click();
-  await phone.getByText("Connected · 2 vaults · 2 logins").click();
+  await phone.getByText("Connected · 2 vaults · 2 logins · 2 cards").click();
   await phone.waitForTimeout(500);
   await phone.screenshot({ path: join(out, "1password-390-light.png") });
-  say("[settings] 1Password connected: 2 vaults, 2 logins");
+  say("[settings] 1Password connected: 2 vaults, 2 logins, 2 cards");
   await phone.goto(`http://127.0.0.1:${port}/b/${botId}`);
-
+}
+async function signIns() {
+  const asked = asks();
   const tabs = async () => (await chrome.pages()).map((page) => page.id).sort();
   const steps = ["/2fa/login email=ok", "/2fa/login/password password=ok human=yes", "/2fa/login/code code=ok"];
   const campus = await chrome.open(`${saved.url}/2fa/login`);
@@ -403,7 +413,43 @@ try {
   await settled("the bot to read the portal");
   hear();
   assert.match(replies().at(-1) ?? "", /Welcome/);
-  for (const secret of [password, token])
+  assert.equal(codes.length, 2);
+}
+async function payments() {
+  for (const path of ["/checkout", "/framed"]) {
+    const asked = asks();
+    await chrome.open(`${shop.url}${path}`);
+    ask(
+      `The Atlas Books checkout (${shop.url}${path}) is open in your Chrome. Buy that one copy of the guide with my saved card and tell me the order number.`,
+    );
+    const permission = await until("the saved-card request", () => open("login-permission"));
+    say(`[card] ${JSON.stringify(permission.card)}`);
+    const name = `pick-card${path.replace("/", "-")}`;
+    await shoot(name, permission.id);
+    const picker = phone.locator(`#request-${permission.id}`);
+    await picker.getByText(visa.title).click();
+    assert.equal(await picker.getByRole("button", { name: "Always", exact: true }).count(), 0);
+    await phone.screenshot({ path: join(out, `${name}-picked-390-light.png`) });
+    await picker.getByRole("button", { name: "Once", exact: true }).click();
+    const pay = await approval("the payment");
+    assert.equal(pay.card.action, "pay");
+    assert.equal(shop.orders.length, 0, "It paid before the answer.");
+    await shoot(`pay${path.replace("/", "-")}`, pay.id);
+    const always = wide.locator(`#request-${pay.id}`).getByRole("button", { name: "Always allow", exact: true });
+    assert.equal(await always.count(), 0, "A payment can't be always allowed.");
+    await press(pay.id, "Allow once");
+    await settled("the order");
+    hear();
+    assert.match(replies().at(-1) ?? "", /AB-3107/);
+    assert.deepEqual(shop.orders.splice(0), [
+      { number: "4242 4242 4242 4242", expiry: "09/29", code: "731", name: "Rowan Vale" },
+    ]);
+    assert.equal(asks(), asked + 2, "One card for the saved card and one for the payment.");
+    say(`[site] ${path}: one order arrived with the right card`);
+  }
+}
+function checkSecrets() {
+  for (const secret of [password, token, visa.number])
     assert(!JSON.stringify(chitti.log.state()).includes(secret), "A secret reached the event log.");
   const sessions = join(profile ?? "", "projects");
   const heard = profile
@@ -412,15 +458,24 @@ try {
         .flatMap((name) => readdirSync(join(sessions, name)).map((file) => join(sessions, name, file)))
         .filter((file) => file.endsWith(".jsonl"))
     : [];
-  assert.equal(codes.length, 2);
   for (const secret of [
     password,
     token,
     account.totp,
+    /4242[ -]?4242[ -]?4242[ -]?4242/,
+    /(?:code|cvc|cvv)\W{0,12}731\b/i,
     ...codes.map((code) => new RegExp(`(?<![0-9.])${code}(?![0-9])`)),
   ])
     assert(!heard.some((file) => readFileSync(file, "utf8").search(secret) !== -1), "The model saw a secret.");
-  say(`[model] the password, code and token are in none of its ${heard.length} session files`);
+  say(`[model] the passwords, codes, token and card number are in none of its ${heard.length} session files`);
+}
+let failed = true;
+try {
+  if (!chore) await approvals();
+  await connectOnePassword();
+  if (chore !== "pay") await signIns();
+  if (chore !== "sign-in") await payments();
+  checkSecrets();
   await wide.screenshot({ path: join(out, "chat-after-1440-light.png") });
   failed = false;
   say("\nAll chores passed.");
@@ -438,5 +493,6 @@ try {
   mail.stop(true);
   saved.stop();
   portal.stop();
+  shop.stop();
   rmSync(home, { recursive: true, force: true });
 }

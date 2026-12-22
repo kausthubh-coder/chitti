@@ -22,6 +22,10 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
         ? "Kausthubh took over but couldn't sign in. Look at the page. Don't show the same card again; tell him what's in the way."
         : "Kausthubh signed in himself. Look at the page and continue on the same tab."
       : "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
+  if (card.type === "login-permission" && card.saved && answer.type === "login-permission")
+    return answer.decision === "no"
+      ? "Kausthubh said no to using a saved card."
+      : "Kausthubh picked a card. Call fill_card again.";
   if (answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."

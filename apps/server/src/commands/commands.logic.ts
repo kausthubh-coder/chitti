@@ -339,9 +339,10 @@ export function decide(
       if (c.type === "login-permission" && a.type === "login-permission") {
         if (card.fromThread && a.decision === "always")
           throw new Rejected("A coding thread's sign-in can only be allowed once.");
+        if (c.saved && a.decision === "always") throw new Rejected("A saved card is asked for every time.");
         if (c.choices && a.decision !== "no") {
           if (command.via === "notification" || command.via === "call" || !a.choice || !c.choices.includes(a.choice))
-            throw new Rejected("Choose a login on the private card.");
+            throw new Rejected(`Choose a ${c.saved ?? "login"} on the private card.`);
         } else if (a.choice) throw new Rejected("That choice does not belong to this card.");
       }
       const valid =

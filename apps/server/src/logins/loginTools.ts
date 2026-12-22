@@ -1,5 +1,5 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type LoginChoices } from "@chitti/core/protocol";
+import { browserResource, type Card, type CardState, type LoginChoices } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_REPEAT_MS, CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -8,6 +8,7 @@ import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
@@ -22,18 +23,24 @@ const DISMISSED = "He closed the sign-in card. Stop here. Don't ask again unless
 
 class LoginRevoked extends Error {}
 
-export function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
+function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
   return Object.values(state.cards).findLast(
     (item) =>
       item.botId === botId &&
+      !("saved" in item.card) &&
       ((item.card.type === "blocked" && item.card.signIn && item.card.target === host) ||
         ("host" in item.card && item.card.host === host && item.card.type.startsWith("login"))),
   );
 }
 
-function previousRefusal(log: EventLog, botId: string, host: string) {
+function savedCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
+  return Object.values(state.cards).findLast(
+    (item) => item.botId === botId && "saved" in item.card && item.card.host === host,
+  );
+}
+
+function previousRefusal(log: EventLog, botId: string, last: CardState | undefined) {
   const state = log.state();
-  const last = signInCardFor(state, botId, host);
   if (!last?.close || !last.closedSeq) return;
   const { answer, why } = last.close;
   const declined =
@@ -265,7 +272,7 @@ export function loginTools(deps: {
         return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
       const key = `${botId}:${host}`;
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
-      const refusal = previousRefusal(deps.log, botId, host);
+      const refusal = previousRefusal(deps.log, botId, signInCardFor(deps.log.state(), botId, host));
       if (refusal) return refusal;
       active.add(key);
       const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
@@ -403,9 +410,16 @@ export function loginTools(deps: {
     },
   });
 
+  const savedCards = cardTools({
+    ...deps,
+    refusal: (botId, host) => previousRefusal(deps.log, botId, savedCardFor(deps.log.state(), botId, host)),
+  });
+
   return {
-    tools: [signIn],
+    tools: [signIn, savedCards.tool],
     choices(cardId: string): LoginChoices | null {
+      const cards = savedCards.choices(cardId);
+      if (cards) return cards;
       const options = pickers.get(cardId);
       const state = deps.log.state();
       const item = state.cards[cardId];
