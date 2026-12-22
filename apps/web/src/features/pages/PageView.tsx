@@ -2,7 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { doingSince, pageStatus } from "@chitti/core/livePages.logic";
 import type { BotState, LivePageState, PagePart } from "@chitti/core/protocol";
-import { ChevronLeft, Ellipsis, RefreshCw, Trash2, X } from "lucide-react";
+import { ChevronLeft, Ellipsis, Globe, GlobeLock, Link, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -95,7 +95,13 @@ function OpenPage({
   return (
     <>
       <Bar phone={phone} onClose={onClose}>
-        <PageMenu page={page} onGone={onClose} />
+        {page.share ? (
+          <span className="livepublic">
+            <Globe className="i s" aria-hidden />
+            Public
+          </span>
+        ) : null}
+        <PageMenu page={page} onGone={onClose} onAsked={() => phone && onClose()} />
       </Bar>
       <div className="liveframes">
         {versions.map((version) => (
@@ -142,13 +148,38 @@ function Doing({ s }: { s: BotState }) {
   ) : null;
 }
 
-function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void }) {
+async function askToShare(pageId: string): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/pages/${pageId}/share`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: "{}",
+    });
+    const { error } = (await response.json()) as { error?: string };
+    return error ?? null;
+  } catch {
+    return "Couldn't reach Chitti. Try again.";
+  }
+}
+
+function PageMenu({ page, onGone, onAsked }: { page: LivePageState; onGone: () => void; onAsked: () => void }) {
   const { state } = useChitti();
   const { off, busy, problem, setProblem, save } = useSave();
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [unshared, setUnshared] = useState<string | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const routine = page.routineId ? state.routines[page.routineId] : undefined;
+  const { share } = page;
+  const askForShare = async () => {
+    setOpen(false);
+    setSharing(true);
+    const error = await askToShare(page.id);
+    setSharing(false);
+    if (error) setUnshared(error);
+    else onAsked();
+  };
   useEffect(() => {
     if (!open) return;
     const away = (event: Event) => {
@@ -174,11 +205,12 @@ function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void })
       <button
         type="button"
         className="rb"
-        aria-label="Page options"
+        disabled={sharing}
+        aria-label={sharing ? "Making the copy to share" : "Page options"}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Ellipsis className="i" />
+        {sharing ? <RefreshCw className="i spin" /> : <Ellipsis className="i" />}
       </button>
       {open ? (
         <div className="cmenu">
@@ -196,6 +228,37 @@ function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void })
               Update now
             </button>
           ) : null}
+          {share ? (
+            <button
+              type="button"
+              className="mi"
+              onClick={() => {
+                setOpen(false);
+                navigator.clipboard.writeText(share.url).catch(() => window.open(share.url, "_blank", "noreferrer"));
+              }}
+            >
+              <Link className="i s" />
+              Copy public link
+            </button>
+          ) : null}
+          <button type="button" className="mi" disabled={off} onClick={askForShare}>
+            <Globe className="i s" />
+            {share ? "Share a new copy" : "Share publicly"}
+          </button>
+          {share ? (
+            <button
+              type="button"
+              className="mi"
+              disabled={off}
+              onClick={() => {
+                setOpen(false);
+                void save({ type: "page.unshare", pageId: page.id });
+              }}
+            >
+              <GlobeLock className="i s" />
+              Stop sharing
+            </button>
+          ) : null}
           <button
             type="button"
             className="mi"
@@ -208,6 +271,19 @@ function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void })
             Remove page
           </button>
         </div>
+      ) : null}
+      {unshared ? (
+        <Alert
+          title="This page wasn't shared"
+          act="Try again"
+          onClose={() => setUnshared(null)}
+          onAct={() => {
+            setUnshared(null);
+            void askForShare();
+          }}
+        >
+          {unshared}
+        </Alert>
       ) : null}
       {removing ? (
         <Alert
@@ -224,7 +300,9 @@ function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void })
             if (await save({ type: "page.remove", pageId: page.id })) onGone();
           }}
         >
-          {routine ? "It stops updating too. " : ""}The files stay in the bot's folder, so you can ask for it again.
+          {routine ? "It stops updating too. " : ""}
+          {share ? "Its public link stops working. " : ""}The files stay in the bot's folder, so you can ask for it
+          again.
         </Alert>
       ) : null}
     </div>

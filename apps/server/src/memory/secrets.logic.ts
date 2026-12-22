@@ -28,3 +28,19 @@ export function holdsSecret(text: string): boolean {
     /^\s*(?:(?:[-*+]|>)\s*)?['"]?\d{4,8}['"]?[,\s]*$/.test(plain)
   );
 }
+
+const codeValue = /\d{4,}|[:=]\s*\S/;
+
+export function secretLine(text: string): string | null {
+  const lines = canonical(text)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const [i, line] of lines.entries()) {
+    if (credentialValue.test(line)) return "a key, token, card number or address with a password in it";
+    const plain = words(line);
+    const label = secretLabel.exec(plain) ?? /\b(?:code|token|secret)(?=\s*[:=])/i.exec(plain);
+    if (label && codeValue.test(`${plain.slice(label.index)} ${lines[i + 1] ?? ""}`)) return `next to "${label[0]}"`;
+  }
+  return null;
+}

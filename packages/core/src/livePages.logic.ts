@@ -1,6 +1,6 @@
 import { activity, stampLabel } from "./chat.logic.ts";
 import { plainMarkdown } from "./markdown.logic.ts";
-import type { AppState, BotState, LivePageState, RoutineRunStatus } from "./protocol.ts";
+import type { AppState, BotState, LivePage, LivePageState, PageShare, RoutineRunStatus } from "./protocol.ts";
 
 type Pages = Pick<AppState, "pages">;
 
@@ -19,6 +19,18 @@ function changed(
     ),
   };
 }
+
+export const saved = ({ pages }: Pages, page: LivePage): Pages => {
+  const share = pages?.[page.id]?.share;
+  return { pages: { ...pages, [page.id]: share ? { ...page, share } : page } };
+};
+
+export const shared = (state: Pages, pageId: string, share: PageShare | null): Pages =>
+  changed(
+    state,
+    (page) => page.id === pageId,
+    ({ share: _, ...page }) => (share ? { ...page, share } : page),
+  );
 
 export const refreshStarted = (state: Pages, routineId: string, runId: string): Pages =>
   changed(
@@ -54,15 +66,16 @@ export const withoutBot = (state: Pages, botId: string): Pages =>
     () => null,
   );
 
-function when(at: number, now: number): string {
+export function pageTime(at: number, now: number): string {
   const { day, time } = stampLabel(at, now);
   return day === "Today" || day === "Yesterday" ? `${day.toLowerCase()}, ${time}` : `${day} ${time}`;
 }
 
 export function pageStatus(page: LivePageState, now: number): string {
   if (page.updating) return "Updating…";
-  if (page.problem) return `Couldn't update ${when(page.problem.at, now)}. This is from ${when(page.updatedAt, now)}.`;
-  return `Updated ${when(page.updatedAt, now)}`;
+  if (page.problem)
+    return `Couldn't update ${pageTime(page.problem.at, now)}. This is from ${pageTime(page.updatedAt, now)}.`;
+  return `Updated ${pageTime(page.updatedAt, now)}`;
 }
 
 export function doingSince(s: BotState, since: number): string | null {

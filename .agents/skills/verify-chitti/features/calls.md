@@ -2,11 +2,11 @@
 
 ## Sub-features
 
-- Call a bot: the voice button at the end of the message box (`Call <bot>`), which is Send once there is text. On Android it is still the phone button in the chat header.
+- Call a bot: the voice button at the end of the message box (`Call <bot>`), which is Send once there is text.
 - Web: the header's name capsule (`.capsule`) grows into the call card in place, in 0.5 s: the face, a wave that follows the real sound (the bot's colour for the bot, green for him), the time, Sound and voice, Transcript, Mute and a red X (`End call`). It shrinks back when the call ends. Back and Screen stay beside it at 390. The transcript is closed until he opens it. `M` mutes while focus is in the card. Escape folds what is open.
-- Android: the call is one card with the bot's face, sound bars, Call settings, Mute and a red X. The header button turns green with the timer.
+- Android: the same capsule grows in the chat header (`CallCapsule.tsx`), with Call settings, Speaker, Transcript, Mute and End call under the wave. The chat moves down to make room. An open panel covers Back and Screen, and Back on the phone folds it.
 - While it connects the card shows "Calling…" where the wave goes. A dropped connection shows "Reconnecting…".
-- Another chat, Settings, or a page over the chat: a green pill at the top ("Return to call"). Calling a second bot asks "End it and call <bot>?" with Stay, in that bot's own capsule.
+- Another chat, Settings, or a page over the chat: a green pill at the top ("Return to call"). On Android the pill turns red and says "The call stopped" when a call fails while he is elsewhere; it opens the chat, which says why. Calling a second bot asks "End it and call <bot>?" with Stay, in that bot's own capsule.
 - Sound and voice (Call settings on Android): on the web, Sound first when the browser can pick a speaker (Chrome) and there is more than one; then Voice, Speed, Language, then "How it's running" folded last (two lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
 - No voice ready: "No voice is available right now." with Open Settings.
 - A bot calls you: its manager uses `call_me`; an open web app shows a full-screen ring (phone) or a toast (desktop) with the reason, Decline, Answer and "Text me instead". Android rings through FCM (`chitti_kind: call`).
@@ -27,7 +27,7 @@
 
 - A bot sends one with `send_voice_note` (English, up to about 4 minutes), also from a routine. It appears as a player: play or pause, a wave to scrub, the length, "Show the words". Only one plays at a time, and a call pauses it.
 - The sound is made on the Mac by Kokoro in its own process. The first note downloads the model (about 97 MB) to `~/.cache/chitti/kokoro`. A minute of sound takes about 25 seconds.
-- Proof: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:voice-note` (makes a real note, plays it in Chromium and Firefox at 390 and 1440, light and dark; about 25 seconds). `bun test apps/server/src/voiceNotes` covers the tool. Screenshots land in `.agents/reports/voice-note/`.
+- Proof: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:voice-note` (makes a real note, plays it in Chromium and Firefox at 390 and 1440, light and dark; about 25 seconds). `bun test apps/server/src/voiceNotes` covers the tool. Screenshots land in `.agents/reports/voice-note/`. On Android the player is `features/voiceNote/` over `expo-audio`, which streams the file through a signed link; play, scrub, pause and play two notes in a row on the emulator.
 
 ## Phone assistant (opt-in)
 
@@ -37,7 +37,7 @@ Android Settings → Digital assistant ("Swipe from a corner to open the assista
 
 - Calls run natively in `modules/chitti-notifications`. `ChittiCalls.kt` has the microphone, one WebSocket to `/api/calls/<id>/audio` with sound both ways, and playback. `ChittiTelecom.kt` registers each call with Android as a self-managed phone call (`androidx.core.telecom`), which owns audio focus, routing, mute from a headset and holds. `ChittiCallService` (`phoneCall|microphone`) shows the ongoing call notification with the timer, Mute and Hang up, also on the lock screen.
 - A real phone call coming in: Android offers to hold or end ours. On hold the card shows "On hold" with Resume call, the microphone is released and the voice hangs up on the Mac. Afterwards the call resumes by itself.
-- Held to the ear with the earpiece on, the screen turns off. The card's speaker button and Call settings → Sound choose the speaker, earpiece, Bluetooth or a headset.
+- Held to the ear with the earpiece on, the screen turns off. The Speaker button and Call settings → Sound choose the speaker, earpiece, Bluetooth or a headset.
 - Losing the network shows "Reconnecting…" and the app rejoins the same call as soon as there is one, for up to 30 seconds.
 - On phones that may cut background work (not a Google one, or battery use set to restricted) the card says so once, with Fix it and Not now.
 - Always make two calls in a row without restarting the app. On 2026-12-21 every second call failed with "Android couldn't start call audio", because Android's registration of the first call never finished.
@@ -46,14 +46,14 @@ Android Settings → Digital assistant ("Swipe from a corner to open the assista
 - To prove calls with the screen off: `adb shell input keyevent KEYCODE_SLEEP`, `adb shell dumpsys deviceidle force-idle`, and afterwards `adb shell dumpsys deviceidle unforce`. Simulate a phone call with `adb emu gsm call 5551234`, press Answer on the phone, and end it with `gsm cancel 5551234`. Check audio both ways after each.
 - After hangup, check that the service, the Telecom call, the wake lock and the audio track are gone (`dumpsys telecom`, `dumpsys media.audio_flinger`, `dumpsys power`).
 - A `call` push rings through the "Calls" channel (ringtone, CallStyle with Decline and Answer, full-screen intent). The full-screen intent opens `ChittiRingActivity`, a native ring screen that shows over the lock screen. Answer starts the call natively, then opens the app's `/call` route, which opens that bot's chat with the call card. `call-answered` and `call-ended` pushes stop the ring; `call-ended` also ends a call the app still holds. `call-ended` carries `status`; a missed bot call also carries a title, the reason and a path, and the phone posts "Missed call from <bot>" on the "Missed calls" channel (skipped when that bot's chat is open). Tapping it opens the chat. A declined call posts nothing.
-- With the app open, React Native rings instead (`Ringing.tsx`). `CallLayer.tsx` sits above every screen: the card in the bot's own chat (`CallCard.tsx`), a green "Return to call" pill at the top of any other screen, which moves down to make room. Back folds the transcript, then leaves the chat as usual. The open pane and the second-call question are JS state in `callStore.ts`; everything else comes from Kotlin.
+- With the app open, React Native rings instead (`Ringing.tsx`). `CallLayer.tsx` sits above every screen: the "Return to call" pill at the top of any screen but the bot's own chat, which moves down to make room. The call card itself is the chat's header (`CallCapsule.tsx`). Answering a second bot opens its chat, where its capsule asks. The open pane and the second-call question are JS state in `callStore.ts`; everything else comes from Kotlin.
 - Open the Android assistant. Without a shared screen, voice can start while suggestions load. With a screen, the Mac routes it first. Check for silence at startup and no call tones or notification. The pill should show “Starting voice…” until live mic samples arrive, then “Listening”. Speak and check for “Hearing you”, green bars and a moving halo. The reply should show the bot’s name and color. Interrupt and check that input takes over. In silence the bars settle. Reduced motion keeps the labels. Verify that the wheel pauses voice, the keyboard stops it and dismissing releases the mic. A silent session leaves no chat item. A spoken session leaves one expandable voice card. Collect timing with the ChittiVoice log tag.
 - Check that the assistant sheet opens with voice every time: `node scripts/e2e/assistant-sheet.mjs <agent-device command> <adb serial> [opens]`. It opens the sheet 17 times, leaving with Home each time. It passes only if every open logs `sheet created`, `voice armed` and `mic open` and shows Keep talking in the background. A sheet that survives Home would share the old screen with the bot. To check the screen timeout, set `adb shell settings put system screen_off_timeout 30000`, open the sheet, keep talking for 45 seconds and confirm that the call is still live, then put the old timeout back. Run the script with production JavaScript (`js_dev_mode_debug` false in the app's shared preferences, then relaunch). On 2026-12-21 the sheet opened without voice in 15 of 17 tries that way, while development JavaScript was slow enough to hide it.
 - JS talks to the native call through `ChittiNotifications.startCall`, `answerCall`, `endCall`, `resumeCall`, `setCallMuted`, `setCallSound`, `interruptCall`, `callNeedsBattery`, `callBatteryAsked`, `requestMicrophone`, and the `onCallState` and `onVoiceLevel` events (`src/features/call/callStore.ts`).
 
 ## How to get to it (user POV)
 
-Open a bot's chat and press the voice button in the message box (`Call <bot>`; on Android the phone button in the header), or Call <bot> in its details. To be called, tell a bot "call me about …". On Android, swipe from a corner for the assistant once Chitti is the Digital assistant app.
+Open a bot's chat and press the voice button in the message box (`Call <bot>`), or Call <bot> in its details. To be called, tell a bot "call me about …". On Android, swipe from a corner for the assistant once Chitti is the Digital assistant app.
 
 ## Driving it
 
