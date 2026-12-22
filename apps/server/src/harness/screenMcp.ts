@@ -52,6 +52,7 @@ let current: Call | null = null;
 let browserSeen = surface !== "browser";
 let checking: Promise<boolean> | null = null;
 let handingBack = Promise.resolve();
+let kernelReady = false;
 const heard = new Map<Message["id"], (reply: Reply) => void>();
 const HAND_BACK_LIMIT_MS = 5000;
 const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
@@ -60,10 +61,15 @@ for (let tries = 0; !browsers.length && tries < 10; tries++) {
   browsers = await cua.listBrowsers();
 }
 nodeRepl.write(browsers.length > 0);`;
-const KEEP_TABS_OPEN = `for (const { id } of await agent.browsers.list()) {
+const eachTab = (code: string) => `for (const { id } of await agent.browsers.list()) {
   const browser = await agent.browsers.get(id);
-  for (const tab of await browser.tabs.list()) await (await browser.tabs.get(tab.id)).markHandoff();
+  await Promise.all((await browser.tabs.list()).map(async (listed) => {
+    const tab = await browser.tabs.get(listed.id);
+    ${code}
+  }));
 }`;
+const ATTACH_TABS = eachTab("await tab.dev.logs({}).catch(() => {});");
+const KEEP_TABS_OPEN = eachTab("await tab.markHandoff();");
 const NO_BROWSER =
   "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
 let seen: number | undefined;
@@ -142,11 +148,23 @@ async function seesBrowser() {
   return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
 }
 
+const dialogOpen = (dialogs: "now" | "closed") =>
+  guard({ dialogs }, new AbortController().signal)
+    .then(async (response) => ((await response.json()) as { open?: boolean }).open === true)
+    .catch(() => false);
+
 async function detachTabs() {
-  const marked = await ask("js", { code: KEEP_TABS_OPEN });
+  if (await dialogOpen("now")) {
+    void dialogOpen("closed").then(() => {
+      if (!current?.running) void handBackTabs();
+    });
+    return;
+  }
+  const { result } = await ask("js", { code: KEEP_TABS_OPEN });
   await ask("turn_ended", { hook_event_name: "Stop", session_id: session, turn_id: turn });
   turn = randomUUID();
-  if (marked.result?.content?.some((part) => part.text)) await ask("js_reset", {});
+  kernelReady = !result?.content?.some((part) => part.text);
+  if (!kernelReady && !result?.isError) await ask("js_reset", {});
 }
 
 function handBackTabs() {
@@ -183,7 +201,7 @@ async function act(message: Message) {
       lease.abort();
     },
   };
-  const start = async () => {
+  const start = async (dialogShown: boolean) => {
     held = true;
     if (!browserSeen) {
       checking ??= seesBrowser().finally(() => {
@@ -195,6 +213,8 @@ async function act(message: Message) {
     if (current !== call || !held) return;
     if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
     call.running = true;
+    if (kernelReady && !dialogShown) await ask("js", { code: ATTACH_TABS });
+    if (!call.running) return;
     toRuntime({ ...message, params: withSession(message.params) });
   };
   current = call;
@@ -204,7 +224,7 @@ async function act(message: Message) {
     await eachLine(response.body, (line) => {
       const event = JSON.parse(line) as ScreenEvent;
       if (event.type !== "refused") seen = event.seq;
-      if (event.type === "held") void start();
+      if (event.type === "held") void start(event.dialogOpen);
       else if (event.type === "taken") {
         held = false;
         stopRuntime(call);

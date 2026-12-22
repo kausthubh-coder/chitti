@@ -66,6 +66,16 @@ export function createPageDialogs() {
     return watch;
   }
 
+  function open(botId: string): PageDialog[] {
+    const watch = settled.get(botId);
+    if (!watch?.cdp.connected) return [];
+    return [...watch.open.values()].map(({ sessionId: _, ...dialog }) => dialog);
+  }
+  function onChange(listener: (botId: string) => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
   return {
     async watch(botId: string, chrome: ChittiChrome) {
       if (settled.get(botId)?.cdp.connected) return;
@@ -76,10 +86,16 @@ export function createPageDialogs() {
       }
       settled.set(botId, await starting);
     },
-    open(botId: string): PageDialog[] {
-      const watch = settled.get(botId);
-      if (!watch?.cdp.connected) return [];
-      return [...watch.open.values()].map(({ sessionId: _, ...dialog }) => dialog);
+    open,
+    async closed(botId: string, signal: AbortSignal) {
+      if (!open(botId).length) return;
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const stopListening = onChange(() => {
+        if (!open(botId).length) resolve();
+      });
+      signal.addEventListener("abort", () => resolve(), { once: true });
+      await promise;
+      stopListening();
     },
     async answer(botId: string, id: string, accept: boolean, text?: string) {
       const watch = settled.get(botId);
@@ -91,10 +107,7 @@ export function createPageDialogs() {
         dialog.sessionId,
       );
     },
-    onChange(listener: (botId: string) => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    onChange,
     close() {
       for (const { cdp } of settled.values()) cdp.close();
       settled.clear();

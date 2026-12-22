@@ -286,6 +286,7 @@ export function createChitti(options: AppOptions) {
       if (call.outcome === "no-browser")
         options.report?.(`${call.botId}: Chrome is running but the browser runtime lists no browser`);
     },
+    dialogs,
     browserUse?.socketFor,
   );
   for (const [resource, lease] of Object.entries(log.state().leases))

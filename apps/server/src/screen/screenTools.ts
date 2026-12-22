@@ -3,17 +3,24 @@ import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases, Permit } from "../leases/leases.ts";
 import { type ScreenCall, ScreenOutcome } from "../usage/ledger.ts";
+import type { PageDialogs } from "./pageDialogs.ts";
 import type { ScreenPrompts, ScreenSurface } from "./screenPrompts.ts";
 
 export type ScreenEvent =
-  | { type: "held"; seq: number }
+  | { type: "held"; seq: number; dialogOpen: boolean }
   | { type: "taken"; seq: number }
   | { type: "note"; seq: number; text: string }
   | { type: "refused"; text: string };
 
 export type ScreenTools = ReturnType<typeof createScreenTools>;
 
-export type GuardRequest = { surface?: unknown; since?: unknown; prompt?: unknown; done?: unknown };
+export type GuardRequest = {
+  surface?: unknown;
+  since?: unknown;
+  prompt?: unknown;
+  done?: unknown;
+  dialogs?: unknown;
+};
 
 const Done = z.object({ tool: z.string().max(60), outcome: ScreenOutcome, ms: z.number().int().nonnegative() });
 
@@ -24,6 +31,7 @@ export function createScreenTools(
   leases: Leases,
   prompts: ScreenPrompts,
   record: (call: ScreenCall) => void,
+  dialogs: PageDialogs,
   connectBrowser?: (botId: string) => Promise<unknown>,
 ) {
   const givenBack = new Map<string, { seq: number; text: string }>();
@@ -49,6 +57,10 @@ export function createScreenTools(
       if (request.done !== undefined) {
         record({ botId, surface, ...Done.parse(request.done) });
         return Response.json({ ok: true });
+      }
+      if (request.dialogs !== undefined) {
+        if (request.dialogs === "closed") await dialogs.closed(botId, signal);
+        return Response.json({ open: dialogs.open(botId).length > 0 });
       }
       if (request.prompt !== undefined)
         return Response.json({ ok: await prompts.decide(botId, surface, origin, request.prompt, signal) });
@@ -77,7 +89,7 @@ export function createScreenTools(
               if (surface === "browser") await connectBrowser?.(botId);
               permit.check();
               const started = log.state().seq;
-              send({ type: "held", seq: started });
+              send({ type: "held", seq: started, dialogOpen: surface === "browser" && dialogs.open(botId).length > 0 });
               await new Promise<void>((resolve) => {
                 permit!.signal.addEventListener("abort", () => resolve(), { once: true });
               });

@@ -6,7 +6,12 @@ import { withScreenLease } from "./browserUse.logic.ts";
 
 type Guarded = {
   method: string;
-  params: { surface: string; since?: number; done?: { tool: string; outcome: string } };
+  params: {
+    surface: string;
+    since?: number;
+    done?: { tool: string; outcome: string };
+    dialogs?: "now" | "closed";
+  };
 };
 
 const open: (() => void)[] = [];
@@ -21,11 +26,16 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
   const log = join(root, "runtime.log");
   writeFileSync(log, "");
   const asked: Guarded["params"][] = [];
+  const dialog = { open: false, closed: Promise.withResolvers<void>() };
   const screens: ReadableStreamDefaultController<string>[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const { params } = (await request.json()) as Guarded;
+      if (params.dialogs) {
+        if (params.dialogs === "closed") await dialog.closed.promise;
+        return Response.json({ open: dialog.open });
+      }
       asked.push(params);
       if (params.done) return Response.json({ ok: true });
       return new Response(new ReadableStream<string>({ start: (stream) => void screens.push(stream) }));
@@ -83,6 +93,7 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
       .map((line) => JSON.parse(line));
   return {
     runtime,
+    dialog,
     temp,
     root,
     heard,
@@ -196,4 +207,17 @@ test("LetsGoOfTheTabs: the runtime gives up its tabs before the bot hears a resu
   await bot.until(() => ended().length === 2);
   expect(bot.replied(2)).toBe(false);
   expect(new Set(ended()).size).toBe(2);
+});
+
+test("KeepsADialogTab: a page showing a dialog keeps its tab until the dialog is answered", async () => {
+  const bot = startRuntime();
+  const ended = () => bot.heard().filter(({ params }) => params?.name === "turn_ended").length;
+  bot.dialog.open = true;
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.reply(1);
+  expect(ended()).toBe(0);
+  bot.dialog.open = false;
+  bot.dialog.closed.resolve();
+  await bot.until(() => ended() === 1);
 });

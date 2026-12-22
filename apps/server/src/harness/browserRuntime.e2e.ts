@@ -76,8 +76,12 @@ const site = Bun.serve({
     const { pathname } = new URL(request.url);
     if (request.method === "POST")
       return new Response(null, { status: 303, headers: { location: `${pathname}/posted` } });
+    if (pathname === "/statement.csv")
+      return new Response("month,total", { headers: { "content-disposition": "attachment" } });
     return new Response(
-      `<title>Page</title><a href="${pathname}/next">Next</a><form method="post"><input name="note"></form>`,
+      `<title>Page</title><a href="${pathname}/next">Next</a><form method="post"><input name="note"></form>
+        <button onclick="if (confirm('Leave?')) location.href += '/agreed'">Agree</button>
+        <a href="/statement.csv" download>Statement</a>`,
       { headers: { "content-type": "text/html" } },
     );
   },
@@ -145,6 +149,34 @@ try {
   console.log(
     `ok pages open between the bot's calls in ${opened.join(", ")} ms (${untouched.join(", ")} ms in a tab the bot never used), and its next call sees them`,
   );
+
+  const saved = await js(`var download = mine.playwright.waitForEvent("download", { timeoutMs: 8000 });
+    await mine.playwright.getByRole("link", { name: "Statement" }).click({});
+    await download;
+    nodeRepl.write("saved");`);
+  assert.match(saved, /saved/);
+  console.log("ok a call can start by waiting for a download");
+
+  const agree = `await mine.playwright.getByRole("button", { name: "Agree" }).click({})`;
+  await send("tools/call", { name: "js", arguments: { code: agree } });
+  const answered = await fetch(endpoint.url, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${endpoint.token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "page_dialog", arguments: { answer: "accept" } },
+    }),
+  });
+  assert.match(await answered.text(), /Accepted the confirm/);
+  await waitFor("/agreed", async () => (await chrome.pages()).some((page) => page.url.endsWith("/redirected/agreed")));
+  assert.match(await js('nodeRepl.write(await mine.playwright.locator("a").first().innerText({}))'), /Next/);
+  console.log("ok a page moves on when its dialog is answered between calls, and the bot can read it");
 
   await send("tools/call", { name: "js_reset", arguments: {} });
   await loads("/his/next/posted", LINK, "/his/next/posted/next");
