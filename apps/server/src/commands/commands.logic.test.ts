@@ -707,5 +707,7 @@ test("giving a bot a plugin that was off turns it on for that bot alone", () => 
   run({ type: "plugin.give", plugin: "t3", botId: "other" });
   expect(uses()).toEqual(["code", "other"]);
   run({ type: "plugin.give", plugin: "cto", botId: "code" });
-  expect(() => run({ type: "plugin.give", plugin: "cto", botId: "other" })).toThrow("code is already the CTO");
+  expect(() => run({ type: "plugin.give", plugin: "cto", botId: "other" })).toThrow(
+    "code already takes coding requests",
+  );
 });

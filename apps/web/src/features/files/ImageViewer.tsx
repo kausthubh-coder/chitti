@@ -1,6 +1,5 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { Bubble } from "../../ui/bubbles";
 import type { PageImage } from "./pageImages.logic";
 
 export function showFileDialog(view: HTMLDialogElement | null) {
@@ -72,18 +71,18 @@ export function ImageViewer({
         {header ? null : <span className="grow" />}
         {images.length > 1 ? (
           <>
-            <Bubble type="button" className="btn press" onClick={() => move(-1)} aria-label="Previous image">
+            <button type="button" className="btn press" onClick={() => move(-1)} aria-label="Previous image">
               <ChevronLeft className="i" />
-            </Bubble>
+            </button>
             <span className="tnum" aria-live="polite">
               {index + 1} of {images.length}
             </span>
-            <Bubble type="button" className="btn press" onClick={() => move(1)} aria-label="Next image">
+            <button type="button" className="btn press" onClick={() => move(1)} aria-label="Next image">
               <ChevronRight className="i" />
-            </Bubble>
+            </button>
           </>
         ) : null}
-        <Bubble
+        <button
           ref={close}
           type="button"
           className="btn press"
@@ -91,7 +90,7 @@ export function ImageViewer({
           aria-label={header ? "Close" : "Close image"}
         >
           <X className="i s" />
-        </Bubble>
+        </button>
       </div>
       <figure>
         <div className="image-stage">

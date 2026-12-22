@@ -45,7 +45,8 @@ const TEAM = [
   { color: "pink", blob: 2 },
 ];
 
-const CODE_REFUSED = "That code didn't work. It may have expired or been used. Get a new one in Settings → Devices.";
+const CODE_REFUSED =
+  "That code didn't work. It may have expired or been used. Get a new one in Settings, Mac and devices.";
 
 function guessDeviceName() {
   const agent = navigator.userAgent;
@@ -261,7 +262,7 @@ function SignIn() {
             {view === "enroll"
               ? "Enter the code shown on a device that's already signed in."
               : view === "removed"
-                ? `It was removed in Settings → Devices, so it's signed out. To use Chitti here again, add it with a new code.`
+                ? `It was removed in Settings, Mac and devices, so it's signed out. To use Chitti here again, add it with a new code.`
                 : `Use the passkey saved on this ${thing}.`}
           </p>
         </div>
@@ -296,7 +297,7 @@ function SignIn() {
                 <em id="code-hint">
                   {scannedCode && code === scannedCode
                     ? "Filled in from the QR code."
-                    : "Open Settings → Devices → Add a device on a signed-in device."}
+                    : "Open Settings, then Mac and devices, then Add a browser, on a signed-in device."}
                 </em>
               )}
             </div>
@@ -316,7 +317,7 @@ function SignIn() {
                 aria-describedby="name-hint"
                 disabled={busy}
               />
-              <em id="name-hint">You'll see this name in Settings → Devices.</em>
+              <em id="name-hint">You'll see this name in Settings, Mac and devices.</em>
             </div>
           </div>
         ) : null}

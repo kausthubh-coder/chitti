@@ -5,7 +5,6 @@ import { Eye, EyeOff, Info, MessageCircle, MessageSquareDot, Pin, PinOff, Square
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
-import { Pane } from "../../ui/bubbles";
 import { setHidden, useHidden } from "./hidden";
 import { botKey } from "./hidden.logic";
 
@@ -77,15 +76,7 @@ export function RowMenu({
           close();
         }}
       />
-      <Pane
-        ref={menu}
-        family="menu"
-        radius={18}
-        className="menu rowmenu"
-        role="menu"
-        aria-label={name}
-        onKeyDown={onKeyDown}
-      >
+      <div ref={menu} className="menu rowmenu" role="menu" aria-label={name} onKeyDown={onKeyDown}>
         <button type="button" role="menuitem" className="mi" onClick={pin}>
           {pinned ? <PinOff className="i s" /> : <Pin className="i s" />}
           <span className="grow">{pinned ? "Unpin" : "Pin"}</span>
@@ -150,7 +141,7 @@ export function RowMenu({
             <span className="grow">Stop</span>
           </button>
         ) : null}
-      </Pane>
+      </div>
     </>
   );
 }

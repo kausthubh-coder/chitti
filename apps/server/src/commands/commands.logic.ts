@@ -40,7 +40,7 @@ export class Rejected extends Error {}
 function oneCto(state: AppState, botId: string, apps: readonly string[]) {
   if (!botMayUsePlugin(apps, "cto")) return;
   const other = Object.values(state.bots).find((s) => s.bot.id !== botId && botMayUsePlugin(s.bot.apps, "cto"));
-  if (other) throw new Rejected(`${botName(other.bot)} is already the CTO. Take CTO off it first.`);
+  if (other) throw new Rejected(`${botName(other.bot)} already takes coding requests. Take that away from it first.`);
 }
 
 const withoutApp = (s: BotState, app: string): BotState => ({

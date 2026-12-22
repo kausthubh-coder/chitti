@@ -102,7 +102,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   };
   return (
     <div className="kbody">
-      {broken.length ? (
+      {broken.length && current !== "accounts" ? (
         <Group>
           {broken.map((account) => (
             <BrokenAccount key={`${account.app.key}/${account.account.name}`} row={account} main />

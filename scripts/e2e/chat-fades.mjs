@@ -25,7 +25,6 @@ for (const [browserName, type] of [
       const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height } });
       await ctx.addInitScript((t) => {
         localStorage.setItem("chitti-theme", t);
-        localStorage.setItem("chitti-glass", "bubble");
       }, theme);
       const page = await ctx.newPage();
       await page.goto(`${base}/b/${bot}`);

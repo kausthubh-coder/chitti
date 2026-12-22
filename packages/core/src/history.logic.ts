@@ -21,21 +21,43 @@ const OUTCOMES: Record<ToolUse["outcome"], string> = {
   failed: "It didn't work",
 };
 
+const VERBS: Record<string, string> = {
+  get: "Read",
+  fetch: "Read",
+  read: "Read",
+  list: "Look at",
+  search: "Search",
+  find: "Find",
+  create: "Create",
+  insert: "Add",
+  add: "Add",
+  update: "Change",
+  modify: "Change",
+  patch: "Change",
+  send: "Send",
+  trash: "Delete",
+  delete: "Delete",
+};
+
 export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string {
-  const name = tool.split("/").at(-1)!;
-  const [first = "", ...rest] = name
+  const names = tool
+    .split("/")
+    .at(-1)!
     .toLowerCase()
     .split(/[_.\s]+/)
     .filter(Boolean);
-  const words =
-    rest.length &&
-    app
-      .split(".")
-      .at(-1)!
-      .replace(/[^a-z]/g, "") === first
-      ? rest
-      : [first, ...rest];
-  const text = words.join(" ");
+  const own = app
+    .split(".")
+    .at(-1)!
+    .replace(/[^a-z]/g, "");
+  const words = names.length > 1 && names[0] === own ? names.slice(1) : names;
+  const at = words.findIndex((word) => VERBS[word]);
+  const text =
+    at === 0 && words.length > 1
+      ? [VERBS[words[0]!], ...words.slice(1)].join(" ")
+      : at > 0 && at === words.length - 1
+        ? `${VERBS[words[at]!]} ${words[at - 1]}`
+        : words.join(" ");
   return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
 }
 

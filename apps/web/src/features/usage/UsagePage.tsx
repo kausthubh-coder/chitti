@@ -176,7 +176,7 @@ function Plan({
             {status ? (
               <small className="bad">{status}</small>
             ) : (
-              <small>{loginLine(plan) || PROVIDER[plan.harness]}</small>
+              <small>{loginLine(plan) || (plan.name === PROVIDER[plan.harness] ? null : PROVIDER[plan.harness])}</small>
             )}
           </span>
           {place ? <span className="rv">{place}</span> : null}

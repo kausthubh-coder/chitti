@@ -204,7 +204,7 @@ export function ConnectToChitti() {
             </T>
             <T color={c.ink2}>
               {removed
-                ? "It was removed in Settings → Devices, so it's signed out. To use Chitti here again, enter a new code."
+                ? "It was removed in Settings, Mac and devices, so it's signed out. To use Chitti here again, enter a new code."
                 : "Enter the code shown on a device that's already signed in."}
             </T>
           </View>
@@ -252,7 +252,7 @@ export function ConnectToChitti() {
               }}
             />
             <T v="meta" color={codeError ? c.need : c.ink3}>
-              {codeError ?? "Find it in Settings → Devices → Add an Android phone."}
+              {codeError ?? "Find it in Settings, Mac and devices → Add an Android phone."}
             </T>
           </View>
           {formError ? (

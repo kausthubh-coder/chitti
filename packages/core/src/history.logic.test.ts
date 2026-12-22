@@ -28,9 +28,9 @@ test("answers and tools are one list, newest first, and an answered tool shows o
     [use("a", 10, "allowed"), use("b", 21, "approved"), use("c", 30, "failed")],
   );
   expect(list.map(({ title, result, bad }) => [title, result, bad])).toEqual([
-    ["Fetch emails", "Gmail · It didn't work", true],
+    ["Read emails", "Gmail · It didn't work", true],
     ["Renew kausthubh.dev", "You said yes", false],
-    ["Fetch emails", "Gmail · Without asking", false],
+    ["Read emails", "Gmail · Without asking", false],
   ]);
 });
 
@@ -53,5 +53,7 @@ test("an answer says where it was given, and a saved approval says so", () => {
 test("tool names read as words", () => {
   expect(toolTitle({ app: "phone.alarms", tool: "alarms.set" })).toBe("Set");
   expect(toolTitle({ app: "gmail", tool: "GMAIL_CREATE_EMAIL_DRAFT" })).toBe("Create email draft");
+  expect(toolTitle({ app: "drive", tool: "files.get" })).toBe("Read files");
+  expect(toolTitle({ app: "gmail", tool: "users.messages.modify" })).toBe("Change messages");
   expect(toolTitle({ app: "card", tool: "fill_card shop.com" })).toBe("Fill card shop com");
 });

@@ -9,7 +9,6 @@ import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Film } from "../../ui/bubbles";
 import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
 import { useHidden } from "./hidden";
@@ -235,7 +234,6 @@ export function ChatList({
           <Settings className="i" />
         </button>
         <search className="searchfield">
-          <Film tone="field" />
           <Search className="i s" aria-hidden />
           <input
             ref={search}

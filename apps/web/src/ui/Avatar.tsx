@@ -138,7 +138,7 @@ export function BlobFace({
             >
               {accessoryMarks(worn, blob, color, size < SMALL_FACE).map((mark) => (
                 <path
-                  key={mark.d}
+                  key={`${mark.d} ${mark.fill} ${mark.stroke}`}
                   d={mark.d}
                   fill={paint(mark.fill)}
                   stroke={paint(mark.stroke)}

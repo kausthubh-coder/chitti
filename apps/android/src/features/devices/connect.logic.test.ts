@@ -20,7 +20,7 @@ test("each way connecting can end says what happened and where", () => {
   expect(connectProblem("connected", 0)).toBeNull();
   expect(connectProblem("invalid", 0)).toEqual({
     on: "code",
-    text: "That code didn't work. It may have expired or been used. Get a new one in Settings → Devices.",
+    text: "That code didn't work. It may have expired or been used. Get a new one in Settings, Mac and devices.",
   });
   expect(connectProblem("limited", 1_000)).toEqual({
     on: "form",

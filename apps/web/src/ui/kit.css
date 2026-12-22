@@ -238,6 +238,12 @@
   margin-left: -1px;
 }
 
+.cx .switch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 14px;
+}
 .cx .sw {
   position: relative;
   flex: none;
@@ -296,6 +302,9 @@
   background: var(--field);
   color: var(--ink);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+[data-theme="dark"] .cx .segs input:checked + span {
+  background: var(--line2);
 }
 
 .cx .kbig {

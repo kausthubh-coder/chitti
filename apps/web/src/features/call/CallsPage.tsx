@@ -19,11 +19,13 @@ export function CallsPage() {
     <Frame title="Calls">
       {view ? (
         <>
-          <Group label="Voices" help={CALL_SOUND}>
-            {voiceRows(view).map(({ name, line }) => (
-              <Row key={name} title={name} sub={line} />
-            ))}
-          </Group>
+          {view.voices.length ? (
+            <Group label="Voices" help={CALL_SOUND}>
+              {voiceRows(view).map(({ name, line }) => (
+                <Row key={name} title={name} sub={line} />
+              ))}
+            </Group>
+          ) : null}
           <Group label="ElevenLabs key">
             <ActRow title={view.saved ? "Replace the key" : "Add a key"} onAct={() => setAdding(true)} />
             {view.saved ? <ActRow title="Remove the key" onAct={forget} /> : null}

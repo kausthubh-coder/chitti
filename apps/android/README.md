@@ -14,7 +14,7 @@ Expo (SDK 57) with native screens, plus three local Kotlin modules: `modules/chi
 
 ## Public device sign-in
 
-Release builds try Tailscale first. To connect through Cloudflare, get a one-time code from **Settings → Devices → Add an Android phone** on a device connected through Tailscale. Enter it on **Sign in to Chitti**, compare the six digits on the phone and in Devices, and approve within two minutes. After pairing, the app uses Cloudflare when Tailscale is unavailable. To pin a route, use **Switch** next to the route in **Settings → The Mac**. A phone removed in web Settings opens on **This phone was removed**.
+Release builds try Tailscale first. To connect through Cloudflare, get a one-time code from **Settings, Mac and devices → Add an Android phone** on a device connected through Tailscale. Enter it on **Sign in to Chitti**, compare the six digits on the phone and in Devices, and approve within two minutes. After pairing, the app uses Cloudflare when Tailscale is unavailable. To pin a route, use **Switch** next to the route in **Settings → The Mac**. A phone removed in web Settings opens on **This phone was removed**.
 
 For a debug build against an isolated HTTPS proxy, set `CHITTI_SERVER` to the proxy origin and `CHITTI_DEVICE_AUTH=1` for prebuild and Gradle. The phone must trust the proxy certificate. To exercise the native protocol on this Mac, run `bun run build` and `bun scripts/e2e/devices.ts --native`.
 

@@ -160,7 +160,7 @@ export function createT3(
     const folder = projectPath(project);
     if (!mayCodeIn(codingAccessOf(log.state().bots[botId]?.bot), folder.name))
       throw new Error(
-        `${nameOf(log.state(), botId)} isn't allowed to do coding work in ${folder.name}. Kausthubh can add it in this bot's settings under Coding.`,
+        `${nameOf(log.state(), botId)} isn't allowed to do coding work in ${folder.name}. Kausthubh can add it in this bot's profile, under Can use, T3 Code.`,
       );
     return folder;
   }

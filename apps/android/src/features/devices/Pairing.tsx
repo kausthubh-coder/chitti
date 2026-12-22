@@ -193,7 +193,7 @@ export function WaitingForApproval({
         </T>
       </View>
       <View style={{ gap: 12, marginTop: 14 }}>
-        <Step n={1}>On the laptop or Mac, open Settings → Devices.</Step>
+        <Step n={1}>On the laptop or Mac, open Settings, Mac and devices.</Step>
         <Step n={2}>{`Find "${phone} wants to join".`}</Step>
         <Step n={3}>{`Approve if the number is ${number}.`}</Step>
       </View>
@@ -206,11 +206,11 @@ export type PairingEnd = { reason: "denied" | "expired"; host: string; route: De
 const ENDED = {
   denied: {
     title: "Not approved",
-    body: "This phone was denied in Settings → Devices on the Mac. If that was a mistake, make a new code there.",
+    body: "This phone was denied in Settings, Mac and devices on the Mac. If that was a mistake, make a new code there.",
   },
   expired: {
     title: "The request ran out of time",
-    body: "It wasn't approved within 2 minutes. Make a new code in Settings → Devices, then try again.",
+    body: "It wasn't approved within 2 minutes. Make a new code in Settings, Mac and devices, then try again.",
   },
 } as const;
 
