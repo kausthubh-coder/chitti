@@ -117,12 +117,16 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   private closed = false;
   steered = false;
   dispatched = false;
+  readonly unanswered = new Set<string>();
 
   push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
     if (priority) this.steered = true;
+    const uuid = crypto.randomUUID();
+    this.unanswered.add(uuid);
     this.queue.push({
       type: "user",
+      uuid,
       message: { role: "user", content },
       parent_tool_use_id: null,
       ...(priority ? { priority } : {}),
@@ -224,6 +228,9 @@ export class ClaudeHarness implements Harness {
     let startupFailure: ClaudeFailure | null = null;
     let failure: ClaudeFailure | null = null;
     let status: TurnResult["status"] = "failed";
+    const isHelper = request.tools.agent !== "manager";
+    let stillRunning: string[] = [];
+    let reported = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -322,6 +329,7 @@ export class ClaudeHarness implements Harness {
       });
 
       for await (const message of run as AsyncIterable<SDKMessage>) {
+        if (reported) continue;
         const m = message as Record<string, unknown> & SDKMessage;
         if (m.session_id && m.session_id !== session) {
           session = m.session_id;
@@ -330,6 +338,7 @@ export class ClaudeHarness implements Harness {
         }
         if (m.type === "assistant") {
           hint = m.error;
+          if (m.aborted && !request.signal.aborted) blocks.clear();
           if (!m.error || m.message.content.some((block) => block.type === "tool_use")) markStarted();
         }
         if (
@@ -377,6 +386,8 @@ export class ClaudeHarness implements Harness {
             itemId: `compact:${m.uuid}`,
             step: { kind: "think", title: "Tidied its notes to free up memory" },
           });
+        } else if (m.type === "system" && m.subtype === "background_tasks_changed") {
+          stillRunning = m.tasks.map((task) => task.task_id);
         } else if (m.type === "result") {
           failure = resultFailure(m, hint);
           const resumedRejection =
@@ -404,6 +415,18 @@ export class ClaudeHarness implements Harness {
             status = "interrupted";
           else status = failure ? "failed" : "completed";
           if (status === "completed") markStarted();
+          for (const uuid of m.user_message_uuids ?? []) inbox.unanswered.delete(uuid);
+          if (inbox.unanswered.size && !failure) continue;
+          if (isHelper) {
+            reported = true;
+            await Promise.all(
+              stillRunning.map((task) =>
+                run
+                  .stopTask(task)
+                  .catch((error: unknown) => this.log(`Couldn't stop a finished helper's command: ${error}`)),
+              ),
+            );
+          }
           inbox.close();
         }
       }

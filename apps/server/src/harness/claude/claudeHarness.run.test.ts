@@ -9,7 +9,8 @@ import { createLeases } from "../../leases/leases.ts";
 import { FakeHarness } from "../fakeHarness.ts";
 import type { HarnessEvent, Limits, TurnRequest } from "../harness.ts";
 
-type Prompt = string | AsyncIterable<{ message: { content: unknown } }>;
+type Sent = { uuid?: string; message: { content: unknown } };
+type Prompt = string | AsyncIterable<Sent>;
 type Call = { resume: string | undefined; prompts: unknown[] };
 
 const calls: Call[] = [];
@@ -18,15 +19,23 @@ let release = Promise.resolve();
 let rejectedUntil: number | null = null;
 let browserTranscript = false;
 let profileScript: ((options: Options, prompt: string) => unknown[]) | undefined;
+let conversation: ((prompt: AsyncIterable<Sent>) => AsyncGenerator<unknown>) | undefined;
+let stopTask = async (_id: string) => {};
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
-  query: ({ prompt, options }: { prompt: Prompt; options: Options }) =>
-    (async function* () {
+  query: ({ prompt, options }: { prompt: Prompt; options: Options }) => {
+    if (conversation && typeof prompt !== "string")
+      return Object.assign(conversation(prompt), { stopTask: (id: string) => stopTask(id) });
+    return (async function* () {
       const call: Call = { resume: options.resume, prompts: [] };
       calls.push(call);
       const session = options.resume ?? "fresh-session";
-      for await (const m of typeof prompt === "string" ? [{ message: { content: prompt } }] : prompt) {
+      const uuids: (string | undefined)[] = [];
+      const sent: Iterable<Sent> | AsyncIterable<Sent> =
+        typeof prompt === "string" ? [{ message: { content: prompt } }] : prompt;
+      for await (const m of sent) {
         call.prompts.push(m.message.content);
+        uuids.push(m.uuid);
         yield { type: "system", subtype: "init", session_id: session };
         if (profileScript) {
           yield* profileScript(options, String(m.message.content));
@@ -65,9 +74,10 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
           await release;
           continue;
         }
-        yield { type: "result", subtype: "success", session_id: session };
+        yield { type: "result", subtype: "success", session_id: session, user_message_uuids: uuids };
       }
-    })(),
+    })();
+  },
 }));
 
 const { ClaudeHarness } = await import("./claudeHarness.ts");
@@ -95,6 +105,124 @@ test("an update reaches a resumed Claude session while its turn runs", async () 
   go();
   expect(await turn).toEqual({ session: "opus-worker-session", status: "completed", error: null });
   expect(calls).toEqual([{ resume: "opus-worker-session", prompts: ["Draft the email", "Also cc his advisor"] }]);
+});
+
+function claudeTalks(script: (inbox: { next: () => Promise<Sent>; open: () => Promise<boolean> }) => AsyncGenerator) {
+  onTestFinished(() => {
+    conversation = undefined;
+    stopTask = async () => {};
+  });
+  conversation = async function* (prompt) {
+    const messages = prompt[Symbol.asyncIterator]();
+    let waiting: Promise<IteratorResult<Sent>> | null = null;
+    yield* script({
+      async next() {
+        const { value } = await (waiting ?? messages.next());
+        waiting = null;
+        return value;
+      },
+      async open() {
+        waiting ??= messages.next();
+        return Promise.race([waiting.then(({ done }) => !done), Bun.sleep(20).then(() => true)]);
+      },
+    });
+  };
+}
+const says = (id: string, text: string) => [
+  { type: "stream_event", event: { type: "message_start", message: { id } } },
+  { type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text" } } },
+  {
+    type: "stream_event",
+    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+  },
+  { type: "stream_event", event: { type: "content_block_stop", index: 0 } },
+];
+const answered = (...sent: Sent[]) => ({
+  type: "result",
+  subtype: "success",
+  session_id: "s",
+  user_message_uuids: sent.map(({ uuid }) => uuid),
+});
+const finished = (events: HarnessEvent[]) =>
+  events.flatMap((event) => (event.type === "text" && event.done ? [event.text] : []));
+
+test("tools stay open through one correction, two close together, and until the last one is answered", async () => {
+  const harness = new ClaudeHarness();
+  const open: boolean[] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    expect(await harness.steer("s", "Use the blue one", [])).toBe(true);
+    const second = await inbox.next();
+    yield answered(first);
+    open.push(await inbox.open());
+    expect(await harness.steer("s", "And two of them", [])).toBe(true);
+    const third = await inbox.next();
+    yield answered(second);
+    open.push(await inbox.open());
+    yield* says("m", "Two blue ones");
+    yield answered(third);
+    open.push(await inbox.open());
+  });
+  const events: HarnessEvent[] = [];
+  const result = await harness.run(request("s", new AbortController().signal), (event) => events.push(event));
+  expect(result).toEqual({ session: "s", status: "completed", error: null });
+  expect(open).toEqual([true, true, false]);
+  expect(finished(events)).toEqual(["Two blue ones"]);
+  expect(await harness.steer("s", "Too late", [])).toBe(false);
+});
+
+test("a correction in the middle of the answer leaves one answer, without the sentence it cut off", async () => {
+  const harness = new ClaudeHarness();
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    const [start, open, delta, stop] = says("cut", "The red one is the b");
+    yield* [start, open, delta];
+    await harness.steer("s", "Use the blue one", []);
+    const second = await inbox.next();
+    yield { type: "assistant", aborted: true, parent_tool_use_id: null, message: { content: [{ type: "text" }] } };
+    yield stop;
+    yield { ...answered(first), terminal_reason: "aborted_streaming" };
+    yield* says("whole", "The blue one is best");
+    yield answered(second);
+  });
+  const events: HarnessEvent[] = [];
+  const result = await harness.run(request("s", new AbortController().signal), (event) => events.push(event));
+  expect(result.status).toBe("completed");
+  expect(finished(events)).toEqual(["The blue one is best"]);
+});
+
+test("a leftover result from the turn before doesn't close the tools of this one", async () => {
+  const open: boolean[] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    yield { type: "result", subtype: "success", session_id: "s", num_turns: 0, result: "" };
+    open.push(await inbox.open());
+    yield answered(first);
+    open.push(await inbox.open());
+  });
+  await new ClaudeHarness().run(request("s", new AbortController().signal), () => {});
+  expect(open).toEqual([true, false]);
+});
+
+test("a helper's report is final: what it left running is stopped and says nothing more", async () => {
+  const stopped: string[] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    yield { type: "system", subtype: "background_tasks_changed", session_id: "s", tasks: [{ task_id: "render" }] };
+    yield* says("report", "The report");
+    yield answered(first);
+    yield* says("late", "The command finished");
+    yield { type: "result", subtype: "success", session_id: "s", is_error: true, result: "late failure" };
+  });
+  stopTask = async (id) => void stopped.push(id);
+  const events: HarnessEvent[] = [];
+  const helper = request("s", new AbortController().signal);
+  const result = await new ClaudeHarness().run({ ...helper, tools: { ...helper.tools, agent: "opus" } }, (event) =>
+    events.push(event),
+  );
+  expect(result).toEqual({ session: "s", status: "completed", error: null });
+  expect(stopped).toEqual(["render"]);
+  expect(finished(events)).toEqual(["The report"]);
 });
 
 test("a turn stopped before it starts never reaches Claude", async () => {

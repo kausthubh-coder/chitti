@@ -337,6 +337,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti picks the model: Sol for helpers and Opus for coding threads, or your choice under Models. A job goes to the other provider when the usual one reaches 90% usage and the other has more room (<code>selectHelper</code>, <code>selectCoder</code> in <code>crew.logic.ts</code>).</li>
 <li>Parallel workers share the bot's Chrome. Each uses its own tabs. The runner refuses a second helper with the same brief.</li>
 <li>A helper holds each page whose full address is in its brief, each page it asks to submit on, and the Mac's apps from its first call there. Everyone else in the bot is refused until it finishes, and hears who has it (<code>claim</code> in <code>runner.ts</code>). The manager holds things the same way until its turn ends or it hands the job over.</li>
+<li>A worker’s report is final. A command a Claude worker left running in the background stops when it reports.</li>
 <li> A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
@@ -348,6 +349,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s4-2"><span class="n">4.2</span>Talking while workers work</h3>
 <ol class="steps">
 <li>IF the manager is mid-turn in your chat, THEN your message steers into that turn. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
+<li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). Claude also gives a result when your message interrupts it, and the tools stay open past that one. An answer your message cut off is dropped.</li>
 <li>IF only workers run, THEN your message starts a new manager turn on the same session.</li>
 <li>To change a job, the manager calls <code>work</code> with the worker's name. The worker gets "Update from the manager: …".</li>
 <li>If a manager fails after taking a worker report mid-turn, its replacement receives the report.</li>
