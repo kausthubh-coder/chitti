@@ -51,9 +51,9 @@ class Harness extends FakeHarness {
       return { session: request.session ?? "", status: "interrupted", error: null };
     }
     if (this.failAlways) return { session: request.session ?? "", status: "failed", error: "boom" };
-    if (this.failNext && request.session) {
+    if (this.failNext) {
       this.failNext = false;
-      return { session: request.session, status: "failed", error: "No conversation found with session ID" };
+      return { session: "", status: "failed", error: "You've hit your usage limit" };
     }
     return super.run(request, emit);
   }
@@ -110,7 +110,8 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
   const runner = createRunner({
     log,
     leases,
-    harnesses: { claude: harness },
+    manager: "opus",
+    harnesses: { claude: harness, ...(failFirst ? { codex: harness } : {}) },
     tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "t" }),
     browser: () => new Promise((resolve) => waiting.push(() => resolve(null))),
     home,
@@ -268,25 +269,27 @@ test("QuietLeavesNoLabel with his message: a reply to what he wrote during a [qu
   await t.openBrowser();
   await until(() => t.signalTexts().length === 1, "the signal call");
   t.runner.send("errands", "Hello");
-  await until(() => t.bot().items.some((i) => i.kind === "bot"), "his reply");
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "his reply and then the rest of the run");
   await t.idle();
   const replies = t.bot().items.filter((i) => i.kind === "bot");
-  expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["Also noted: Hello"]);
+  expect(replies.map((r) => (r.kind === "bot" ? r.text : ""))).toEqual(["Got it: Hello"]);
   expect(replies[0] && "routine" in replies[0] ? replies[0].routine : undefined).toBeUndefined();
 });
 
-test("OneModelCallPerBot: his message while a retry waits for the browser waits its turn instead of running alongside", async () => {
+test("OneModelCallPerBot: his message while a retry waits for the browser is answered first, and the signals come after", async () => {
   const t = setup({ failFirst: true });
   t.signals.receive(phoneSignal("pixel-123456", ride()));
   await t.openBrowser();
   await until(() => t.signalTexts().length === 1, "the first try");
   await t.browserAsked();
   t.runner.send("errands", "Hello");
-  await Bun.sleep(30);
-  expect(t.harness.texts.some((x) => x.includes("Hello"))).toBe(false);
-  await t.openBrowserUntil(() => t.harness.texts.some((x) => x.includes("Hello")), "his message after the retry");
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signals after his message");
   await t.idle();
-  expect(t.signalTexts().length).toBe(2);
+  expect(t.harness.texts.map((x) => (x.startsWith("Hello") ? "his message" : "signals"))).toEqual([
+    "signals",
+    "his message",
+    "signals",
+  ]);
   expect(t.harness.mostAtOnce).toBe(1);
 });
 

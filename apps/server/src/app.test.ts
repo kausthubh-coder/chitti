@@ -2033,19 +2033,16 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
 
 test("HeGetsAnAnswer: a message he wrote into a signal turn is answered after a restart", async () => {
   const claude = new FakeHarness("claude");
-  const steered: string[] = [];
   const openTurn = Promise.withResolvers<TurnResult>();
   claude.run = async (request, emit) => {
     claude.heard.push(request.text);
+    if (!request.text.startsWith("[Signal]")) return openTurn.promise;
     emit({ type: "session", session: "ride-watch" });
     emit({ type: "text", itemId: "ride-update", text: "Your driver", done: false });
-    return openTurn.promise;
+    await new Promise((resolve) => request.signal.addEventListener("abort", resolve));
+    return { session: "ride-watch", status: "interrupted", error: null };
   };
-  claude.steer = async (_session, text) => {
-    steered.push(text);
-    return true;
-  };
-  claude.close = async () => openTurn.resolve({ session: "ride-watch", status: "failed", error: null });
+  claude.close = async () => openTurn.resolve({ session: "chat", status: "failed", error: null });
   const first = bootWith({ codex: new FakeHarness("codex"), claude }, undefined, undefined, undefined, {
     signalBatchMs: 0,
   });
@@ -2096,7 +2093,8 @@ test("HeGetsAnAnswer: a message he wrote into a signal turn is answered after a 
   expect(await dispatchOverHttp(port, { type: "chat.send", botId: "errands", text: message })).toMatchObject({
     ok: true,
   });
-  expect(steered).toEqual([expect.stringContaining(message)]);
+  await fallbackWaitFor(() => claude.heard.length === 2);
+  expect(claude.heard[1]).toContain(message);
   expect(chitti.log.state().bots.errands!.queue ?? []).toEqual([]);
   await first.close();
 
@@ -2108,23 +2106,18 @@ test("HeGetsAnAnswer: a message he wrote into a signal turn is answered after a 
   expect(heard()).toEqual([expect.stringContaining(RESUME_AFTER_RESTART)]);
 });
 
-test("HeGetsAnAnswer: a message he wrote into a failed signal call is answered when the retry has nothing left", async () => {
+test("HeGetsAnAnswer: a message he wrote during a signal call is answered when the run has nothing left to resume", async () => {
   const codex = new FakeHarness("codex");
   const claude = new FakeHarness("claude");
-  const steered: string[] = [];
   const signalStarted = Promise.withResolvers<void>();
-  const signalFailed = Promise.withResolvers<TurnResult>();
   claude.run = async (request, emit) => {
+    if (!request.text.startsWith("[Signal]")) return new FakeHarness("claude").run(request, emit);
     claude.heard.push(request.text);
     emit({ type: "session", session: "ride-watch" });
     signalStarted.resolve();
-    return signalFailed.promise;
+    await new Promise((resolve) => request.signal.addEventListener("abort", resolve));
+    return { session: "ride-watch", status: "failed", error: "503 Service Unavailable" };
   };
-  claude.steer = async (_session, text) => {
-    steered.push(text);
-    return true;
-  };
-  claude.close = async () => signalFailed.resolve({ session: "ride-watch", status: "interrupted", error: null });
   const { port, chitti } = bootWith({ codex, claude }, undefined, undefined, undefined, {
     signalBatchMs: 0,
   });
@@ -2168,17 +2161,17 @@ test("HeGetsAnAnswer: a message he wrote into a failed signal call is answered w
   expect(claude.heard).toEqual([expect.stringContaining("[Signal]")]);
 
   const message = "Where should I meet the driver?";
-  expect(await dispatchOverHttp(port, { type: "chat.send", botId: "errands", text: message })).toMatchObject({
-    ok: true,
-  });
-  expect(steered).toEqual([expect.stringContaining(message)]);
-  expect(chitti.log.state().bots.errands!.queue ?? []).toEqual([]);
   expect(await dispatchOverHttp(port, { type: "bot.update", botId: "errands", patch: { apps: [] } })).toMatchObject({
     ok: true,
   });
-  signalFailed.resolve({ session: "ride-watch", status: "failed", error: "503 Service Unavailable" });
+  expect(await dispatchOverHttp(port, { type: "chat.send", botId: "errands", text: message })).toMatchObject({
+    ok: true,
+  });
   await fallbackWaitFor(() => !chitti.runner.isRunning("errands"));
-  expect(codex.heard).toEqual([expect.stringMatching(/use search.*reply to Kausthubh/is)]);
+  expect(claude.heard).toHaveLength(1);
+  const replies = chitti.log.state().bots.errands!.items.filter((i) => i.kind === "bot");
+  expect(replies).toEqual([expect.objectContaining({ text: `Got it: ${message}` })]);
+  expect(replies[0]).not.toHaveProperty("routine");
 });
 
 test("stopping a bot while its Duo card waits closes the card, so the bot no longer needs him", async () => {

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { needsHim } from "@chitti/core/chat.logic";
+import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
   browserResource,
@@ -160,13 +161,7 @@ export function createChitti(options: AppOptions) {
     if (turn) {
       if (
         !turn.stopped &&
-        (!routineHistory.interruptedBots.has(s.bot.id) ||
-          s.items.some(
-            (item) =>
-              item.kind === "user" &&
-              item.at >= turn.startedAt &&
-              !s.queue?.some((message) => message.itemId === item.id),
-          ))
+        (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN))
       )
         cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
       log.append({

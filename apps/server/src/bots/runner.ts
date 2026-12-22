@@ -117,7 +117,6 @@ type Manager = {
   steering?: Promise<void>;
   reportId?: string;
   steppedAside?: true;
-  steeredItemIds?: string[];
   routineRunIds?: readonly string[];
 };
 
@@ -254,7 +253,6 @@ export function createRunner(deps: RunnerDeps) {
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
   const managerWaits = new Map<string, ManagerWait>();
   const deferredSignals = new Map<string, SignalTurn>();
-  const signalsWithSteeredMessages = new WeakSet<SignalTurn>();
   const privateNextTurn = new Set<string>();
   let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
@@ -447,7 +445,6 @@ export function createRunner(deps: RunnerDeps) {
             if (reportId) beginReport(botId, reportId);
           }
           if (manager.reportId && input?.itemId) retainCorrection(botId, manager.reportId, input);
-          if (source?.kind === "user") manager.steeredItemIds = [...(manager.steeredItemIds ?? []), source.id];
         }
         if (!steered && (!report || manager.reports.delete(report))) {
           if (!reportId) queue(botId, text, itemId, images, workerReport, routine, origin);
@@ -1047,13 +1044,6 @@ export function createRunner(deps: RunnerDeps) {
     const built = typeof message === "string" ? message : message.text(retrying || fresh);
     if (built === null) {
       releaseReservation();
-      if (signalTurn && signalsWithSteeredMessages.delete(signalTurn))
-        queue(
-          botId,
-          "Kausthubh wrote during the failed turn. Use search without a query to read it, and reply to Kausthubh.",
-          null,
-          [],
-        );
       return;
     }
     const skill = source?.kind === "user" ? installedSkillInvocation(cwd, source.text) : null;
@@ -1098,7 +1088,6 @@ export function createRunner(deps: RunnerDeps) {
           ? new Set()
           : undefined,
       reportId,
-      steeredItemIds: reserved?.steeredItemIds,
       subscription,
       session,
       controller: reserved?.controller ?? new AbortController(),
@@ -1306,7 +1295,11 @@ export function createRunner(deps: RunnerDeps) {
       log.append({ type: "session.usage", botId, harness, subscription: login, ...usage });
 
     if (steppedAside) {
-      signalTurn?.done();
+      if (signalTurn) {
+        signalTurn.putBack(true, true);
+        deferredSignals.set(botId, signalTurn);
+        return "deferred";
+      }
       const waits = queued(botId).some((entry) =>
         reportId ? entry.reportId === reportId : answerId && entry.answerId === answerId,
       );
@@ -1348,16 +1341,12 @@ export function createRunner(deps: RunnerDeps) {
     manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
-      if (signalTurn && manager.steeredItemIds?.length) signalsWithSteeredMessages.add(signalTurn);
       signalTurn?.putBack(true, true);
       const updates = [...(manager.updates ?? [])];
       if (reportId) for (const input of updates) retainCorrection(botId, reportId, input);
       manager.updates?.clear();
       const reservation: Manager = {
         thread,
-        steeredItemIds: [
-          ...new Set([...(manager.steeredItemIds ?? []), ...updates.flatMap((u) => (u.itemId ? [u.itemId] : []))]),
-        ],
         subscription,
         session: null,
         controller: manager.controller,
