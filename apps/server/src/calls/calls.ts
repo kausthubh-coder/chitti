@@ -30,6 +30,7 @@ import {
   spokenDecision,
   withoutScreen,
 } from "./calls.logic.ts";
+import { hearRoom, mayTell, mostlyHeard, newRoom, type Room } from "./floor.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
 import { LOUD, loudness, pcmMs } from "./pcm.logic.ts";
 import type { Blocked, Voice, VoiceBlocked, VoiceEvent, VoiceLine } from "./voice.ts";
@@ -46,6 +47,7 @@ export type CallsDeps = {
   report?: (line: string) => void;
   ringMs?: number;
   awayMs?: number;
+  joinMs?: number;
 };
 
 export type CallClient = {
@@ -55,6 +57,8 @@ export type CallClient = {
 
 type Utterance = { text: string; final: boolean; handed: boolean; answered: boolean };
 type Saying = { text: string; exact: boolean; reply?: true } | { cardId: string };
+type Owed = { what: Saying; readyAt: number; tries: number; afterCut: boolean };
+type Request = { words: string[]; meant: string[]; maybeAside: string[]; since: number };
 type Cue = { cardId: string; question: string; asked: boolean; endsAt: number | null };
 
 type Active = {
@@ -85,10 +89,18 @@ type Active = {
   settled: (() => void)[];
   handing: Promise<void>;
   pending: string[];
-  outcome: { turnId: string; text: string } | null;
+  request: Request | null;
+  requestTimer: ReturnType<typeof setInterval> | null;
   asked: boolean;
-  toSay: Saying[];
-  saying: { until: number; what: Saying } | null;
+  lastRequest: { text: string; at: number } | null;
+  outcome: { turnId: string; text: string } | null;
+  toSay: Owed[];
+  saying: { until: number; owed: Owed } | null;
+  telling: Owed | null;
+  room: Room;
+  heardHimAt: number | null;
+  wordsAt: number;
+  shut: { until: number; pcm: Int16Array[] } | null;
   talkingBack: boolean;
   hushed: boolean;
   readingReply: boolean;
@@ -103,6 +115,13 @@ export type Calls = ReturnType<typeof createCalls>;
 const PAUSE_MS = 700;
 const TRANSCRIPT_MS = 1_200;
 const SAID_BY_MS = 6_000;
+const JOIN_MS = 2_000;
+const UNSETTLED_MS = 3_000;
+const NO_NEW_WORDS_MS = 4_000;
+const LONGEST_JOIN_MS = 15_000;
+const SAME_REQUEST_MS = 20_000;
+const SHUT_MS = 2_500;
+const MOST_TELLS = 2;
 const MIC_HELD_MS = 20_000;
 const AWAY_MS = 30_000;
 const MOST_TRIES = 6;
@@ -163,12 +182,16 @@ export function createCalls(deps: CallsDeps) {
     if (log.state().bots[a.botId]) wrapUp(a, log.state().bots[a.botId]!.turn?.id);
     active.delete(a.callId);
     for (const timer of [a.ring, a.away, a.sayTimer]) if (timer) clearTimeout(timer);
+    if (a.requestTimer) clearInterval(a.requestTimer);
     a.opened++;
     a.line?.close();
     a.line = null;
     a.outlet.stop();
     for (const done of a.settled.splice(0)) done();
-    if (log.state().bots[a.botId]) rescue(a);
+    if (log.state().bots[a.botId]) {
+      if (!a.request) rescue(a);
+      sendRequest(a);
+    }
     if (log.state().bots[a.botId]?.call?.id === a.callId)
       log.append({ type: "call.ended", botId: a.botId, callId: a.callId, status, ...(error ? { error } : {}) });
     emit(a, { type: "ended", status, ...(error ? { error, noVoice: true } : {}) });
@@ -181,29 +204,81 @@ export function createCalls(deps: CallsDeps) {
       );
   }
 
+  const owe = (what: Saying): Owed => ({ what, readyAt: Date.now(), tries: 0, afterCut: false });
+  const isReply = ({ what }: Owed) => "reply" in what;
+
   function say(a: Active, saying: Saying) {
-    a.toSay.push(saying);
+    a.toSay.push(owe(saying));
     sayNext(a);
+  }
+
+  function repliesTogether(a: Active): Owed {
+    const first = a.toSay.shift()!;
+    if (!isReply(first)) return first;
+    const all = [first];
+    while (a.toSay[0] && isReply(a.toSay[0])) all.push(a.toSay.shift()!);
+    if (all.length === 1) return first;
+    const said = all.map(({ what }) => ("text" in what ? what : { text: "", exact: false }));
+    return {
+      ...first,
+      tries: Math.max(...all.map((owed) => owed.tries)),
+      what: { text: said.map((each) => each.text).join("\n"), exact: said.some((each) => each.exact), reply: true },
+    };
+  }
+
+  function unheard(a: Active) {
+    const silent = a.saying;
+    if (!silent || silent.until > Date.now()) return false;
+    a.saying = null;
+    a.telling = null;
+    if (!isReply(silent.owed) || !("text" in silent.owed.what)) return false;
+    const again = { ...silent.owed, tries: silent.owed.tries + 1, what: { ...silent.owed.what, exact: true } };
+    a.toSay.unshift(again);
+    if (again.tries >= MOST_TELLS * 2) a.toSay.shift();
+    if (again.tries !== MOST_TELLS) return false;
+    hangUpVoice(a);
+    void comeBack(a, "Sorry, I dropped for a second.");
+    return true;
   }
 
   function sayNext(a: Active) {
     if (a.sayTimer) clearTimeout(a.sayTimer);
     a.sayTimer = null;
+    if (!a.line || !a.client || !active.has(a.callId) || unheard(a)) return;
     const next = a.toSay[0];
-    if (!next || !a.line || !a.client || !active.has(a.callId)) return;
-    const busy = a.outlet.speaking() || talking(a) || (a.saying && a.saying.until > Date.now());
-    if (busy) {
-      a.sayTimer = setTimeout(() => sayNext(a), 150);
+    const now = Date.now();
+    const him = { loudAt: a.heardHimAt, unanswered: a.utterances.some((u) => !u.answered && !u.handed) };
+    if (a.saying || (next && (a.outlet.speaking() || !mayTell(now, next, him)))) {
+      a.sayTimer = setTimeout(() => sayNext(a), 100);
       return;
     }
-    a.toSay.shift();
-    const words = "cardId" in next ? askAbout(a, next.cardId) : next;
+    if (!next) return;
+    const owed = repliesTogether(a);
+    const words = "cardId" in owed.what ? askAbout(a, owed.what.cardId) : owed.what;
     if (!words) return sayNext(a);
-    a.saying = { until: Date.now() + SAID_BY_MS, what: next };
+    const overHim = him.loudAt !== null && now - him.loudAt < PAUSE_MS;
+    if (isReply(owed) && (overHim || owed.tries > 0)) a.shut = { until: now + SHUT_MS, pcm: a.shut?.pcm ?? [] };
+    a.saying = { until: now + SAID_BY_MS, owed };
+    a.telling = isReply(owed) ? owed : null;
     a.hushed = false;
-    a.readingReply = "reply" in next;
+    a.readingReply = isReply(owed);
     a.line.say(words.text, words.exact);
-    if (a.toSay.length) a.sayTimer = setTimeout(() => sayNext(a), 150);
+    a.sayTimer = setTimeout(() => sayNext(a), 100);
+  }
+
+  function openEars(a: Active) {
+    const shut = a.shut;
+    a.shut = null;
+    for (const pcm of shut?.pcm ?? []) a.line?.hear(pcm);
+  }
+
+  function cutOff(a: Active) {
+    const heard = a.outlet.flush();
+    if (a.telling && !a.saying && !mostlyHeard(heard))
+      a.toSay.unshift({ ...a.telling, readyAt: Date.now(), afterCut: true });
+    if (!a.saying) a.telling = null;
+    emit(a, { type: "flush" });
+    sayNext(a);
   }
 
   function askAbout(a: Active, cardId: string) {
@@ -234,12 +309,14 @@ export function createCalls(deps: CallsDeps) {
   }
 
   function quieted(a: Active, end: number | null) {
+    openEars(a);
+    if (end !== null && !a.saying) a.telling = null;
     if (a.cue && a.cue.endsAt === null) {
       if (end === null) a.cue = null;
       else if (a.cue.asked) a.cue.endsAt = end;
     }
     showState(a);
-    sayNext(a);
+    if (end !== null) sayNext(a);
   }
 
   function answersCue(a: Active, text: string): { cardId: string; decision: "yes" | "no" } | null {
@@ -252,8 +329,8 @@ export function createCalls(deps: CallsDeps) {
     return decision && log.state().cards[cue.cardId]?.status === "open" ? { cardId: cue.cardId, decision } : null;
   }
 
-  function hisWords(a: Active) {
-    const fresh = a.utterances.filter((u) => !u.handed && u.text);
+  function hisWords(a: Active, which: (u: Utterance) => boolean = () => true) {
+    const fresh = a.utterances.filter((u) => !u.handed && u.text && which(u));
     for (const u of fresh) u.handed = true;
     return fresh
       .map((u) => u.text)
@@ -261,16 +338,14 @@ export function createCalls(deps: CallsDeps) {
       .trim();
   }
 
-  function pass(a: Active, words: string, understood: string) {
-    const text = scrubSpeech(words || understood);
-    const meaning = scrubSpeech(understood);
-    if (text === "[removed]" || meaning === "[removed]") {
-      say(a, {
-        text: "Please don't say passwords or codes out loud. Use the private form in chat.",
-        exact: true,
-      });
-      return;
-    }
+  function refuseSecrets(a: Active, ...texts: string[]) {
+    if (texts.every((text) => scrubSpeech(text) !== "[removed]")) return false;
+    say(a, { text: "Please don't say passwords or codes out loud. Use the private form in chat.", exact: true });
+    return true;
+  }
+
+  function pass(a: Active, words: string, meaning: string, maybeAside = "") {
+    const text = words || meaning;
     const itemId = (words && spokenId(a)) || deps.newId();
     if (!log.state().bots[a.botId]!.items.some((i) => i.id === itemId))
       log.append({
@@ -279,8 +354,54 @@ export function createCalls(deps: CallsDeps) {
       });
     const screen = a.asked ? undefined : a.screen;
     a.asked = true;
-    a.pending.push(meaning || text);
-    deps.tell(a.botId, callMessage(text, meaning, { assistant: a.assistant, screen }), itemId, a.origin);
+    const before = a.lastRequest && Date.now() - a.lastRequest.at < SAME_REQUEST_MS ? a.lastRequest.text : undefined;
+    a.lastRequest = { text, at: Date.now() };
+    deps.tell(
+      a.botId,
+      callMessage(text, meaning, { assistant: a.assistant, screen, before, maybeAside }),
+      itemId,
+      a.origin,
+    );
+  }
+
+  function addToRequest(a: Active, words: string, meaning: string) {
+    if (refuseSecrets(a, words, meaning)) return;
+    a.request ??= { words: [], meant: [], maybeAside: [], since: Date.now() };
+    if (words) a.request.words.push(words);
+    if (meaning) a.request.meant.push(meaning);
+    a.pending.push(meaning || words);
+    a.requestTimer ??= setInterval(() => sendWhenDone(a), 50);
+    sendWhenDone(a);
+  }
+
+  function sendWhenDone(a: Active) {
+    if (!a.request) return;
+    const now = Date.now();
+    const quietMs = now - (a.heardHimAt ?? 0);
+    const settled = a.utterances.every((u) => !u.text || (u.final && (u.handed || u.answered)));
+    const done = quietMs >= (deps.joinMs ?? JOIN_MS) + (settled ? 0 : UNSETTLED_MS);
+    const onlySound = now - Math.max(a.request.since, a.wordsAt) >= NO_NEW_WORDS_MS;
+    if (done || onlySound || now - a.request.since >= LONGEST_JOIN_MS) sendRequest(a);
+  }
+
+  function sendRequest(a: Active) {
+    if (a.requestTimer) clearInterval(a.requestTimer);
+    a.requestTimer = null;
+    const { request } = a;
+    if (!request) return false;
+    a.request = null;
+    const last = scrubSpeech(hisWords(a));
+    if (last && last !== "[removed]") request.words.push(last);
+    pass(a, request.words.join(" "), request.meant.join(" Then he added: "), request.maybeAside.join(" "));
+    return true;
+  }
+
+  function aside(a: Active) {
+    if (!a.request) return void hisWords(a);
+    const talk = scrubSpeech(hisWords(a, (u) => u.answered));
+    const words = scrubSpeech(hisWords(a));
+    if (talk && talk !== "[removed]") a.request.words.push(talk);
+    if (words && words !== "[removed]") a.request.maybeAside.push(words);
   }
 
   function spokenId(a: Active) {
@@ -291,7 +412,8 @@ export function createCalls(deps: CallsDeps) {
 
   function rescue(a: Active) {
     if (!a.utterances.some((u) => u.text && !u.handed && !u.answered)) return false;
-    pass(a, hisWords(a), "");
+    const words = hisWords(a);
+    if (!refuseSecrets(a, words)) addToRequest(a, words, "");
     return true;
   }
 
@@ -304,7 +426,7 @@ export function createCalls(deps: CallsDeps) {
     if (!active.has(a.callId)) return;
     const words = hisWords(a);
     if (!words && a.utterances.length > 0) return;
-    pass(a, words, request.replace(/\s+/g, " ").trim());
+    addToRequest(a, words, request.replace(/\s+/g, " ").trim());
   }
 
   function hisCaption(a: Active, text: string) {
@@ -315,6 +437,7 @@ export function createCalls(deps: CallsDeps) {
       open = { text: "", final: false, handed: false, answered: false };
       a.utterances.push(open);
     }
+    if (open.text !== text) a.wordsAt = Date.now();
     open.text = text;
     emit(a, { type: "caption", role: "you", text: scrubSpeech(text) });
   }
@@ -346,12 +469,13 @@ export function createCalls(deps: CallsDeps) {
         if (!a.hushed || loudness(event.pcm) < LOUD) a.outlet.push(event.pcm);
         return;
       case "flush":
-        a.outlet.flush();
-        emit(a, { type: "flush" });
+        a.heardHimAt = Date.now();
+        cutOff(a);
         return;
       case "caption":
         if (event.role === "you") return hisCaption(a, event.text.trim());
         for (const u of a.utterances) if (u.final) u.answered = true;
+        a.toSay = a.toSay.filter((owed) => !owed.afterCut);
         emit(a, event);
         return;
       case "said": {
@@ -366,6 +490,9 @@ export function createCalls(deps: CallsDeps) {
       }
       case "handoff":
         a.handing = a.handing.then(() => handOff(a, event.request));
+        return;
+      case "aside":
+        aside(a);
         return;
       case "closed":
         a.line = null;
@@ -399,11 +526,13 @@ export function createCalls(deps: CallsDeps) {
   }
 
   function askAgain(a: Active) {
-    const unsaid = a.saying && a.saying.until > Date.now() ? a.saying.what : null;
-    if (a.cue) a.toSay.unshift({ cardId: a.cue.cardId });
-    else if (unsaid && ("cardId" in unsaid || unsaid.reply)) a.toSay.unshift(unsaid);
+    const unsaid = a.saying?.owed;
+    if (a.cue) a.toSay.unshift(owe({ cardId: a.cue.cardId }));
+    else if (unsaid && ("cardId" in unsaid.what || unsaid.what.reply)) a.toSay.unshift(unsaid);
     a.cue = null;
     a.saying = null;
+    a.telling = null;
+    a.shut = null;
   }
 
   function hangUpVoice(a: Active) {
@@ -422,7 +551,7 @@ export function createCalls(deps: CallsDeps) {
     const opened = await openVoice(a);
     if (opened === "off") finish(a, "failed", NO_VOICE);
     if (opened !== "open") return false;
-    a.toSay.unshift({ text: words, exact: true });
+    a.toSay.unshift(owe({ text: words, exact: true }));
     sayNext(a);
     return true;
   }
@@ -520,10 +649,18 @@ export function createCalls(deps: CallsDeps) {
       settled: [],
       handing: Promise.resolve(),
       pending: [],
+      request: null,
+      requestTimer: null,
+      lastRequest: null,
       outcome: null,
       asked: false,
       toSay: [],
       saying: null,
+      telling: null,
+      room: newRoom(),
+      heardHimAt: null,
+      wordsAt: 0,
+      shut: null,
       talkingBack: false,
       hushed: false,
       readingReply: false,
@@ -647,7 +784,12 @@ export function createCalls(deps: CallsDeps) {
             if (is) a.hushed = false;
             showState(a);
           }
-          a.line?.hear(pcm);
+          const { room, loud } = hearRoom(a.room, pcm);
+          a.room = room;
+          if (loud) a.heardHimAt = now;
+          if (a.shut && now >= a.shut.until) openEars(a);
+          if (a.shut) a.shut.pcm.push(pcm);
+          else a.line?.hear(pcm);
           a.mic.push(pcm);
           let held = a.mic.reduce((sum, chunk) => sum + chunk.length, 0);
           while (pcmMs(held) > (is || !a.line ? MIC_HELD_MS : PAUSE_MS)) held -= a.mic.shift()!.length;
@@ -658,9 +800,12 @@ export function createCalls(deps: CallsDeps) {
         },
         cut() {
           if (a.client !== client) return;
+          a.saying = null;
+          a.telling = null;
           a.outlet.flush();
           a.hushed = true;
           emit(a, { type: "flush" });
+          sayNext(a);
         },
         hold(on: boolean) {
           if (a.client !== client || !active.has(callId) || a.held === on) return;
@@ -741,7 +886,7 @@ export function createCalls(deps: CallsDeps) {
       const a = byBot(botId);
       if (!a || !isLive(a)) return;
       a.cue = null;
-      a.toSay = a.toSay.filter((next) => !("cardId" in next));
+      a.toSay = a.toSay.filter(({ what }) => !("cardId" in what));
       a.pending.push(scrubSpeech(text));
       a.line?.note(`He typed this in chat and it's already being handled: ${scrubSpeech(text)}`);
     },

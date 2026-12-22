@@ -139,6 +139,7 @@ export type AppOptions = {
   voices?: Voices | null;
   speakVoiceNote?: Speak;
   callAwayMs?: number;
+  callJoinMs?: number;
   callKey?: ElevenLabsKeyStore | null;
   callRingMs?: number;
   sharedSkills?: string | null;
@@ -463,6 +464,7 @@ export function createChitti(options: AppOptions) {
     report: options.report,
     ringMs: options.callRingMs,
     awayMs: options.callAwayMs,
+    joinMs: options.callJoinMs,
   });
   const phone = createPhone({
     permissions,

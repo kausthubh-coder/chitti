@@ -36,6 +36,7 @@ export async function phoneOn(port: number, callId: unknown, plays = true) {
       return position;
     },
     talk: (ms = 60) => ws.send(toBytes(tone(ms))),
+    noise: (level: number, ms = 60) => ws.send(toBytes(tone(ms, level))),
     quiet: (ms = 60) => ws.send(toBytes(new Int16Array(samplesIn(ms)))),
     running: () => {
       const last = events.findLast((e) => e.type === "running");

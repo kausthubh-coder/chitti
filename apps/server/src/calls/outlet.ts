@@ -1,3 +1,4 @@
+import type { Heard } from "./floor.logic.ts";
 import { LOUD, loudness, pcmMs, samplesIn } from "./pcm.logic.ts";
 
 const FRAME = samplesIn(20);
@@ -16,6 +17,7 @@ export function createOutlet(deps: {
   let queue: Int16Array[] = [];
   let head = 0;
   let sent = 0;
+  let speech = { from: 0, samples: 0 };
   let clockAt = 0;
   let clockFrom = 0;
   let lastLoud: { at: number; end: number } | null = null;
@@ -72,11 +74,15 @@ export function createOutlet(deps: {
   return {
     push(pcm: Int16Array) {
       if (pcm.length === 0) return;
+      if (!lastLoud && queue.length === 0) speech = { from: sent, samples: 0 };
+      speech.samples += pcm.length;
       queue.push(pcm);
       pump();
       timer ??= setInterval(pump, 20);
     },
-    flush() {
+    flush(): Heard {
+      const unplayed = lastLoud ? Math.max(0, pcmMs(sent) - (clockFrom + now() - clockAt)) : 0;
+      const heard = { ms: Math.max(0, pcmMs(sent - speech.from) - unplayed), ofMs: pcmMs(speech.samples) };
       queue = [];
       head = 0;
       clockAt = 0;
@@ -85,6 +91,7 @@ export function createOutlet(deps: {
       lastLoud = null;
       stop();
       if (spoke) deps.quieted(null);
+      return heard;
     },
     speaking: () => lastLoud !== null || queue.length > 0,
     stop() {
