@@ -150,15 +150,13 @@ export function createBrowsers(opts: {
       };
     },
     sweep,
-    async close({ restarting = false } = {}) {
+    async close(keep: readonly string[] = []) {
       closed = true;
       clearInterval(timer);
       await adopted;
       await Promise.allSettled(opening.values());
       await Promise.allSettled(
-        [...entries]
-          .filter(([botId]) => !restarting || !opts.keepOpen?.(botId))
-          .map(([, entry]) => entry.chrome.quit()),
+        [...entries].filter(([botId]) => !keep.includes(botId)).map(([, entry]) => entry.chrome.quit()),
       );
       entries.clear();
     },

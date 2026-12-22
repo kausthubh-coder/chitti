@@ -482,3 +482,42 @@ test("different sign-in links or unknown sites don't share a browser handoff", a
     await Promise.all(asks);
   }
 });
+
+test("need_you keeps the exact tab it is about, and asks which one when it can't tell", async () => {
+  const log = openEventLog(":memory:");
+  log.append({ type: "bot.created", bot: school });
+  const tabs = [
+    { id: "T1", title: "Apply", url: "https://boards.greenhouse.io/acme/apply?key=hidden" },
+    { id: "T2", title: "Sign in", url: "https://www.linkedin.com/login" },
+    { id: "T3", title: "Jobs", url: "https://www.linkedin.com/jobs" },
+  ];
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
+    leaving: async () => null,
+    tabs: async () => tabs,
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const stop = new AbortController();
+  const ask = (input: object) =>
+    needYou.run(needYou.input.parse({ reason: "Type your password.", ...input }), {
+      botId: "school",
+      signal: stop.signal,
+    });
+  expect(await ask({ site: "linkedin.com" })).toBe(
+    "Nothing was shown to him: Chitti can't tell which tab he should act in. Call need_you again with tab set to one of these ids:\n- T2: Sign in www.linkedin.com/login\n- T3: Jobs www.linkedin.com/jobs",
+  );
+  expect(await ask({})).toContain("- T1: Apply boards.greenhouse.io/acme/apply\n");
+  expect(Object.values(log.state().cards)).toEqual([]);
+  const waiting = [
+    ask({ site: "linkedin.com", tab: "T2" }),
+    ask({ site: "linkedin.com", tab: "T3" }),
+    ask({ site: "boards.greenhouse.io" }),
+  ];
+  await Bun.sleep(5);
+  expect(Object.values(log.state().cards).map(({ card }) => card.type === "blocked" && card.tab)).toEqual([
+    "T2",
+    "T3",
+    "T1",
+  ]);
+  stop.abort();
+  await Promise.all(waiting);
+});

@@ -13,7 +13,7 @@ export function LivePicture({
   itemId: string;
   name: string;
 }) {
-  const browser = useBrowserStream(botId, 640, screen === "tab");
+  const browser = useBrowserStream(botId, itemId, 640, screen === "tab");
   const mac = useSnapshot(1500, screen === "desktop");
   const src = screen === "desktop" ? mac.src : browser.frame && `data:image/jpeg;base64,${browser.frame.data}`;
   return (
@@ -30,7 +30,9 @@ export function LivePicture({
       {src ? (
         <img src={src} alt={`${name}'s screen right now`} />
       ) : (
-        <span>{mac.failed ? "Can't show the screen right now" : "Connecting"}</span>
+        <span>
+          {mac.failed ? "Can't show the screen right now" : screen === "tab" ? browser.message : "Connecting"}
+        </span>
       )}
     </button>
   );

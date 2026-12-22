@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { BotState, BrowserInput } from "@chitti/core/protocol";
+import { hostOf, matchesHost } from "../logins/hosts.logic.ts";
 
 export const BROWSER_IDLE_MS = 5 * 60_000;
 
@@ -19,6 +20,10 @@ export function seenPageIds(pages: { id: string; url?: string }[]) {
   return new Set(pages.filter((p) => p.url !== "about:blank").map((p) => p.id));
 }
 
+export function openedPage<T extends { id: string; url?: string }>(pages: T[], previousIds: ReadonlySet<string>) {
+  return previousIds.size ? pages.find((p) => p.url !== "about:blank" && !previousIds.has(p.id)) : undefined;
+}
+
 export function browserPage<T extends { id: string; url?: string }>(
   all: T[],
   activeId: string | null,
@@ -30,12 +35,24 @@ export function browserPage<T extends { id: string; url?: string }>(
   const pages = opened.length ? opened : all;
   return (
     pages.find((p) => p.id === pinnedId) ??
-    (previousIds.size ? pages.find((p) => !previousIds.has(p.id)) : undefined) ??
+    openedPage(pages, previousIds) ??
     pages.find((p) => p.id === currentId) ??
     pages.find((p) => p.id === activeId) ??
     pages[0] ??
     null
   );
+}
+
+export function cardTab<T extends { id: string; url: string; title: string }>(
+  all: T[],
+  site: string | null,
+  tab: string | undefined,
+): { tab?: string } | { choices: T[] } {
+  const pages = all.filter((page) => page.url !== "about:blank");
+  if (!pages.length) return {};
+  const onSite = site ? pages.filter((page) => matchesHost(hostOf(page.url) ?? "", hostOf(site) ?? site)) : pages;
+  const chosen = pages.find((page) => page.id === tab) ?? (onSite.length === 1 ? onSite[0] : undefined);
+  return chosen ? { tab: chosen.id } : { choices: onSite.length ? onSite : pages };
 }
 
 const USED_CHROME = "Used Chrome";
