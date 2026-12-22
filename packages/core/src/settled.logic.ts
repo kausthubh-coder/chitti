@@ -65,6 +65,8 @@ export function settled(item: CardItem, bot: string): Settled | null {
     case "login-permission":
     case "access":
       return answer.decision === "no" ? no("You said no") : yes("You said yes");
+    case "connected":
+      return yes(`${answer.title} is connected`);
     case "dismissed":
       return closed ? no("You skipped it") : null;
   }

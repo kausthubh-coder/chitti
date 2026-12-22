@@ -29,7 +29,7 @@ export function callerMistake(status: number | undefined): boolean {
 }
 
 export interface Accounts {
-  connections(integration?: string, signal?: AbortSignal): Promise<Connection[]>;
+  connections(integrations: readonly string[], signal?: AbortSignal): Promise<Connection[]>;
   tools(integration: string, what?: string): Promise<AccountTool[]>;
   schema(integration: string, slug: string): Promise<AccountTool | null>;
   call(

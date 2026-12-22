@@ -21,7 +21,7 @@ import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
 import { ActRow, Faces, Field, Group, OpenRow, PickRow, Problem, Row, Sheet, SwitchRow } from "../../ui/kit";
 import { Frame } from "../settings/Frame";
-import { ItemHead } from "./AccountsPage";
+import { ItemHead } from "./ItemHead";
 import { OnePassword } from "./OnePassword";
 import { addLogin, forgetPasskey, signOutBot, useConnections, useSignIns } from "./useConnections";
 

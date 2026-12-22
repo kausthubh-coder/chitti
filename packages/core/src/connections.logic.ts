@@ -1,4 +1,4 @@
-import type { AccountHealth, ConnectionAccount, ConnectionApp } from "./protocol.ts";
+import type { AccountHealth, AppState, ConnectCard, ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 export type AccountRow = { app: ConnectionApp; account: ConnectionAccount };
 
@@ -15,24 +15,26 @@ export function accountRows(apps: ConnectionApp[]): AccountRow[] {
     );
 }
 
-export type AddGroups = { popular: ConnectionApp[]; yours: ConnectionApp[]; more: ConnectionApp[] };
+const AUTOMATIC_NAME = /^main(-\d+)?$/;
 
-export function addGroups(apps: ConnectionApp[]): AddGroups {
-  const byName = (a: ConnectionApp, b: ConnectionApp) => a.name.localeCompare(b.name);
-  return {
-    popular: apps.filter((app) => app.featured && !app.accounts.length).sort(byName),
-    yours: apps.filter((app) => app.accounts.length).sort(byName),
-    more: apps.filter((app) => !app.featured && !app.accounts.length).sort(byName),
-  };
+export function freeAccountName(taken: readonly string[]): string {
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? "main" : `main-${i}`;
+    if (!taken.includes(name)) return name;
+  }
 }
 
-export function addable(apps: ConnectionApp[]): ConnectionApp[] {
-  const groups = addGroups(apps);
-  return [...groups.popular, ...groups.yours, ...groups.more];
-}
+export const accountLabel = ({ accountLabels }: Pick<AppState, "accountLabels">, app: string, name: string) =>
+  accountLabels[`${app}/${name}`] ?? (AUTOMATIC_NAME.test(name) ? null : name);
 
 export function accountTitle({ app, account }: AccountRow): string {
-  return app.accounts.length > 1 || account.name !== "main" ? `${app.name} · ${account.name}` : app.name;
+  const own = account.label ?? (app.accounts.length > 1 ? (account.identity ?? account.name) : null);
+  return own ? `${app.name} · ${own}` : app.name;
+}
+
+export function connectTitle({ target }: ConnectCard): string {
+  if (target.kind === "mcp") return `Add ${target.name}`;
+  return `Connect ${target.another ? "another " : ""}${target.name}`;
 }
 
 export const HEALTH_LABEL: Record<AccountHealth, string> = {

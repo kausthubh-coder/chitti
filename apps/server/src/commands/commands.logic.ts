@@ -298,6 +298,16 @@ export function decide(
       if ((myReaction(item) ?? null) === command.emoji) return [];
       return [{ type: "reaction.set", botId: command.botId, itemId: item.id, by: HUMAN, emoji: command.emoji }];
     }
+    case "account.name": {
+      const { app, account, label } = command;
+      const taken = Object.entries(state.accountLabels).some(
+        ([path, other]) =>
+          path.startsWith(`${app}/`) && path !== `${app}/${account}` && other.toLowerCase() === label?.toLowerCase(),
+      );
+      if (taken) throw new Rejected(`Another account here is already called ${label}.`);
+      if ((state.accountLabels[`${app}/${account}`] ?? null) === label) return [];
+      return [{ type: "account.named", app, account, label }];
+    }
     case "card.answer": {
       const s = bot(command.botId);
       const card = state.cards[command.itemId];
@@ -320,6 +330,8 @@ export function decide(
       if ((command.via === "call" || command.via === "notification") && c.type === "approval" && c.answerOnCard)
         throw new Rejected("Answer this approval on the card.");
       const a = command.answer;
+      if (a.type === "connected" || (c.type === "connect" && a.type !== "dismissed"))
+        throw new Rejected("Finish connecting it on the card.");
       if (card.heldBy || (a.type === "handled" && (a.how === "took-over" || a.outcome)))
         throw new Rejected("Use Give back on the screen you took over.");
       if (

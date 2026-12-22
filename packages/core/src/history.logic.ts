@@ -1,4 +1,4 @@
-import { APP_NAMES } from "./brands.ts";
+import { appName as brandName } from "./brands.ts";
 import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
 import type { ApprovalRecord, ToolUse } from "./protocol.ts";
@@ -62,7 +62,7 @@ export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string 
   return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
 }
 
-const appName = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? APP_NAMES[app] ?? app;
+const appName = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? brandName(app);
 
 const answerLine = ({ result, via }: ApprovalRecord) => {
   if (via === "chitti" && result === "approved") return "You said yes to this for good";

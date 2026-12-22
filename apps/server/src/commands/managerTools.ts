@@ -2,7 +2,6 @@ import { botName, nameOf } from "@chitti/core/bots.logic";
 import { siteOff } from "@chitti/core/logins.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
-  AddAccountRequest,
   type ApprovalCard,
   type AppState,
   Bot,
@@ -16,17 +15,10 @@ import { loginAccessFor, loginKey, ruleSentence } from "@chitti/core/rules.logic
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
-import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
-
-export const ConnectionRequest = z.discriminatedUnion("kind", [
-  AddAccountRequest.safeExtend({ kind: z.literal("account") }),
-  z.object({ kind: z.literal("kriyan") }),
-]);
-export type ConnectionRequest = z.infer<typeof ConnectionRequest>;
 
 const Read = z.enum(["bots", "routines", "runs", "rules", "plugins", "usage", "devices", "connections", "skills"]);
 
@@ -146,6 +138,8 @@ function approvalTitle(command: Command, state: AppState) {
     }
     case "bot.delete":
       return `Delete ${name} and its routines and memories?`;
+    case "account.name":
+      return command.label ? `Call this account "${command.label}"?` : "Remove this account's name?";
     case "plugin.set":
       return `Turn ${PLUGINS.find((plugin) => plugin.id === command.plugin)?.name ?? command.plugin} ${command.on ? "on" : "off"}?`;
     case "login.access":
@@ -186,7 +180,6 @@ export function managerTools(deps: {
   connections: () => Promise<unknown>;
   devices: () => unknown;
   skills: () => unknown;
-  connect: (botId: string, connection: ConnectionRequest) => string;
 }) {
   const { log, cards } = deps;
   return [
@@ -195,18 +188,18 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. Read rules answers what bots do without asking; change_rule changes them. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read or command. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. Read rules answers what bots do without asking; change_rule changes them. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. To add an app, account or MCP server, use connect_app. For coding threads, use the T3 tools.",
       input: z
-        .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
+        .object({ read: Read.optional(), command: Command.optional() })
         .strict()
         .refine(
           (input) => Object.values(input).filter((value) => value !== undefined).length === 1,
-          "Choose one of read, command or connect.",
+          "Choose one of read or command.",
         ),
       async run(input, ctx) {
         const { botId, signal } = ctx;
         const state = log.state();
-        const { read, command, connect: connection } = input;
+        const { read, command } = input;
         if (read) {
           const reads: Record<z.infer<typeof Read>, () => unknown> = {
             bots: () => Object.values(state.bots).map((s) => (s.bot.id === botId ? Bot.parse(s.bot) : botMetadata(s))),
@@ -240,8 +233,6 @@ export function managerTools(deps: {
         const policy = command ? commandPolicy(command, state, botId) : "approval";
         if (typeof policy === "object") return policy.refuse;
         if (secretValue(input)) return "Enter secrets on the provider's sign-in page.";
-        if (connection?.kind === "account" && !CATALOG.some((entry) => entry.key === connection.app))
-          return "Choose an app from Settings.";
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"
             ? await deps.prepareWebhook(command, ctx.approval)
@@ -249,7 +240,6 @@ export function managerTools(deps: {
         const execute = async () => {
           if (signal.aborted) return UNANSWERED;
           if (webhook) return webhook.apply(botId, signal);
-          if (connection) return deps.connect(botId, connection);
           if (!command) return "Choose a command.";
           const receipt = deps.dispatch(command);
           return receipt.ok ? `Applied ${command.type}.` : receipt.error;
@@ -258,19 +248,16 @@ export function managerTools(deps: {
           const before = command ? current(command, state) : undefined;
           const target = command ? targetBotId(command, state) : undefined;
           const summary = command ? approvalSummary(command, state, botId, before) : undefined;
-          const rows: ApprovalCard["rows"] = Object.entries(command ?? connection ?? {}).flatMap<[string, string]>(
-            ([key, value]) => {
-              if (key === "type") return [];
-              if (key === "patch")
-                return Object.entries(value).map(([field, next]): [string, string] => [field, display(next)]);
-              return [[key, display(value)]];
-            },
-          );
+          const rows: ApprovalCard["rows"] = Object.entries(command ?? {}).flatMap<[string, string]>(([key, value]) => {
+            if (key === "type") return [];
+            if (key === "patch")
+              return Object.entries(value).map(([field, next]): [string, string] => [field, display(next)]);
+            return [[key, display(value)]];
+          });
           if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
           const digest = actionDigest({
             tool: "chitti_settings",
             command,
-            connection,
             webhook: webhook?.effect,
             snapshot: before,
             bots: [botId, target].map((id) => id && state.bots[id]?.createdSeq),
@@ -281,11 +268,7 @@ export function managerTools(deps: {
             {
               type: "approval",
               action: "other",
-              title: command
-                ? (webhook?.title ?? approvalTitle(command, state))
-                : connection?.kind === "account"
-                  ? `Connect ${connection.app} account "${connection.name}"?`
-                  : "Connect Kriyan?",
+              title: command ? (webhook?.title ?? approvalTitle(command, state)) : "Change a setting?",
               reviewInChat: true,
               ...(webhook ? { answerOnCard: true as const } : {}),
               rows,

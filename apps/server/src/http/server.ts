@@ -5,6 +5,7 @@ import { displayedAnswer } from "@chitti/core/cards.logic";
 import { isTestDevice } from "@chitti/core/devices.logic";
 import {
   AddAccountRequest,
+  type AppSearch,
   BrowserClientMessage,
   type BrowserMessage,
   CALL_POSITION_BYTES,
@@ -20,6 +21,7 @@ import {
   type DeviceRoute,
   ElevenLabsKey,
   ForgetPasskeyRequest,
+  type McpResult,
   NATIVE_DEVICE_HEADER,
   NewLogin,
   OnePasswordToken,
@@ -28,6 +30,7 @@ import {
   type Receipt,
   RenameDeviceRequest,
   RuleWords,
+  SaveMcpRequest,
   SESSION_EXPIRED_CODE,
   type ServerMessage,
   SignOutRequest,
@@ -37,6 +40,7 @@ import {
 } from "@chitti/core/protocol";
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
+import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import type { CallClient } from "../calls/calls.ts";
 import { fromBytes, toBytes } from "../calls/pcm.logic.ts";
@@ -48,12 +52,15 @@ import {
   connectOnePassword,
   disconnectOnePassword,
   removeAccount,
+  removeMcp,
+  saveMcp,
 } from "../connections/view.ts";
 import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
+import { MCP_CALLBACK } from "../mcp/mcpServers.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -64,6 +71,7 @@ import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 export const REPLAY_LIMIT = 500;
 const MAX_PUBLIC_SOCKET_MS = 60 * 60 * 1000;
 const KRIYAN_CALLBACK = "/api/kriyan/callback";
+const OAUTH_CALLBACKS = new Set([KRIYAN_CALLBACK, MCP_CALLBACK]);
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
@@ -217,6 +225,9 @@ export function startHttp(opts: {
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
+
+  const finishMcpSignIn = ({ searchParams }: URL) =>
+    chitti.mcp.finishSignIn(searchParams.get("state"), searchParams.get("code"), searchParams.get("error"));
 
   const send = (ws: ServerWebSocket<ChittiData>, message: ServerMessage) => ws.send(JSON.stringify(message), true);
   function unregisterPhone(id: string) {
@@ -423,6 +434,16 @@ export function startHttp(opts: {
           failed ?? "Chitti can keep your planner in sync now. You can close this tab.",
         ),
         { headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    }
+    if (url.pathname === MCP_CALLBACK && req.method === "GET") {
+      const { problem, name } = await finishMcpSignIn(url);
+      return new Response(
+        resultPage(
+          problem ? "Not connected" : `${name} is connected`,
+          problem ?? "Chitti can use it now. You can close this tab.",
+        ),
+        { headers: { ...NO_STORE, "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" } },
       );
     }
     const isApi = isPrivateApi(url.pathname);
@@ -881,39 +902,21 @@ export function startHttp(opts: {
         },
       });
     }
-    const signInRedirect = (done: { url?: string; error?: string } | { connected: true }, kriyan = false) => {
-      if ("url" in done && done.url) {
-        if (kriyan && publicSession && !startPublicOAuth(done.url, publicSession))
-          return new Response("The provider didn't return a sign-in state.", { status: 409, headers: NO_STORE });
+    const signInRedirect = (done: { url?: string; error?: string }) => {
+      if (done.url) {
         return new Response(null, {
           status: 303,
           headers: { ...NO_STORE, location: done.url, "referrer-policy": "no-referrer" },
         });
       }
-      const message = "error" in done && done.error ? html(done.error) : "The account is connected.";
+      const message = done.error ? html(done.error) : "The account is connected.";
       return new Response(page(message), { headers: { ...NO_STORE, "content-type": "text/html; charset=utf-8" } });
     };
-    const approvedLink = /^\/api\/connections\/approved\/([0-9a-f-]{36})$/.exec(url.pathname);
-    if (approvedLink && req.method === "GET") {
-      const request = chitti.takeApprovedConnection(approvedLink[1]!);
-      if (!request)
-        return new Response("This sign-in link has expired. Ask your bot to start again.", {
-          status: 404,
-          headers: NO_STORE,
-        });
-      const origin = publicOrigin(req, url, publicSession?.origin);
-      const done =
-        request.kind === "account"
-          ? await addAccount(chitti.connectionServices, request)
-          : await kriyanConnection(origin);
-      return signInRedirect(done, request.kind === "kriyan");
-    }
-    const reconnectLink = /^\/api\/connections\/reconnect\/([a-z0-9-]+)\/([^/]+)$/.exec(url.pathname);
+    const reconnectLink = /^\/api\/connections\/reconnect\/([a-z0-9_-]+)\/([^/]+)$/.exec(url.pathname);
     if (reconnectLink && req.method === "GET") {
       const request = AddAccountRequest.safeParse({
         app: reconnectLink[1],
-        name: decodeURIComponent(reconnectLink[2]!),
-        reconnect: true,
+        reconnect: decodeURIComponent(reconnectLink[2]!),
       });
       if (!request.success) return new Response("Invalid account address.", { status: 400, headers: NO_STORE });
       return signInRedirect(await addAccount(chitti.connectionServices, request.data));
@@ -923,10 +926,7 @@ export function startHttp(opts: {
     if (url.pathname === "/api/connections/accounts" && req.method === "POST") {
       const request = AddAccountRequest.safeParse(await req.json().catch(() => null));
       if (!request.success)
-        return Response.json(
-          { error: "Name it with lowercase letters, digits or dashes, like school or work-2." },
-          { status: 400 },
-        );
+        return Response.json({ error: "Choose an app to add." }, { status: 400, headers: NO_STORE });
       return Response.json(await addAccount(chitti.connectionServices, request.data), { headers: NO_STORE });
     }
     const accountRoute = /^\/api\/connections\/accounts\/([^/]+)\/([^/]+)(\/check)?$/.exec(url.pathname);
@@ -947,6 +947,35 @@ export function startHttp(opts: {
       if ("error" in result)
         return Response.json({ error: result.error }, { status: result.status, headers: NO_STORE });
       return Response.json(result, { headers: NO_STORE });
+    }
+    if (url.pathname === "/api/connections/apps" && req.method === "GET") {
+      const { apps, problem } = await chitti.directory.search((url.searchParams.get("q") ?? "").slice(0, 80));
+      const { apps: added } = await connectionsView(chitti.connectionServices);
+      const connected = new Map(added.map(({ key, accounts }) => [key, accounts.length]));
+      const found = apps.map((app) => ({ ...app, about: app.about || null, connected: connected.get(app.key) ?? 0 }));
+      return Response.json({ apps: found, problem } satisfies AppSearch, { headers: NO_STORE });
+    }
+    const mcpRoute = /^\/api\/connections\/mcps(?:\/([a-z0-9][a-z0-9-]{0,39})(\/check)?)?$/.exec(url.pathname);
+    if (mcpRoute) {
+      const [, id, check] = mcpRoute;
+      if (req.method !== (id && !check ? "DELETE" : "POST"))
+        return new Response(null, { status: 405, headers: NO_STORE });
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const origin = publicOrigin(req, url, publicSession?.origin);
+      if (id && !check) {
+        await removeMcp(chitti.connectionServices, id);
+        return Response.json({}, { headers: NO_STORE });
+      }
+      const request = id ? null : SaveMcpRequest.safeParse(form);
+      if (request && !request.success)
+        return Response.json({ error: mcpProblem(request.error) }, { status: 400, headers: NO_STORE });
+      const result = request
+        ? await saveMcp(chitti.connectionServices, request.data, origin)
+        : await chitti.mcp.connect(id!, origin);
+      if (publicSession && result.url && !startPublicOAuth(result.url, publicSession))
+        return Response.json({ error: "The server didn't return a sign-in state." }, { headers: NO_STORE });
+      return Response.json(result satisfies McpResult, { headers: NO_STORE });
     }
     if (url.pathname === "/api/kriyan/connect" && req.method === "POST") {
       const result = await kriyanConnection(publicOrigin(req, url, publicSession?.origin));
@@ -1048,7 +1077,7 @@ export function startHttp(opts: {
         !nativeAuth ||
         !origin ||
         (privateIngressRoute(url.pathname) &&
-          !(url.pathname === KRIYAN_CALLBACK && req.method === "GET") &&
+          !(OAUTH_CALLBACKS.has(url.pathname) && req.method === "GET") &&
           !(url.pathname === "/api/kriyan/connect" && req.method === "POST")) ||
         (asserted && !marked && !publicHost)
       )
@@ -1080,7 +1109,7 @@ export function startHttp(opts: {
         if (cancelled) chitti.viewsChanged("devices");
         return Response.json({ status: devices.pairingStatus(pairing[1]!, email) }, { headers: NO_STORE });
       }
-      if (req.method === "GET" && url.pathname === KRIYAN_CALLBACK) {
+      if (req.method === "GET" && OAUTH_CALLBACKS.has(url.pathname)) {
         const state = url.searchParams.get("state");
         if (!state) return forbidden();
         const pending = publicOAuth.get(state);
@@ -1089,7 +1118,8 @@ export function startHttp(opts: {
         publicOAuth.delete(state);
         const code = url.searchParams.get("code");
         const error = url.searchParams.get("error");
-        if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
+        if (url.pathname === MCP_CALLBACK) await finishMcpSignIn(url);
+        else if (chitti.kriyanAuth && !(await chitti.kriyanAuth.complete(state, code, error))) {
           chitti.viewsChanged("connections");
           chitti.signedInElsewhere("/oauth/authorize");
         }
@@ -1291,6 +1321,14 @@ function serveDeviceSignIn(dist: string, path: string) {
   });
 }
 
+function mcpProblem({ issues }: z.ZodError) {
+  const at = issues[0]?.path[0];
+  if (at === "name") return "Give it a name of up to 40 letters.";
+  if (at === "link") return "Enter a link that starts with https://, or a full command.";
+  if (at === "secrets") return "Header and variable names use letters, digits, - and _. Values can't be empty.";
+  return "Check what you entered and try again.";
+}
+
 function isPrivateApi(path: string) {
   return path.startsWith("/api/") || path === "/ws" || path === "/vnc" || path.startsWith("/browser/");
 }
@@ -1301,7 +1339,7 @@ function privateIngressRoute(path: string) {
     path.startsWith("/mcp/") ||
     path === "/api/health" ||
     path === "/api/kriyan/connect" ||
-    path === KRIYAN_CALLBACK ||
+    OAUTH_CALLBACKS.has(path) ||
     /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
   );
 }
@@ -1312,7 +1350,7 @@ function forbiddenApi() {
 
 function apiOriginAllowed(req: Request, path: string, origin?: string) {
   if (!sameOrigin(req, origin)) return false;
-  if (req.method === "GET" && path === KRIYAN_CALLBACK) return true;
+  if (req.method === "GET" && OAUTH_CALLBACKS.has(path)) return true;
   const site = req.headers.get("sec-fetch-site");
   return site !== "cross-site" && site !== "same-site";
 }

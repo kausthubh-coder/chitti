@@ -1,8 +1,9 @@
+import { appKeyOf, appName } from "@chitti/core/brands";
 import type { AccountHealthRecord, AppState, EventBody } from "@chitti/core/protocol";
 import { cardPosted, decideClose } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Accounts } from "./accounts.ts";
-import { appKeyFor, CATALOG } from "./catalog.logic.ts";
+import { usedToolkits } from "./apps.logic.ts";
 import { mergeHealth, openReconnectCards, reconnectCard } from "./health.logic.ts";
 
 export const ACCOUNT_WATCH_MS = 30 * 60_000;
@@ -20,8 +21,7 @@ export function recordHealth(
   let reconnectNotified = record.health !== "working" && state.reconnectNotices?.[`${app}/${account}`] === true;
   if (record.health === "working") events.push(...reconnectCloses(state, app, account));
   if (record.health === "signin" && !reconnectNotified) {
-    const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
-    const notice = reconnectCard(state, app, account, label, record.problem, botId);
+    const notice = reconnectCard(state, app, account, appName(app), record.problem, botId);
     if (notice) {
       events.push(cardPosted(state, notice.botId, newId(), notice.card, { kind: "none" }));
       reconnectNotified = true;
@@ -46,14 +46,13 @@ export function reconnectCloses(state: AppState, app: string, account: string): 
 }
 
 export async function checkAccounts(log: EventLog, accounts: Accounts, newId: () => string, changed?: () => void) {
-  const connections = await accounts.connections();
+  const connections = await accounts.connections(usedToolkits(log.state()));
   let refreshed = false;
   for (const connection of connections) {
     if (connection.lastHealth.status === "initiated") continue;
-    const app = appKeyFor(connection.integration);
-    const label = CATALOG.find((entry) => entry.key === app)?.name ?? app;
+    const app = appKeyOf(connection.integration);
     const record = log.state().accountHealth[`${app}/${connection.name}`];
-    const merged = mergeHealth(label, connection.lastHealth, record);
+    const merged = mergeHealth(appName(app), connection.lastHealth, record);
     if (merged.checkedAt === null || merged.health === record?.health) continue;
     recordHealth(log, newId, app, connection.name, {
       health: merged.health,

@@ -1,64 +1,49 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { andList } from "@chitti/core/chat.logic";
-import { type AccountRow, accountRows, accountTitle } from "@chitti/core/connections.logic";
+import { type AccountRow, accountLabel, accountRows, accountTitle } from "@chitti/core/connections.logic";
+import { MCP_STATUS, mcpAddress, mcpApp, mcpIdOf } from "@chitti/core/mcp.logic";
 import { botMayUsePhone, PHONE_PLUGINS, phoneApp, phoneDevice, pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp, PLUGINS, pluginApp } from "@chitti/core/plugins.logic";
 import type { ConnectionsView } from "@chitti/core/protocol";
 import { accessTo, itemOf } from "@chitti/core/sharing.logic";
 import { Plus } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
-import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
-import { ActRow, Alert, DoneChip, Faces, Group, OpenRow, Problem, Row, SwitchRow } from "../../ui/kit";
+import { ActRow, Alert, DoneChip, Faces, Group, OpenRow, Row } from "../../ui/kit";
 import { AppRules } from "../rules/AppRules";
 import { Frame } from "../settings/Frame";
-import { AddAccount } from "./AddAccount";
+import { AddApp } from "./AddApp";
+import { type AppToConnect, ConnectApp, NameSheet } from "./ConnectApp";
+import { ItemHead } from "./ItemHead";
+import { BrokenServer, needsHim, OwnServer, ServerPage } from "./OwnServer";
 import { BrokenAccount, SignInRow } from "./SignIn";
 import { checkAccount, connectKriyan, removeAccount, useConnections } from "./useConnections";
-
-export function WhoMayUse({ item, view }: { item: string; view: ConnectionsView | null }) {
-  const { state } = useChitti();
-  const { off, problem, save } = useSave();
-  const { may, change } = accessTo(state, view, item);
-  const bots = Object.values(state.bots);
-  return (
-    <>
-      <Group
-        label="Who may use it"
-        help={pluginOfApp(item) ? "Any other bot shows you a card first." : bots.length ? undefined : "No bots yet."}
-      >
-        {bots.map((s) => (
-          <SwitchRow
-            key={s.bot.id}
-            bot={s}
-            title={botName(s.bot)}
-            on={may(s.bot)}
-            disabled={off}
-            onChange={(on) => save(change(s.bot, on))}
-          />
-        ))}
-      </Group>
-      <Problem>{problem}</Problem>
-    </>
-  );
-}
+import { WhoMayUse } from "./WhoMayUse";
 
 export function AccountsPage({ item }: { item?: string }) {
   const view = useConnections();
   if (item === "phone") return <PhonePage />;
+  const server = item ? mcpIdOf(item) : null;
+  if (server) return <ServerPage key={server} id={server} />;
   if (item) return <OneAccount key={item} item={item} view={view} />;
   return <AllAccounts view={view} />;
 }
 
 function AllAccounts({ view }: { view: ConnectionsView | null }) {
   const { state } = useChitti();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"app" | "server" | AppToConnect | null>(null);
   const bots = Object.values(state.bots).map((s) => s.bot);
   const rows = accountRows(view?.apps ?? []);
   const broken = rows.filter(({ account }) => account.health !== "working");
+  const servers = view?.mcps ?? [];
+  const brokenServers = servers.filter(needsHim);
+  const working = (view?.apps ?? [])
+    .map((app) => ({ app, accounts: app.accounts.filter(({ health }) => health === "working") }))
+    .filter(({ accounts }) => accounts.length)
+    .sort((a, b) => a.app.name.localeCompare(b.app.name));
   const phone = phoneDevice(state);
   const users = (item: string) => {
     const using = bots.filter(accessTo(state, view, item).may);
@@ -67,26 +52,39 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
   const open = (item: string) => () => navigate({ name: "accounts", item });
   return (
     <Frame title="Accounts and plugins">
-      {broken.length ? (
-        <Group label="Sign in again">
+      {broken.length || brokenServers.length ? (
+        <Group label="Needs you">
           {broken.map((row) => (
             <BrokenAccount key={itemOf(row)} row={row} />
+          ))}
+          {brokenServers.map((server) => (
+            <BrokenServer key={server.id} server={server} />
           ))}
         </Group>
       ) : null}
       <Group label="Accounts" help={view?.accountsError}>
-        {rows
-          .filter(({ account }) => account.health === "working")
-          .map((row) => (
-            <OpenRow
-              key={itemOf(row)}
-              brand={row.app.key}
-              title={accountTitle(row)}
-              sub={row.account.identity}
-              value={users(itemOf(row))}
-              onOpen={open(itemOf(row))}
-            />
-          ))}
+        {working.map(({ app, accounts }) => (
+          <Fragment key={app.key}>
+            {accounts.map((account) => {
+              const row = { app, account };
+              return (
+                <OpenRow
+                  key={account.name}
+                  brand={app.key}
+                  title={accountTitle(row)}
+                  sub={account.identity}
+                  value={users(itemOf(row))}
+                  onOpen={open(itemOf(row))}
+                />
+              );
+            })}
+            {app.accounts.length > 1 ? (
+              <button type="button" className="gr another" onClick={() => setAdding({ ...app, another: true })}>
+                Add another {app.name}
+              </button>
+            ) : null}
+          </Fragment>
+        ))}
         {view?.kriyan?.connected ? (
           <Row brand="kriyan" title="Kriyan" sub="Assignments, classes and exams for every bot" />
         ) : view?.kriyan ? (
@@ -99,7 +97,32 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
             start={connectKriyan}
           />
         ) : null}
-        <ActRow icon={Plus} title="Add an app" disabled={!view} onAct={() => setAdding(true)} />
+        <ActRow icon={Plus} title="Add an app" disabled={!view} onAct={() => setAdding("app")} />
+      </Group>
+      <Group label="Custom MCPs">
+        {servers
+          .filter((server) => !needsHim(server))
+          .map((server) => (
+            <OpenRow
+              key={server.id}
+              brand={mcpApp(server.id)}
+              title={server.name}
+              sub={
+                <span className="clamp">
+                  {server.status === "working" ? mcpAddress(server.link) : MCP_STATUS[server.status]}
+                </span>
+              }
+              value={users(mcpApp(server.id))}
+              onOpen={open(mcpApp(server.id))}
+            />
+          ))}
+        <ActRow
+          icon={Plus}
+          title="Add a custom MCP"
+          sub={servers.length ? undefined : "From a link or a command"}
+          disabled={!view}
+          onAct={() => setAdding("server")}
+        />
       </Group>
       <Group label="On this Mac">
         {PLUGINS.map(({ id, name, about }) => (
@@ -122,7 +145,13 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
           onOpen={open("phone")}
         />
       </Group>
-      {adding && view ? <AddAccount view={view} onClose={() => setAdding(false)} /> : null}
+      {adding === "app" ? (
+        <AddApp onClose={() => setAdding(null)} />
+      ) : adding === "server" ? (
+        <OwnServer onClose={() => setAdding(null)} />
+      ) : adding ? (
+        <ConnectApp app={adding} onClose={() => setAdding(null)} />
+      ) : null}
     </Frame>
   );
 }
@@ -155,22 +184,14 @@ function PhonePage() {
   );
 }
 
-export function ItemHead({ art, title, children }: { art: ReactNode; title: string; children?: ReactNode }) {
-  return (
-    <div className="itemhead">
-      {art}
-      <h1>{title}</h1>
-      {children}
-    </div>
-  );
-}
-
 function OneAccount({ item, view }: { item: string; view: ConnectionsView | null }) {
+  const { state } = useChitti();
   const plugin = chittiPluginOfApp(item);
   const phone = pluginOfApp(item);
   const row = accountRows(view?.apps ?? []).find((r) => itemOf(r) === item);
   const parent = { name: "accounts", ...(phone ? { item: "phone" } : {}) } as const;
   const known = row !== undefined;
+  const [sheet, setSheet] = useState<"name" | "another" | null>(null);
   useEffect(() => {
     const [app, account] = item.split("/");
     if (known && app && account) void checkAccount(app, account);
@@ -200,9 +221,23 @@ function OneAccount({ item, view }: { item: string; view: ConnectionsView | null
           <BrokenAccount row={row} main />
         </Group>
       ) : null}
+      {row ? (
+        <Group>
+          <OpenRow
+            title="Name"
+            value={accountLabel(state, row.app.key, row.account.name) ?? "Add one"}
+            onOpen={() => setSheet("name")}
+          />
+          <ActRow title={`Add another ${row.app.name}`} onAct={() => setSheet("another")} />
+        </Group>
+      ) : null}
       <WhoMayUse item={item} view={view} />
       <AppRules app={app} account={row?.account.name} />
       {row ? <RemoveAccount row={row} /> : null}
+      {row && sheet === "name" ? <NameSheet row={row} onClose={() => setSheet(null)} /> : null}
+      {row && sheet === "another" ? (
+        <ConnectApp app={{ ...row.app, another: true }} onClose={() => setSheet(null)} />
+      ) : null}
     </Frame>
   );
 }

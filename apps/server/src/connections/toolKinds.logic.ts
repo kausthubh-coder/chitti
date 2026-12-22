@@ -118,3 +118,15 @@ export function toolKinds(tool: string, args?: Record<string, unknown>): ActKind
     return ["send"];
   return ["edit"];
 }
+
+export function mcpToolKinds(name: string, readOnly: boolean | undefined): ActKind[] {
+  const spelled = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toUpperCase();
+  const [kind = "edit", ...more] = toolKinds(`MCP_${spelled}`);
+  const mayRunSql = /^_?QUERY(_|$)/.test(spelled);
+  if (readOnly && kind === "edit") return ["read"];
+  if (!readOnly && kind === "read" && (readOnly === false || mayRunSql)) return ["edit"];
+  return [kind, ...more];
+}

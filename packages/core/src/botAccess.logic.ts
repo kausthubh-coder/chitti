@@ -3,6 +3,7 @@ import { botName, nameOf } from "./bots.logic.ts";
 import { codingAccessOf } from "./coding.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
 import { matchesLogin, siteOff } from "./logins.logic.ts";
+import { MCP_STATUS, mcpAddress, mcpApp, mcpIdOf } from "./mcp.logic.ts";
 import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneKinds } from "./phone.logic.ts";
 import { botCanUsePlugin, chittiPluginOfApp, PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
 import type { AppState, Bot, Command, ConnectionsView, LoginAccess, RuleSays } from "./protocol.ts";
@@ -106,6 +107,7 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
       if (
         key.startsWith("plugin.") ||
         key.startsWith("phone.") ||
+        mcpIdOf(key) !== null ||
         rows.some((row) => row.key === key || row.key.startsWith(`${key}/`))
       )
         continue;
@@ -126,6 +128,28 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
         ),
       });
     }
+  }
+  for (const server of view.mcps) {
+    const key = mcpApp(server.id);
+    const on = bot.apps.includes(key);
+    rows.push({
+      key,
+      title: server.name,
+      subtitle: mcpAddress(server.link),
+      grant: on ? "Assigned" : "Unassigned",
+      restriction: server.status !== "working" ? MCP_STATUS[server.status] : undefined,
+      detail: server.problem ?? "",
+      rules: ACCOUNT_KINDS.map((kind) => ({
+        label: ACCOUNT_KIND_LABELS[kind],
+        says: saysFor(state, key, kind, bot.id),
+      })),
+      change: changeApp(
+        state,
+        bot,
+        key,
+        `This blocks new requests through ${server.name}. It won't undo actions already sent.`,
+      ),
+    });
   }
   if (view.kriyan)
     rows.push({

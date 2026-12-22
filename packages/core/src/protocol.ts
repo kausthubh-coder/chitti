@@ -129,6 +129,7 @@ export const Bot = z.object({
   task: z.string(),
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
+  defaultAccounts: z.record(z.string(), z.string()).optional(),
   skills: z.array(z.string()),
   skillTitles: z.array(z.object({ name: z.string(), title: SkillTitle })).optional(),
   createdAt: z.number(),
@@ -474,7 +475,7 @@ const CardUrl = z
   .describe("An https:// address, or page:path/inside/your/folder for a file in your folder");
 
 export const ConnectionLinkPath =
-  /^\/api\/connections\/(approved\/[0-9a-f-]{36}|reconnect\/[a-z0-9-]{1,64}\/[a-z][a-z0-9-]{0,23})$/;
+  /^\/api\/connections\/(approved\/[0-9a-f-]{36}|reconnect\/[a-z0-9_-]{1,64}\/[a-z][a-z0-9-]{0,23})$/;
 
 const CardTime = z
   .string()
@@ -687,7 +688,46 @@ const WebhookSecretCard = z.object({
   url: z.url(),
 });
 
+export const McpLink = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("url"),
+    url: z
+      .url({ protocol: /^https?$/, abort: true })
+      .max(2000)
+      .refine((value) => {
+        const { protocol, hostname, username, password } = new URL(value);
+        return !username && !password && (protocol === "https:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname));
+      }, "Use an https:// link."),
+  }),
+  z.strictObject({
+    type: z.literal("command"),
+    command: z.string().trim().min(1).max(1000),
+    args: z.array(z.string().max(2000)).max(60),
+  }),
+]);
+export type McpLink = z.infer<typeof McpLink>;
+
+export const McpName = z.string().trim().min(1).max(40);
+
+export const ConnectCard = z.object({
+  type: z.literal("connect"),
+  why: z.string().max(200),
+  target: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("app"),
+      app: z.string(),
+      name: z.string(),
+      about: z.string().nullable(),
+      label: z.string().max(40).optional(),
+      another: z.literal(true).optional(),
+    }),
+    z.object({ kind: z.literal("mcp"), name: McpName, link: McpLink }),
+  ]),
+});
+export type ConnectCard = z.infer<typeof ConnectCard>;
+
 export const Card = z.discriminatedUnion("type", [
+  ConnectCard,
   QuestionCard,
   ApprovalCard,
   BlockedCard,
@@ -720,6 +760,7 @@ export const CardAnswer = z.discriminatedUnion("type", [
     heldMs: z.number(),
     outcome: BrowserOutcome.optional(),
   }),
+  z.object({ type: z.literal("connected"), item: z.string(), title: z.string() }),
   z.object({ type: z.literal("dismissed") }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswer>;
@@ -1005,8 +1046,11 @@ export const AccountHealthRecord = z.object({
 });
 export type AccountHealthRecord = z.infer<typeof AccountHealthRecord>;
 
+export const AccountLabel = z.string().trim().min(1).max(40);
+
 export const ConnectionAccount = z.object({
   name: z.string(),
+  label: z.string().nullable(),
   identity: z.string().nullable(),
   health: AccountHealth,
   problem: z.string().nullable(),
@@ -1017,10 +1061,70 @@ export type ConnectionAccount = z.infer<typeof ConnectionAccount>;
 export const ConnectionApp = z.object({
   key: z.string(),
   name: z.string(),
+  about: z.string().nullable(),
   accounts: z.array(ConnectionAccount),
-  featured: z.boolean(),
 });
 export type ConnectionApp = z.infer<typeof ConnectionApp>;
+
+export const AppSearch = z.object({
+  apps: z.array(ConnectionApp.omit({ accounts: true }).extend({ connected: z.number().int() })),
+  problem: z.string().nullable(),
+});
+export type AppSearch = z.infer<typeof AppSearch>;
+
+export const McpId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+
+export const McpTool = z.object({
+  name: z.string(),
+  title: z.string(),
+  about: z.string(),
+  changes: z.boolean(),
+});
+export type McpTool = z.infer<typeof McpTool>;
+
+export const McpServer = z.object({
+  id: McpId,
+  name: McpName,
+  link: McpLink,
+  secrets: z.array(z.string()),
+  oauthClientId: z.string().nullable(),
+  status: z.enum(["connecting", "working", "signin", "needs-client", "failing"]),
+  problem: z.string().nullable(),
+  tools: z.array(McpTool),
+  checkedAt: z.number().nullable(),
+});
+export type McpServer = z.infer<typeof McpServer>;
+
+export const SaveMcpRequest = z.strictObject({
+  id: McpId.optional(),
+  name: McpName,
+  link: McpLink,
+  secrets: z
+    .array(
+      z.strictObject({
+        name: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+        value: z
+          .string()
+          .min(1)
+          .max(8000)
+          .regex(/^[^\r\n\0]*$/)
+          .nullable(),
+      }),
+    )
+    .max(20),
+  oauthClient: z
+    .strictObject({ id: z.string().trim().min(1).max(500), secret: z.string().min(1).max(2000).nullable() })
+    .nullable(),
+  card: z.string().optional(),
+});
+export type SaveMcpRequest = z.infer<typeof SaveMcpRequest>;
+
+export const McpResult = z.object({
+  server: McpServer.optional(),
+  url: z.string().optional(),
+  error: z.string().optional(),
+});
+export type McpResult = z.infer<typeof McpResult>;
 
 export const VaultLogin = z.object({
   id: z.string(),
@@ -1043,6 +1147,7 @@ export type OnePasswordStatus = z.infer<typeof OnePasswordStatus>;
 export const ConnectionsView = z.object({
   accountsError: z.string().nullable(),
   apps: z.array(ConnectionApp),
+  mcps: z.array(McpServer),
   logins: z.array(VaultLogin),
   onePassword: OnePasswordStatus,
   kriyan: z.object({ connected: z.boolean() }).nullable(),
@@ -1051,22 +1156,23 @@ export type ConnectionsView = z.infer<typeof ConnectionsView>;
 
 export const ConnectResult = z.object({
   url: z.string().optional(),
+  account: z.string().optional(),
   connected: z.literal(true).optional(),
   error: z.string().optional(),
 });
 export type ConnectResult = z.infer<typeof ConnectResult>;
 
-export const AddAccountRequest = z
-  .strictObject({
-    app: z.string(),
-    name: z
-      .string()
-      .min(1)
-      .max(128)
-      .regex(/^[^/]+$/),
-    reconnect: z.boolean().optional(),
-  })
-  .refine((value) => value.reconnect || /^[a-z][a-z0-9-]{0,23}$/.test(value.name));
+export const AddAccountRequest = z.strictObject({
+  app: z.string().min(1).max(80),
+  card: z.string().optional(),
+  reconnect: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[^/]+$/)
+    .optional(),
+});
+export type AddAccountRequest = z.infer<typeof AddAccountRequest>;
 
 export const DeviceRoute = z.enum(["tailscale", "cloudflare"]);
 export type DeviceRoute = z.infer<typeof DeviceRoute>;
@@ -1687,6 +1793,12 @@ export const EventBody = z.discriminatedUnion("type", [
     reconnectNotified: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("account.removed"), app: z.string(), account: z.string() }),
+  z.object({
+    type: z.literal("account.named"),
+    app: z.string(),
+    account: z.string(),
+    label: AccountLabel.nullable(),
+  }),
   z.object({ type: z.literal("device.registered"), device: Device }),
   z.object({ type: z.literal("device.removed"), deviceId: z.string(), reason: z.enum(["removed", "unregistered"]) }),
   z.object({
@@ -1800,6 +1912,12 @@ export const AssistResult = z.object({
 export type AssistResult = z.infer<typeof AssistResult>;
 
 export const Command = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("account.name"),
+    app: z.string().min(1).max(80),
+    account: z.string().min(1).max(128),
+    label: AccountLabel.nullable(),
+  }),
   z.object({ type: z.literal("assist.context"), context: AssistContext.nullable(), lastBotId: BotId.optional() }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
   z.object({ type: z.literal("plugin.give"), plugin: PluginId, botId: BotId }),
@@ -1843,6 +1961,7 @@ export const Command = z.discriminatedUnion("type", [
       name: true,
       job: true,
       apps: true,
+      defaultAccounts: true,
       skills: true,
       color: true,
       blob: true,
@@ -2359,6 +2478,7 @@ export type AppState = {
   sitesOff: Record<string, true>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;
+  accountLabels: Record<string, string>;
   reconnectNotices?: Record<string, true>;
   devices: Record<string, Device>;
   plugins: Partial<Record<PluginId, boolean>>;

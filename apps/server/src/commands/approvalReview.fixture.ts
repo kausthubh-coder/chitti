@@ -117,10 +117,10 @@ export function fakeProvider() {
         identityLabel: sender,
         lastHealth: { status: "active" },
       },
-    ].filter(({ integration }) => !requested || integration === requested);
+    ].filter(({ integration }) => requested.includes(integration));
   accounts.call = async (path, args, signal, beforeDispatch) => {
     const [app, name] = path.split("/");
-    const connected = (await accounts.connections(app)).find((entry) => entry.name === name)!;
+    const connected = (await accounts.connections([app!])).find((entry) => entry.name === name)!;
     signal?.throwIfAborted();
     beforeDispatch?.(connected);
     sent.push({ path, args });

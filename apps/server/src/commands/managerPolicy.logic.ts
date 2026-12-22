@@ -17,6 +17,7 @@ const policies: {
   [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
 } = {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
+  "account.name": approval,
   "plugin.set": approval,
   "plugin.give": () => ({ refuse: "Only Kausthubh can give a bot a plugin that is off." }),
   "notifications.set": () => ({ refuse: "Only Kausthubh can turn notifications on or off." }),
