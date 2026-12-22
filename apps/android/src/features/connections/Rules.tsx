@@ -1,5 +1,5 @@
 import type { RuleSays } from "@chitti/core/protocol";
-import { appRuleCommand, SAYS_CHOICES } from "@chitti/core/rules.logic";
+import { appRuleCommand } from "@chitti/core/rules.logic";
 import { sharedRules } from "@chitti/core/sharing.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { useChitti } from "../../lib/store";
@@ -19,12 +19,12 @@ export function SharedRules({ app, name }: { app: string; name: string }) {
         label="What they may do"
         help={`These rules are for every bot that uses ${name}.${stopped ? ` ${why}` : ""}`}
       >
-        {rules.map(({ kind, label, current, fixed }) => (
+        {rules.map(({ kind, label, current, choices }) => (
           <PickRow
             key={kind}
             title={label}
             name={`${label}, ${name}`}
-            options={fixed ? SAYS_CHOICES.filter(({ value }) => value === "asks" || value === current) : SAYS_CHOICES}
+            options={choices}
             picked={current}
             disabled={off}
             onPick={(says) => save(appRuleCommand(state.rules, app, kind, says as RuleSays))}
