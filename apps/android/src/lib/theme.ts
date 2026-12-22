@@ -48,4 +48,7 @@ export function useTheme(): Theme {
   return { c: !dark ? TOKENS.light : sheet ? DARK_SHEET : TOKENS.dark, dark };
 }
 
+export const BUBBLE_PADDING = 14;
+export const bubbleWidth = (screen: number) => Math.min(screen * 0.78, 320);
+
 export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink", "olive"] as const;

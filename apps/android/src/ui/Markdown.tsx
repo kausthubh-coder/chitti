@@ -2,14 +2,17 @@ import { fileType } from "@chitti/core/files.logic";
 import { blocks, columnFloors, columnWidths, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { FileText } from "lucide-react-native";
 import { createContext, useContext } from "react";
-import { Linking, Pressable, ScrollView, Text, type TextStyle, View } from "react-native";
+import { Linking, Pressable, ScrollView, Text, type TextStyle, useWindowDimensions, View } from "react-native";
 import { openFile } from "../features/files/files";
 import { getServer } from "../lib/store";
-import { FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
+import { BUBBLE_PADDING, bubbleWidth, FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
 
 const FITTED_COLUMNS = 4;
 const BotContext = createContext<string | null>(null);
-const TypeContext = createContext<{ body: TextStyle; bold: string }>({ body: TYPE.body, bold: FONTS.semibold });
+const TypeContext = createContext<{ body: TextStyle; bold: string; room?: number }>({
+  body: TYPE.body,
+  bold: FONTS.semibold,
+});
 
 function open(href: string, botId: string | null) {
   const page = pageOf(href);
@@ -77,10 +80,15 @@ export function Markdown({
   botId?: string | null;
   chat?: boolean;
 }) {
+  const { width } = useWindowDimensions();
   return (
     <BotContext.Provider value={botId}>
       <TypeContext.Provider
-        value={chat ? { body: TYPE.msg, bold: MSG_FONTS.semibold } : { body: TYPE.body, bold: FONTS.semibold }}
+        value={
+          chat
+            ? { body: TYPE.msg, bold: MSG_FONTS.semibold, room: bubbleWidth(width) - 2 * BUBBLE_PADDING }
+            : { body: TYPE.body, bold: FONTS.semibold }
+        }
       >
         <Blocks text={text} color={color} />
       </TypeContext.Provider>
@@ -120,7 +128,7 @@ function PageChip({ text, href }: { text: string; href: string }) {
 
 function Blocks({ text, color }: { text: string; color: string }) {
   const { c } = useTheme();
-  const { body } = useContext(TypeContext);
+  const { body, room } = useContext(TypeContext);
   return (
     <View style={{ gap: 8 }}>
       {blocks(text).map((b, i) => {
@@ -159,7 +167,15 @@ function Blocks({ text, color }: { text: string; color: string }) {
           const table = (
             <View key={i}>
               {[b.head, ...b.rows].map((row, r) => (
-                <View key={r} style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: c.line }}>
+                <View
+                  key={r}
+                  style={{
+                    flexDirection: "row",
+                    borderBottomWidth: 1,
+                    borderBottomColor: c.line,
+                    maxWidth: fits ? room : undefined,
+                  }}
+                >
                   {row.map((cell, j) => (
                     <Text
                       key={j}
