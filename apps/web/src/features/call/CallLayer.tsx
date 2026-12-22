@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { navigate, useRoute } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { CallCard } from "./CallCard";
 import { calls } from "./callSession";
 import { type Call, callOf, onCall, useCallClock, useCallSession } from "./useCall";
 
@@ -18,13 +17,15 @@ function ringing(bots: Record<string, BotState>, skip: string | null) {
   return null;
 }
 
-function Elsewhere({ s }: { s: BotState }) {
+function Elsewhere({ s, onReturn }: { s: BotState; onReturn: () => void }) {
   const session = useCallSession();
   const time = useCallClock(callOf(s, session.callId));
   return (
-    <button type="button" className="callbar" onClick={() => navigate({ name: "bot", botId: s.bot.id })}>
+    <button type="button" className={`callbar${session.phase === "error" ? " bad" : ""}`} onClick={onReturn}>
       <Phone className="i s" />
-      {botName(s.bot)} · {time} · Return to call
+      {session.phase === "error"
+        ? `${botName(s.bot)} · The call stopped · See why`
+        : `${botName(s.bot)} · ${time} · Return to call`}
     </button>
   );
 }
@@ -37,7 +38,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   };
   const answer = () => {
     calls.answer(s.bot.id, call.id);
-    if (!calls.get().next) navigate({ name: "bot", botId: s.bot.id });
+    navigate({ name: "bot", botId: s.bot.id });
   };
   if (!phone)
     return (
@@ -99,7 +100,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   );
 }
 
-export function CallLayer({ phone }: { phone: boolean }) {
+export function CallLayer({ phone, covered, onUncover }: { phone: boolean; covered: boolean; onUncover: () => void }) {
   const session = useCallSession();
   const route = useRoute();
   const { state } = useChitti();
@@ -113,12 +114,15 @@ export function CallLayer({ phone }: { phone: boolean }) {
   }, [over]);
   const incoming = ringing(state.bots, onCall(session) ? session.callId : null);
   const asking = Boolean(incoming && session.next?.callId === incoming.item.id);
-  const inItsChat = route.name === "bot" && route.botId === session.botId;
-  const away = phone && session.phase === "live" && !session.next && !inItsChat;
+  const inItsChat = route.name === "bot" && route.botId === session.botId && !route.thread && !route.page && !covered;
+  const back = () => {
+    if (!s) return;
+    onUncover();
+    navigate({ name: "bot", botId: s.bot.id });
+  };
   return (
     <>
-      {s && away ? <Elsewhere s={s} /> : null}
-      {s && session.phase !== "idle" && !away ? <CallCard key={s.bot.id} s={s} phone={phone} /> : null}
+      {s && session.phase !== "idle" && !session.next && !inItsChat ? <Elsewhere s={s} onReturn={back} /> : null}
       {incoming && !asking ? <Incoming s={incoming.s} call={incoming.item} phone={phone} /> : null}
     </>
   );

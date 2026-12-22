@@ -1,9 +1,8 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState, jobLine } from "@chitti/core/bots.logic";
-import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
+import { isTalk, newSince, quoteOf, receipt } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
-import { sameBotPair } from "@chitti/core/handoffs.logic";
-import type { BotState, ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import type { BotState, ChatItemOf, Live } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
@@ -19,7 +18,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Group } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
-import { CallButton } from "../call/CallButton";
+import { CallCapsule } from "../call/CallCapsule";
 import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
@@ -29,7 +28,7 @@ import { RuleSheet } from "../rules/RuleSheet";
 import { seeScreen } from "../screen/screenStore";
 import { ThreadCard } from "../threads/ThreadCard";
 import { AddSelection } from "./AddSelection";
-import { ListCard, OpenCard, SettledCard, WebhookCard } from "./Card";
+import { AskedBubble, ListCard, OpenCard, ReplyBubble, ThingCard, WebhookCard } from "./Card";
 import { Composer } from "./Composer";
 import { ResultCard } from "./DynamicCard";
 import type { Delivery } from "./delivery";
@@ -38,39 +37,8 @@ import { FIND_IN_CHAT, FindChat } from "./FindChat";
 import { Message, type Opened, showOriginal, UnsentMessage } from "./Message";
 import { useChatSwipe } from "./useChatSwipe";
 import { useReplySpeech } from "./useReplySpeech";
-import { Worked, WorkLine } from "./Work";
+import { HandoffNote, WorkLine } from "./Work";
 import "./chat.css";
-
-function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const record = state.handoffs[handoff.id];
-  const other = record && sameBotPair(state, record) ? state.bots[handoff.with]?.bot : undefined;
-  const name = other ? botName(other) : handoff.name;
-  const line = handoffLine(handoff, name);
-  return (
-    <>
-      <button type="button" className="ev" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>
-          {line.lead} <b>{name}</b> {line.tail}
-        </span>
-        <ChevronRight className="i s" aria-hidden />
-      </button>
-      {open && record ? (
-        <div className="evbody">
-          <Markdown text={record.task} botId={record.from} />
-          <hr />
-          {record.answer ? <Markdown text={record.answer} botId={record.to} /> : <p>{line.wait}</p>}
-          {other ? (
-            <button type="button" className="sb" onClick={() => navigate({ name: "bot", botId: handoff.with })}>
-              Open {name}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
-}
 
 function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
   const { state } = useChitti();
@@ -126,7 +94,7 @@ function QuietItem({ item }: { item: Quiet }) {
       if (item.rules) return <RuleList ids={item.rules} />;
       return item.rule ? <RuleNote line={item} /> : <p className="ev">{item.text}</p>;
     case "steps":
-      return <p className="ev">{stepsLine(item.steps.filter((step) => step.kind === "you"))}</p>;
+      return null;
     case "error":
       return <p className="ev bad">{item.text}</p>;
     case "card":
@@ -189,7 +157,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
   );
 }
 
-const atOf = (row: ChatRow) => (row.type === "settled" ? row.items[0]!.at : "item" in row ? row.item.at : 0);
+const atOf = (row: ChatRow) => ("items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0);
 
 function ChatItems({
   s,
@@ -222,7 +190,6 @@ function ChatItems({
   const unreadAt = s.items.find(({ id }) => id === unread)?.at;
   const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const sent = receipt(s);
-  const newest = rows.findLast((row) => row.type === "settled");
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
   const first = s.turn || streaming.length ? null : firstReplyState(s);
   const empty = !s.items.length && !s.turn && !s.partial && !streaming.length && !unsent.length;
@@ -234,10 +201,12 @@ function ChatItems({
             <b>{row.stamp.day}</b> {row.stamp.time}
           </p>
         );
-      case "worked":
-        return <Worked key={row.id} steps={row.steps} ms={row.ms} />;
-      case "settled":
-        return <SettledCard key={row.id} items={row.items} newest={row === newest} />;
+      case "asked":
+        return <AskedBubble key={row.id} row={row} />;
+      case "thing":
+        return <ThingCard key={row.id} row={row} />;
+      case "reply":
+        return <ReplyBubble key={row.id} row={row} />;
       case "item":
         return <QuietItem key={row.id} item={row.item} />;
       case "talk":
@@ -245,6 +214,7 @@ function ChatItems({
           <Message
             key={row.id}
             item={row.item}
+            did={row.did}
             opened={opened}
             speech={speech}
             present={present}
@@ -283,8 +253,13 @@ function ChatItems({
           {first}
         </p>
       ) : null}
-      {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming.length > 0} />}
-      {empty ? <FirstConversation s={s} draft={draft} /> : null}
+      {s.meeting ? (
+        <MeetingStrip s={s} />
+      ) : empty ? (
+        <FirstConversation s={s} draft={draft} />
+      ) : (
+        <WorkLine s={s} did={working} streaming={streaming.length > 0} />
+      )}
       {opened ? <div className="tbscrim" onClick={close} aria-hidden="true" /> : null}
       <AddSelection s={s} draft={draft} />
     </div>
@@ -406,11 +381,11 @@ function useUnread(s: BotState | undefined, via: "catchup" | "live") {
     if (!s?.items.length || s.partial) return;
     if (!decidedFor.current || (via === "catchup" && !unread && decidedFor.current !== s)) {
       decidedFor.current = s;
-      setUnread(firstUnread(s.items, s.readAt ?? 0));
+      setUnread(newSince(s.items, s.readAt ?? 0, Date.now()));
     }
     if (atScreen()) client.chatSeen(s.bot.id);
     return onReturn(() => {
-      const fresh = firstUnread(s.items, s.readAt ?? 0);
+      const fresh = newSince(s.items, s.readAt ?? 0, Date.now());
       setUnread((current) => current ?? fresh);
       client.chatSeen(s.bot.id);
     });
@@ -484,19 +459,11 @@ export function ChatView({
       </div>
     );
   const name = botName(s.bot);
+  const talking = onCall(call) && call.botId === botId;
   return (
-    <div className={phone ? "pscreen" : "col"}>
+    <div className={`${phone ? "pscreen" : "col"}${talking ? " talking" : ""}`}>
       <header className="hd">
-        {finding ? (
-          <FindChat
-            items={s.items}
-            container={scroller.ref}
-            onClose={() => {
-              setFinding(false);
-              requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
-            }}
-          />
-        ) : (
+        {finding && !talking ? null : (
           <>
             {phone ? (
               <button
@@ -511,33 +478,28 @@ export function ChatView({
             ) : (
               <span />
             )}
+            <CallCapsule s={s} infoOpen={infoOpen} onInfo={onInfo} detailsRef={whoRef} />
             <button
-              ref={whoRef}
               type="button"
-              className="who"
-              onClick={onInfo}
-              aria-expanded={infoOpen}
-              aria-label={`${name}: details`}
+              className="rb see"
+              aria-label={`See ${name}'s screen`}
+              title={`See ${name}'s screen`}
+              onClick={() => seeScreen(botId)}
             >
-              <Avatar bot={s.bot} face={avatarFace(s)} size={40} />
-              <span className="nm">
-                <span className="ell">{name}</span>
-                <ChevronRight className="i s" aria-hidden />
-              </span>
+              <Monitor className="i" />
             </button>
-            <span className="pair">
-              <CallButton botId={botId} name={name} />
-              <button
-                type="button"
-                aria-label={`See ${name}'s screen`}
-                title={`See ${name}'s screen`}
-                onClick={() => seeScreen(botId)}
-              >
-                <Monitor className="i" />
-              </button>
-            </span>
           </>
         )}
+        {finding ? (
+          <FindChat
+            items={s.items}
+            container={scroller.ref}
+            onClose={() => {
+              setFinding(false);
+              requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
+            }}
+          />
+        ) : null}
         {phone ? <Offline /> : null}
       </header>
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
@@ -548,7 +510,14 @@ export function ChatView({
           <ArrowDown className="i" />
         </button>
       ) : null}
-      <Composer ref={scroller.composer} skillTitles={s.bot.skillTitles} botId={botId} name={name} draft={draft} />
+      <Composer
+        ref={scroller.composer}
+        skillTitles={s.bot.skillTitles}
+        botId={botId}
+        name={name}
+        draft={draft}
+        talking={talking}
+      />
     </div>
   );
 }

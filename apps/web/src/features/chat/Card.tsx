@@ -12,7 +12,8 @@ import {
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
-import type { OpenAsk } from "@chitti/core/chatRows.logic";
+import { cardAsked } from "@chitti/core/chat.logic";
+import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
 import { mcpAddress, mcpApp } from "@chitti/core/mcp.logic";
 import {
@@ -25,15 +26,15 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { draftOf } from "@chitti/core/ruleEdit.logic";
-import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
+import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
-import { Check, ChevronDown, Clock, CreditCard, Smartphone, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
+import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
 import { ConnectApp } from "../connections/ConnectApp";
@@ -41,7 +42,7 @@ import { OwnServer } from "../connections/OwnServer";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
-import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import { DynamicForm } from "./DynamicCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 import "./card.css";
 
@@ -328,6 +329,11 @@ function Question({ asked, card }: { asked: CardState; card: Extract<CardState["
   return (
     <>
       <p className="ct">{card.prompt}</p>
+      {card.body ? (
+        <div className="ctext">
+          <Markdown text={card.body} botId={asked.botId} />
+        </div>
+      ) : null}
       <div className="cops">
         {card.options.map((option) => (
           <button
@@ -711,123 +717,140 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
 
 function Always({ item }: { item: CardItem }) {
   const { state } = useChitti();
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState("");
-  const offer = alwaysOffer(state, state.cards[item.id]);
+  const { off, problem, save } = useSave();
   const [changing, setChanging] = useState(false);
-  if (saved) return <p className="cd">Allowed from now on. You can change it in Settings, under Rules.</p>;
+  const offer = alwaysOffer(state, state.cards[item.id]);
   if (!offer) return null;
   const command = { type: "card.always", botId: item.botId, itemId: item.id } as const;
   return (
     <>
-      <button
-        type="button"
-        className="cmore"
-        onClick={async () => {
-          const receipt = await client.send(command);
-          if (receipt.ok) setSaved(true);
-          else setError(receipt.error);
-        }}
-      >
-        {error || offer.label}
-      </button>
-      {offer.kind === "rule" ? (
-        <button type="button" className="cmore" onClick={() => setChanging(true)}>
-          Change it first
+      <p className="rc">
+        <button
+          type="button"
+          title={offer.label}
+          aria-description={offer.label}
+          disabled={off}
+          onClick={() => (offer.kind === "rule" ? setChanging(true) : save(command))}
+        >
+          Always allow this
         </button>
-      ) : null}
+      </p>
+      {problem ? <p className="rc">{problem}</p> : null}
       {changing && offer.kind === "rule" ? (
         <RuleSheet
           title="Always allow"
           start={offer.rule}
           command={(rule) => ({ ...command, rule })}
           onClose={() => setChanging(false)}
-          onSaved={() => setSaved(true)}
         />
       ) : null}
     </>
   );
 }
 
-function RuleUsed({ card }: { card: ApprovalCard }) {
-  const { state } = useChitti();
+function Late({ item }: { item: CardItem }) {
+  return (
+    <p className="rc">
+      No answer in time.
+      <button
+        type="button"
+        onClick={() =>
+          client.send({ type: "chat.send", botId: item.botId, text: `Ask me again: ${cardAsked(item.card)}` })
+        }
+      >
+        Ask me again
+      </button>
+    </p>
+  );
+}
+
+function Folded({ text }: { text: string }) {
+  const body = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
-  const rule = card.allowedBy && "rule" in card.allowedBy ? state.rules[card.allowedBy.rule] : undefined;
-  if (!rule) return null;
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 2);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open]);
   return (
     <>
-      <button type="button" className="cmore" onClick={() => setOpen(true)}>
-        Change this rule
-      </button>
-      {open ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
+      <span ref={body} className={open ? "fold open" : "fold"}>
+        {text}
+      </span>
+      {long ? (
+        <button
+          type="button"
+          className="unfold-all"
+          aria-label={open ? "Show less" : "Show all of it"}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        />
+      ) : null}
     </>
   );
 }
 
-const TONE = { yes: Check, no: X, late: Clock };
+type RowOf<T extends ChatRow["type"]> = Extract<ChatRow, { type: T }>;
+const bubbleRow = ({ first, last }: { first: boolean; last: boolean }) =>
+  `mrow${first ? " first" : ""}${last ? " last" : ""}`;
 
-export function SettledCard({ items, newest }: { items: CardItem[]; newest: boolean }) {
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [item] = items;
-  const name = item ? nameOf(state, item.botId) : "";
-  const result = item && settled(item, name);
-  if (!item || !result) return null;
-  const several = items.length > 1;
-  const opens = several || item.card.type === "approval" || item.card.type === "dynamic";
-  const Icon = TONE[result.tone];
-  const Head = opens ? "button" : "div";
-  const more = (
-    <>
-      {items.map((each) => (
-        <Always key={each.id} item={each} />
-      ))}
-      {result.tone === "late" ? (
-        <button
-          type="button"
-          className="cmore"
-          onClick={() =>
-            client.send({ type: "chat.send", botId: item.botId, text: `Ask me again: ${settledTitle(item)}` })
-          }
-        >
-          Ask me again
-        </button>
-      ) : null}
-    </>
-  );
+export function AskedBubble({ row }: { row: RowOf<"asked"> }) {
   return (
-    <div className="cfold" id={`request-${item.id}`} data-tone={result.tone}>
-      <Head
-        className="cline"
-        {...(opens ? { type: "button" as const, "aria-expanded": open, onClick: () => setOpen(!open) } : {})}
-      >
-        <Icon className="i" aria-hidden />
-        <span>
-          <span className="cq">{several ? groupTitle(items, name) : result.asked}</span>
-          {result.text}
-        </span>
-        {opens ? <ChevronDown className="i s" aria-hidden /> : null}
-      </Head>
-      {open ? (
-        <div className="cin">
-          {items.map((each) => (
-            <div key={each.id}>
-              {several ? <b>{settledTitle(each)}</b> : null}
-              {each.card.type === "approval" ? (
-                <>
-                  <ApprovalBody card={each.card} />
-                  <WrittenAnswers card={each.card} botId={each.botId} written={hisWording(each.answer)} />
-                </>
-              ) : null}
-              {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
-              {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
-            </div>
-          ))}
-          {newest ? null : more}
+    <div className={bubbleRow(row)} id={`request-${row.id}`}>
+      <div className="mline">
+        <div className="msg">
+          <Folded text={row.text} />
         </div>
-      ) : null}
-      {newest ? more : null}
+      </div>
+      {row.late ? <Late item={row.item} /> : null}
     </div>
+  );
+}
+
+export function ReplyBubble({ row }: { row: RowOf<"reply"> }) {
+  return (
+    <div className={`${bubbleRow(row)} me`} id={row.id}>
+      <div className="mline">
+        <div className="msg me">
+          <Folded text={row.text} />
+        </div>
+      </div>
+      {row.newest && row.items.length === 1 ? <Always item={row.items[0]!} /> : null}
+    </div>
+  );
+}
+
+export function ThingCard({ row }: { row: RowOf<"thing"> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="acard thing" id={`request-${row.id}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {row.items.map(({ id, card }) =>
+          card.type === "approval" ? (
+            <span key={id}>
+              <b>{thingTitle(card)}</b>
+              <small className="ell">{thingLine(card)}</small>
+            </span>
+          ) : null,
+        )}
+        <ChevronDown className="i s" aria-hidden />
+      </button>
+      {open
+        ? row.items.map(({ id, card, botId, answer }) =>
+            card.type === "approval" ? (
+              <div key={id}>
+                <ApprovalBody card={card} />
+                <WrittenAnswers card={card} botId={botId} written={hisWording(answer)} />
+              </div>
+            ) : null,
+          )
+        : null}
+      {row.late ? <Late item={row.items[0]!} /> : null}
+    </section>
   );
 }
 

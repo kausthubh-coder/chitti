@@ -1,6 +1,7 @@
 import { approvalGroups } from "./approvalGroup.logic.ts";
 import { callOver, voiceSession } from "./call.logic.ts";
 import {
+  handoffOpen,
   isTalk,
   needsHim,
   openRequests,
@@ -10,16 +11,20 @@ import {
   stampLabel,
   type Talk,
 } from "./chat.logic.ts";
-import type { AppState, BotState, CardState, ChatItem, ChatItemOf, Step } from "./protocol.ts";
+import type { AppState, BotState, CardState, ChatItem, ChatItemOf, NoteHandoff, Step } from "./protocol.ts";
+import { askedText, replyToAll, settled } from "./settled.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
 export type Quiet = Exclude<ChatItem, Talk>;
 
+export type Did = { steps: Step[]; handoffs: NoteHandoff[] };
+
 export type ChatRow =
   | { type: "stamp"; id: string; stamp: Stamp }
-  | { type: "talk"; id: string; item: Talk; first: boolean; last: boolean }
-  | { type: "worked"; id: string; steps: Step[]; ms: number }
-  | { type: "settled"; id: string; items: CardItem[] }
+  | { type: "talk"; id: string; item: Talk; first: boolean; last: boolean; did: Did | null }
+  | { type: "asked"; id: string; item: CardItem; text: string; first: boolean; last: boolean; late: boolean }
+  | { type: "thing"; id: string; items: CardItem[]; late: boolean }
+  | { type: "reply"; id: string; items: CardItem[]; text: string; first: boolean; last: boolean; newest: boolean }
   | { type: "item"; id: string; item: Quiet };
 
 const MINUTE = 60_000;
@@ -37,8 +42,6 @@ function inChatOrder(items: readonly ChatItem[]): ChatItem[] {
   return [...ordered, ...moved];
 }
 
-const ANSWER_NOTE = /^You (approved|said no)\b/;
-
 function hides(item: ChatItem, picked: ReadonlySet<string>): boolean {
   switch (item.kind) {
     case "call":
@@ -48,19 +51,24 @@ function hides(item: ChatItem, picked: ReadonlySet<string>): boolean {
     case "bot":
       return Boolean(item.spoken);
     case "steps":
-      return !item.steps.some((step) => step.kind === "you" && !ANSWER_NOTE.test(step.title));
+      return true;
+    case "note":
+      return item.handoff?.role === "asked";
     case "card":
       if (item.card.type === "watch" || item.closed?.status === "superseded") return true;
-      if (!needsHim(item.card)) return false;
-      return (
-        item.answer === null || (item.answer.type === "dismissed" && (!item.closed || item.closed.why === "legacy"))
-      );
+      return needsHim(item.card) && settled(item) === null;
     default:
       return false;
   }
 }
 
-export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: Step[] } {
+const speaker = (row: ChatRow | undefined) => {
+  if (row?.type === "talk") return row.item.kind;
+  if (row?.type === "asked") return "bot";
+  return row?.type === "reply" ? "user" : null;
+};
+
+export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: Did } {
   const rows: ChatRow[] = [];
   const picked = new Set(
     s.items.flatMap((item) =>
@@ -69,50 +77,82 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
         : [],
     ),
   );
+  const say = (row: Extract<ChatRow, { type: "talk" | "asked" | "reply" }>) => {
+    const last = rows.at(-1);
+    if (last && "last" in last && speaker(last) === speaker(row)) {
+      last.last = false;
+      row.first = false;
+    }
+    rows.push(row);
+  };
   let previous: ChatItem | null = null;
-  let steps: Step[] = [];
-  let since = 0;
-  const finish = (end: number) => {
-    if (steps.length && end - since >= MINUTE)
-      rows.push({ type: "worked", id: `worked-${steps[0]!.at}`, steps, ms: end - since });
-    steps = [];
+  let did: Did = { steps: [], handoffs: [] };
+  const take = () => {
+    const taken = did.steps.length || did.handoffs.length ? did : null;
+    did = { steps: [], handoffs: [] };
+    return taken;
   };
   for (const item of inChatOrder(s.items)) {
-    if (item.kind === "steps") {
-      const did = item.steps.filter((step) => step.kind !== "you" && step.kind !== "think");
-      if (did.length && !steps.length)
-        since = previous?.kind === "user" || previous?.kind === "card" ? placedAt(previous) : item.at;
-      steps.push(...did.map((step) => ({ ...step, at: step.at ?? item.at })));
-    }
+    if (item.kind === "steps")
+      did.steps.push(
+        ...item.steps
+          .filter((step) => step.kind !== "you" && step.kind !== "think")
+          .map((step) => ({ ...step, at: step.at ?? item.at })),
+      );
+    if (item.kind === "note" && item.handoff?.role === "asked") did.handoffs.push(item.handoff);
     if (hides(item, picked)) continue;
     const at = placedAt(item);
-    const stamped =
+    const { id } = item;
+    if (
       !previous ||
       at - placedAt(previous) >= STAMP_GAP_MS ||
-      new Date(placedAt(previous)).toDateString() !== new Date(at).toDateString();
-    if (stamped) {
-      if (item.kind === "user") finish(steps.at(-1)?.at ?? 0);
-      rows.push({ type: "stamp", id: `stamp-${item.id}`, stamp: stampLabel(at, now) });
-    }
-    if (item.kind !== "user" && item.kind !== "steps") finish(at);
+      new Date(placedAt(previous)).toDateString() !== new Date(at).toDateString()
+    )
+      rows.push({ type: "stamp", id: `stamp-${id}`, stamp: stampLabel(at, now) });
     const last = rows.at(-1);
+    const result = item.kind === "card" && needsHim(item.card) ? settled(item) : null;
     if (isTalk(item)) {
-      const run = last?.type === "talk" && last.item.kind === item.kind;
-      if (run) last.last = false;
-      rows.push({ type: "talk", id: item.id, item, first: !run, last: true });
-    } else if (item.kind === "card" && item.answer) {
+      say({ type: "talk", id, item, first: true, last: true, did: item.kind === "bot" ? take() : null });
+    } else if (item.kind === "card" && result) {
       const command = item.closed?.commandId;
-      if (command && last?.type === "settled" && last.items[0]!.closed?.commandId === command) last.items.push(item);
-      else rows.push({ type: "settled", id: item.id, items: [item] });
-    } else rows.push({ type: "item", id: item.id, item });
+      const together = command && last?.type === "reply" && last.items[0]!.closed?.commandId === command ? last : null;
+      if (together) rows.pop();
+      const before = rows.at(-1);
+      if (!result.thing)
+        say({ type: "asked", id, item, text: askedText(item), first: true, last: true, late: result.late });
+      else if (together && before?.type === "thing") before.items.push(item);
+      else rows.push({ type: "thing", id, items: [item], late: result.late });
+      const items = [...(together?.items ?? []), item];
+      if (result.reply !== null)
+        say({
+          type: "reply",
+          id: `reply-${items[0]!.id}`,
+          items,
+          text: replyToAll(items),
+          first: true,
+          last: true,
+          newest: false,
+        });
+    } else rows.push({ type: "item", id, item });
     previous = item;
   }
+  const newest = rows.findLast((row) => speaker(row) === "user");
+  if (newest?.type === "reply") newest.newest = true;
   if (s.turn) {
     const { startedAt } = s.turn;
-    return { rows, working: steps.filter((step) => step.at! >= startedAt) };
+    return { rows, working: { ...did, steps: did.steps.filter((step) => step.at! >= startedAt) } };
   }
-  finish(steps.at(-1)?.at ?? 0);
-  return { rows, working: [] };
+  const working = { steps: [], handoffs: did.handoffs.filter(handoffOpen) };
+  const spoke = rows.findLast((row) => row.type === "talk" && row.item.kind === "bot");
+  if (spoke?.type === "talk")
+    spoke.did =
+      did.steps.length || did.handoffs.length
+        ? {
+            steps: [...(spoke.did?.steps ?? []), ...did.steps],
+            handoffs: [...(spoke.did?.handoffs ?? []), ...did.handoffs],
+          }
+        : spoke.did;
+  return { rows, working };
 }
 
 export type OpenAsk = { id: string; key: string | null; cards: CardState[] };
