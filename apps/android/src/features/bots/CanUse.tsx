@@ -1,3 +1,4 @@
+import { accountsOn, defaultAccount } from "@chitti/core/access.logic";
 import { type AccessRow, accessCommand, botAccess, brandOf, hasAccess, siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { accountRows } from "@chitti/core/connections.logic";
@@ -47,6 +48,7 @@ export function useUses(bot: Bot): string[] {
 
 const lookOf = (row: AccessRow): RowLook => ({
   brand: brandOf(row.key),
+  fetchLogo: row.key.includes("/"),
   title: row.title,
   sub: row.key.startsWith("plugin.") || row.key.startsWith("phone.") ? row.detail : row.subtitle,
 });
@@ -59,6 +61,16 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
   const known = accountRows(view?.apps ?? []);
   const logins = (view?.logins ?? []).filter(({ id }) => loginAccessFor(state, bot.id, id) === "allow");
   const things = [...mine(plugins), ...mine(phone)];
+  const several = (view?.apps ?? [])
+    .map((app) => ({
+      app,
+      on: accountsOn(
+        bot.apps,
+        app.key,
+        app.accounts.map(({ name }) => name),
+      ),
+    }))
+    .filter(({ on }) => on.length > 1);
   const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
   const askable = others.length > 0 && (pluginOn(state, "handoff") || bot.handoffFrom !== undefined);
   const thing = (row: AccessRow) => (
@@ -88,6 +100,35 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
             />
           ))}
           {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
+        </Group>
+      ) : null}
+      {several.length ? (
+        <Group
+          label="Which one first"
+          help={`${botName(bot)} uses this one unless you say which, and tells you when it isn't sure.`}
+        >
+          {several.map(({ app, on }) => (
+            <PickRow
+              key={app.key}
+              brand={app.key}
+              fetchLogo
+              title={app.name}
+              name={`${app.name} to use first`}
+              options={on.map((name) => {
+                const account = app.accounts.find((one) => one.name === name)!;
+                return { value: name, label: account.label ?? account.identity ?? name };
+              })}
+              picked={defaultAccount(bot, app.key, on) ?? on[0]!}
+              disabled={off}
+              onPick={(name) =>
+                save({
+                  type: "bot.update",
+                  botId: bot.id,
+                  patch: { defaultAccounts: { ...bot.defaultAccounts, [app.key]: name } },
+                })
+              }
+            />
+          ))}
         </Group>
       ) : null}
       <Group label="This Mac">
@@ -201,7 +242,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
-        <Brand name={app} />
+        <Brand name={app} fetchLogo={row.key.includes("/")} />
         <T style={{ flex: 1, fontSize: 15, lineHeight: 21 }}>{lookOf(row).sub}</T>
       </View>
       {thing === "plugin.t3" ? <CodeRows bot={bot} /> : null}
@@ -213,7 +254,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
       </Group>
       {asking ? (
         <Alert
-          art={<Brand name={app} size={44} />}
+          art={<Brand name={app} size={44} fetchLogo={row.key.includes("/")} />}
           title={`Take ${row.title} away?`}
           act="Take away"
           busy={busy}

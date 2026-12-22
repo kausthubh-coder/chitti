@@ -100,6 +100,7 @@ export function TextButton({ title, onPress, off = false }: { title: string; onP
 export type RowLook = {
   icon?: LucideIcon;
   brand?: string;
+  fetchLogo?: boolean;
   bot?: BotState;
   title: string;
   sub?: ReactNode;
@@ -111,12 +112,12 @@ const insetOf = ({ icon, brand, bot }: RowLook) => (brand || bot ? 62 : icon ? 5
 
 function RowBody({ look, danger = false }: { look: RowLook; danger?: boolean }) {
   const { c } = useTheme();
-  const { icon: Icon, brand, bot, title, sub, bad, value } = look;
+  const { icon: Icon, brand, fetchLogo, bot, title, sub, bad, value } = look;
   return (
     <>
       <Line inset={insetOf(look)} />
       {Icon ? <Icon size={20} color={c.ink2} strokeWidth={1.75} /> : null}
-      {brand ? <Brand name={brand} /> : null}
+      {brand ? <Brand name={brand} fetchLogo={fetchLogo} /> : null}
       {bot ? <Avatar bot={bot.bot} face={avatarFace(bot, summarize(bot))} size={32} /> : null}
       <View style={{ flex: 1 }}>
         <T v="label" color={danger ? c.bad : c.ink}>

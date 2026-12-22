@@ -1,12 +1,24 @@
-import { BRANDS } from "@chitti/core/brands";
+import { appLogo, BRANDS } from "@chitti/core/brands";
 import { pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
 import { ArrowLeftRight, Code2, Smartphone } from "lucide-react-native";
+import { useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Path, SvgUri } from "react-native-svg";
 import { FONTS } from "../lib/theme";
 
-export function Brand({ name, size = 32, alone }: { name: string; size?: number; alone?: boolean }) {
+export function Brand({
+  name,
+  size = 32,
+  alone,
+  fetchLogo = false,
+}: {
+  name: string;
+  size?: number;
+  alone?: boolean;
+  fetchLogo?: boolean;
+}) {
+  const [failedLogo, setFailedLogo] = useState<string>();
   const mark = BRANDS[name];
   const phone = pluginOfApp(name);
   const plugin = chittiPluginOfApp(name);
@@ -34,9 +46,11 @@ export function Brand({ name, size = 32, alone }: { name: string; size?: number;
         <Svg width={size * 0.56} height={size * 0.56} viewBox="0 0 24 24">
           <Path d={mark[1]} fill={`#${mark[0]}`} />
         </Svg>
+      ) : fetchLogo && failedLogo !== name ? (
+        <SvgUri uri={appLogo(name)} width={size * 0.56} height={size * 0.56} onError={() => setFailedLogo(name)} />
       ) : (
         <Text style={{ fontFamily: FONTS.semibold, fontSize: size * 0.4, color: "#333" }}>
-          {name[0]?.toUpperCase()}
+          {name.replace(/^mcp\./, "")[0]?.toUpperCase()}
         </Text>
       )}
     </View>
