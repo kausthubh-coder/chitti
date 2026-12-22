@@ -922,7 +922,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>The server picks the first voice that is ready: Codex, then ElevenLabs (<code>calls/voices.ts</code>). A voice at its limit is skipped until the limit resets.</li>
 <li>Your device opens one WebSocket, <code>/api/calls/:id/audio</code>. Sound goes both ways on it all the time, so you can talk over the bot.</li>
-<li>The voice gets the bot's name, rules, persona, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
+<li>The voice gets the bot's name, rules, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
 <li>Small talk stays with the voice. For anything else it calls its one tool, a handoff. <code>calls/calls.ts</code> sends your own words to the manager as a spoken chat message.</li>
 <li>The manager's reply is written in chat and the voice says it. Until then the voice may not say that something is done.</li>
 <li>Hanging up ends the sound. Work the bot accepted continues, and the result stays in chat.</li>
@@ -1160,7 +1160,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, what it does without asking, voice and model.</li>
 <li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
 <li>Settings has eight rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Usage, History, Calls and Look.</li>
-<li>The web app is black, white and grey with soft cards. The Android app still has the Bubble glass switch.</li>
+<li>Both apps are black, white and grey with soft cards.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
 <li>The phone app checks for updates on open and every 6 hours, downloads in the background and installs in one tap.</li>
 <li>Android opens a long chat with the newest 60 items and loads 60 more as you scroll up.</li>
@@ -1286,7 +1286,6 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>A new plugin</td><td>An entry in <code>packages/core/src/plugins.logic.ts</code> and tools gated with <code>gate.available()</code></td></tr>
 <tr><td>A new tool</td><td>A <code>defineTool</code> in the feature's <code>*Tools.ts</code>, added to the gateway list in <code>app.ts</code></td></tr>
 <tr><td>A new event or command</td><td><code>protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
-<tr><td>Bubble glass</td><td>Android <code>ui/soap/</code>, <code>ui/Glass.tsx</code></td></tr>
 <tr><td>Chat list order, who stands in front, skips and pins</td><td><code>packages/core/src/bots.logic.ts</code>, <code>ask.logic.ts</code>; web <code>features/chats/ChatList.tsx</code>; Android <code>app/index.tsx</code>, <code>features/chats/</code></td></tr>
 <tr><td>Settings</td><td>Web <code>features/settings/</code> (the eight rows), with a page each in <code>features/connections/</code>, <code>devices/</code>, <code>usage/</code>, <code>history/</code> and <code>call/</code>; Android <code>app/settings.tsx</code></td></tr>
 <tr><td>New bot</td><td>Web <code>features/bots/NewBot.tsx</code>; ready-made bots in <code>packages/core/src/readyBots.logic.ts</code></td></tr>

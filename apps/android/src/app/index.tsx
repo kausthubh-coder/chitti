@@ -2,7 +2,7 @@ import { askTitle } from "@chitti/core/ask.logic";
 import { botName, chatList } from "@chitti/core/bots.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
-import { Redirect, router, useFocusEffect } from "expo-router";
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, type FlatList, Keyboard, Pressable, ScrollView, type TextInput, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -16,6 +16,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NewBot } from "../features/bots/NewBot";
 import { ChatRow, PinnedRow } from "../features/chats/ChatRow";
 import { LIST_BAR_SPACE, ListBar } from "../features/chats/ListBar";
 import { RowMenu, type RowRect } from "../features/chats/RowMenu";
@@ -40,8 +41,12 @@ const UNDO_MS = 5000;
 const MOVE = LinearTransition.duration(320);
 
 export default function Home() {
-  if (!serverChosen()) return <Redirect href="/settings" />;
-  return <Chats />;
+  const { state, status } = useChitti();
+  const [first, setFirst] = useState(false);
+  const met = useCallback(() => setFirst(false), []);
+  if (!first && status === "online" && !Object.keys(state.bots).length) setFirst(true);
+  if (!serverChosen()) return <Redirect href="/settings/devices" />;
+  return first ? <NewBot onFirst={met} /> : <Chats />;
 }
 
 function Peek({ row, away, onTop }: { row: BotRow | null; away: boolean; onTop: () => void }) {
@@ -139,7 +144,8 @@ function Undo({ row, bottom, onDone }: { row: BotRow; bottom: number; onDone: (u
 
 function Chats() {
   const { c } = useTheme();
-  const { state, status } = useChitti();
+  const { state } = useChitti();
+  const { find } = useLocalSearchParams<{ find?: string }>();
   const bots = useOrderedBots(state);
   const now = useNow();
   const still = useReducedMotion();
@@ -189,6 +195,15 @@ function Chats() {
     setFinding(false);
     Keyboard.dismiss();
   }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (!find) return;
+      router.setParams({ find: undefined });
+      setScope(find);
+      setFinding(true);
+      input.current?.focus();
+    }, [find]),
+  );
   useFocusEffect(
     useCallback(() => {
       if (!searching) return;
@@ -289,19 +304,6 @@ function Chats() {
                   <T v="cap" color={c.ink3} style={{ fontSize: 14 }}>
                     {showHidden ? "Show fewer" : `${quiet.hiddenCount} hidden`}
                   </T>
-                </Pressable>
-              ) : null
-            }
-            ListEmptyComponent={
-              status === "online" && !bots.length ? (
-                <Pressable
-                  onPress={() => router.push("/new")}
-                  accessibilityRole="button"
-                  android_ripple={{ color: c.select }}
-                  style={{ paddingHorizontal: 16, paddingVertical: 18, gap: 4 }}
-                >
-                  <T v="sub">No bots yet</T>
-                  <T color={c.ink3}>Make your first one: it gets its own chat, folder and memory.</T>
                 </Pressable>
               ) : null
             }

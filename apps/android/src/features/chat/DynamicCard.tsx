@@ -33,8 +33,7 @@ import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
-import { GlassSwitch } from "../../ui/Glass";
-import { IconButton, T } from "../../ui/kit";
+import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
 import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, Rows, useAnswer } from "./cardParts";
@@ -439,7 +438,7 @@ function Control({
     case "toggle":
       return (
         <View style={{ alignSelf: "flex-start" }}>
-          <GlassSwitch on={value === true} label={field.label} onChange={onChange} />
+          <Switch on={value === true} label={field.label} onChange={onChange} />
         </View>
       );
     case "rating":
@@ -476,6 +475,8 @@ function Control({
             accessibilityLabel={field.label}
             placeholder={field.type === "text_input" ? field.placeholder : undefined}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             style={[
               TYPE.body,
               {

@@ -1,4 +1,5 @@
 import { accountRows } from "@chitti/core/connections.logic";
+import { weeklyUse } from "@chitti/core/plans.logic";
 import { Bell, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
 import { navigate, type Route } from "../../lib/router";
@@ -17,7 +18,6 @@ import { DevicesPage, useDevices } from "../devices/DevicesPage";
 import { HistoryPage } from "../history/HistoryPage";
 import { RulesPage } from "../rules/RulesPage";
 import { UsagePage, usePlans } from "../usage/UsagePage";
-import { weeklyUse } from "../usage/usage.logic";
 import { PAGES } from "./pages";
 import "./settings.css";
 

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
   cancelAnimation,
+  interpolateColor,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -14,7 +15,6 @@ import Animated, {
 import { feel } from "../../lib/haptics";
 import { getClient, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { mixHex } from "../../ui/bubble.logic";
 import { T } from "../../ui/kit";
 
 const minutes = (ms: number) => {
@@ -54,7 +54,7 @@ export function MeetingStrip({ s }: { s: BotState }) {
         paddingLeft: 10,
         paddingRight: 8,
         borderRadius: 29,
-        backgroundColor: mixHex(c.bg, c[s.bot.color], 0.12),
+        backgroundColor: interpolateColor(0.12, [0, 1], [c.bg, c[s.bot.color]]),
       }}
     >
       <View

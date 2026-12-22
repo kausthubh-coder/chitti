@@ -245,7 +245,7 @@ test("the voice gets the bot's rules, memory, open work and past chat as backgro
     type: "bot.update",
     botId: "school",
     patch: {
-      voiceSettings: { voice: "ember", persona: "Dry and brief." },
+      voiceSettings: { voice: "ember" },
       job: "Keeps track of classes. Never book Mondays.",
     },
   });
@@ -256,7 +256,6 @@ test("the voice gets the bot's rules, memory, open work and past chat as backgro
   expect(sound).toBe("ember");
   expect(prompt).toContain('You are "school", one of Kausthubh\'s bots in Chitti.');
   expect(prompt).toContain('Your job, in his words: "Keeps track of classes. Never book Mondays."');
-  expect(prompt).toContain('"Dry and brief."');
   expect(prompt).toContain("Waiting for him: Send the extension email?");
   expect(prompt).toMatch(/All of it is already dealt with[^\n]*\nHim: Is the lab report in\?\nYou: /);
   expect(voice.said).toEqual(["Hey, it's school."]);
@@ -498,7 +497,7 @@ test("picking another voice in the call moves it to that voice and says so", asy
   c.send({
     type: "bot.update",
     botId: "school",
-    patch: { voiceSettings: { voice: "cove", persona: "", speed: "faster", language: "es" } },
+    patch: { voiceSettings: { voice: "cove", speed: "faster", language: "es" } },
   });
   await until(() => voice.said.length === 2, "the new voice");
   expect(voice.said[1]).toBe("How's this?");

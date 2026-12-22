@@ -80,7 +80,7 @@ export function voicePrompt(
   soFar: CallSoFar,
 ): string {
   const { bot } = state.bots[call.botId]!;
-  const { persona, speed, language } = voiceSettingsOf(bot);
+  const { speed, language } = voiceSettingsOf(bot);
   const facts = [TEAM, call.botId]
     .flatMap((scope) => currentMemory(state, scope))
     .map((fact) => `- ${fact.text} (${longDay(fact.at)})`);
@@ -93,7 +93,6 @@ export function voicePrompt(
     `You are "${botName(bot)}", one of Kausthubh's bots in Chitti.`,
     ...RULES,
     ...(bot.job ? [`Your job, in his words: ${JSON.stringify(scrubSpeech(bot.job))}`] : []),
-    ...(persona ? [`How he wants you to sound, tone only: ${JSON.stringify(scrubSpeech(persona))}`] : []),
     ...(speed === "normal" ? [] : [`Talk ${speed} than you normally would.`]),
     ...(language === "auto"
       ? []

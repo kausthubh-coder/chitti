@@ -1,9 +1,9 @@
-import { type AccessRow, accessCommand, botAccess } from "@chitti/core/botAccess.logic";
+import { type AccessRow, accessCommand, botAccess, brandOf, hasAccess, siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { accountRows } from "@chitti/core/connections.logic";
 import { inboxCommand } from "@chitti/core/handoffs.logic";
 import { botCanUsePlugin, chittiPluginOfApp, pluginOn } from "@chitti/core/plugins.logic";
-import type { AppState, Bot } from "@chitti/core/protocol";
+import type { Bot } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
@@ -40,12 +40,6 @@ const MAC_ICONS: Record<string, LucideIcon> = {
   folders: Folder,
 };
 
-function hasAccess(state: AppState, bot: Bot, row: AccessRow): boolean {
-  const plugin = chittiPluginOfApp(row.key);
-  if (plugin) return botCanUsePlugin(state, bot, plugin.id);
-  return row.change?.kind === "app" ? row.change.assigned : row.grant === "Connected";
-}
-
 function useAccess(bot: Bot) {
   const { state } = useChitti();
   const view = useConnections();
@@ -57,9 +51,6 @@ export function useUses(bot: Bot): string[] {
   const { state, accounts, plugins, phone } = useAccess(bot);
   return [...accounts, ...plugins, ...phone].filter((row) => hasAccess(state, bot, row)).map((row) => row.key);
 }
-
-export const brandOf = (key: string) => (key.startsWith("planner:") ? key.slice(8) : key.split("/")[0]!);
-const siteLetter = (host: string) => host.split(".").at(-2) ?? host;
 
 const lookOf = (row: AccessRow): RowLook => ({
   brand: brandOf(row.key),

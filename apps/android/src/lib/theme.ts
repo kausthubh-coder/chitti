@@ -28,7 +28,6 @@ export const TYPE = {
   title: { fontFamily: FONTS.semibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
   head: { fontFamily: FONTS.semibold, fontSize: 28, lineHeight: 34, letterSpacing: -0.5 },
   large: { fontFamily: FONTS.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.6 },
-  big: { fontFamily: FONTS.semibold, fontSize: 34, lineHeight: 38, letterSpacing: -1 },
 } satisfies Record<string, TextStyle>;
 
 export type Theme = { c: Tokens; dark: boolean };
@@ -38,20 +37,15 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
-export const GlassContext = createContext<{ bubbles: boolean; setBubbles: (on: boolean) => void }>({
-  bubbles: false,
-  setBubbles: () => {},
-});
-
-export function useBubbles() {
-  return useContext(GlassContext).bubbles;
-}
+export const OnSheet = createContext(false);
+const DARK_SHEET = { ...TOKENS.dark, card: TOKENS.dark.bubble2 };
 
 export function useTheme(): Theme {
+  const sheet = useContext(OnSheet);
   const system = useColorScheme();
   const { choice } = useContext(ThemeChoiceContext);
   const dark = choice === "system" ? system === "dark" : choice === "dark";
-  return { c: dark ? TOKENS.dark : TOKENS.light, dark };
+  return { c: !dark ? TOKENS.light : sheet ? DARK_SHEET : TOKENS.dark, dark };
 }
 
 export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink", "olive"] as const;

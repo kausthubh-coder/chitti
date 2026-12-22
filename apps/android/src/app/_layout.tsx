@@ -1,4 +1,3 @@
-import { savedBubbles } from "@chitti/core/glass.logic";
 import {
   Figtree_400Regular,
   Figtree_500Medium,
@@ -26,7 +25,7 @@ import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
 import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
-import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 import { stirFaces } from "../ui/liveFace";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -90,10 +89,6 @@ function Shell() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
           <Stack.Screen name="index" options={{ animation: "none" }} />
-          <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="connect-one-password" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="elevenlabs-key" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
@@ -130,17 +125,6 @@ export default function Layout() {
     }),
     [choice],
   );
-  const [bubbles, setBubblesState] = useState(() => savedBubbles(SecureStore.getItem("chitti-glass")));
-  const glass = useMemo(
-    () => ({
-      bubbles,
-      setBubbles: (on: boolean) => {
-        SecureStore.setItem("chitti-glass", on ? "bubble" : "off");
-        setBubblesState(on);
-      },
-    }),
-    [bubbles],
-  );
   useEffect(() => {
     if (loaded || fontError) SplashScreen.hideAsync().catch(() => {});
   }, [loaded, fontError]);
@@ -150,9 +134,7 @@ export default function Layout() {
       <KeyboardProvider>
         <SafeAreaProvider>
           <ThemeChoiceContext.Provider value={theme}>
-            <GlassContext.Provider value={glass}>
-              <Shell />
-            </GlassContext.Provider>
+            <Shell />
           </ThemeChoiceContext.Provider>
         </SafeAreaProvider>
       </KeyboardProvider>

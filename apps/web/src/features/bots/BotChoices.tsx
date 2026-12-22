@@ -1,12 +1,9 @@
 import { modelOptions } from "@chitti/core/modelSettings.logic";
-import type { Bot, VoiceSettings } from "@chitti/core/protocol";
-import { VOICE_CHOICES, voiceSettingsOf } from "@chitti/core/voice.logic";
+import type { Bot } from "@chitti/core/protocol";
+import { VOICE_CHOICES, voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { ActRow, Group, PickRow, Problem } from "../../ui/kit";
-
-export const voiceWord = (voice: VoiceSettings["voice"]) =>
-  voice === "auto" ? "Pick for me" : VOICE_CHOICES.find((choice) => choice.value === voice)!.label;
 
 export function VoiceChoice({ bot }: { bot: Bot }) {
   const { off, problem, save } = useSave();
@@ -32,9 +29,8 @@ export function VoiceChoice({ bot }: { bot: Bot }) {
 }
 
 export function ModelChoice({ bot }: { bot: Bot }) {
-  const { state } = useChitti();
   const { off, problem, save } = useSave();
-  const { choices, custom } = modelOptions(state, bot);
+  const { choices, custom } = modelOptions(bot);
   return (
     <>
       <Group help="Automatic picks by what's available and how much of your plans is left. A change starts with its next message.">

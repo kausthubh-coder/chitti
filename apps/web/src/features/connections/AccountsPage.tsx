@@ -1,17 +1,11 @@
-import { canUse, toggleAccount } from "@chitti/core/access.logic";
+import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { andList } from "@chitti/core/chat.logic";
 import { type AccountRow, accountRows, accountTitle } from "@chitti/core/connections.logic";
-import {
-  botMayUsePhone,
-  PHONE_PLUGINS,
-  phoneApp,
-  phoneDevice,
-  pluginOfApp,
-  togglePhoneApp,
-} from "@chitti/core/phone.logic";
-import { botCanUsePlugin, chittiPluginOfApp, PLUGINS, pluginApp, togglePluginApp } from "@chitti/core/plugins.logic";
-import type { AppState, Bot, Command, ConnectionsView } from "@chitti/core/protocol";
+import { botMayUsePhone, PHONE_PLUGINS, phoneApp, phoneDevice, pluginOfApp } from "@chitti/core/phone.logic";
+import { chittiPluginOfApp, PLUGINS, pluginApp } from "@chitti/core/plugins.logic";
+import type { ConnectionsView } from "@chitti/core/protocol";
+import { accessTo, itemOf } from "@chitti/core/sharing.logic";
 import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
@@ -24,34 +18,6 @@ import { Frame } from "../settings/Frame";
 import { AddAccount } from "./AddAccount";
 import { BrokenAccount, SignInRow } from "./SignIn";
 import { checkAccount, connectKriyan, removeAccount, useConnections } from "./useConnections";
-
-type Use = { may: (bot: Bot) => boolean; change: (bot: Bot, on: boolean) => Command };
-
-const setApps = (botId: string, apps: string[]): Command => ({ type: "bot.update", botId, patch: { apps } });
-
-function accessTo(state: AppState, view: ConnectionsView | null, item: string): Use {
-  const plugin = chittiPluginOfApp(item);
-  if (plugin)
-    return {
-      may: (bot) => botCanUsePlugin(state, bot, plugin.id),
-      change: (bot, on) =>
-        on
-          ? { type: "plugin.give", plugin: plugin.id, botId: bot.id }
-          : setApps(bot.id, togglePluginApp(bot.apps, plugin.id)),
-    };
-  const phone = pluginOfApp(item);
-  if (phone)
-    return {
-      may: (bot) => botMayUsePhone(bot.apps, phone.id),
-      change: (bot) => setApps(bot.id, togglePhoneApp(bot.apps, phone.id)),
-    };
-  const [app = "", account = ""] = item.split("/");
-  const accounts = view?.apps.find(({ key }) => key === app)?.accounts.map(({ name }) => name) ?? [];
-  return {
-    may: (bot) => canUse(bot.apps, app, account),
-    change: (bot) => setApps(bot.id, toggleAccount(bot.apps, app, account, [...new Set([...accounts, account])])),
-  };
-}
 
 export function WhoMayUse({ item, view }: { item: string; view: ConnectionsView | null }) {
   const { state } = useChitti();
@@ -86,8 +52,6 @@ export function AccountsPage({ item }: { item?: string }) {
   if (item) return <OneAccount key={item} item={item} view={view} />;
   return <AllAccounts view={view} />;
 }
-
-const itemOf = ({ app, account }: AccountRow) => `${app.key}/${account.name}`;
 
 function AllAccounts({ view }: { view: ConnectionsView | null }) {
   const { state } = useChitti();

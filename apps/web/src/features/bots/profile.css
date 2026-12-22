@@ -155,17 +155,15 @@
   gap: 26px;
 }
 .cx .lookpick .wears {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  row-gap: 8px;
+  justify-items: center;
 }
 .cx :is(.shapes, .wears) button {
   width: 56px;
   height: 56px;
   border-radius: 18px;
-  scroll-snap-align: center;
 }
 .cx .lookpick button[aria-pressed="true"] {
   box-shadow:

@@ -1,53 +1,13 @@
-import { botName } from "@chitti/core/bots.logic";
-import {
-  botMayUsePhone,
-  PHONE_KIND_LABELS,
-  PHONE_PLUGINS,
-  type PhonePlugin,
-  phoneApp,
-  phoneKinds,
-  togglePhoneApp,
-} from "@chitti/core/phone.logic";
-import { appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
+import { PHONE_PLUGINS, phoneApp } from "@chitti/core/phone.logic";
 import { useFocusEffect } from "expo-router";
-import {
-  AlarmClock,
-  BatteryMedium,
-  Bell,
-  CalendarDays,
-  ExternalLink,
-  EyeOff,
-  type LucideIcon,
-  MapPin,
-  MessageSquare,
-  MoonStar,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { AppState, Pressable, View } from "react-native";
+import { AppState } from "react-native";
 import { ChittiNotifications, type NativePhonePlugin } from "../../modules/chitti-notifications";
 import { registerThisPhone } from "../features/notifications/notifications";
-import { feel } from "../lib/haptics";
-import { getClient, getServer, useChitti } from "../lib/store";
-import { useTheme } from "../lib/theme";
-import { Avatar } from "../ui/Avatar";
-import { GlassSwitch } from "../ui/Glass";
-import { Button, Divider, Panel, Section, T } from "../ui/kit";
+import { openSettings } from "../features/settings/pages";
+import { getClient, getServer } from "../lib/store";
 import { Page } from "../ui/Page";
-import { StoppedWatches } from "../ui/StoppedWatches";
-
-const ICONS: Record<string, LucideIcon> = {
-  alarms: AlarmClock,
-  calendar: CalendarDays,
-  contacts: UserRound,
-  messages: MessageSquare,
-  location: MapPin,
-  notifications: Bell,
-  focus: MoonStar,
-  device: BatteryMedium,
-  open: ExternalLink,
-};
+import { ActRow, Group, Lead, Note, OpenRow, SwitchRow } from "../ui/rows";
 
 const NEEDS: Record<NonNullable<NativePhonePlugin["needs"]>, string> = {
   permission: "Allow it in Android's prompt, or in App info if the prompt doesn't show",
@@ -55,417 +15,75 @@ const NEEDS: Record<NonNullable<NativePhonePlugin["needs"]>, string> = {
   special: "Turn on Chitti in the Android settings page that opens",
 };
 
-const HINTS: Partial<Record<string, string>> = {
-  notifications:
-    'If Android says the setting is restricted, open Chitti\'s app info, tap ⋮, then "Allow restricted settings", and try again.',
-  messages: "Sending a text always shows you the exact words first unless you change the rule.",
-  location: "Bots see your location only when they ask, and each ask shows up in activity.",
-};
-
-type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
+const RESTRICTED = `If Android says a setting is restricted, open Chitti's app info, tap ⋮, then "Allow restricted settings", and try again.`;
 
 const readPlugins = () => ChittiNotifications?.phonePlugins() ?? [];
 
-async function enablePlugin(id: string) {
+async function enable(id: string) {
   const result = (await ChittiNotifications?.phoneEnable(id).catch(() => null)) as {
     granted?: boolean;
     canAskAgain?: boolean;
   } | null;
-  if (result && typeof result === "object" && result.granted === false && result.canAskAgain === false)
-    ChittiNotifications?.phoneOpenSettings(id);
+  if (result?.granted === false && result.canAskAgain === false) ChittiNotifications?.phoneOpenSettings(id);
 }
 
-function usePhonePlugins() {
-  const [plugins, setPlugins] = useState<NativePhonePlugin[]>(readPlugins);
+export default function Phone() {
+  const [plugins, setPlugins] = useState(readPlugins);
   const refresh = useCallback(() => {
     setPlugins(readPlugins());
     registerThisPhone(getClient(), getServer());
   }, []);
   useFocusEffect(refresh);
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (s) => s === "active" && refresh());
-    return () => sub.remove();
+    const back = AppState.addEventListener("change", (state) => state === "active" && refresh());
+    return () => back.remove();
   }, [refresh]);
-  return { plugins, refresh };
-}
-
-function Rules({ plugin }: { plugin: PhonePlugin }) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  return (
-    <View style={{ gap: 2 }}>
-      {phoneKinds(plugin).map((g) => {
-        const current = saysFor(state, phoneApp(plugin.id), g);
-        return (
-          <View key={g}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
-              <T style={{ flex: 1, fontSize: 15 }}>{PHONE_KIND_LABELS[g]}</T>
-              <View
-                style={{
-                  flexDirection: "row",
-                  gap: 2,
-                  padding: 2,
-                  borderRadius: 10,
-                  backgroundColor: c.sunken,
-                  borderWidth: 1,
-                  borderColor: c.line,
-                }}
-              >
-                {SAYS_CHOICES.map(({ value: a, label }) => (
-                  <Pressable
-                    key={a}
-                    onPress={() => {
-                      feel.toggle();
-                      const command = appRuleCommand(state.rules, phoneApp(plugin.id), g, a);
-                      if (command) getClient().send(command);
-                    }}
-                    accessibilityLabel={`${label}: ${PHONE_KIND_LABELS[g]} on ${plugin.name}`}
-                    accessibilityState={{ selected: current === a }}
-                    style={{
-                      height: 34,
-                      paddingHorizontal: 12,
-                      borderRadius: 8,
-                      justifyContent: "center",
-                      backgroundColor: current === a ? c.bg : "transparent",
-                      borderWidth: current === a ? 1 : 0,
-                      borderColor: c.line2,
-                    }}
-                  >
-                    <T v="cap" color={current === a ? (a === "asks" ? c.need : c.ink) : c.ink3}>
-                      {label}
-                    </T>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            {g === "read" ? <StoppedWatches app={phoneApp(plugin.id)} rule={current} /> : null}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function Detail({
-  plugin,
-  bots,
-  native,
-  onFinish,
-}: {
-  plugin: PhonePlugin;
-  bots: Bot[];
-  native: NativePhonePlugin | undefined;
-  onFinish: () => void;
-}) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  const uses = state.activity
-    .filter((a) => a.app === phoneApp(plugin.id))
-    .slice(-4)
-    .reverse();
-  return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 14, backgroundColor: c.hover }}>
-      {native?.state === "needs-access" && native.needs ? (
-        <View style={{ borderRadius: 12, backgroundColor: `${c.need}14`, padding: 12, gap: 8 }}>
-          <T color={c.need} style={{ fontSize: 15 }}>
-            {NEEDS[native.needs]}
-          </T>
-          <Button title="Finish setup" primary style={{ alignSelf: "flex-start", minHeight: 38 }} onPress={onFinish} />
-        </View>
-      ) : null}
-      <View style={{ gap: 8 }}>
-        <T v="cap" color={c.ink3}>
-          Bots that can use it
-        </T>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {bots.map((b) => {
-            const on = botMayUsePhone(b.apps, plugin.id);
-            return (
-              <Pressable
-                key={b.id}
-                onPress={() => {
-                  feel.toggle();
-                  getClient().send({
-                    type: "bot.update",
-                    botId: b.id,
-                    patch: { apps: togglePhoneApp(b.apps, plugin.id) },
-                  });
-                }}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: on }}
-                accessibilityLabel={`${b.id} may use ${plugin.name}`}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  height: 36,
-                  paddingHorizontal: 12,
-                  borderRadius: 18,
-                  backgroundColor: on ? c.ink : c.bg,
-                  borderWidth: on ? 0 : 1,
-                  borderColor: c.line2,
-                }}
-              >
-                <Avatar bot={b} face="resting" size={18} />
-                <T v="cap" color={on ? c.bg : c.ink2}>
-                  {botName(b)}
-                </T>
-              </Pressable>
-            );
-          })}
-        </View>
-        <T v="meta" color={c.ink3}>
-          Other bots get a card asking you first: No, Once or Always.
-        </T>
-      </View>
-      <View style={{ gap: 4 }}>
-        <T v="cap" color={c.ink3}>
-          Rules for every bot
-        </T>
-        <Rules plugin={plugin} />
-      </View>
-      {HINTS[plugin.id] ? (
-        <T v="meta" color={c.ink3}>
-          {HINTS[plugin.id]}
-        </T>
-      ) : null}
-      {uses.length ? (
-        <View style={{ gap: 4 }}>
-          <T v="cap" color={c.ink3}>
-            Recent
-          </T>
-          {uses.map((u) => (
-            <T key={u.id} v="meta" color={c.ink2} lines={1}>
-              {new Date(u.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · {u.botId} ·{" "}
-              {u.tool.split(".")[1]} · {u.outcome === "allowed" ? "done" : u.outcome}
-            </T>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function PluginRow({
-  plugin,
-  native,
-  bots,
-  open,
-  onOpen,
-  onToggle,
-  onFinish,
-}: {
-  plugin: PhonePlugin;
-  native: NativePhonePlugin | undefined;
-  bots: Bot[];
-  open: boolean;
-  onOpen: () => void;
-  onToggle: () => void;
-  onFinish: () => void;
-}) {
-  const { c } = useTheme();
-  const Icon = ICONS[plugin.id] ?? Bell;
-  const on = native?.state === "on" || native?.state === "needs-access";
-  const need = native?.state === "needs-access";
-  const users = bots.filter((b) => botMayUsePhone(b.apps, plugin.id));
-  return (
-    <View>
-      <Pressable
-        onPress={onOpen}
-        android_ripple={{ color: c.select }}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${plugin.name} details`}
-        style={{
-          flexDirection: "row",
-          alignItems: "flex-start",
-          gap: 12,
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          backgroundColor: open ? c.hover : "transparent",
-        }}
-      >
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: on ? c.ink : c.bubble,
-          }}
-        >
-          <Icon size={20} color={on ? c.onInk : c.ink2} strokeWidth={1.75} />
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <T v="label" style={{ fontSize: 15 }}>
-            {plugin.name}
-          </T>
-          <T v="meta" color={c.ink3}>
-            {plugin.about}
-          </T>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4, flexWrap: "wrap" }}>
-            {need ? (
-              <View
-                style={{
-                  height: 24,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  justifyContent: "center",
-                  backgroundColor: `${c.need}1f`,
-                }}
-              >
-                <T v="cap" color={c.need}>
-                  Finish setup
-                </T>
-              </View>
-            ) : (
-              <View
-                style={{
-                  height: 24,
-                  paddingHorizontal: 10,
-                  borderRadius: 12,
-                  justifyContent: "center",
-                  backgroundColor: c.sunken,
-                }}
-              >
-                <T v="cap" color={c.ink3} lines={1}>
-                  “{plugin.example}”
-                </T>
-              </View>
-            )}
-            {users.length ? (
-              <View style={{ flexDirection: "row" }}>
-                {users.slice(0, 4).map((b, j) => (
-                  <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-                    <Avatar bot={b} face="resting" size={20} />
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        </View>
-        <GlassSwitch
-          on={on}
-          label={`Let bots use ${plugin.name}`}
-          tint={need ? c.need : undefined}
-          onChange={onToggle}
-        />
-      </Pressable>
-      {open ? <Detail plugin={plugin} bots={bots} native={native} onFinish={onFinish} /> : null}
-    </View>
-  );
-}
-
-export default function Phone() {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  const { plugins, refresh } = usePhonePlugins();
-  const [open, setOpen] = useState<string | null>(null);
-  const bots = Object.values(state.bots).map((s) => s.bot);
-  const phoneUses = state.activity.filter((a) => a.app.startsWith("phone."));
-  const today = phoneUses.filter((a) => new Date(a.at).toDateString() === new Date().toDateString()).length;
-  const asked = phoneUses.filter(
-    (a) => (a.outcome === "approved" || a.outcome === "declined") && Date.now() - a.at < 7 * 86_400_000,
-  ).length;
-  const onCount = plugins.filter((p) => p.state === "on").length;
-
-  const toggle = async (plugin: PhonePlugin) => {
-    const native = plugins.find((p) => p.id === plugin.id);
-    feel.toggle();
-    if (native?.state === "off") {
-      await enablePlugin(plugin.id);
-      if (!bots.some((b) => botMayUsePhone(b.apps, plugin.id))) setOpen(plugin.id);
-    } else ChittiNotifications?.phoneDisable(plugin.id);
+  const change = async (id: string, on: boolean) => {
+    if (on) await enable(id);
+    else ChittiNotifications?.phoneDisable(id);
     refresh();
   };
-
+  const unfinished = PHONE_PLUGINS.flatMap((plugin) => {
+    const needs = plugins.find(({ id, state }) => id === plugin.id && state === "needs-access")?.needs;
+    return needs ? [{ ...plugin, needs }] : [];
+  });
+  const on = plugins.filter(({ state }) => state !== "off");
   if (!ChittiNotifications)
     return (
-      <Page title="Phone">
-        <T color={c.ink3}>This build of Chitti can't reach the phone's features.</T>
+      <Page title="This phone">
+        <Group>
+          <Note>This build of Chitti can't reach the phone's features.</Note>
+        </Group>
       </Page>
     );
-
   return (
-    <Page
-      title="Phone"
-      lead="Let your bots use this phone. You pick what each one may do, and they ask before anything else."
-    >
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        {(
-          [
-            ["Turned on", `${onCount}/${PHONE_PLUGINS.length}`],
-            ["Used today", today],
-            ["Asked you", asked],
-          ] as const
-        ).map(([label, value]) => (
-          <View
-            key={label}
-            style={{ flex: 1, borderRadius: 14, borderWidth: 1, borderColor: c.line2, padding: 14, gap: 2 }}
-          >
-            <T v="meta" color={c.ink3}>
-              {label}
-            </T>
-            <T v="title" style={{ fontSize: 24, lineHeight: 30 }}>
-              {String(value)}
-            </T>
-          </View>
+    <Page title="This phone">
+      <Lead>Codes in texts and notifications stay hidden from bots.</Lead>
+      {unfinished.length ? (
+        <Group label="Finish turning on" help={RESTRICTED}>
+          {unfinished.map(({ id, name, needs }) => (
+            <ActRow key={id} brand={phoneApp(id)} title={name} bad={NEEDS[needs]} onAct={() => change(id, true)} />
+          ))}
+        </Group>
+      ) : null}
+      <Group label="What bots can use">
+        {PHONE_PLUGINS.map(({ id, name, about }) => (
+          <SwitchRow
+            key={id}
+            title={name}
+            sub={about}
+            on={on.some((plugin) => plugin.id === id)}
+            onChange={(next) => change(id, next)}
+          />
         ))}
-      </View>
-      <Section title="What bots can use">
-        <Panel>
-          {PHONE_PLUGINS.map((plugin, i) => (
-            <View key={plugin.id}>
-              {i ? <Divider /> : null}
-              <PluginRow
-                plugin={plugin}
-                native={plugins.find((p) => p.id === plugin.id)}
-                bots={bots}
-                open={open === plugin.id}
-                onOpen={() => setOpen(open === plugin.id ? null : plugin.id)}
-                onToggle={() => toggle(plugin)}
-                onFinish={() => enablePlugin(plugin.id).then(refresh)}
-              />
-            </View>
+      </Group>
+      {on.length ? (
+        <Group label="Who may use it, and how" help="Any other bot shows you a card first.">
+          {PHONE_PLUGINS.filter(({ id }) => on.some((plugin) => plugin.id === id)).map(({ id, name }) => (
+            <OpenRow key={id} title={name} onOpen={() => openSettings("accounts", phoneApp(id))} />
           ))}
-        </Panel>
-      </Section>
-      <Section title="How it stays safe">
-        <View style={{ gap: 12 }}>
-          {(
-            [
-              [ShieldCheck, "Texts and deletes ask you first, with the exact words, unless you change the rule."],
-              [EyeOff, "Codes in texts and notifications are hidden before a bot sees them."],
-              [Bell, "Bots reach this phone only when they ask, and every ask is logged below."],
-            ] as const
-          ).map(([Icon, text]) => (
-            <View key={text} style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
-              <Icon size={18} color={c.ink2} strokeWidth={1.75} style={{ marginTop: 2 }} />
-              <T color={c.ink2} style={{ flex: 1, fontSize: 15 }}>
-                {text}
-              </T>
-            </View>
-          ))}
-        </View>
-      </Section>
-      <Section title="Recent activity">
-        <View style={{ borderRadius: 14, backgroundColor: c.sunken, padding: 14, gap: 4 }}>
-          {[...phoneUses]
-            .reverse()
-            .slice(0, 8)
-            .map((a) => (
-              <T key={a.id} v="meta" color={c.ink2} lines={1} style={{ fontFamily: "monospace", fontSize: 12 }}>
-                {a.botId.padEnd(9)} {a.tool.padEnd(22)} {a.outcome}
-              </T>
-            ))}
-          {!phoneUses.length ? (
-            <T v="meta" color={c.ink3}>
-              Nothing yet. Each time a bot uses this phone, it shows up here.
-            </T>
-          ) : null}
-        </View>
-      </Section>
+        </Group>
+      ) : null}
     </Page>
   );
 }
