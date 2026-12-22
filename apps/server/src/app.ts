@@ -25,7 +25,8 @@ import { viewsChangedBy } from "@chitti/core/sync.logic";
 import { createApprovals } from "./approvals/approvals.ts";
 import { createPermissions } from "./approvals/permissions.ts";
 import { createQuick } from "./approvals/quick.ts";
-import { changeRuleTool } from "./approvals/ruleTool.ts";
+import { changeRuleTool, showRulesTool } from "./approvals/ruleTool.ts";
+import { ruleFromWords } from "./approvals/ruleWords.ts";
 import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
@@ -264,7 +265,8 @@ export function createChitti(options: AppOptions) {
         );
     },
   });
-  const permissions = createPermissions(log, createQuick(log, options.harnesses), newId);
+  const quick = createQuick(log, options.harnesses);
+  const permissions = createPermissions(log, quick, newId);
   const approvals = createApprovals({
     permissions,
     log,
@@ -512,6 +514,7 @@ export function createChitti(options: AppOptions) {
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       approvals.tool,
       changeRuleTool({ log, cards, newId }),
+      showRulesTool({ log, newId }),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       searchTool(log, (botId) => botFolder(options.home, botId)),
@@ -885,6 +888,8 @@ export function createChitti(options: AppOptions) {
     siteSessions,
     skills,
     skillReview,
+    readRule: (words: { text: string; botId: string | null }, signal: AbortSignal) =>
+      ruleFromWords(quick, log.state(), words, signal),
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {

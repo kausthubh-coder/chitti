@@ -13,9 +13,9 @@ import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
 import { ActRow, Alert, DoneChip, Faces, Group, OpenRow, Problem, Row, SwitchRow } from "../../ui/kit";
+import { AppRules } from "../rules/AppRules";
 import { Frame } from "../settings/Frame";
 import { AddAccount } from "./AddAccount";
-import { SharedRules } from "./Rules";
 import { BrokenAccount, SignInRow } from "./SignIn";
 import { checkAccount, connectKriyan, removeAccount, useConnections } from "./useConnections";
 
@@ -201,7 +201,7 @@ function OneAccount({ item, view }: { item: string; view: ConnectionsView | null
         </Group>
       ) : null}
       <WhoMayUse item={item} view={view} />
-      <SharedRules app={app} name={tool?.name ?? row!.app.name} />
+      <AppRules app={app} account={row?.account.name} />
       {row ? <RemoveAccount row={row} /> : null}
     </Frame>
   );
