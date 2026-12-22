@@ -135,23 +135,13 @@ export type Unsent = {
   id: string;
   text: string;
   paths: string[];
-  status: "sending" | "checking" | "unknown" | "missing" | "rejected";
+  status: "sending" | "rejected";
   error?: string;
 };
 
 export function unsentLine(message: Pick<Unsent, "status" | "error">, late: boolean): string | null {
-  switch (message.status) {
-    case "sending":
-      return late ? "Not delivered yet" : null;
-    case "checking":
-      return "Checking if it was delivered";
-    case "unknown":
-      return "Not sure this was delivered";
-    case "missing":
-      return "Not delivered";
-    case "rejected":
-      return message.error ? `Not delivered. ${message.error}` : "Not delivered";
-  }
+  if (message.status === "sending") return late ? "Not delivered yet" : null;
+  return message.error ? `Not delivered. ${message.error}` : "Not delivered";
 }
 
 export function timeLabel(at: number, now: number): string {

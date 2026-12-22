@@ -375,11 +375,7 @@ function useUnread(s: BotState | undefined, via: "catchup" | "live") {
 function useUnsent(s: BotState | undefined) {
   const { rows } = useSyncExternalStore(delivery.subscribe, delivery.read);
   const mine = rows.filter(({ message }) => message.botId === s?.bot.id && message.createdSeq === s?.createdSeq);
-  const arrived = mine.filter(({ message }) => s?.items.some((item) => item.id === message.id));
-  useEffect(() => {
-    for (const row of arrived) if (row.status !== "sending") delivery.discard(row.message.id);
-  }, [arrived]);
-  return mine.filter((row) => !arrived.includes(row));
+  return mine.filter(({ message }) => !s?.items.some((item) => item.id === message.id));
 }
 
 export function ChatView({

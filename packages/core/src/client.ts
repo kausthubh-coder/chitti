@@ -21,6 +21,12 @@ import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.
 export type ConnectionStatus = "connecting" | "online" | "offline";
 export type OfflineReason = "mac-off" | "no-internet" | null;
 
+export function offlineLine(why: OfflineReason) {
+  if (why === "mac-off") return "Your Mac isn't answering. It may be off or asleep.";
+  if (why === "no-internet") return "No internet. Retrying…";
+  return "Can't reach the Mac. Retrying…";
+}
+
 const CHECK_EVERY_MS = 5_000;
 const RECEIPT_MS = 400;
 const ANSWER_MS = 1_200;

@@ -190,6 +190,14 @@
   color: var(--ink3);
 }
 
+.cx .offline a {
+  margin-left: 8px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .cx.phone .sbar-space {
   height: env(safe-area-inset-top, 0px);
   flex: none;
