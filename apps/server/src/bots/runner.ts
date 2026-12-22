@@ -526,14 +526,17 @@ export function createRunner(deps: RunnerDeps) {
             return [];
           })
         : [],
-      deps.tabs?.(botId).catch(() => []) ?? [],
+      deps.tabs?.(botId).catch((error: unknown) => {
+        deps.report?.(`${botId}: couldn't list the open tabs: ${error}`);
+        return [];
+      }) ?? [],
     ]);
     return handoff({
       items,
       steps,
       tabs,
       files: recentFiles(botFolder(deps.home, botId)),
-      unconfirmed: screenRecovery(log, botId) + interruptedScreenRuns(log, botId),
+      unconfirmed: interruptedScreenRuns(log, botId),
       since,
       windowTokens: log.state().bots[botId]?.sessions[into]?.windowTokens,
     });
