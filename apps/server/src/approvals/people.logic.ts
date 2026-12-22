@@ -6,7 +6,7 @@ const CONTACT = /^- (.{1,80}?): (\+?[\d ()+.-]{7,}.*)$/gm;
 const PHONE = /\+?[\d ()+.-]{7,}/g;
 
 const digits = (number: string) => number.replace(/\D/g, "").slice(-10);
-const sameAddress = (address: string) => (address.includes("@") ? address.toLowerCase() : digits(address));
+export const sameAddress = (address: string) => (address.includes("@") ? address.toLowerCase() : digits(address));
 
 export const nameWords = (text: string) =>
   new Set(
