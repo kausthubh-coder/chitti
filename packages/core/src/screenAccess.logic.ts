@@ -140,14 +140,3 @@ export const askedGrant = (ask: ScriptAsk): ScriptGrant => ({
   internet: ask.internet === true,
   folders: ask.folder ? [ask.folder] : [],
 });
-
-export function screenSummary(access: ScreenAccess) {
-  const parts = [
-    access.browser ? "Chrome" : null,
-    access.mac ? "Mac apps" : null,
-    access.downloads === "deny" ? null : `downloads ${access.downloads === "ask" ? "ask first" : "allowed"}`,
-    access.scripts?.internet ? "script internet" : null,
-    access.scripts?.folders?.length ? `scripts write in ${access.scripts.folders.map(shortPath).join(", ")}` : null,
-  ].filter(Boolean);
-  return parts.length ? parts.join(", ").replace(/^./, (first) => first.toUpperCase()) : "No screen access";
-}

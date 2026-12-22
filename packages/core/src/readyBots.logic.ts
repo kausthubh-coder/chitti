@@ -79,18 +79,6 @@ export function readyBots(state: AppState): ReadyBot[] {
 
 export const ownLook = (state: AppState): Look => ({ ...newBotAppearance(state), accessory: null });
 
-const LOOKS = BotColor.options.length * 3;
-
-export function anotherLook({ color, blob, accessory }: Look): Look {
-  const at = BotColor.options.indexOf(color);
-  const step = (at + blob * BotColor.options.length + 8) % LOOKS;
-  return {
-    color: BotColor.options[step % BotColor.options.length]!,
-    blob: Math.floor(step / BotColor.options.length),
-    accessory,
-  };
-}
-
 export function nameProblem(state: AppState, name: string): string | null {
   return takenNames(state).has(name.trim().toLowerCase()) ? "That name is taken. Try another." : null;
 }

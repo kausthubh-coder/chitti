@@ -9,7 +9,7 @@ import { Group, PickRow, Problem } from "../../ui/kit";
 
 type SharedRule = { group: ToolGroup; label: string; current: RuleAction; fixed: boolean };
 
-export function sharedRules(state: AppState, app: string): SharedRule[] {
+function sharedRules(state: AppState, app: string): SharedRule[] {
   const phone = pluginOfApp(app);
   const plugin = chittiPluginOfApp(app);
   if (phone)

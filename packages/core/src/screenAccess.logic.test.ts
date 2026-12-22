@@ -5,7 +5,6 @@ import {
   NEW_BOT_SCREEN_ACCESS,
   screenAccessOf,
   screenControls,
-  screenSummary,
   scriptsMissing,
 } from "./screenAccess.logic.ts";
 
@@ -31,12 +30,6 @@ test("each control shows its labels and changes only its own field", () => {
   expect(downloads!.pick("allow")).toEqual({ browser: true, mac: true, downloads: "allow" });
   for (const control of screenControls({ browser: false, mac: false, downloads: "allow" }))
     for (const option of control.options) expect(ScreenAccess.safeParse(control.pick(option.value)).success).toBe(true);
-});
-
-test("the summary names what the bot can use", () => {
-  expect(screenSummary(NEW_BOT_SCREEN_ACCESS)).toBe("Chrome, Mac apps, downloads ask first");
-  expect(screenSummary({ browser: true, mac: false, downloads: "allow" })).toBe("Chrome, downloads allowed");
-  expect(screenSummary({ browser: false, mac: false, downloads: "deny" })).toBe("No screen access");
 });
 
 test("an old event with the retired Forms setting still replays, without it", () => {
@@ -83,9 +76,6 @@ test("script internet flips both ways, and the folders row shows only while fold
   });
   for (const control of screenControls(granted))
     for (const option of control.options) expect(ScreenAccess.safeParse(control.pick(option.value)).success).toBe(true);
-  expect(screenSummary(granted)).toBe(
-    "Chrome, Mac apps, downloads ask first, script internet, scripts write in ~/dev/career-ops, ~/dev/notes",
-  );
 });
 
 test("a grant adds only what was asked, keeps at most four folders, and knows what a bot already has", () => {

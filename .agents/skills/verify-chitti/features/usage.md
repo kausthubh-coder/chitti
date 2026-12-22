@@ -1,4 +1,4 @@
-# Subscriptions and usage
+# Usage
 
 ## Sub-features
 
@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-Settings (the gear under the chat list), then Subscriptions. On the phone, Settings then Subscriptions.
+Settings (the gear under the chat list), then Usage. In the Android app, Settings then Subscriptions.
 
 ## Driving it with Playwright
 

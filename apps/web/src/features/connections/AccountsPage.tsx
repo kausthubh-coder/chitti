@@ -29,7 +29,7 @@ type Use = { may: (bot: Bot) => boolean; change: (bot: Bot, on: boolean) => Comm
 
 const setApps = (botId: string, apps: string[]): Command => ({ type: "bot.update", botId, patch: { apps } });
 
-export function accessTo(state: AppState, view: ConnectionsView | null, item: string): Use {
+function accessTo(state: AppState, view: ConnectionsView | null, item: string): Use {
   const plugin = chittiPluginOfApp(item);
   if (plugin)
     return {

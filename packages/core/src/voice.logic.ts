@@ -72,11 +72,6 @@ export function checkVoiceDraft(saved: VoiceSettings, draft: VoiceSettings): Voi
   return { changed: true, error: null, settings: parsed.data };
 }
 
-export function voiceSummary(settings: VoiceSettings): string {
-  const voice = settings.voice === "auto" ? "Automatic voice" : `${voiceLabel(settings.voice)} voice`;
-  return settings.persona ? `${voice} · own persona` : voice;
-}
-
 export type Conversation = {
   id: string;
   kind: "call" | "assistant";

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Command, JOB_MAX } from "./protocol.ts";
-import { anotherLook, nameProblem, newBotCommand, newBotId, ownLook, readyBots } from "./readyBots.logic.ts";
+import { nameProblem, newBotCommand, newBotId, ownLook, readyBots } from "./readyBots.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 const withBot = (id: string, name?: string) =>
@@ -43,15 +43,4 @@ test("his own bot gets an id from its name, in any script, and never one that is
   expect(Command.safeParse({ type: "bot.create", id: long, job: "" }).success).toBe(true);
   expect(nameProblem(withBot("x", "Garden"), " garden ")).toBe("That name is taken. Try another.");
   expect(nameProblem(emptyState(), "garden")).toBeNull();
-});
-
-test("tapping the character walks through every color and shape and keeps what it wears", () => {
-  let look = { ...ownLook(emptyState()), accessory: "scarf" as const } as ReturnType<typeof ownLook>;
-  const seen = new Set<string>();
-  for (let i = 0; i < 21; i++) {
-    look = anotherLook(look);
-    seen.add(`${look.color}${look.blob}`);
-    expect(look.accessory).toBe("scarf");
-  }
-  expect(seen.size).toBe(21);
 });
