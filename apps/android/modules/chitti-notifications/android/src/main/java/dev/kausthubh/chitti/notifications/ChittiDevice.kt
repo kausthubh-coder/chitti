@@ -86,15 +86,20 @@ object ChittiDevice {
 
   private fun storage(context: Context) = context.getSharedPreferences("chitti-device-sessions", Context.MODE_PRIVATE)
 
+  private class Unlocked(val server: String, val stored: String, val text: String)
+  @Volatile private var unlocked: Unlocked? = null
+
   private fun read(context: Context, server: String): JSONObject? {
     val stored = storage(context).getString(alias(server), null) ?: return null
+    unlocked?.let { if (it.server == server && it.stored == stored) return JSONObject(it.text) }
     return try {
       val (iv, data) = stored.split(".", limit = 2)
       val key = keys().getKey(STORAGE_KEY, null) as? SecretKey ?: return null
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
       cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, decode(iv)))
       cipher.updateAAD(server.toByteArray())
-      JSONObject(String(cipher.doFinal(decode(data)), Charsets.UTF_8))
+      val text = String(cipher.doFinal(decode(data)), Charsets.UTF_8)
+      JSONObject(text).also { unlocked = Unlocked(server, stored, text) }
     } catch (_: Exception) {
       null
     }

@@ -32,6 +32,7 @@ const QUICK_ANSWER_MS = 400;
 const ANSWER_MS = 1_200;
 const STALE_ATTEMPT_MS = 1_500;
 const RENEW_AFTER_MS = 50 * 60_000;
+const ANSWERS = new Set<ServerMessage["type"]>(["snapshot", "catchup", "receipt"]);
 const attemptLimit = (attempt: number) => Math.min(15_000, 4_000 * 2 ** attempt);
 
 export type ClientSnapshot = {
@@ -136,7 +137,7 @@ export function createClient(options: ClientOptions) {
     chatSends.clear();
   };
   let socket: ClientSocket | null = null;
-  let opening: { stop: () => void; at: number } | null = null;
+  let opening: { stop: () => void; at: number; away: boolean; spare: boolean } | null = null;
   let openedAt = 0;
   let silence: ReturnType<typeof setTimeout> | null = null;
   let suspect = false;
@@ -213,9 +214,19 @@ export function createClient(options: ClientOptions) {
           }, ms);
   }
 
+  function connectSpare() {
+    connect();
+    if (opening) opening.spare = true;
+  }
+
   function replaceSilent() {
     suspect = true;
-    connect();
+    connectSpare();
+  }
+
+  function raceSilent() {
+    connectSpare();
+    expectWithin(QUICK_ANSWER_MS, replaceSilent);
   }
 
   function stopListening() {
@@ -239,6 +250,8 @@ export function createClient(options: ClientOptions) {
     const limit = setTimeout(() => failed(null), attemptLimit(attempt));
     const attempted = {
       at: Date.now(),
+      away: options.visible?.() === false,
+      spare: false,
       stop() {
         clearTimeout(limit);
         cancel.abort();
@@ -296,11 +309,10 @@ export function createClient(options: ClientOptions) {
     expectWithin(ANSWER_MS, replaceSilent);
   }
 
-  function heard() {
+  function answered() {
     expectWithin(null);
-    if (!suspect) return;
     suspect = false;
-    stopOpening();
+    if (opening?.spare) stopOpening();
   }
 
   function attach(ws: ClientSocket) {
@@ -312,9 +324,9 @@ export function createClient(options: ClientOptions) {
     timingReady = false;
     ws.onmessage = (e) => {
       if (socket !== ws) return;
-      heard();
       const receivedAt = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
+      if (ANSWERS.has(message.type)) answered();
       if (message.type === "snapshot" || message.type === "catchup") {
         if (message.type === "snapshot") {
           asked = null;
@@ -497,14 +509,14 @@ export function createClient(options: ClientOptions) {
         const started = now();
         sync = { phase: "resume", started, ...(opening ? { connecting: started } : {}) };
       }
-      if (opening && Date.now() - opening.at > STALE_ATTEMPT_MS) stopOpening();
+      if (opening && (opening.away || Date.now() - opening.at > STALE_ATTEMPT_MS)) stopOpening();
       if (opening) return;
       if (socket?.readyState !== 1) {
         attempt = 0;
         connect();
       } else if (timeLifecycle) {
         hello(socket, false);
-        if (resuming) expectWithin(QUICK_ANSWER_MS, replaceSilent);
+        if (resuming) expectWithin(0, raceSilent);
         else replaceSilent();
       }
     },
