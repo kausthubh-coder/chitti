@@ -44,6 +44,7 @@ import { managerInstructions, workerInstructions } from "./instructions.logic.ts
 import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
   catchUp,
+  codingNote,
   IDLE_COMPACT_MIN_TOKENS,
   IDLE_COMPACT_MS,
   jobOpen,
@@ -1153,7 +1154,7 @@ export function createRunner(deps: RunnerDeps) {
             ? ""
             : `\n\nYour standing instructions as they read now. They replace the ones this chat started with.\n${standing}`) +
           catchUp(stateAtStart, botId, lastSeen)
-        : now.assignments);
+        : now.assignments + codingNote(stateAtStart, botId));
 
     manager.seen = now;
     const harnessAt = performance.now();

@@ -1,0 +1,541 @@
+.cx.desk .threadview {
+  position: absolute;
+  inset: 0;
+  grid-column: 2;
+  z-index: 6;
+}
+.cx .threadview {
+  z-index: 6;
+  background: var(--bg);
+  animation: cx-in 200ms var(--out);
+}
+.cx .chat-under {
+  display: contents;
+}
+.cx .tv-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 10px 16px;
+  box-shadow: 0 1px 0 var(--line);
+}
+.cx .tv-head.phone {
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
+}
+.cx .tv-title {
+  flex: 1;
+  min-width: 0;
+}
+.cx .tv-title h2 {
+  overflow: hidden;
+  font: var(--t-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .tv-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font: var(--t-meta);
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx .tv-status > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink3);
+}
+.cx .tv-status span {
+  margin-left: -2px;
+  overflow: hidden;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+}
+.cx .tv-status.tone-busy > i {
+  background: var(--blue);
+  animation: cx-pulse 1.6s ease-in-out infinite;
+}
+.cx .tv-status.tone-done > i {
+  background: var(--ok);
+}
+.cx .tv-status.tone-need {
+  color: var(--need);
+}
+.cx .tv-status.tone-need > i {
+  background: var(--need);
+}
+.cx .tv-status.tone-bad {
+  color: var(--bad);
+}
+.cx .tv-status.tone-bad > i {
+  background: var(--bad);
+}
+.cx .tv-open {
+  display: grid;
+  place-items: center;
+  color: var(--ink2);
+}
+.cx .threadview > .scroll {
+  overscroll-behavior: contain;
+}
+.cx .tv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 20px 28px;
+}
+.cx .tv-said {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  align-self: flex-end;
+  max-width: min(84%, 560px);
+}
+.cx .tv-said .who {
+  padding: 0 6px;
+  font: var(--t-cap);
+  color: var(--ink3);
+}
+.cx .tv-said .msg {
+  max-width: 100%;
+  align-self: auto;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cx .tv-said .msg.cut {
+  max-height: 168px;
+  overflow: hidden;
+  mask-image: linear-gradient(black 60%, transparent);
+}
+.cx .tv-more {
+  min-height: 32px;
+  padding: 0 6px;
+  font: var(--t-cap);
+  color: var(--ink2);
+}
+.cx .tv-more:hover {
+  color: var(--ink);
+}
+.cx .tv-agent {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .tv-steps {
+  min-width: 0;
+}
+.cx .tv-steps > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  font: var(--t-meta);
+  color: var(--ink3);
+  text-align: start;
+}
+.cx .tv-steps > button b {
+  flex: none;
+  font: inherit;
+  color: var(--ink2);
+}
+.cx .tv-steps > button:hover {
+  color: var(--ink);
+}
+.cx .tv-steps > button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .threadview button[aria-expanded] > .i:last-child {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink3);
+  transition: rotate 160ms var(--out);
+}
+.cx .threadview button[aria-expanded="true"] > .i:last-child {
+  rotate: 180deg;
+}
+.cx .tv-steps ol {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+  font: var(--t-meta);
+  color: var(--ink2);
+}
+.cx .tv-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx .tv-steps li > .i,
+.cx .tv-steps li > i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--ink3);
+}
+.cx .tv-steps li > i {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
+}
+.cx .tv-steps li.running > i {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.cx .tv-steps li.running {
+  color: var(--ink);
+}
+.cx .tv-steps li.completed {
+  color: var(--ink3);
+}
+.cx .tv-steps li em,
+.cx .tv-files em {
+  flex: none;
+  font-style: normal;
+  color: var(--ink3);
+}
+.cx .tv-steps li.failed em {
+  margin-left: auto;
+  color: var(--bad);
+}
+.cx .tv-answered {
+  display: grid;
+  gap: 2px;
+  align-self: flex-end;
+  max-width: min(84%, 560px);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.cx .tv-answered span {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .tv-answered b {
+  font: var(--t-label);
+}
+.cx .tv-plan {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.cx .tv-plan > h3,
+.cx .tv-files > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--t-label);
+}
+.cx .tv-plan > h3 .i,
+.cx .tv-files > h3 .i {
+  color: var(--ink3);
+}
+.cx .tv-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: var(--t-meta);
+  color: var(--ink3);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cx .tv-note.bad {
+  justify-content: flex-start;
+  color: var(--bad);
+  text-align: start;
+}
+.cx .tv-working {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .tv-problem {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px;
+  font: var(--t-meta);
+  color: var(--ink2);
+  text-align: center;
+}
+.cx .tv-files {
+  border-radius: 18px;
+  background: var(--card);
+  overflow: hidden;
+}
+.cx .tv-files > h3 {
+  min-height: 48px;
+  padding: 0 14px;
+}
+.cx .tv-files > h3 .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .tv-files > div {
+  box-shadow: 0 -1px 0 var(--line);
+}
+.cx .tv-files button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  font: var(--t-meta);
+  text-align: start;
+}
+.cx .tv-files button:hover {
+  background: var(--hover);
+}
+.cx .tv-files .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx .tv-files .path bdi > span {
+  color: var(--ink3);
+}
+.cx .tv-diff {
+  max-height: 420px;
+  margin: 0;
+  padding: 10px 0;
+  overflow: auto;
+  background: var(--sunken);
+  font: 12px / 1.6 var(--font-mono);
+  color: var(--ink2);
+}
+.cx .tv-diff span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 14px;
+  white-space: pre;
+}
+.cx .tv-diff .plus {
+  background: color-mix(in oklch, var(--good) 12%, transparent);
+  color: var(--ink);
+}
+.cx .tv-diff .minus {
+  background: color-mix(in oklch, var(--bad) 12%, transparent);
+  color: var(--ink);
+}
+.cx .tv-diff .hunk {
+  color: var(--ink3);
+}
+.cx .tv-foot {
+  flex: none;
+  padding: 0 20px 14px;
+}
+.cx.phone .tv-foot {
+  padding: 0 12px calc(env(safe-area-inset-bottom) + 10px);
+}
+.cx .tv-dock {
+  display: grid;
+  gap: 10px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.cx .tv-body > .msg.card {
+  width: 100%;
+  max-width: 100%;
+}
+.cx .tv-dock > .err {
+  font: var(--t-meta);
+  color: var(--bad);
+}
+.cx .tv-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+.cx .tv-strip:empty {
+  display: none;
+}
+.cx .tv-strip > .btn {
+  flex: none;
+  margin-left: auto;
+}
+.cx .t3-ask {
+  max-height: 52dvh;
+  padding: 16px;
+  overflow: auto;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--need) 40%, transparent);
+}
+.cx .t3-ask,
+.cx .t3-ask form {
+  display: grid;
+  gap: 14px;
+}
+.cx .t3-ask b,
+.cx .t3-ask legend {
+  font: var(--t-label);
+}
+.cx .t3-ask legend {
+  margin-bottom: 8px;
+}
+.cx .t3-ask fieldset {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.cx .t3-ask pre {
+  max-height: 140px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--sunken);
+  font: 13px / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx .t3-ask .acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cx .t3-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--bubble-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: start;
+}
+.cx .t3-option:hover {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.cx .t3-option[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.cx .t3-option span span {
+  display: block;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .t3-ask .in {
+  width: 100%;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: var(--ink);
+}
+.cx .t3-ask .in:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.cx .tv-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 4px 4px 18px;
+  border-radius: 24px;
+  background: var(--field);
+  box-shadow: var(--float);
+}
+.cx .tv-composer:focus-within {
+  box-shadow:
+    var(--float),
+    inset 0 0 0 1px var(--line2);
+}
+.cx .tv-composer textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 200px;
+  padding: 9px 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: var(--t-body);
+  color: var(--ink);
+  resize: none;
+}
+.cx .tv-composer textarea::placeholder {
+  color: var(--ink3);
+}
+.cx .tv-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .tv-send:disabled {
+  background: var(--sunken);
+  color: var(--ink3);
+}
+.cx .tv-settings {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  font: var(--t-meta);
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.cx .tv-settings:empty {
+  display: none;
+}
+.cx .tv-settings select {
+  field-sizing: content;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.cx.phone .tv-settings select {
+  min-height: 44px;
+}
+.cx .tv-settings .tree {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx.phone .tv-composer {
+  padding-block: 2px;
+}
+.cx.phone .tv-composer textarea {
+  padding: 11px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .tv-status.tone-busy > i,
+  .cx .threadview {
+    animation: none;
+  }
+}

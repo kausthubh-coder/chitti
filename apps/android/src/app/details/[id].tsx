@@ -28,6 +28,7 @@ import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { BotAccess, BotPermissions } from "../../features/bots/BotAccess";
 import { BotChat } from "../../features/bots/BotChat";
+import { BotCoding } from "../../features/bots/BotCoding";
 import { BotVoice } from "../../features/bots/BotVoice";
 import { CallHistory } from "../../features/bots/CallHistory";
 import { Models } from "../../features/bots/Models";
@@ -540,6 +541,7 @@ export default function Details() {
         </View>
         <BotChat key={`chat:${id}:${s.createdSeq}`} target={s} />
         <BotAccess bot={s.bot} />
+        <BotCoding key={`coding-${id}-${s.createdSeq}`} bot={s.bot} />
         <BotPermissions bot={s.bot} />
         <Instructions key={`${id}-${s.bot.instructions ?? ""}`} botId={id} saved={s.bot.instructions ?? ""} />
         <BotVoice key={`voice-${id}-${s.createdSeq}`} bot={s.bot} />

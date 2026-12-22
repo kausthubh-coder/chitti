@@ -25,11 +25,12 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
       botId: string,
       tool: string,
       ask: Pick<ApprovalCard, "title" | "rows" | "preview" | "about"> &
-        Partial<Pick<ApprovalCard, "action" | "confirm">>,
+        Partial<Pick<ApprovalCard, "action" | "confirm">> & { always?: true },
       signal: AbortSignal,
       payload: () => unknown | Promise<unknown>,
       run: () => string | Promise<string>,
     ): Promise<string> {
+      const { always, ...card } = ask;
       const record = (outcome: "allowed" | "approved" | "declined" | "refused") =>
         log.append({
           type: "tool.used",
@@ -55,12 +56,12 @@ export function pluginGate(log: EventLog, cards: Cards, newId: () => string) {
         record("refused");
         return `Kausthubh's rules don't allow "${plugin(id)?.groups[group] ?? group}". Tell him what you wanted to do instead.`;
       }
-      if (rule === "ask" || ask.action === "merge") {
+      if (rule === "ask" || ask.action === "merge" || always) {
         const approvalSignal = cards.approvalSignal(botId, signal);
         const digest = async () => actionDigest({ plugin: id, tool, payload: await payload() });
         const { id: approvalId, answer } = await cards.askApproval(
           botId,
-          { type: "approval", action: "other", confirm: "Allow", decline: "Don't", ...ask },
+          { type: "approval", action: "other", confirm: "Allow", decline: "Don't", ...card },
           await digest(),
           approvalSignal,
         );

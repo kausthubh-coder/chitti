@@ -4,6 +4,7 @@ import { memoryGuard } from "@chitti/core/botAccess.logic";
 import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/core/chat.logic";
+import { NEW_CODING_ACCESS } from "@chitti/core/coding.logic";
 import { sameRegistration } from "@chitti/core/devices.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
@@ -118,6 +119,7 @@ export function decide(
             task: "",
             apps: command.apps,
             ...(command.screenAccess ? { screenAccess: command.screenAccess } : {}),
+            ...(botMayUsePlugin(command.apps, "t3") ? { coding: NEW_CODING_ACCESS } : {}),
             skills: command.skills ?? [],
             createdAt: now,
             ...(command.template ? { template: command.template } : {}),
@@ -182,8 +184,11 @@ export function decide(
           throw new Rejected("The bots or memory sources changed. Review the sources and try again.");
       }
       if (command.patch.apps) oneCto(state, command.botId, command.patch.apps);
-      const name = command.patch.name?.trim();
-      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch: command.patch }];
+      const startsCoding =
+        botMayUsePlugin(command.patch.apps ?? [], "t3") && !botMayUsePlugin(target.apps, "t3") && !target.coding;
+      const patch = startsCoding ? { coding: NEW_CODING_ACCESS, ...command.patch } : command.patch;
+      const name = patch.name?.trim();
+      if (name === undefined) return [{ type: "bot.updated", botId: command.botId, patch }];
       const others = Object.values(state.bots)
         .map((s) => s.bot)
         .filter((b) => b.id !== command.botId);
@@ -191,7 +196,7 @@ export function decide(
       if (name && sameName) throw new Rejected(`There's already a bot named ${botName(sameName)}.`);
       const sameId = others.find((b) => b.id === name.toLowerCase());
       if (sameId) throw new Rejected(`There's already a bot named ${sameId.id}.`);
-      return [{ type: "bot.updated", botId: command.botId, patch: { ...command.patch, name } }];
+      return [{ type: "bot.updated", botId: command.botId, patch: { ...patch, name } }];
     }
     case "bot.delete": {
       bot(command.botId);

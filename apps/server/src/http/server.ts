@@ -31,7 +31,6 @@ import {
   RenameDeviceRequest,
   type ServerMessage,
   SignOutRequest,
-  T3Reply,
   type TimingRoute,
   WebhookSetup,
 } from "@chitti/core/protocol";
@@ -56,6 +55,7 @@ import { workSource } from "../memory/notes.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
+import { T3_ROUTES } from "../t3/t3Routes.ts";
 import { TAILSCALE_LOGIN } from "./whoIs.logic.ts";
 import { ACCESS_ASSERTION, type AccessWhoIs, type WhoIs } from "./whoIs.ts";
 
@@ -773,26 +773,10 @@ export function startHttp(opts: {
       }
       return new Response(null, { status: 405, headers: NO_STORE });
     }
-    const t3Action = /^\/api\/t3\/threads\/([^/]{1,600})\/(reply|stop)$/.exec(url.pathname);
-    if (t3Action && req.method === "POST") {
-      if (!sameOrigin(req, publicSession?.origin))
+    if (T3_ROUTES.test(url.pathname)) {
+      if (req.method !== "GET" && !sameOrigin(req, publicSession?.origin))
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
-      const t3 = chitti.t3;
-      if (!t3) return Response.json({ ok: false, error: "T3 Code isn't set up on this Mac." }, { status: 409 });
-      const threadId = decodeURIComponent(t3Action[1]!);
-      const reply = t3Action[2] === "reply" ? T3Reply.safeParse(await req.json().catch(() => null)) : null;
-      if (reply && !reply.success)
-        return Response.json({ ok: false, error: "Write a reply first." }, { status: 400, headers: NO_STORE });
-      try {
-        if (reply?.success) await t3.reply(threadId, reply.data.text);
-        else await t3.stop(threadId);
-        return Response.json({ ok: true }, { headers: NO_STORE });
-      } catch (error) {
-        return Response.json(
-          { ok: false, error: error instanceof Error ? error.message : "T3 Code didn't take it." },
-          { status: 409, headers: NO_STORE },
-        );
-      }
+      return chitti.t3Routes(req, url.pathname);
     }
     if (url.pathname === "/api/commands" && req.method === "POST") {
       const body = (await req.json()) as { commandId?: string; command?: unknown };

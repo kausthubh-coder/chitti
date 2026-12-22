@@ -16,6 +16,7 @@ import {
   type Receipt,
   type RestView,
   type RunOrigin,
+  type ThreadDetail,
   type WebDevice,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
@@ -100,6 +101,7 @@ import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
+import { t3Routes } from "./t3/t3Routes.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
 import { toolOrigin } from "./tools/runContext.ts";
@@ -131,6 +133,7 @@ export type AppOptions = {
   answerRetryMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
+  sampleThreads?: Record<string, ThreadDetail>;
   watchGmail?: boolean;
   signalBatchMs?: number;
   webhookKey?: KeySource;
@@ -871,7 +874,7 @@ export function createChitti(options: AppOptions) {
     routineWebhooks,
     routineHistory,
     checkGmail: () => gmail.check(),
-    t3,
+    t3Routes: t3Routes({ log, gate, t3, tell: tellBot, sample: options.sampleThreads }),
     signIns,
     siteSessions,
     skills,

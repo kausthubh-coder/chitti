@@ -3,6 +3,7 @@ import type { PullRequestFacts, T3Thread } from "@chitti/core/protocol";
 import { threadInProgress } from "@chitti/core/t3Card.logic";
 import { z } from "zod";
 import { looksLikeKey } from "../cto/cto.logic.ts";
+import { withoutSecrets } from "./t3Api.logic.ts";
 
 const rawPullRequest = z.object({ url: z.string(), number: z.number(), state: z.string().nullish() });
 export const rawThread = z.object({
@@ -68,12 +69,17 @@ const ordinal = (runId: string | null | undefined) => {
   return match ? Number(match[1]) : null;
 };
 
-function ourRunHasEnded(raw: RawThread, runId: string | undefined) {
+const changedSince = (raw: RawThread, tracked: T3Thread) => Date.parse(raw.updatedAt) >= Date.parse(tracked.updatedAt);
+
+function ourRunHasEnded(raw: RawThread, tracked: T3Thread) {
+  const { runId } = tracked;
   if (raw.activeRunId || ["preparing", "queued", "starting", "running"].includes(raw.status)) return false;
   if (!runId || raw.latestRunId === runId) return true;
   const latest = ordinal(raw.latestRunId);
   const ours = ordinal(runId);
-  return latest !== null && ours !== null && latest >= ours;
+  if (latest === null || ours === null) return false;
+  const cancelledBeforeItStarted = latest < ours && changedSince(raw, tracked);
+  return latest >= ours || cancelledBeforeItStarted;
 }
 
 function waitingBehind(raw: RawThread, runId: string | undefined) {
@@ -85,7 +91,7 @@ function waitingBehind(raw: RawThread, runId: string | undefined) {
 export function lastReply(messages: ThreadView["messages"]): string | null {
   const text = messages.findLast((m) => m.role === "assistant" && m.text.trim())?.text.trim();
   if (!text) return null;
-  return looksLikeKey(text) ? "[private reply hidden]" : text;
+  return looksLikeKey(text) ? "[private reply hidden]" : withoutSecrets(text);
 }
 
 function replyLine(reply: string | null): string | undefined {
@@ -94,16 +100,29 @@ function replyLine(reply: string | null): string | undefined {
   return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 }
 
-export function observe(tracked: T3Thread, view: ThreadView, now: number): T3Thread {
+export type ThreadFacts = Partial<
+  Pick<T3Thread, "ask" | "planReady" | "progress" | "error" | "mode" | "effort" | "changes">
+>;
+
+const knownFacts = (tracked: T3Thread): ThreadFacts => ({
+  ...(tracked.mode ? { mode: tracked.mode } : {}),
+  ...(tracked.effort ? { effort: tracked.effort } : {}),
+  ...(tracked.changes ? { changes: tracked.changes } : {}),
+});
+
+export function observe(tracked: T3Thread, view: ThreadView, now: number, facts?: ThreadFacts): T3Thread {
   const raw = view.thread;
   const waiting = raw.status === "waiting" || (raw.pendingRequestCount ?? 0) > 0;
-  const ended = !waiting && ourRunHasEnded(raw, tracked.runId);
+  const ended = !waiting && ourRunHasEnded(raw, tracked);
   const status = ended ? raw.status : waiting ? "waiting" : waitingBehind(raw, tracked.runId) ? "queued" : "running";
   const current = view.messages.at(-1);
   const line =
     current?.role === "assistant" && (!current.runId || current.runId === (raw.activeRunId ?? raw.latestRunId))
       ? replyLine(lastReply([current]))
       : tracked.line;
+  const { ask, planReady, error, ...lasting } = facts ?? knownFacts(tracked);
+  const pr = pullRequestOf(raw);
+  const samePr = pr && tracked.pr?.url === pr.url;
   const next: T3Thread = {
     id: tracked.id,
     botId: tracked.botId,
@@ -111,13 +130,21 @@ export function observe(tracked: T3Thread, view: ThreadView, now: number): T3Thr
     project: tracked.project,
     status,
     waiting,
-    pr: pullRequestOf(raw),
-    updatedAt: raw.updatedAt,
+    pr: samePr && tracked.pr?.state === "merged" ? tracked.pr : pr,
+    updatedAt: ended || changedSince(raw, tracked) ? raw.updatedAt : tracked.updatedAt,
     ...(tracked.runId ? { runId: tracked.runId } : {}),
     ...(line ? { line, lineAt: line === tracked.line ? (tracked.lineAt ?? now) : now } : {}),
     ...(raw.model ? { model: raw.model } : tracked.model ? { model: tracked.model } : {}),
     ...(raw.worktreePath ? { worktree: raw.worktreePath.split("/").filter(Boolean).at(-1) } : {}),
     ...(raw.link?.startsWith("https://") ? { link: raw.link } : {}),
+    ...lasting,
+    ...(waiting && ask ? { ask } : {}),
+    ...(ended && planReady ? { planReady } : {}),
+    ...(ended && error ? { error } : {}),
+    ...(samePr && tracked.checks ? { checks: tracked.checks } : {}),
+    ...(samePr && tracked.prHold ? { prHold: tracked.prHold } : {}),
+    ...(tracked.hisRuns ? { hisRuns: tracked.hisRuns } : {}),
+    ...(tracked.heSaid ? { heSaid: tracked.heSaid } : {}),
   };
   if (tracked.stopAskedAt !== undefined && threadInProgress(next)) next.stopAskedAt = tracked.stopAskedAt;
   return next;
@@ -128,19 +155,51 @@ export function resultMessage(before: T3Thread, after: T3Thread, view: ThreadVie
   const reply = lastReply(view.messages);
   const said = reply ? `\nIts last message:\n${reply.slice(0, 3000)}` : "";
   const pr = after.pr ? `\nPR #${after.pr.number} is ${after.pr.state}: ${after.pr.url}` : "";
+  if (after.waiting && !before.waiting && after.ask)
+    return `[T3] ${name} needs Kausthubh's answer. He can answer on its card in this chat. It asks:\n${[after.ask.text, ...(after.ask.options ?? []).map((option) => `- ${option}`)].join("\n")}`;
   if (after.waiting && !before.waiting)
     return `[T3] ${name} needs Kausthubh's answer in T3 Code.${said || " Its question isn't readable from here; ask him to open the thread."}`;
   if (!threadInProgress(before) || threadInProgress(after)) return null;
+  if (after.status === "completed" && after.planReady)
+    return `[T3] ${name} has a plan ready. Kausthubh can read it and start it from its card in this chat.${said}`;
   if (after.status === "completed") return `[T3] ${name} finished.${pr}${said}`;
-  const error = typeof view.error === "string" && view.error ? `\nError: ${cliError(view.error)}` : "";
+  const reason = typeof view.error === "string" && view.error ? cliError(view.error) : after.error;
+  const error = reason ? `\nError: ${reason}` : "";
   return `[T3] ${name} ended without finishing (${after.status}).${error}${pr}${said || "\nNo reply from the thread."}`;
 }
 
 export function threadLine(t: T3Thread): string {
   const state = t.waiting ? "waiting for his answer" : t.status;
   const pr = t.pr ? `, PR #${t.pr.number} ${t.pr.state} ${t.pr.url}` : "";
+  const checks = t.checks
+    ? `, checks ${t.checks.passed} passed, ${t.checks.failed} failed, ${t.checks.pending} pending`
+    : "";
   const line = t.line ? ` — ${t.line}` : "";
-  return `- ${t.project} · ${t.id} "${t.title}": ${state}${pr}, updated ${t.updatedAt}${line}`;
+  return `- ${t.project} · ${t.id} "${t.title}": ${state}${pr}${pr ? checks : ""}, updated ${t.updatedAt}${line}`;
+}
+
+const HE_SAID_SHOWN = 6;
+
+export function toldThreads(threads: T3Thread[], since: number): string {
+  const lines = threads
+    .flatMap((t) => (t.heSaid ?? []).filter((said) => said.at > since).map((said) => ({ ...said, thread: t })))
+    .sort((a, b) => a.at - b.at)
+    .slice(-HE_SAID_SHOWN)
+    .map(({ thread, text }) => `- "${thread.title}" (${thread.id}): ${text}`);
+  return lines.length
+    ? `\n\nKausthubh dealt with your T3 threads himself. Don't repeat or contradict this:\n${lines.join("\n")}`
+    : "";
+}
+
+export function pullRequestState(view: RawPullRequestView): Pick<T3Thread, "prHold"> & { state: string } {
+  return {
+    state: (view.state ?? "OPEN").toLowerCase(),
+    ...(view.isDraft
+      ? { prHold: "draft" as const }
+      : view.mergeable === "CONFLICTING"
+        ? { prHold: "conflicts" as const }
+        : {}),
+  };
 }
 
 type RawCheck = { __typename?: string; status?: string; conclusion?: string | null; state?: string };
@@ -154,6 +213,9 @@ export type RawPullRequestView = {
   deletions: number;
   changedFiles: number;
   statusCheckRollup?: RawCheck[] | null;
+  state?: string;
+  isDraft?: boolean;
+  mergeable?: string;
 };
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);

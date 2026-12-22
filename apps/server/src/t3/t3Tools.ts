@@ -1,11 +1,13 @@
+import { codingAccessOf, modeLabel } from "@chitti/core/coding.logic";
 import { z } from "zod";
-import { CHANGED } from "../cards/execution.ts";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { pullRequestOf, threadLine } from "./t3.logic.ts";
 import type { T3 } from "./t3.ts";
+import { withoutSecrets } from "./t3Api.logic.ts";
+import { askToMerge } from "./t3Merge.ts";
 
 const MESSAGE_CHARS = 2500;
 
@@ -54,7 +56,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     name: "t3_thread",
     managerOnly: true,
     available,
-    description: "Read one T3 Code thread: its state, pull request and latest messages.",
+    description: "Read one T3 Code thread you started: its state, pull request and latest messages.",
     input: z.object({
       thread: threadId,
       messages: z.number().int().min(1).max(10).optional().describe("How many latest messages (default 3)"),
@@ -69,6 +71,8 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         signal,
         () => ({ thread: id, messages }),
         async () => {
+          const owner = log.state().t3Threads[id]?.botId;
+          if (owner !== botId) return owner ? "Another bot owns this thread." : "Chitti didn't start that thread.";
           const { thread: t, messages: said } = await client().show(id, messages ?? 3);
           const pr = pullRequestOf(t);
           const head = [
@@ -80,10 +84,10 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
             .filter(Boolean)
             .join("\n");
           const body = said
-            .map(
-              (m) =>
-                `${m.role}: ${looksLikeKey(m.text) ? "[private message hidden]" : m.text.length > MESSAGE_CHARS ? `${m.text.slice(0, MESSAGE_CHARS)}…` : m.text}`,
-            )
+            .map((m) => {
+              const text = looksLikeKey(m.text) ? "[private message hidden]" : withoutSecrets(m.text);
+              return `${m.role}: ${text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)}…` : text}`;
+            })
             .join("\n\n");
           return `${head}\n\n${body}`;
         },
@@ -96,7 +100,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     managerOnly: true,
     available,
     description:
-      "Hand coding work in one of his projects to a T3 Code thread on the Mac. It returns the thread id at once; the thread's result arrives later in this chat as a [T3] message, and he sees a card he can open in T3. Write a self-contained brief: the goal in his words, what done looks like as a check, and the limits (for a code change: 'open a PR and stop; never merge, deploy or push to main'). Use a worktree for any code change.",
+      "Hand coding work in one of his projects to a T3 Code thread on the Mac. His settings for you decide which projects you may use, how freely the thread works, and whether he approves the start on a card first. It returns the thread id once the work starts; the thread's result arrives later in this chat as a [T3] message, and he can follow, answer and steer the thread from its card. Write a self-contained brief: the goal in his words, what done looks like as a check, and the limits (for a code change: 'open a PR and stop; never merge, deploy or push to main'). Use a worktree for any code change.",
     input: z.object({
       project: z
         .string()
@@ -117,12 +121,45 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         .literal("astra")
         .optional()
         .describe("Set only when he asks for GPT-6.3 Astra. Otherwise Chitti picks Opus or Astra by usage."),
+      plan: z
+        .boolean()
+        .optional()
+        .describe("True when he wants to read a plan before any code is written. He starts the build from the card."),
     }),
-    async run(input, { botId }) {
+    async run(input, { botId, signal }) {
       if (!available(botId)) return "T3 Code is unavailable for this bot.";
-      const { threadId, model } = await client().start(botId, input);
-      gate.used("t3", botId, "t3_start");
-      return `Started T3 thread ${threadId} in ${input.project}${model ? ` on ${model}` : ""}. Its result will arrive in this chat as a [T3] message; there's nothing to check until then.`;
+      const { name } = client().mayStart(botId, input);
+      const begin = async () => {
+        const { threadId, model } = await client().start(botId, input);
+        return `Started T3 thread ${threadId} in ${input.project} on ${model}. Its result will arrive in this chat as a [T3] message; there's nothing to check until then.`;
+      };
+      const access = () => codingAccessOf(log.state().bots[botId]?.bot);
+      if (access().unasked) {
+        const reply = await begin();
+        gate.used("t3", botId, "t3_start");
+        return reply;
+      }
+      return gate.perform(
+        "t3",
+        "write",
+        botId,
+        "t3_start",
+        {
+          always: true,
+          title: `Start coding work in ${name}?`,
+          rows: [
+            ["Work", input.title],
+            ["Permissions", modeLabel(access().mode)],
+            ["Where", input.worktree ? `New worktree from ${input.worktree}` : "The project folder itself"],
+            ...(input.plan ? [["First", "Writes a plan for you to read"] as [string, string]] : []),
+          ],
+          preview: input.brief,
+          confirm: "Start",
+        },
+        signal,
+        () => ({ ...input, access: access() }),
+        begin,
+      );
     },
   });
 
@@ -153,68 +190,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     async run({ thread: id }, { botId, signal }) {
       const owner = log.state().t3Threads[id]?.botId;
       if (owner !== botId) return owner ? `That thread belongs to ${owner}.` : "Chitti didn't start that thread.";
-      const { thread: t } = await client().show(id, 0);
-      const pr = pullRequestOf(t);
-      if (!pr) return "That thread has no pull request yet.";
-      if (pr.state !== "open") return `PR #${pr.number} is already ${pr.state}.`;
-      if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.url))
-        return "Open the pull request in its host to review and merge it.";
-      const facts = await client().pullRequest(pr);
-      let checked = false;
-      const payload = async () => {
-        if (!checked) {
-          checked = true;
-          return { thread: id, pr, head: facts?.headOid, base: facts?.base, checks: facts?.checks };
-        }
-        const current = pullRequestOf((await client().show(id, 0)).thread);
-        const next = current && (await client().pullRequest(current));
-        return { thread: id, pr: current, head: next?.headOid, base: next?.base, checks: next?.checks };
-      };
-      return gate.perform(
-        "t3",
-        "send",
-        botId,
-        "t3_merge",
-        facts
-          ? {
-              action: "merge",
-              title: `Merge PR #${pr.number} into ${facts.base}?`,
-              rows: [],
-              about: { kind: "pr", pr: facts, thread: t.title },
-              confirm: `Merge #${pr.number}`,
-            }
-          : {
-              action: "merge",
-              title: `Merge PR #${pr.number}?`,
-              rows: [
-                ["Thread", t.title],
-                ["Pull request", pr.url],
-              ],
-              confirm: `Merge #${pr.number}`,
-            },
-        signal,
-        payload,
-        async () => {
-          if (log.state().t3Threads[id]?.botId !== owner) throw new Error(CHANGED);
-          if (!facts?.headOid) return "Chitti couldn't verify the pull request commit. Review and merge it in GitHub.";
-          if (facts.checks.failed || facts.checks.pending)
-            return "The pull request checks aren't green. Ask again once they pass.";
-          if (!(await client().merge(pr.url, facts.headOid))) throw new Error(CHANGED);
-          const notified = await client()
-            .send(
-              botId,
-              id,
-              `Chitti merged PR #${pr.number} (${pr.url}) at commit ${facts.headOid}. Report the verified merge. Do not deploy, publish or push changes.`,
-            )
-            .then(
-              () => true,
-              () => false,
-            );
-          return notified
-            ? `Merged PR #${pr.number}.`
-            : `Merged PR #${pr.number}. T3 Code did not accept the follow-up.`;
-        },
-      );
+      return askToMerge({ log, gate, t3: client() }, id, signal);
     },
   });
 
