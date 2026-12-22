@@ -1,6 +1,11 @@
 import { DEVICE_REMOVED_CODE } from "@chitti/core/protocol";
 import { DEVICE_HEADER, type DeviceSessionProvider, withDeviceSession } from "./deviceSession.logic";
 
+export class MacUnreachable extends Error {}
+
+const refusedWith = (status: number, reason = "") =>
+  new RegExp(`HTTP 101 response but was ['"]?${status}\\b`).test(reason);
+
 export async function openSocketWithDeviceSession(
   session: DeviceSessionProvider | null,
   connect: (headers: Record<string, string>) => WebSocket,
@@ -19,6 +24,7 @@ export async function openSocketWithDeviceSession(
         };
         const abort = () => {
           cleanup();
+          ws.addEventListener("open", () => ws.close());
           ws.close();
           reject(new Error("Connection closed."));
         };
@@ -32,7 +38,8 @@ export async function openSocketWithDeviceSession(
         };
         const closed = (event: WebSocketCloseEvent) => {
           cleanup();
-          resolve({ unauthorized: /HTTP 101 response but was ['"]?401\b/.test(event.reason ?? "") });
+          if (refusedWith(503, event.reason)) reject(new MacUnreachable("The Mac is unreachable."));
+          else resolve({ unauthorized: refusedWith(401, event.reason) });
         };
         signal.addEventListener("abort", abort);
         ws.addEventListener("open", opened);

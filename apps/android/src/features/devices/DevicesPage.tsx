@@ -117,11 +117,11 @@ const ROUTES = [
 
 function Connection() {
   const { status, state } = useChitti();
-  const { server, automatic, route, lastSwitch, detectedHost, reach } = useMacRoute();
+  const { server, automatic, route, lastSwitch, reach } = useMacRoute();
   const [typing, setTyping] = useState(false);
   const online = status === "online";
   const current = server ? macRoute(server, publicServer, tailscaleServer) : "none";
-  const host = state.hostName ?? detectedHost ?? "Your Mac";
+  const host = state.hostName ?? "Your Mac";
   const through = route ? routeName(route) : server ? hostOf(server) : "";
   const other = current === "custom" ? [{ value: "custom", label: hostOf(server!) }] : [];
   const pick = (value: string) => {

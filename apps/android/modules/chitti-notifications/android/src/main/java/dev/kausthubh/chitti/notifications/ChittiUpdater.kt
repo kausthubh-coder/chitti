@@ -51,7 +51,7 @@ object ChittiUpdater {
     target.parentFile?.mkdirs()
     val partial = File(target.path + ".part")
     try {
-      val connection = ChittiDevice.connect(context, url, connectTimeout = 15_000, readTimeout = 60_000)
+      val connection = ChittiDevice.connectTo(context, url, connectTimeout = 15_000, readTimeout = 60_000)
       try {
         if (connection.responseCode != 200) return "download-failed"
         val total = connection.contentLengthLong

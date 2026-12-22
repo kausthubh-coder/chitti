@@ -1,67 +1,59 @@
 ---- MODULE OutboundChat ----
-VARIABLES scope, phase, rows, accepted, typing, draft, sentId, badRetry
-vars == <<scope, phase, rows, accepted, typing, draft, sentId, badRetry>>
+EXTENDS Naturals
+VARIABLES scope, phase, rows, sent, wire, runs, answers, typing, draft, wrongScope, cuts
+vars == <<scope, phase, rows, sent, wire, runs, answers, typing, draft, wrongScope, cuts>>
 Scopes == {"same", "user", "device", "ledger", "bot"}
-Receipts == {"missing", "unknown", "accepted", "rejected"}
+Messages == {"first", "second"}
+Answered(m) == \E answer \in {"accepted", "rejected"} : <<m, answer>> \in answers
 
-\* deliveryStorage restores two pending sends. Follow one while the user types another draft.
+\* deliveryStorage restores two pending sends. The Mac may have run either one before the page reloaded.
 Init ==
-  /\ scope \in Scopes /\ phase = "reload" /\ rows = {"first", "second"}
-  /\ accepted = {} /\ typing = FALSE /\ draft = "" /\ sentId = "" /\ badRetry = FALSE
+  /\ scope \in Scopes /\ phase = "away" /\ rows = Messages /\ sent = {}
+  /\ wire = {} /\ answers \in {{}, {<<"first", "accepted">>}, {<<"first", "rejected">>}}
+  /\ runs = [m \in Messages |-> IF Answered(m) THEN 1 ELSE 0]
+  /\ typing = FALSE /\ draft = "" /\ wrongScope = FALSE /\ cuts = 0
 
+\* delivery.sync compares the user, device, ledger and bot, then dispatches every pending row with its own ID.
 Connect ==
-  /\ phase = "reload"
-  /\ phase' = IF scope = "same" THEN "checking" ELSE "closed"
+  /\ phase = "away" /\ phase' = "online"
   /\ rows' = IF scope = "same" THEN rows ELSE {}
-  /\ UNCHANGED <<scope, accepted, typing, draft, sentId, badRetry>>
+  /\ sent' = rows'
+  /\ wire' = sent'
+  /\ wrongScope' = (wrongScope \/ (scope # "same" /\ wire' # {}))
+  /\ UNCHANGED <<scope, runs, answers, typing, draft, cuts>>
+
+\* eventLog.commit runs a command ID once and answers a repeat from the saved receipt.
+Run(m) ==
+  /\ m \in wire /\ ~Answered(m) /\ wire' = wire \ {m}
+  /\ runs' = [runs EXCEPT ![m] = @ + 1]
+  /\ \E answer \in {"accepted", "rejected"} : answers' = answers \cup {<<m, answer>>}
+  /\ UNCHANGED <<scope, phase, rows, sent, typing, draft, wrongScope, cuts>>
+Repeat(m) ==
+  /\ m \in wire /\ Answered(m) /\ wire' = wire \ {m}
+  /\ UNCHANGED <<scope, phase, rows, sent, runs, answers, typing, draft, wrongScope, cuts>>
+
+\* settle removes an accepted row and keeps a rejected one for Edit.
+Receipt(m) ==
+  /\ phase = "online" /\ m \in sent /\ m \notin wire
+  /\ sent' = sent \ {m}
+  /\ rows' = IF <<m, "accepted">> \in answers THEN rows \ {m} ELSE rows
+  /\ UNCHANGED <<scope, phase, wire, runs, answers, typing, draft, wrongScope, cuts>>
+
+\* A dropped line loses receipts. A command already on the wire may still reach the Mac.
+Cut ==
+  /\ phase = "online" /\ cuts < 2 /\ cuts' = cuts + 1 /\ phase' = "away"
+  /\ sent' = {} /\ wire' \in SUBSET wire
+  /\ UNCHANGED <<scope, rows, runs, answers, typing, draft, wrongScope>>
 
 TypeNext ==
-  /\ phase \notin {"reload", "closed"} /\ ~typing
-  /\ typing' = TRUE /\ draft' = "next"
-  /\ UNCHANGED <<scope, phase, rows, accepted, sentId, badRetry>>
+  /\ ~typing /\ typing' = TRUE /\ draft' = "next"
+  /\ UNCHANGED <<scope, phase, rows, sent, wire, runs, answers, wrongScope, cuts>>
 
-\* delivery.check only accepts a retry from the missing state. The user presses Check for an unknown result.
-Press ==
-  /\ phase \in {"unknown", "missing"}
-  /\ phase' = IF phase = "missing" THEN "retry" ELSE "checking"
-  /\ UNCHANGED <<scope, rows, accepted, typing, draft, sentId, badRetry>>
+Next == Connect \/ Cut \/ TypeNext \/ (\E m \in Messages : Run(m) \/ Repeat(m) \/ Receipt(m))
+        \/ (phase = "online" /\ sent = {} /\ UNCHANGED vars)
 
-\* A connection or bot replacement invalidates a check while the receipt request waits.
-ChangeScope ==
-  /\ phase \in {"checking", "retry"}
-  /\ scope' \in Scopes \ {"same"}
-  /\ UNCHANGED <<phase, rows, accepted, typing, draft, sentId, badRetry>>
-
-\* The fresh receipt read and sendChatOnce dispatch have no intervening wait.
-Result(receipt) ==
-  /\ phase \in {"checking", "retry"} /\ scope = "same" /\ "first" \in rows
-  /\ LET send == phase = "retry" /\ receipt = "missing"
-     IN /\ sentId' = IF send THEN "first" ELSE sentId
-        /\ badRetry' = (send /\ (phase # "retry" \/ receipt # "missing" \/ scope # "same"))
-        /\ phase' = IF send THEN "sending" ELSE receipt
-  /\ rows' = IF receipt = "accepted" THEN rows \ {"first"} ELSE rows
-  /\ accepted' = IF receipt = "accepted" THEN accepted \cup {"first"} ELSE accepted
-  /\ UNCHANGED <<scope, typing, draft>>
-
-\* settle ignores a different command ID and removes only the matching row.
-LateReceipt(id) ==
-  /\ phase \in {"sending", "checking", "retry", "unknown", "missing"} /\ scope = "same"
-  /\ phase' = IF id = "first" THEN "accepted" ELSE phase
-  /\ rows' = rows \ {id}
-  /\ accepted' = accepted \cup {id}
-  /\ UNCHANGED <<scope, typing, draft, sentId, badRetry>>
-
-Refresh ==
-  /\ phase = "sending" /\ phase' = "checking"
-  /\ UNCHANGED <<scope, rows, accepted, typing, draft, sentId, badRetry>>
-
-Next == Connect \/ TypeNext \/ Press \/ ChangeScope \/ Refresh
-        \/ (\E receipt \in Receipts : Result(receipt))
-        \/ (\E id \in {"first", "second"} : LateReceipt(id))
-        \/ ((scope # "same" \/ phase \in {"accepted", "rejected", "closed"}) /\ UNCHANGED vars)
-
-RetryNeedsFreshMiss == ~badRetry
-SameCommandId == sentId \in {"", "first"}
-MatchingReceiptOnly == scope = "same" => rows = ({"first", "second"} \ accepted)
+RunsOnce == \A m \in Messages : runs[m] <= 1
+NothingLost == scope = "same" => \A m \in Messages \ rows : <<m, "accepted">> \in answers /\ runs[m] = 1
+OnlyHisSessionSends == ~wrongScope
 KeepNewDraft == typing => draft = "next"
 ====

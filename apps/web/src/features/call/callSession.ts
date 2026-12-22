@@ -1,5 +1,5 @@
 import type { CallCaptions, CallVoiceState } from "@chitti/core/call.logic";
-import { CallEvent, CallReply, type CallRunning, type CallSignal } from "@chitti/core/protocol";
+import { CallEvent, CallReply, type CallRunning, type CallSignal, SESSION_EXPIRED_CODE } from "@chitti/core/protocol";
 import { client } from "../../lib/store";
 import { type CallAudio, type CallLevels, openCallAudio } from "./callAudio";
 
@@ -131,8 +131,9 @@ function join(callId: string) {
     if (typeof data === "string") onEvent(CallEvent.parse(JSON.parse(data)));
     else audio?.play(data);
   };
-  ws.onclose = () => {
+  ws.onclose = ({ code }) => {
     if (generation !== mine || line !== ws) return;
+    if (code === SESSION_EXPIRED_CODE) return join(callId);
     set({ reconnecting: true, captions: {} });
     setTimeout(() => generation === mine && join(callId), REJOIN_MS);
   };

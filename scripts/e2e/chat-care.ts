@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkChat } from "./chat-fixture.ts";
+import { checkChat, PUBLIC_ORIGIN } from "./chat-fixture.ts";
 
 declare global {
   interface Window {
@@ -83,6 +83,15 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
   });
   assert.deepEqual(inView, { rows: 1, clear: true });
   await unsent.nth(1).getByRole("button", { name: "Delete" }).click();
+  const backup = page.locator(".offline:visible a");
+  assert.equal(await backup.getAttribute("href"), `${PUBLIC_ORIGIN}/b/travel`);
+  await page.route("**/api/me", (route) =>
+    route.fulfill({ status: 503, headers: { "x-chitti-mac": "unreachable" }, json: { error: "mac_unreachable" } }),
+  );
+  await page.locator(".offline:visible", { hasText: "Your Mac is off or asleep." }).waitFor();
+  assert.equal(await backup.count(), 0);
+  await shot("mac-off");
+  await page.unroute("**/api/me");
   await line(false);
   await unsent.waitFor({ state: "detached", timeout: 40_000 });
   await notice.first().waitFor({ state: "detached" });

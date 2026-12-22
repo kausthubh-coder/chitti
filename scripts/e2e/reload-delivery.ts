@@ -10,6 +10,7 @@ declare global {
       lost: boolean;
       denied: boolean;
       removeDevice?: () => void;
+      cut?: () => void;
     };
   }
 }
@@ -33,6 +34,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     class FixtureSocket extends window.WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
+        test.cut = () => this.close();
         test.removeDevice = () => this.close(4403, "Removed by test");
         this.addEventListener("message", (event) => {
           const frame = JSON.parse(event.data);
@@ -84,11 +86,9 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   assert.equal(chitti.log.receipt(accepted)?.ok, true);
   await page.locator(`#m-${accepted}`).waitFor();
   assert.equal(await recovery.count(), 0);
-  const confirmed = page.waitForResponse((r) => r.url().endsWith(`/${accepted}/receipt`));
   await reload();
-  assert.equal((await confirmed).status(), 200);
   await page.waitForFunction((key) => !sessionStorage.getItem(key), key);
-  assert.deepEqual(await ids(), []);
+  assert.deepEqual(await ids(), [accepted]);
   assert.equal(messages("Compare fares").length, 1);
 
   await mode("drop");
@@ -119,7 +119,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     .setInputFiles({ name: "seats.txt", mimeType: "text/plain", buffer: Buffer.from("Window seat") });
   await page.locator(".up li").waitFor();
   await send.click();
-  const missing = (await ids())[0]!;
+  const missing = (await ids()).at(-1)!;
   assert(missing);
   const stored = JSON.parse((await saved())!).messages[0];
   assert.equal(stored.id, missing);
@@ -138,27 +138,21 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     window.open(location.href, "_blank");
   });
   const copied = await opened;
-  await copied.locator(".unsent").getByRole("button", { name: "Resend" }).waitFor({ timeout: 8500 });
-  assert.deepEqual(await copied.evaluate(() => window.deliveryTest.ids), []);
-  assert.equal(messages("Reserve my seat").length, 0);
+  await copied.waitForFunction((key) => !sessionStorage.getItem(key), key);
+  assert.deepEqual(await copied.evaluate(() => window.deliveryTest.ids), [missing]);
+  assert.equal(messages("Reserve my seat").length, 1);
   await copied.close();
-  const receiptPath = `**/api/commands/${missing}/receipt`;
-  await page.route(receiptPath, (route) => route.fulfill({ status: 503 }));
+  assert((await saved())?.includes(missing));
+  const identity = "**/api/me?recovery=1";
+  await page.route(identity, (route) => route.fulfill({ status: 503 }));
   await reload();
-  await recovery.getByRole("button", { name: "Check" }).waitFor();
+  await page.getByText("Can't check saved messages on this device.").waitFor();
+  assert.deepEqual(await ids(), []);
+  assert((await saved())?.includes(missing));
   await entry.fill("New thought");
-  await recovery.getByRole("button", { name: "Check" }).click();
-  await recovery.filter({ hasText: "Not sure this was delivered" }).waitFor();
-  assert.deepEqual(await ids(), []);
-  assert.equal(messages("Reserve my seat").length, 0);
-  await shot("unknown");
-  await page.unroute(receiptPath);
-  await recovery.getByRole("button", { name: "Check" }).click();
-  const retry = recovery.getByRole("button", { name: "Resend" });
-  await retry.waitFor();
-  assert.deepEqual(await ids(), []);
-  await shot("retry");
-  await retry.click();
+  await shot("unchecked");
+  await page.unroute(identity);
+  await page.getByRole("button", { name: "Check again" }).click();
   await page.waitForFunction((key) => !sessionStorage.getItem(key), key);
   assert.deepEqual(await ids(), [missing]);
   assert.equal(await entry.inputValue(), "New thought");
@@ -175,18 +169,30 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await entry.fill("Arrives late");
   await send.click();
   const late = (await ids()).at(-1)!;
-  await reload();
-  await retry.waitFor();
   assert(chitti.dispatch(late, { type: "chat.send", botId, text: "Arrives late" }).ok);
+  await reload();
   await page.waitForFunction((key) => !sessionStorage.getItem(key), key);
   assert.equal(await recovery.count(), 0);
   assert.equal(messages("Arrives late").length, 1);
-  assert.deepEqual(await ids(), []);
+  assert.deepEqual(await ids(), [late]);
+
+  await page.context().setOffline(true);
+  await page.evaluate(() => window.deliveryTest.cut?.());
+  await page.locator(".offline:visible", { hasText: "No internet." }).waitFor();
+  await entry.fill("Sent with no internet");
+  await send.click();
+  await recovery.filter({ hasText: "Not delivered yet" }).waitFor();
+  assert.equal(messages("Sent with no internet").length, 0);
+  await shot("offline");
+  await page.context().setOffline(false);
+  await page.waitForFunction((key) => !sessionStorage.getItem(key), key);
+  await recovery.waitFor({ state: "detached" });
+  assert.equal(messages("Sent with no internet").length, 1);
 
   await mode("drop");
   await entry.fill("Keep this rejected message");
   await send.click();
-  const failed = (await ids())[0]!;
+  const failed = (await ids()).at(-1)!;
   chitti.log.commit(failed, () => {
     throw Error("That message is gone.");
   });
@@ -206,7 +212,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await send.click();
   await page.getByText("Nothing was sent.", { exact: false }).waitFor();
   assert.equal(await entry.inputValue(), "A different message");
-  assert.deepEqual(await ids(), []);
+  assert.deepEqual(await ids(), [failed]);
   await shot("denied");
 
   await page.evaluate(() => {
@@ -216,7 +222,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await entry.fill("Use the password form");
   await send.click();
   assert.equal(await saved(), null);
-  assert.deepEqual(await page.evaluate(() => window.deliveryTest.stored), [false]);
+  assert.equal(await page.evaluate(() => window.deliveryTest.stored.at(-1)), false);
   await reload();
 
   const staged = async (text: string) => {
@@ -232,7 +238,6 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     assert.equal(await recovery.count(), 0);
     assert.equal(await entry.inputValue(), "");
   };
-  const identity = "**/api/me?recovery=1";
   await staged("Older instance of this bot");
   await page.evaluate((key) => {
     const data = JSON.parse(sessionStorage.getItem(key)!);
