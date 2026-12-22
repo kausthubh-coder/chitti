@@ -17,10 +17,11 @@ type SheetProps = {
   title?: string;
   action?: { label: string; ready: boolean; run: () => void };
   onClose?: () => void;
+  tall?: boolean;
   children: ReactNode;
 };
 
-export function Sheet({ title, action, onClose = () => router.back(), children }: SheetProps) {
+export function Sheet({ title, action, onClose = () => router.back(), tall, children }: SheetProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -54,6 +55,7 @@ export function Sheet({ title, action, onClose = () => router.back(), children }
         style={[
           {
             maxHeight: "92%",
+            height: tall ? "92%" : undefined,
             flexShrink: 1,
             backgroundColor: dark ? c.field : c.bg,
             borderTopLeftRadius: 30,

@@ -21,7 +21,7 @@ export function AddApp({ onClose }: { onClose: () => void }) {
   if (picked) return <AddAccount app={picked} onClose={onClose} />;
   const problem = data?.problem ?? (failed ? "Couldn't load the apps. Try again." : null);
   return (
-    <ModalSheet title="Add an app" onClose={onClose}>
+    <ModalSheet title="Add an app" tall onClose={onClose}>
       <SearchBox label="Search apps" query={query} onQuery={setQuery} />
       <Problem>{problem}</Problem>
       {data?.apps.length ? (
@@ -105,7 +105,7 @@ function Added({
       <Group help="So you and your bots can tell it from another one.">{field}</Group>
       <Problem>{problem}</Problem>
       <WhoMayUse item={`${app.key}/${account.name}`} view={view} />
-      <Help>Sending, posting, paying and submitting always ask you first.</Help>
+      <Help>A bot asks before it sends or posts, unless a rule says otherwise. Payments always ask.</Help>
     </ModalSheet>
   );
 }
