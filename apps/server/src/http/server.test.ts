@@ -430,8 +430,10 @@ test("an authenticated app reports waits through its socket and Usage uses the v
     expect(loaded.ok).toBe(true);
     client.reportTiming({ span: "screen", ms: 25 }, { span: "screen.input", ms: 42 });
     client.reconnectNow(true);
-    const barrier = await client.send({ type: "turn.stop", botId: "school" });
-    expect(barrier.ok).toBe(true);
+    const caughtUp = await client.send({ type: "turn.stop", botId: "school" });
+    expect(caughtUp.ok).toBe(true);
+    const resumeRecorded = await client.send({ type: "turn.stop", botId: "school" });
+    expect(resumeRecorded.ok).toBe(true);
     const response = await fetch(`http://127.0.0.1:${port}/api/usage`);
     expect(response.ok).toBe(true);
     const usage = (await response.json()) as ReturnType<ReturnType<typeof createChitti>["usage"]>;
