@@ -9,7 +9,7 @@ import { feel } from "../lib/haptics";
 import { FONTS, TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
-import { SwitchMark, T, useFloat, usePress } from "./kit";
+import { SwitchMark, T, useFloat, usePill, usePress } from "./kit";
 import { ModalSheet } from "./Sheet";
 
 const SquishPressable = Animated.createAnimatedComponent(Pressable);
@@ -525,7 +525,7 @@ export function Small({
   label?: string;
 }) {
   const { c } = useTheme();
-  const float = useFloat();
+  const pill = usePill();
   const squish = usePress();
   return (
     <SquishPressable
@@ -545,9 +545,8 @@ export function Small({
           paddingHorizontal: 15,
           borderRadius: 18,
           justifyContent: "center",
-          backgroundColor: main ? c.me : c.field,
         },
-        main ? null : float,
+        main ? { backgroundColor: c.me } : pill,
         squish.style,
       ]}
     >
