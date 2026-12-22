@@ -72,6 +72,12 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     result TEXT,
     error TEXT
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS waiting_requests (
+    item_id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`);
   db.run(`CREATE TABLE IF NOT EXISTS chat_uploads (
     bot_id TEXT NOT NULL, path TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
     digest TEXT NOT NULL, size INTEGER NOT NULL, message TEXT, position INTEGER, PRIMARY KEY(bot_id,path)
@@ -423,6 +429,23 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     registerWorkspaceUpload: (botId: string, path: string, digest: string, size: number) =>
       registerWorkspaceUpload.get(botId, path, crypto.randomUUID(), digest, size)?.id,
     screenRuns,
+    keepRequest(botId: string, itemId: string, body: string, expiresAt: number, now = Date.now()) {
+      db.run("DELETE FROM waiting_requests WHERE expires_at <= ?", [now]);
+      db.run("INSERT OR REPLACE INTO waiting_requests (item_id, bot_id, body, expires_at) VALUES (?, ?, ?, ?)", [
+        itemId,
+        botId,
+        body,
+        expiresAt,
+      ]);
+    },
+    keptRequest: (itemId: string) =>
+      db.query<{ body: string }, [string]>("SELECT body FROM waiting_requests WHERE item_id = ?").get(itemId)?.body,
+    dropRequest: (itemId: string) => {
+      db.run("DELETE FROM waiting_requests WHERE item_id = ?", [itemId]);
+    },
+    dropRequestsOf: (botId: string) => {
+      db.run("DELETE FROM waiting_requests WHERE bot_id = ?", [botId]);
+    },
     approvalRun: (itemId: string) => approvalRun.get(itemId),
     startApproval: (itemId: string, requestDigest?: string) =>
       startApproval.run(itemId, requestDigest ?? null).changes === 1,

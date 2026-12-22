@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
-import { closeCard } from "../cards/ledger.ts";
+import { closeCard, restartCards } from "../cards/ledger.ts";
+import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import type { Accounts, Connection } from "./accounts.ts";
@@ -18,7 +19,8 @@ const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base
 const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
 function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
+  const file = join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite");
+  const log = openEventLog(file);
   log.append({
     type: "bot.created",
     bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps, skills: [], createdAt: 0 },
@@ -64,19 +66,42 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
     },
   };
   let n = 0;
+  const newId = () => `id-${++n}`;
   const cards = createCards(log, () => `card-${++n}`, waitMs);
   const tools = gatewayTools(log, cards, upstream ?? accounts, () => `use-${++n}`);
   const [list, use] = tools;
   const listFor = (app?: string, what?: string, schema?: string) =>
     list!.run({ app, what, schema }, { botId: "inbox", signal: new AbortController().signal });
-  const run = (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) =>
-    use!.run({ tool, arguments: args, why: "Send the reply" }, { botId: "inbox", signal });
+  async function afterHisAnswer(asked: string, again: (requestId: string) => unknown) {
+    const requestId = /Approval card shown.*request_id "([^"]+)"/s.exec(asked)?.[1];
+    if (!requestId) return null;
+    const card = () =>
+      Object.values(log.state().cards).find(
+        ({ card }) => card.type === "approval" && card.execution?.request?.id === requestId,
+      );
+    while (card()?.status === "open") await Bun.sleep(1);
+    return again(requestId);
+  }
+  const ask = (
+    tool: string,
+    signal = new AbortController().signal,
+    args?: Record<string, unknown>,
+    request_id?: string,
+  ) =>
+    use!.run(
+      { tool, arguments: args, why: "Send the reply", request_id },
+      { botId: "inbox", signal },
+    ) as Promise<string>;
+  const run = async (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) => {
+    const first = await ask(tool, signal, args);
+    return (await afterHisAnswer(first, (id) => ask(tool, signal, undefined, id))) ?? first;
+  };
   const editDraft = (raw: string) => {
     draft = raw;
   };
   const mcp = createToolGateway("http://localhost", tools);
   const { url, token } = mcp.endpoint("inbox");
-  const call = async (tool: string, signal?: AbortSignal, args: Record<string, unknown> = {}, requestId?: string) => {
+  const callOnce = async (tool: string, signal?: AbortSignal, args?: Record<string, unknown>, requestId?: string) => {
     const response = await mcp.handle(
       new Request(url, {
         method: "POST",
@@ -95,7 +120,25 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
     );
     return (await response.json()).result;
   };
-  return { log, calls, run, listFor, editDraft, call };
+  const call = async (tool: string, signal?: AbortSignal, args: Record<string, unknown> = {}, requestId?: string) => {
+    const first = await callOnce(tool, signal, args, requestId);
+    return (await afterHisAnswer(first.content[0].text, (id) => callOnce(tool, signal, undefined, id))) ?? first;
+  };
+  const restarted = () => {
+    log.close();
+    const again = openEventLog(file);
+    restartCards(again);
+    const [, retry] = gatewayTools(again, createCards(again, newId), upstream ?? accounts, newId);
+    return {
+      log: again,
+      ask: (tool: string, request_id: string) =>
+        retry!.run(
+          { tool, why: "Send the reply", request_id },
+          { botId: "inbox", signal: new AbortController().signal },
+        ),
+    };
+  };
+  return { log, calls, ask, run, listFor, editDraft, call, restarted };
 }
 
 const servers: ReturnType<typeof Bun.serve>[] = [];
@@ -346,7 +389,12 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card.kind === "card" && card.card).toEqual({
     type: "approval",
-    execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
+    execution: {
+      digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      expiresAt: expect.any(Number),
+      requestDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      request: { tool: `${S}/GMAIL_SEND_EMAIL`, id: expect.any(String) },
+    },
     action: "send",
     title: "Send the reply",
     rows: [
@@ -524,7 +572,7 @@ test("removing the school account while its draft waits prevents another read an
   try {
     const result = await call(`${S}/GMAIL_SEND_DRAFT`, undefined, { draft_id: "fixture-draft" });
     expect(calls).toEqual(["gmail/school/GMAIL_GET_DRAFT"]);
-    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: schoolDenied }]);
     expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
   } finally {
     unsubscribe();
@@ -741,4 +789,123 @@ test("Chitti's approval shows the bot's reason for the action", async () => {
   closeCard(log, item!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
   await pending;
   expect(item!.card).toMatchObject({ type: "approval", title: "Use the account" });
+});
+
+const HOUR = 3_600_000;
+
+async function askedToSend(f: ReturnType<typeof setup>, tool = `${S}/GMAIL_SEND_EMAIL`, args: object = sendArgs) {
+  const asked = await f.ask(tool, undefined, { ...args });
+  const card = Object.values(f.log.state().cards).at(-1)!;
+  const request = card.card.type === "approval" ? card.card.execution!.request! : null;
+  expect(asked).toContain(`request_id "${request!.id}"`);
+  return { card, requestId: request!.id };
+}
+
+function answer(log: ReturnType<typeof setup>["log"], itemId: string, type: "approve" | "decline", at: number) {
+  let n = 0;
+  const events = decide(
+    log.state(),
+    { type: "card.answer", botId: "inbox", itemId, answer: { type } },
+    at,
+    () => `answer-${++n}`,
+  );
+  log.append(...events);
+}
+
+test("a yes 23 hours later, after a restart, sends exactly the email he saw, once", async () => {
+  const start = new Date("2026-12-21T12:00:00Z");
+  setSystemTime(start);
+  try {
+    const f = setup();
+    const { card, requestId } = await askedToSend(f);
+    expect(f.calls).toEqual([]);
+    setSystemTime(new Date(start.getTime() + 23 * HOUR));
+    const { log, ask } = f.restarted();
+    expect(log.state().cards[card.id]?.status).toBe("open");
+    answer(log, card.id, "approve", Date.now());
+    expect(log.state().bots.inbox!.queue?.map(({ text }) => text)).toEqual([
+      `Kausthubh allowed "Send the reply" once. Call use_account now with tool "${S}/GMAIL_SEND_EMAIL" and request_id "${requestId}", and leave out arguments. Chitti kept exactly what he saw and does it.`,
+    ]);
+    const tool = `${S}/GMAIL_SEND_EMAIL`;
+    const both = await Promise.all([ask(tool, requestId), ask(tool, requestId)]);
+    expect(both).toEqual([`ran ${tool}`, `ran ${tool}`]);
+    expect(await ask(tool, requestId)).toBe(`ran ${tool}`);
+    expect(f.calls).toEqual([tool]);
+    expect(log.keptRequest(card.id)).toBeUndefined();
+    log.close();
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("the exact arguments he saw are the ones that go out", async () => {
+  const sent: unknown[] = [];
+  const accounts = accountsFixture((request) => {
+    if (request.params.name === "COMPOSIO_MANAGE_CONNECTIONS") return toolkitLists(request, inventory);
+    sent.push(request.params.arguments);
+    return toolResult(request, "Sent");
+  });
+  const f = setup(["gmail"], accounts);
+  const { card, requestId } = await askedToSend(f);
+  answer(f.log, card.id, "approve", Date.now());
+  const tool = `${S}/GMAIL_SEND_EMAIL`;
+  await expect(f.ask(tool, undefined, { ...sendArgs, body: "Something else" }, requestId)).rejects.toThrow(
+    "The details changed after approval.",
+  );
+  expect(sent).toEqual([]);
+  expect(await f.ask(tool, undefined, undefined, requestId)).toBe('"Sent"');
+  expect(sent).toHaveLength(1);
+  expect(JSON.stringify(sent[0])).toContain("Latest news.");
+});
+
+test("after 24 hours his yes is refused and nothing is sent", async () => {
+  const start = new Date("2026-12-21T12:00:00Z");
+  setSystemTime(start);
+  try {
+    const f = setup();
+    const { card, requestId } = await askedToSend(f);
+    setSystemTime(new Date(start.getTime() + 24 * HOUR));
+    expect(() => answer(f.log, card.id, "approve", Date.now())).toThrow("This approval expired. Ask again.");
+    await expect(f.ask(`${S}/GMAIL_SEND_EMAIL`, undefined, undefined, requestId)).rejects.toThrow(
+      "This approval expired. Ask again.",
+    );
+    expect(f.calls).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("asking again for the same send keeps the one card", async () => {
+  const f = setup();
+  const { card, requestId } = await askedToSend(f);
+  const tool = `${S}/GMAIL_SEND_EMAIL`;
+  expect(await f.ask(tool, undefined, { ...sendArgs })).toContain(`request_id "${requestId}"`);
+  expect(Object.keys(f.log.state().cards)).toEqual([card.id]);
+  answer(f.log, card.id, "approve", Date.now());
+  expect(await f.ask(tool, undefined, { ...sendArgs })).toBe(`ran ${tool}`);
+  expect(await f.ask(tool, undefined, undefined, requestId)).toBe(`ran ${tool}`);
+  expect(f.calls).toEqual([tool]);
+});
+
+test("deleting the bot erases the email it was waiting to send", async () => {
+  const f = setup();
+  const { card } = await askedToSend(f);
+  expect(f.log.keptRequest(card.id)).toContain("Latest news.");
+  f.log.append({ type: "bot.deleted", botId: "inbox" });
+  expect(f.log.keptRequest(card.id)).toBeUndefined();
+});
+
+test("a no, or Stop, forgets the request and records it as declined", async () => {
+  const f = setup();
+  const first = await askedToSend(f);
+  answer(f.log, first.card.id, "decline", Date.now());
+  const second = await askedToSend(f);
+  f.log.append(...decide(f.log.state(), { type: "turn.stop", botId: "inbox" }, Date.now(), () => "stop"));
+  expect(f.log.state().cards[second.card.id]).toMatchObject({ status: "withdrawn" });
+  for (const { card } of [first, second]) expect(f.log.keptRequest(card.id)).toBeUndefined();
+  expect(f.log.state().activity.map(({ outcome }) => outcome)).toEqual(["declined", "declined"]);
+  expect(await f.ask(`${S}/GMAIL_SEND_EMAIL`, undefined, undefined, first.requestId)).toBe(
+    "Kausthubh said no. Don't do it.",
+  );
+  expect(f.calls).toEqual([]);
 });

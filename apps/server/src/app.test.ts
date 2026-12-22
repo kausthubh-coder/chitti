@@ -19,6 +19,7 @@ import { attachmentUpload } from "../../android/src/features/chat/upload.logic.t
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
+import { answeredRequest } from "./commands/approvalReview.fixture.ts";
 import {
   type ComposioRequest,
   composioRequest,
@@ -3524,7 +3525,7 @@ for (const { approval, delay } of [
     const c = await client(port);
     const tool = "gmail/school/GMAIL_SEND_DRAFT";
     const { url, token } = chitti.gateway.endpoint(botId);
-    const sendDraft = async (id: string) => {
+    const use = async (more: object) => {
       const response = await fetch(url, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -3532,10 +3533,16 @@ for (const { approval, delay } of [
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "use_account", arguments: { tool, why: `Send ${id}`, arguments: { draft_id: id } } },
+          params: { name: "use_account", arguments: { tool, ...more } },
         }),
       });
       return (await response.json()).result;
+    };
+    const sendDraft = async (id: string) => {
+      const why = `Send ${id}`;
+      const asked = await use({ why, arguments: { draft_id: id } });
+      const request_id = await answeredRequest(chitti.log, asked.content[0].text);
+      return request_id ? use({ why, request_id }) : asked;
     };
     try {
       expect((await dispatchOverHttp(port, { type: "bot.create", id: botId, about: "", apps: ["gmail"] })).ok).toBe(

@@ -52,12 +52,12 @@ test("an expired payment approval cannot dispatch the payment", async () => {
     const pending = app.useAccount(tool, args, "payment-2");
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 1);
     const card = Object.values(app.chitti.log.state().cards)[0]!;
-    setSystemTime(Date.now() + 30 * 60_000);
+    setSystemTime(Date.now() + 24 * 60 * 60_000);
     const response = await app.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } });
     expect(response.ok).toBe(false);
     expect(provider.sent).toEqual([]);
     await app.command({ type: "turn.stop", botId });
-    expect((await pending).result.content[0].text).toContain("closed it");
+    expect((await pending).result.content[0].text).toBe("This approval expired. Ask again.");
   } finally {
     setSystemTime();
     await app.close();
@@ -87,7 +87,7 @@ test("a payment delayed past expiry after Approve is still refused", async () =>
       true,
     );
     await rechecking.promise;
-    setSystemTime(Date.now() + 30 * 60_000);
+    setSystemTime(Date.now() + 24 * 60 * 60_000);
     release.resolve();
     expect((await pending).result).toEqual({
       isError: true,

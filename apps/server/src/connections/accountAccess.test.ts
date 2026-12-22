@@ -2,7 +2,7 @@ import { expect, onTestFinished, setSystemTime, test } from "bun:test";
 import type { Command } from "@chitti/core/protocol";
 import { createCards } from "../cards/cards.ts";
 import { EXPIRED } from "../cards/execution.ts";
-import { botId, fakeProvider, sender, waitFor } from "../commands/approvalReview.fixture.ts";
+import { answeredRequest, botId, fakeProvider, sender, waitFor } from "../commands/approvalReview.fixture.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { managerTools } from "../commands/managerTools.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -62,6 +62,11 @@ function setup(apps = original) {
     );
     return (await response.json()).result.content[0].text as string;
   }
+  async function useAccount(args: { tool: string; why: string; arguments?: object }) {
+    const asked = await call("use_account", args);
+    const request_id = await answeredRequest(log, asked);
+    return request_id ? call("use_account", { tool: args.tool, why: args.why, request_id }) : asked;
+  }
   const posted = () => Object.values(log.state().cards);
   const open = async () => {
     await waitFor(() => posted().some((item) => item.status === "open"));
@@ -70,7 +75,7 @@ function setup(apps = original) {
   const answer = (itemId: string, type: "approve" | "decline" = "approve", via?: "notification" | "call") =>
     command({ type: "card.answer", botId, itemId, answer: { type }, via });
   const grants = () => log.state().bots[botId]?.bot.apps;
-  return { accounts, sent, log, call, command, open, posted, answer, grants, services };
+  return { accounts, sent, log, call, useAccount, command, open, posted, answer, grants, services };
 }
 
 test("one in-chat decision unlocks the exact account for discovery and retry, but not sending or deletion", async () => {
@@ -141,7 +146,7 @@ test("one in-chat decision unlocks the exact account for discovery and retry, bu
   expect(await f.call("use_account", { tool: `${account}/GMAIL_DELETE_MESSAGE`, why })).toContain(
     'don\'t allow "Delete"',
   );
-  const sending = f.call("use_account", {
+  const sending = f.useAccount({
     tool: `${account}/GMAIL_SEND_EMAIL`,
     arguments: { recipient_email: "lab@example.test", subject: "Schedule", body: "When is the lab?" },
     why: "Send the question",
@@ -224,7 +229,7 @@ test.each([
   const granting = f.call(tool, { account: "stripe/work", why: "Review an invoice" });
   expect(f.answer((await f.open()).id).ok).toBe(true);
   expect(await granting).toContain("Access granted");
-  const acting = f.call("use_account", { tool: `stripe/work/${method}`, why: "Process this invoice" });
+  const acting = f.useAccount({ tool: `stripe/work/${method}`, why: "Process this invoice" });
   const card = await f.open();
   expect(card.card).toMatchObject({ type: "approval", action });
   expect(f.answer(card.id, "decline").ok).toBe(true);

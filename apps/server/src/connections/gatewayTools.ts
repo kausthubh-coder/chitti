@@ -8,7 +8,7 @@ import {
 } from "@chitti/core/protocol";
 import { accountApprovalAction, GROUP_LABELS, ruleFor, ruleForOrigin, toolGroup } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import { type Cards, DEFERRED_APPROVAL_MS, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED, runApproved } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -34,12 +34,32 @@ function approvalPreview(value: unknown): string | undefined {
   return ["```json", json, "```"].join("\n");
 }
 
+type KeptRequest = {
+  tool: string;
+  args: Record<string, unknown>;
+  connected: Pick<Connection, "id" | "identityLabel">;
+};
+
+const waitingFor = (requestId: string) =>
+  `Approval card shown. It stays open for 24 hours. His answer arrives as a new message. If he allows it, call use_account with the same tool and request_id "${requestId}", and leave out arguments: Chitti kept the exact ones. Continue independent work. If only waiting, reply exactly [quiet].`;
+
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
 
 export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | null, newId: () => string) {
   const inFlight = new Map<string, { digest: string; result: Promise<string> }>();
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
+
+  log.subscribe((event) => {
+    if (event.type === "bot.deleted") log.dropRequestsOf(event.botId);
+    if (event.type !== "card.closed" || event.close.answer?.type === "approve") return;
+    const request = bindingOf(log.state().cards[event.itemId]?.card)?.request;
+    const address = request && parseToolAddress(request.tool);
+    if (!address) return;
+    log.dropRequest(event.itemId);
+    if (event.close.status !== "superseded")
+      record({ botId: event.botId, app: address.app, tool: request.tool, outcome: "declined" });
+  });
 
   function accountRule(address: ToolAddress, tool: string, group: ReturnType<typeof toolGroup>, origin: RunOrigin) {
     const state = log.state();
@@ -192,10 +212,13 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
   const use = defineTool({
     name: "use_account",
     description:
-      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some ask him first (you wait), some are never allowed.",
+      "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some show him a card first, some are never allowed. After a card, his answer arrives as a new message, and a second call with the same request_id does the action.",
     input: z.object({
       tool: z.string().describe("The tool's full address from account_tools"),
-      arguments: z.record(z.string(), z.unknown()).default({}),
+      arguments: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe("What the tool needs. Leave out when you do an action he allowed on a card."),
       request_id: z
         .string()
         .min(1)
@@ -209,7 +232,8 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         .max(200)
         .describe("One line for him if this needs his OK, e.g. 'Send the reply to Professor Lee'"),
     }),
-    async run({ tool, arguments: args, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
+    async run({ tool, arguments: sent, why, request_id }, { botId, signal, origin = CHAT_ORIGIN }) {
+      const args = sent ?? {};
       if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
       const address = parseToolAddress(tool);
       if (!address) return `${tool} isn't a tool address. Use a full address from account_tools.`;
@@ -220,9 +244,12 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
           return `Kausthubh's rules don't allow "${GROUP_LABELS[group]}" on ${address.app}. Don't request account access for this action.`;
         return accessDenied(address);
       }
-      const requestDigest = actionDigest({ tool, args });
-      if (!request_id) return callAccount(address, tool, args, why, botId, signal, origin);
-      const id = `account-approval-${actionDigest([botId, log.state().bots[botId]?.createdSeq, request_id])}`;
+      const requestId = request_id ?? newId();
+      const id = `account-approval-${actionDigest([botId, log.state().bots[botId]?.createdSeq, requestId])}`;
+      const item = log.state().cards[id];
+      const binding = item?.botId === botId ? bindingOf(item.card) : undefined;
+      const requestDigest =
+        !sent && binding?.request?.tool === tool ? binding.requestDigest! : actionDigest({ tool, args });
       const running = inFlight.get(id);
       if (running) {
         if (running.digest !== requestDigest) throw new Error(CHANGED);
@@ -233,23 +260,55 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
         if (receipt.request_digest !== requestDigest) throw new Error(CHANGED);
         return approvalResult(receipt);
       }
-      const item = log.state().cards[id];
-      if (item) {
-        const binding = bindingOf(item.card);
-        if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
-        if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
-        if (item.close?.answer?.type === "decline") return DECLINED;
-        return UNANSWERED;
-      }
-      const result = callAccount(address, tool, args, why, botId, signal, origin, { id, requestDigest });
-      inFlight.set(id, { digest: requestDigest, result });
+      if (item && binding?.requestDigest !== requestDigest) throw new Error(CHANGED);
+      if (item && binding!.expiresAt <= Date.now()) throw new Error(EXPIRED);
+      const asked = item ?? waitingTwin(botId, requestDigest);
+      const { request } = bindingOf(asked?.card) ?? {};
+      if (asked && !request) return UNANSWERED;
+      if (asked?.status === "open" && request) return waitingFor(request.id);
+      if (asked?.close?.answer?.type === "decline") return DECLINED;
+      if (asked && asked.close?.answer?.type !== "approve") return UNANSWERED;
+      const result = asked
+        ? runKept(address, asked.id, botId, signal, origin)
+        : callAccount(address, tool, args, why, botId, signal, origin, { id, requestId, requestDigest });
+      const key = asked?.id ?? id;
+      inFlight.set(key, { digest: requestDigest, result });
       try {
         return await result;
       } finally {
-        inFlight.delete(id);
+        inFlight.delete(key);
       }
     },
   });
+
+  function waitingTwin(botId: string, requestDigest: string) {
+    return Object.values(log.state().cards).find((card) => {
+      const binding = bindingOf(card.card);
+      return (
+        card.botId === botId &&
+        binding?.request &&
+        binding.requestDigest === requestDigest &&
+        binding.expiresAt > Date.now() &&
+        (card.status === "open" || card.close?.answer?.type === "approve") &&
+        !inFlight.has(card.id) &&
+        !log.approvalRun(card.id)
+      );
+    });
+  }
+
+  async function runKept(
+    address: ToolAddress,
+    id: string,
+    botId: string,
+    signal: AbortSignal,
+    origin: RunOrigin,
+  ): Promise<string> {
+    const binding = bindingOf(log.state().cards[id]?.card);
+    const body = log.keptRequest(id);
+    if (!binding || binding.expiresAt <= Date.now() || !body) throw new Error(EXPIRED);
+    const { tool, args, connected } = JSON.parse(body) as KeptRequest;
+    return callAccount(address, tool, args, "", botId, signal, origin, { id, connected });
+  }
 
   async function callAccount(
     address: ToolAddress,
@@ -259,7 +318,9 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     botId: string,
     signal: AbortSignal,
     origin: RunOrigin,
-    request?: { id: string; requestDigest: string },
+    request:
+      | { id: string; requestId: string; requestDigest: string }
+      | { id: string; connected: KeptRequest["connected"] },
   ): Promise<string> {
     const { app, account } = address;
     const approvalSignal = cards.approvalSignal(botId, signal);
@@ -292,7 +353,8 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     const gmailSend = group === "send" && app === "gmail" ? gmailSendOf(address.method, args) : null;
     const savedDraft = gmailSend && "draftId" in gmailSend ? gmailSend : null;
     const mailbox = typeof args.user_id === "string" ? args.user_id : "me";
-    const connected = rule === "ask" ? await connectedAccount(address) : null;
+    const approved = "connected" in request;
+    const connected = approved ? request.connected : rule === "ask" ? await connectedAccount(address) : null;
     if (approvalSignal.aborted) {
       recordOutcome("declined");
       return UNANSWERED;
@@ -351,23 +413,22 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
             decline: "Don't",
           };
     };
-    let approvalId: string | undefined;
-    if (rule === "ask") {
-      checkAccess();
-      const { id, answer } = await cards.askApproval(
+    if (connected && !approved) {
+      const { id, requestId, requestDigest } = request;
+      const expiresAt = Date.now() + DEFERRED_APPROVAL_MS;
+      const card = cardFor(why || `Let ${botId} use ${tool}?`, "Allow", identity);
+      const kept: KeptRequest = { tool, args, connected: { id: connected.id, identityLabel: identity } };
+      log.keepRequest(botId, id, JSON.stringify(kept), expiresAt);
+      cards.show(
         botId,
-        cardFor(why || `Let ${botId} use ${tool}?`, "Allow", identity),
-        digest(raw),
-        approvalSignal,
-        request,
+        { ...card, execution: { digest: digest(raw), expiresAt, requestDigest, request: { tool, id: requestId } } },
+        undefined,
+        id,
       );
-      if (answer?.type !== "approve" || approvalSignal.aborted) {
-        recordOutcome("declined");
-        return !approvalSignal.aborted && answer ? DECLINED : UNANSWERED;
-      }
-      approvalId = id;
-      outcome = "approved";
+      return waitingFor(requestId);
     }
+    const approvalId = approved ? request.id : undefined;
+    if (approvalId) outcome = "approved";
 
     async function finish(result: CallResult): Promise<string> {
       checkAccess(result);
@@ -418,17 +479,11 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
             approvalSignal,
           ),
         );
-      checkAccess();
-      const latest = savedDraft
-        ? await rawOf(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal)
-        : raw;
-      approvalSignal.throwIfAborted();
-      checkAccess();
-      if (latest !== raw) {
+      if (savedDraft && bindingOf(log.state().cards[approvalId]?.card)?.digest !== digest(raw)) {
         outcome = "refused";
         return CHANGED_DRAFT;
       }
-      return await runApproved(log, botId, approvalId, digest(latest), async () =>
+      return await runApproved(log, botId, approvalId, digest(raw), async () =>
         finish(
           await accountCall(
             address,
@@ -447,6 +502,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
       outcome = error instanceof AccountRevoked ? "refused" : "failed";
       throw error;
     } finally {
+      if (approvalId && log.approvalRun(approvalId)) log.dropRequest(approvalId);
       if (!recorded) recordOutcome(outcome);
     }
   }
@@ -456,7 +512,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
     botId: string,
     draftId: string,
     mailbox: string,
-    connected: Connection | null,
+    connected: Pick<Connection, "id"> | null,
     signal: AbortSignal,
   ) {
     const result = await accountCall(

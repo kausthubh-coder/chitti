@@ -460,7 +460,8 @@ export function decide(
           card.status === "open" &&
           (card.waiter.kind === "tool" ||
             card.heldBy !== null ||
-            (card.card.type === "approval" && card.card.site !== undefined)),
+            (card.card.type === "approval" &&
+              (card.card.site !== undefined || card.card.execution?.request !== undefined))),
       );
       const takeOvers: EventBody[] = [];
       for (const [resource, takeOver] of Object.entries(state.takeOvers)) {

@@ -261,6 +261,7 @@ export const ApprovalBinding = z.object({
   digest: z.hash("sha256"),
   expiresAt: z.number().int(),
   requestDigest: z.hash("sha256").optional(),
+  request: z.object({ tool: z.string().max(300), id: z.string().min(1).max(128) }).optional(),
 });
 export type ApprovalBinding = z.infer<typeof ApprovalBinding>;
 

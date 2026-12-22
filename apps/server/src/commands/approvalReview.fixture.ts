@@ -6,12 +6,23 @@ import { createChitti } from "../app.ts";
 import { postCard } from "../cards/ledger.ts";
 import type { Accounts } from "../connections/accounts.ts";
 import { labComposio } from "../connections/labComposio.ts";
+import type { EventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 
 export const sender = "inbox@example.test";
 export const botId = "inbox";
+
+export async function answeredRequest(log: EventLog, asked: string) {
+  const id = /^Approval card shown.*request_id "([^"]+)"/s.exec(asked)?.[1];
+  const waiting = () =>
+    Object.values(log.state().cards).some(
+      ({ card, status }) => status === "open" && card.type === "approval" && card.execution?.request?.id === id,
+    );
+  while (id && waiting()) await Bun.sleep(1);
+  return id;
+}
 
 export function boot(accounts?: Accounts, home = mkdtempSync(join(tmpdir(), "chitti-approval-review-"))) {
   const reservation = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
@@ -50,10 +61,11 @@ export function boot(accounts?: Accounts, home = mkdtempSync(join(tmpdir(), "chi
     return response.json();
   }
   async function useAccount(tool: string, args: Record<string, unknown>, requestId?: string) {
-    return mcp("tools/call", {
-      name: "use_account",
-      arguments: { tool, arguments: args, why: "Review this change", request_id: requestId },
-    });
+    const use = (more: object) =>
+      mcp("tools/call", { name: "use_account", arguments: { tool, why: "Review this change", ...more } });
+    const first = await use({ arguments: args, request_id: requestId });
+    const id = await answeredRequest(chitti.log, first.result.content[0].text);
+    return id ? use({ request_id: id }) : first;
   }
   function post(id: string, card: ApprovalCard) {
     postCard(chitti.log, botId, id, card, { kind: "message" });
