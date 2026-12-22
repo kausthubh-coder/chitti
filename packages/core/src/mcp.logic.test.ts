@@ -18,6 +18,9 @@ test("a command line splits like a shell and shows back the same", () => {
 test("a server gets a readable name from its link or command", () => {
   expect(mcpNameFrom({ type: "url", url: "https://mcp.linear.app/mcp" })).toBe("Linear");
   expect(mcpNameFrom({ type: "url", url: "http://127.0.0.1:4000/mcp" })).not.toBe("");
+  expect(mcpNameFrom({ type: "url", url: "http://127.0.0.1:4000/weather/mcp" })).toBe("Weather");
+  expect(mcpNameFrom({ type: "url", url: "http://localhost:4000/my-notes/mcp" })).toBe("My notes");
+  expect(mcpNameFrom({ type: "url", url: "https://192.168.1.4/mcp" })).toBe("Server");
   expect(mcpNameFrom({ type: "command", command: "bunx", args: ["-y", "@acme/weather-mcp@latest"] })).toBe("Weather");
 });
 

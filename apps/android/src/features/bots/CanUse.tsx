@@ -99,21 +99,12 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
               onOpen={() => openSettings("passwords")}
             />
           ))}
-          {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
-        </Group>
-      ) : null}
-      {several.length ? (
-        <Group
-          label="Which one first"
-          help={`${botName(bot)} uses this one unless you say which, and tells you when it isn't sure.`}
-        >
           {several.map(({ app, on }) => (
             <PickRow
               key={app.key}
-              brand={app.key}
-              fetchLogo
-              title={app.name}
-              name={`${app.name} to use first`}
+              title={`${app.name} it uses first`}
+              sub="Unless you name another one"
+              name={`${app.name} it uses first`}
               options={on.map((name) => {
                 const account = app.accounts.find((one) => one.name === name)!;
                 return { value: name, label: account.label ?? account.identity ?? name };
@@ -129,6 +120,7 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
               }
             />
           ))}
+          {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
         </Group>
       ) : null}
       <Group label="This Mac">

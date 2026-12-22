@@ -44,13 +44,18 @@ export function splitCommand(line: string): { command: string; args: string[] } 
 export const mcpAddress = (link: McpLink) =>
   link.type === "url" ? link.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : commandLine(link.command, link.args);
 
+function urlWord(url: string) {
+  const { hostname, pathname } = new URL(url);
+  const nameless = hostname === "localhost" || hostname.startsWith("[") || /^[\d.]+$/.test(hostname);
+  return (nameless ? pathname.split("/") : hostname.split("."))
+    .filter((part) => part && !/^(www|mcp|sse|api|app|com|dev|io|ai|net|org|co|v\d+)$/.test(part))
+    .at(-1);
+}
+
 export function mcpNameFrom(link: McpLink): string {
   const word =
     link.type === "url"
-      ? (new URL(link.url).hostname
-          .split(".")
-          .filter((part) => !/^(www|mcp|api|app|com|dev|io|ai|net|org|co)$/.test(part))
-          .at(-1) ?? "Server")
+      ? (urlWord(link.url) ?? "Server")
       : ([link.command, ...link.args]
           .flatMap((part) => part.split(/[\\/]/).at(-1) ?? [])
           .filter(

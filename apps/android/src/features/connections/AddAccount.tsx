@@ -100,7 +100,7 @@ function Added({
         art={<Brand name={app.key} size={60} fetchLogo />}
         title={app.name}
         sub={account.identity ?? undefined}
-        done="Added"
+        done="Connected"
       />
       <Group help="So you and your bots can tell it from another one.">{field}</Group>
       <Problem>{problem}</Problem>

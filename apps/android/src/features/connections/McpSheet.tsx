@@ -101,7 +101,7 @@ export function McpSheet({
           art={<Brand name={mcpApp(server.id)} size={60} />}
           title={server.name}
           sub={mcpAddress(server.link)}
-          done="Added"
+          done="Connected"
         />
         <WhoMayUse item={mcpApp(server.id)} view={view} />
         <Help>{toolLine(server)}</Help>
@@ -114,7 +114,10 @@ export function McpSheet({
     (late ? `${server?.name ?? "It"} didn't finish connecting.` : null) ??
     (tried && server?.status !== "needs-client" && !waiting ? (server?.problem ?? null) : null);
   return (
-    <ModalSheet title={editing ? editing.name : "Add a custom MCP"} onClose={onClose}>
+    <ModalSheet
+      title={editing ? `Change ${editing.name}` : start ? `Add ${start.name}` : "Add a custom MCP"}
+      onClose={onClose}
+    >
       <Group help={editing ? undefined : "Paste the link from the tool's own setup page."}>
         <Field
           label="Link"
@@ -140,7 +143,7 @@ export function McpSheet({
         />
       </Group>
       {withKey ? (
-        <Group label="Key" help="Kept encrypted on your Mac. Your bots never see it.">
+        <Group label="Key" help="Kept locked on your Mac. It's never shown again, and bots can't see it.">
           <Field label="Header" value={header} onChangeText={setHeader} maxLength={100} editable={!waiting} />
           <Field
             label="Value"
@@ -156,7 +159,7 @@ export function McpSheet({
         </Group>
       ) : (
         <Group help="Skip this if it has a sign-in page. Chitti opens that for you.">
-          <ActRow icon={KeyRound} title="It gave me a key" disabled={waiting} onAct={() => setWithKey(true)} />
+          <ActRow icon={KeyRound} title="It needs a key" disabled={waiting} onAct={() => setWithKey(true)} />
         </Group>
       )}
       {askClient ? (

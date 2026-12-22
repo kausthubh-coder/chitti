@@ -37,7 +37,7 @@ export function McpPage({ server, view }: { server: McpServer; view: Connections
         </Group>
       ) : (
         <Group>
-          <ActRow title="Change the link or key" onAct={() => setEditing(true)} />
+          <ActRow title="Change its link or key" onAct={() => setEditing(true)} />
         </Group>
       )}
       <WhoMayUse item={mcpApp(server.id)} view={view} />

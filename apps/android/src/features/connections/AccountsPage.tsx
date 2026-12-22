@@ -6,7 +6,7 @@ import type { ConnectionApp, ConnectionsView } from "@chitti/core/protocol";
 import { accessTo, itemOf } from "@chitti/core/sharing.logic";
 import { router } from "expo-router";
 import { Plus, Search } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Brand } from "../../ui/Brand";
 import { Page } from "../../ui/Page";
@@ -38,6 +38,9 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
   const bots = Object.values(state.bots).map((s) => s.bot);
   const rows = accountRows(view?.apps ?? []);
   const broken = rows.filter(({ account }) => account.health !== "working");
+  const apps = (view?.apps ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
+  const servers = view?.mcps ?? [];
+  const brokenServers = servers.filter(({ status }) => status !== "working" && status !== "connecting");
   const phone = phoneDevice(state);
   const users = (item: string) => {
     const using = bots.filter(accessTo(state, view, item).may);
@@ -45,63 +48,70 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
   };
   return (
     <Page title="Accounts and plugins">
-      {broken.length ? (
-        <Group label="Sign in again">
+      {broken.length || brokenServers.length ? (
+        <Group label="Needs you">
           {broken.map((row) => (
             <BrokenAccount key={itemOf(row)} row={row} />
           ))}
-        </Group>
-      ) : null}
-      {(view?.apps ?? []).map((app) => {
-        const working = rows.filter((row) => row.app.key === app.key && row.account.health === "working");
-        return working.length ? (
-          <Group key={app.key}>
-            {working.map((row) => (
-              <OpenRow
-                key={itemOf(row)}
-                brand={app.key}
-                fetchLogo
-                title={row.account.label ? `${app.name} · ${row.account.label}` : app.name}
-                sub={row.account.identity ?? undefined}
-                value={users(itemOf(row))}
-                onOpen={() => openSettings("accounts", itemOf(row))}
-              />
-            ))}
-            <ActRow icon={Plus} title={`Add another ${app.name}`} onAct={() => setAdding(app)} />
-          </Group>
-        ) : null;
-      })}
-      {view?.kriyan ? (
-        <Group>
-          {view.kriyan.connected ? (
-            <Row brand="kriyan" title="Kriyan" sub="Assignments, classes and exams for every bot" />
-          ) : (
-            <SignInRow
-              brand="kriyan"
-              title="Kriyan"
-              sub="Not connected"
-              name="Kriyan"
-              label="Connect"
-              start={connectKriyan}
+          {brokenServers.map((server) => (
+            <OpenRow
+              key={server.id}
+              brand={mcpApp(server.id)}
+              title={server.name}
+              bad={server.problem ?? MCP_STATUS[server.status]}
+              onOpen={() => openSettings("accounts", mcpApp(server.id))}
             />
-          )}
+          ))}
         </Group>
       ) : null}
-      <Group help={view?.accountsError}>
+      <Group label="Accounts" help={view?.accountsError}>
+        {apps.map((app) => (
+          <Fragment key={app.key}>
+            {rows
+              .filter((row) => row.app.key === app.key && row.account.health === "working")
+              .map((row) => (
+                <OpenRow
+                  key={itemOf(row)}
+                  brand={app.key}
+                  fetchLogo
+                  title={accountTitle(row)}
+                  sub={row.account.identity ?? undefined}
+                  value={users(itemOf(row))}
+                  onOpen={() => openSettings("accounts", itemOf(row))}
+                />
+              ))}
+            {app.accounts.length > 1 ? (
+              <ActRow icon={Plus} title={`Add another ${app.name}`} onAct={() => setAdding(app)} />
+            ) : null}
+          </Fragment>
+        ))}
+        {view?.kriyan?.connected ? (
+          <Row brand="kriyan" title="Kriyan" sub="Assignments, classes and exams for every bot" />
+        ) : view?.kriyan ? (
+          <SignInRow
+            brand="kriyan"
+            title="Kriyan"
+            sub="Not connected"
+            name="Kriyan"
+            label="Connect"
+            start={connectKriyan}
+          />
+        ) : null}
         <ActRow icon={Search} title="Add an app" disabled={!view} onAct={() => setAdding("app")} />
       </Group>
-      <Group label="Custom MCPs" help={view?.mcps.length ? undefined : "Any tool that gives you an MCP link."}>
-        {view?.mcps.map((server) => (
-          <OpenRow
-            key={server.id}
-            brand={mcpApp(server.id)}
-            title={server.name}
-            sub={server.status === "working" ? mcpAddress(server.link) : undefined}
-            bad={server.status === "working" ? undefined : MCP_STATUS[server.status]}
-            value={users(mcpApp(server.id))}
-            onOpen={() => openSettings("accounts", mcpApp(server.id))}
-          />
-        ))}
+      <Group label="Custom MCPs" help={servers.length ? undefined : "Any tool that gives you an MCP link."}>
+        {servers
+          .filter((server) => !brokenServers.includes(server))
+          .map((server) => (
+            <OpenRow
+              key={server.id}
+              brand={mcpApp(server.id)}
+              title={server.name}
+              sub={server.status === "working" ? mcpAddress(server.link) : MCP_STATUS[server.status]}
+              value={users(mcpApp(server.id))}
+              onOpen={() => openSettings("accounts", mcpApp(server.id))}
+            />
+          ))}
         <ActRow icon={Plus} title="Add a custom MCP" disabled={!view} onAct={() => setAdding("mcp")} />
       </Group>
       <Group label="On this Mac">
