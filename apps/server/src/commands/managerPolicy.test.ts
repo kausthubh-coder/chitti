@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Command, TEAM } from "@chitti/core/protocol";
+import { Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
@@ -11,7 +11,6 @@ const state = applyEvent(emptyState(), {
   bot: { id: "manager", about: "", color: "blue", blob: 0, apps: [], task: "", skills: [], createdAt: 0 },
 });
 state.bots.other = { ...state.bots.manager!, bot: { ...state.bots.manager!.bot, id: "other" } };
-state.facts.mine = { id: "mine", scope: "manager", text: "Fact", source: "Chat", at: 0, pinned: false };
 state.routines.mine = {
   id: "mine",
   botId: "manager",
@@ -45,15 +44,9 @@ const examples: Examples = {
     "refused",
   ],
   "work.stop": [{ type: "work.stop", botId: "desk", workId: "assignment", revision: 0 }, "refused"],
+  "chat.reset": [{ type: "chat.reset", botId: "manager" }, "refused"],
   "turn.stop": [{ type: "turn.stop", botId: "other" }, "approval"],
   "run.dismiss": [{ type: "run.dismiss", runId: "failed-run" }, "refused"],
-  "fact.add": [{ type: "fact.add", scope: "manager", text: "Fact" }, "free"],
-  "fact.import": [{ type: "fact.import", facts: [state.facts.mine!] }, "free"],
-  "memory.import.read": [{ type: "memory.import.read", kind: "text", text: "Prefers tea." }, "refused"],
-  "memory.import.commit": [{ type: "memory.import.commit", importId: "draft" }, "refused"],
-  "memory.import.undo": [{ type: "memory.import.undo", importId: "draft" }, "refused"],
-  "fact.update": [{ type: "fact.update", factId: "mine", patch: { text: "New" } }, "free"],
-  "fact.remove": [{ type: "fact.remove", factId: "mine" }, "free"],
   "routine.add": [
     { type: "routine.add", botId: "manager", title: "A", prompt: "B", schedule: { ...schedule, days: [1] } },
     "free",
@@ -90,20 +83,14 @@ test("every client command has an explicit manager policy", () => {
   }
 });
 
-test("another bot's routines and shared or pinned memory require approval", () => {
+test("another bot's routines require approval", () => {
   for (const command of [
     { ...examples["routine.add"][0], botId: "other" },
     { ...examples["routine.update"][0], routineId: "other" },
     { ...examples["routine.remove"][0], routineId: "other" },
     { ...examples["routine.run"][0], routineId: "other" },
-    { ...examples["fact.add"][0], scope: TEAM },
-    { ...examples["fact.update"][0], patch: { pinned: true } },
-    { ...examples["fact.update"][0], patch: { scope: TEAM } },
   ] satisfies Command[])
     expect(commandPolicy(command, state, "manager")).toBe("approval");
-  expect(commandPolicy({ ...examples["fact.add"][0], scope: "other" }, state, "manager")).toEqual({
-    refuse: "You can only change your own or Everyone memory.",
-  });
 });
 
 test("a manager cannot give a new bot its first request on the user's behalf", () => {

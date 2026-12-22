@@ -22,6 +22,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { botMayUsePlugin, PLUGINS } from "@chitti/core/plugins.logic";
 import type { Bot, SharedSkill, SkillReview } from "@chitti/core/protocol";
 import { parseSkillInvocation } from "@chitti/core/skillInvocation.logic";
+import { dayAndTime } from "../text.logic.ts";
 
 export const botsRoot = (home: string) => join(home, "bots");
 export const TEMPLATES = join(import.meta.dir, "templates");
@@ -34,12 +35,10 @@ export async function botFile(home: string, id: string, path: string) {
   const folder = await realpath(botFolder(home, id)).catch(() => null);
   const file = folder ? await realpath(resolve(folder, path)).catch(() => null) : null;
   const info = file ? await stat(file).catch(() => null) : null;
-  if (!folder || !file || !file.startsWith(folder + sep) || !info?.isFile())
+  if (!folder || !file?.startsWith(folder + sep) || !info?.isFile())
     throw new Error(`There's no file at ${path} in your folder. Use a path like files/resume.pdf.`);
   return { path: file, size: info.size };
 }
-export const OWN_NOTES_HEADING = "## Your own notes";
-
 export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | null = null) {
   const dir = botFolder(home, bot.id);
   const agentsDir = join(dir, ".agents");
@@ -57,13 +56,10 @@ export function ensureBotFolder(home: string, bot: Bot, sharedSkills: string | n
       : `# ${bot.id}\n\n${bot.about}`.trimEnd();
   const instructions = bot.instructions?.trim();
   const previous = existsSync(agents) ? readFileSync(agents, "utf8") : null;
-  const headingAt = previous?.indexOf(`\n${OWN_NOTES_HEADING}\n`) ?? -1;
-  const ownNotes = previous && headingAt >= 0 ? previous.slice(headingAt + OWN_NOTES_HEADING.length + 2) : "";
   const text = [
     base,
     ...(instructions ? [`## Your instructions from Kausthubh\n\n${instructions}`] : []),
-    `Chitti writes everything above "${OWN_NOTES_HEADING}" from your template and his instructions, so edits there don't last. What you write under that heading stays: note there which files in this folder you keep and when to read them.`,
-    `${OWN_NOTES_HEADING}\n${ownNotes}`,
+    "Chitti writes this file from your role and his instructions, so an edit here doesn't last.",
   ].join("\n\n");
   if (previous !== text) {
     if (previous !== null) {
@@ -319,26 +315,49 @@ export function reviewSharedSkill(library: string | null, name: string): SkillRe
   }
 }
 
+const SEARCHED_FILES = 400;
+const SEARCHED_BYTES = 300_000;
+const TEXT_FILE = /\.(?:md|txt|csv|tsv|json|ya?ml|html?|tex|srt|vtt)$/i;
+
+export async function textFiles(folder: string) {
+  const files = filesIn(folder).filter(({ file, size }) => TEXT_FILE.test(file) && size <= SEARCHED_BYTES);
+  return Promise.all(
+    files.slice(0, SEARCHED_FILES).map(async ({ file, at }) => ({
+      file,
+      at,
+      text: await Bun.file(join(folder, file))
+        .text()
+        .catch(() => ""),
+    })),
+  );
+}
+
 const RECENT_FILES = 40;
 const FILES_LOOKED_AT = 5_000;
-const WRITTEN_BY_CHITTI = ["CLAUDE.md", "AGENTS.md"];
+const WRITTEN_BY_CHITTI = ["CLAUDE.md", "AGENTS.md", join("notes", "instruction-history")];
 
-export function recentFiles(folder: string): string[] {
-  const found: { file: string; at: number }[] = [];
+function filesIn(folder: string) {
+  const found: { file: string; at: number; size: number }[] = [];
   let looked = 0;
   const visit = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (++looked > FILES_LOOKED_AT) return;
       if (entry.name.startsWith(".") || entry.isSymbolicLink() || entry.name === "node_modules") continue;
       const path = join(dir, entry.name);
-      if (dir === folder && WRITTEN_BY_CHITTI.includes(entry.name)) continue;
+      if (WRITTEN_BY_CHITTI.includes(relative(folder, path))) continue;
       if (entry.isDirectory()) visit(path);
-      else if (entry.isFile()) found.push({ file: relative(folder, path), at: lstatSync(path).mtimeMs });
+      else if (entry.isFile()) {
+        const { mtimeMs, size } = lstatSync(path);
+        found.push({ file: relative(folder, path), at: mtimeMs, size });
+      }
     }
   };
-  visit(folder);
-  return found
-    .sort((a, b) => b.at - a.at)
+  if (existsSync(folder)) visit(folder);
+  return found.sort((a, b) => b.at - a.at);
+}
+
+export function recentFiles(folder: string): string[] {
+  return filesIn(folder)
     .slice(0, RECENT_FILES)
-    .map(({ file, at }) => `${file} (${new Date(at).toISOString().slice(0, 16)}Z)`);
+    .map(({ file, at }) => `${file} (${dayAndTime(at)})`);
 }

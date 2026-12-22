@@ -1,7 +1,7 @@
 import { botSetup, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
 import { botName, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
 import { BotColor, type ConnectionsView } from "@chitti/core/protocol";
-import { Brain, ChevronRight, Layers, MessagesSquare, Plug, Plus } from "lucide-react";
+import { ChevronRight, Layers, MessagesSquare, Plug, Plus } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
@@ -97,7 +97,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
   const shape = draft.blob ?? appearance.blob;
   const primary = primaryBot(state);
   const conflict = !!(draft.primary && primary);
-  const { about, selected, memoryFrom } = draft;
+  const { about, selected } = draft;
   const setup = botSetup(state, failed ? null : data, draft, loading);
   const { name, id, command } = setup;
   const [error, setError] = useState<string | null>(null);
@@ -152,9 +152,6 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
         ? allowed.map((peer) => botName(state.bots[peer]?.bot ?? { id: peer })).join(", ")
         : "No bots";
   const inbox = (state.plugins.handoff || allowed !== null) && peers.length > 0;
-  const memoryLabel = memoryFrom.length
-    ? `Its own, Everyone's and ${memoryFrom.map((peer) => botName(state.bots[peer]?.bot ?? { id: peer })).join(", ")}`
-    : "Its own facts and Everyone's";
   const suggested = draft.name === null && !!name;
 
   if (pending) {
@@ -344,40 +341,6 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                 );
               })}
               <ScreenAccessRows access={draft.screenAccess} onPick={(screenAccess) => change({ screenAccess })} />
-              <Disclosure
-                title="Memory"
-                summary={memoryLabel}
-                icon={<Brain className="i" aria-hidden />}
-                open={open === "Memory"}
-                onToggle={() => toggle("Memory")}
-              >
-                <p className="meta">
-                  It always reads its own facts and Everyone's. Choose other bots whose facts it can read. Work logs
-                  stay private.
-                </p>
-                {peers.map(({ bot }) => {
-                  const picked = memoryFrom.includes(bot.id);
-                  return (
-                    <button
-                      key={bot.id}
-                      type="button"
-                      className="np-choice"
-                      aria-label={bot.id}
-                      aria-pressed={picked}
-                      onClick={() =>
-                        change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))
-                      }
-                    >
-                      <Avatar bot={bot} size={24} face="resting" dot={false} />
-                      <span className="grow">
-                        <b>{botName(bot)}</b>
-                      </span>
-                      <span className="np-check" aria-hidden />
-                    </button>
-                  );
-                })}
-                {!peers.length ? <p className="meta">No other bots yet.</p> : null}
-              </Disclosure>
               {inbox ? (
                 <Disclosure
                   title="Inbox"
@@ -451,9 +414,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
           <button
             className="btn ghost"
             type="button"
-            onClick={() =>
-              change({ selected: [], memoryFrom: [], handoffFrom: allowed === null ? null : [], peerGuard: [] })
-            }
+            onClick={() => change({ selected: [], handoffFrom: allowed === null ? null : [], peerGuard: [] })}
           >
             Access changed. Reset selections
           </button>

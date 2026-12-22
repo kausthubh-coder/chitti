@@ -26,6 +26,7 @@ import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
+import { openSessions } from "./bots/sessions.ts";
 import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
@@ -59,11 +60,7 @@ import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { localWebhookKey, type Vault } from "./logins/vault.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
-import { planLegacyImport } from "./memory/import.logic.ts";
-import { createMemoryImports, importReceipt } from "./memory/imports.ts";
-import { memoryTools } from "./memory/memoryTools.ts";
-import { createNoteTaker } from "./memory/notes.ts";
-import { type Ask, applyLeftoverSuggestions, createTidy } from "./memory/tidy.ts";
+import { rememberTool } from "./memory/rememberTool.ts";
 import { createFiles } from "./pages/files.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
 import { makePdfTool } from "./pdf/makePdf.ts";
@@ -89,6 +86,7 @@ import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
 import { screenPrompts } from "./screen/screenPrompts.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
+import { searchTool } from "./search/searchTool.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
@@ -124,7 +122,6 @@ export type AppOptions = {
   headlessChrome?: boolean;
   meeting?: Partial<Pick<Parameters<typeof createMeetings>[0], "open" | "now" | "pollMs">>;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
-  ask?: Ask;
   compactAfterMs?: number;
   holdReportsMs?: number;
   answerRetryMs?: number;
@@ -217,6 +214,7 @@ export function createChitti(options: AppOptions) {
     }
   };
   const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
+  const sessions = openSessions(join(options.home, "sessions.sqlite"));
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
   const dialogs = createPageDialogs();
   const browsers = createBrowsers({
@@ -286,7 +284,6 @@ export function createChitti(options: AppOptions) {
   );
   for (const [resource, lease] of Object.entries(log.state().leases))
     if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
-  applyLeftoverSuggestions(log, newId);
   const presence = createPresence();
   const gate = pluginGate(log, cards, newId);
   openHarnesses(log, options.harnesses, options.openHarness);
@@ -322,6 +319,7 @@ export function createChitti(options: AppOptions) {
       viewsChanged("subscriptions");
     },
     availability: ledger,
+    sessions,
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
@@ -335,10 +333,6 @@ export function createChitti(options: AppOptions) {
     changed: () => viewsChanged("subscriptions"),
     report: options.report,
   });
-  const ask = options.ask ?? runner.ask;
-  const tidy = createTidy(log, ask, newId);
-  const takeNotes = createNoteTaker(log, ask, newId);
-  const memoryImports = createMemoryImports(log, ask, newId);
   const meetings = createMeetings({
     home: options.home,
     log,
@@ -503,7 +497,8 @@ export function createChitti(options: AppOptions) {
       approvals.tool,
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
-      ...memoryTools(log),
+      searchTool(log, (botId) => botFolder(options.home, botId)),
+      rememberTool(log),
       ...managerTools({
         log,
         cards,
@@ -670,7 +665,7 @@ export function createChitti(options: AppOptions) {
       const assist = assistContext(log.state(), command);
       return { commandId, ok: true, assist };
     }
-    if (command.type === "turn.stop" || command.type === "chat.send") {
+    if (command.type === "turn.stop" || command.type === "chat.reset" || command.type === "chat.send") {
       const prior = log.receipt(commandId);
       if (prior) return prior.ok ? { commandId, ok: true } : { commandId, ok: false, error: prior.error ?? "rejected" };
     }
@@ -683,19 +678,13 @@ export function createChitti(options: AppOptions) {
       }
     }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
-    if (command.type === "chat.send") {
-      runner.postSaidSoFar(command.botId);
-      calls.typed(command.botId, command.text);
-    }
+    if (command.type === "chat.send" || command.type === "chat.reset") runner.postSaidSoFar(command.botId);
+    if (command.type === "chat.send") calls.typed(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       if (command.type === "bot.update" && command.patch.voiceSettings) {
         const { persona } = command.patch.voiceSettings;
         if (scrubSpeech(persona) !== persona) throw new Rejected("Keep passwords and codes out of the voice style.");
-      }
-      if (command.type === "fact.import") {
-        const { events, summary } = planLegacyImport(state, command.facts, newId);
-        return [...events, { type: "memory.import.recorded", summary }];
       }
       if (
         command.type === "bot.update" &&
@@ -710,8 +699,6 @@ export function createChitti(options: AppOptions) {
       const events = decide(state, command, now, newId, commandId);
       const folderProblem = newScriptFolderProblem(state, events, homedir());
       if (folderProblem) throw new Rejected(folderProblem);
-      if (command.type === "bot.create")
-        return [...events, { type: "memory.noted", botId: command.id, through: now - 1 }];
       if (
         command.type === "work.stop" &&
         events.length &&
@@ -754,12 +741,6 @@ export function createChitti(options: AppOptions) {
       return [...events, queued];
     });
     if (!result.ok) return { commandId, ok: false, error: result.error };
-    if (
-      command.type === "fact.import" ||
-      command.type === "memory.import.commit" ||
-      command.type === "memory.import.undo"
-    )
-      return importReceipt(commandId, result.events.at(-1) ?? log.commandEvent(commandId));
     if (!result.events.length && command.type !== "turn.stop") return { commandId, ok: true };
     switch (command.type) {
       case "bot.create":
@@ -817,10 +798,12 @@ export function createChitti(options: AppOptions) {
         if (worker) runner.stopWork(command.botId, worker);
         break;
       }
+      case "chat.reset":
       case "turn.stop":
         cards.stopApprovals(command.botId);
         handoffs.stopped(command.botId);
-        runner.stop(command.botId);
+        if (command.type === "chat.reset") runner.reset(command.botId);
+        else runner.stop(command.botId);
         meetings.stop(command.botId);
         break;
     }
@@ -926,10 +909,7 @@ export function createChitti(options: AppOptions) {
     },
     ledger,
     usage,
-    tidy,
-    takeNotes,
     subscriptions,
-    readMemoryImport: memoryImports.read,
     call: async (...args: Parameters<typeof calls.call>) =>
       log.state().bots[args[0]]?.bot.paused
         ? { ok: false as const, error: "Resume this bot before calling it." }
@@ -948,7 +928,6 @@ export function createChitti(options: AppOptions) {
     },
     async close({ restarting = false } = {}) {
       await stopAccountSignIns(connectionServices);
-      memoryImports.close();
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
       routineHistory.close();
@@ -971,6 +950,7 @@ export function createChitti(options: AppOptions) {
       t3?.close();
       clearTimeout(usageTimer);
       ledger.close();
+      sessions.close();
       log.close();
     },
   };

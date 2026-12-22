@@ -1,4 +1,13 @@
-import type { ApprovalCard, Bot, CardClose, ChatItem, ChatItemOf, EventBody, Routine } from "@chitti/core/protocol";
+import type {
+  ApprovalCard,
+  Bot,
+  CardClose,
+  ChatItem,
+  ChatItemOf,
+  EventBody,
+  MemoryEntry,
+  Routine,
+} from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Ledger } from "../usage/ledger.ts";
 import { LAB_THREAD_IDS } from "./labThreads.ts";
@@ -479,35 +488,24 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       2,
     ),
   ].sort((a, b) => a.at - b.at);
-  const fact = (scope: string, text: string, source: string, at: number): EventBody => ({
-    type: "fact.added",
-    fact: { id: id(), scope, text, source, at, pinned: false },
+  const fact = (scope: string, text: string, source: MemoryEntry["source"], at: number, from?: string): EventBody => ({
+    type: "memory.learned",
+    scope,
+    entry: { id: id(), text, source, at, ...(from ? { from } : {}) },
   });
   const facts: EventBody[] = [
-    fact("team", "Goes by Kausthubh; Eastern time.", "you said it", days(22)),
-    fact("team", "Purchases use the Visa ending 4242, and always ask first.", "you said it", days(21)),
-    fact("team", "Prefers brief answers.", "learned from chats", days(14)),
-    fact("team", "Likes short replies; reads on his phone between classes.", "learned from chats", days(0)),
-    fact("team", "Dentist: Dr. Patel at BrightSmile, afternoons only.", "errands", days(0)),
-    fact("school", "Courses: Econ 201, CS 220, Writing 150.", "Moodle", days(4)),
-    fact("school", "Submissions need your OK, even when finished early.", "you said it", days(21)),
-    fact("school", "Problem Set 4 is due Mon Oct 27, 11:59 PM.", "Moodle", days(0)),
-    fact("inbox", "Never unsubscribe from school or bank senders.", "you said it", days(12)),
-    fact("inbox", "Keep Lenny's Newsletter.", "your answer", days(0)),
-    fact("infra", "Domains renew through Cloudflare Registrar.", "Cloudflare", days(6)),
-    fact("research", "Under $40 unless told otherwise.", "you said it", days(0)),
-    {
-      type: "fact.added",
-      fact: {
-        id: id(),
-        at: appointment.at,
-        scope: "errands",
-        source: "work log",
-        text: "Booked Tue Oct 28 at 4:30 with Dr. Patel.",
-        pinned: false,
-        workLog: { at: appointment.at, itemId: appointment.id },
-      },
-    },
+    fact("team", "He goes by Kausthubh and lives on Eastern time.", "he said", days(22)),
+    fact("team", "Purchases use the Visa ending 4242.", "he said", days(21)),
+    fact("team", "He reads on his phone between classes, so keep replies short.", "he said", days(14)),
+    fact("school", "Courses: Econ 201, CS 220, Writing 150.", "document", days(4), "Moodle"),
+    fact("school", "He wants to OK every submission, even when it's finished early.", "he said", days(21)),
+    fact("school", "Problem Set 4 is due Mon Oct 27, 11:59 PM.", "document", days(0), "Moodle"),
+    fact("inbox", "Never unsubscribe from school or bank senders.", "he said", days(12)),
+    fact("inbox", "Keep Lenny's Newsletter.", "he said", days(0)),
+    fact("infra", "Domains renew through Cloudflare Registrar.", "document", days(6), "Cloudflare"),
+    fact("research", "Stay under $40 unless he says otherwise.", "he said", days(0)),
+    fact("errands", "His dentist is Dr. Patel at BrightSmile, afternoons only.", "he said", days(0)),
+    fact("errands", "The dentist is booked for Tue Oct 28 at 4:30 with Dr. Patel.", "my work", appointment.at),
   ];
   const routine = (
     botId: string,

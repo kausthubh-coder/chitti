@@ -185,33 +185,10 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 .cx .bubli-toggle[aria-checked="false"]:not([data-bubli-state="bubble"]) {
   background: var(--bubli-track);
 }
-.cx .fact .acts .bubli-menu-trigger .bubli-canvas {
-  display: none;
-}
-.cx .fact .acts .bubli-button {
-  background: none;
-  border-color: transparent;
-  box-shadow: none;
-}
-.cx .fact .acts .bubli-button:hover {
-  background: var(--bubble);
-}
 .cx .sec h3 span {
   margin-left: auto;
   padding-left: 12px;
   text-align: right;
-}
-.cx .fact {
-  position: relative;
-}
-.cx .fact .acts {
-  position: absolute;
-  top: 8px;
-  right: 0;
-  margin: 0;
-}
-.cx .fact > div:first-of-type {
-  padding-right: 48px;
 }
 .cx.phone .ptop.float,
 .cx .chathead,

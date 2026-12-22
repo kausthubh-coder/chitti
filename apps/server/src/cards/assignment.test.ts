@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { createApprovals } from "../approvals/approvals.ts";
-import { assignmentContext } from "../bots/instructions.logic.ts";
+import { openWork } from "../bots/record.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { memoryTools } from "../memory/memoryTools.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { createCards } from "./cards.ts";
@@ -22,10 +21,7 @@ function fixture() {
       crypto.randomUUID(),
     ),
   );
-  const gateway = createToolGateway("http://localhost", [
-    ...createCards(log, () => crypto.randomUUID()).tools,
-    ...memoryTools(log),
-  ]);
+  const gateway = createToolGateway("http://localhost", [...createCards(log, () => crypto.randomUUID()).tools]);
   async function tool(name: string, args: object, worker?: string) {
     const { url, token } = gateway.endpoint(botId, "worker", worker);
     const result = await gateway.handle(
@@ -92,11 +88,10 @@ test("revising one worker's decision preserves the other assignment and routes i
   const log = f.reopen();
   const cards = Object.values(log.state().cards);
   expect(cards.map((c) => c.status)).toEqual(["superseded", "open", "open"]);
-  const context = assignmentContext(log.state(), botId);
-  expect(context).toContain("Only afternoon labs");
-  expect(context).toContain("Both slots available per timetable.");
-  expect(context).not.toContain(cards[0]!.id);
-  expect(context).toContain(cards[1]!.id);
+  expect(openWork(log.state(), botId)).toEqual([
+    "- Sol is working on: Biology",
+    ...cards.slice(1).map(() => '- Your card "Which lab?" waits for his answer.'),
+  ]);
   const pick = () =>
     decide(
       log.state(),
@@ -109,23 +104,6 @@ test("revising one worker's decision preserves the other assignment and routes i
     '[Assignment Biology, revision 1, worker sol] On your question "Which lab?", Kausthubh picked B: Tuesday afternoon.',
   ]);
   expect(log.state().cards[cards[1]!.id]?.status).toBe("open");
-});
-
-test("recall favors active matches and marks expired facts even in a historical search", async () => {
-  using f = fixture();
-  for (const [id, text, until] of [
-    ["old", "Biology lab room A", 1],
-    ["new", "Biology lab meets in B", undefined],
-  ] as const)
-    f.log.append({
-      type: "fact.added",
-      fact: { id, text, scope: botId, source: "Schedule", pinned: false, at: 0, until },
-    });
-  const query = "Biology lab room";
-  expect(await f.tool("recall", { query })).toStartWith("- [new] Biology lab meets in B");
-  const history = await f.tool("recall", { query, history: true });
-  expect(history).toStartWith("- [old] Biology lab room A");
-  expect(history.split("\n")[0]).toEndWith("[Expired. Historical only.]");
 });
 
 for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const) {

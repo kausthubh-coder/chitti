@@ -79,10 +79,8 @@ function boot() {
       return { session: "notes", status: "completed", error: null };
     },
     steer: async () => false,
-    ask: async () => "",
     account: async () => null,
     signIn: () => Promise.reject(new Error("no sign-in here")),
-    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };

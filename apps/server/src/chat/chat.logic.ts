@@ -1,25 +1,32 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
-import { type Attachment, type BotState, type Card, HUMAN, type Quote } from "@chitti/core/protocol";
+import { type Attachment, type BotState, type Card, type ChatItem, HUMAN, type Quote } from "@chitti/core/protocol";
 import { relayOnly, scrubSpeech } from "../calls/calls.logic.ts";
+import { fullTime } from "../text.logic.ts";
 
 export const WAKING_REACTIONS = ["❓", "👎"];
 
 export const tagOf = (itemId: string) => `[msg ${itemId.slice(0, 8)}]`;
 
+export const datedTag = ({ id, at }: Pick<ChatItem, "id" | "at">) => `[msg ${id.slice(0, 8)}, ${fullTime(at)}]`;
+
 export const withoutTags = (text: string) =>
   text
-    .replace(/(\S?)[ \t]*\[msg [0-9a-z-]{4,40}\][ \t]*(\S?)/gi, (_, before: string, after: string) =>
-      before && after && !/[.,!?;:)]/.test(after) ? `${before} ${after}` : before + after,
+    .replace(
+      /(\S?)[ \t]*\[msg [0-9a-z-]{4,40}(?:, [^\]\n]{0,48})?\][ \t]*(\S?)/gi,
+      (_, before: string, after: string) =>
+        before && after && !/[.,!?;:)]/.test(after) ? `${before} ${after}` : before + after,
     )
     .trim();
 
-export const liveWithoutTags = (text: string) => withoutTags(text.replace(/\[(m(s(g( [0-9a-z-]{0,40})?)?)?)?$/i, ""));
+export const liveWithoutTags = (text: string) =>
+  withoutTags(text.replace(/\[(m(s(g( [0-9a-z-]{0,40}(, [^\]\n]{0,40})?)?)?)?)?$/i, ""));
 
 export function findTalk(s: BotState, tag: string): Talk | null {
   const short = tag
     .trim()
     .replace(/^\[\s*/, "")
     .replace(/^msg\s+/i, "")
+    .replace(/,.*$/, "")
     .replace(/\s*\]$/, "");
   if (short.length < 4) return null;
   const found = s.items.filter((i): i is Talk => isTalk(i) && i.id.startsWith(short));
@@ -75,8 +82,8 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
   const message = !isTalk(item)
     ? said
     : item.replyTo
-      ? `${tagOf(item.id)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
-      : `${tagOf(item.id)} ${said}`;
+      ? `${datedTag(item)} Kausthubh replied to ${quoted(item.replyTo)}: ${said}`
+      : `${datedTag(item)} ${said}`;
   const call = s.items.findLast((i) => i.kind === "call" && i.status === "live");
   const recent =
     call?.kind === "call"

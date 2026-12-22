@@ -7,8 +7,6 @@ TLA+ models of Chitti's flows, checked with TLC through the `statechart` skill. 
 | `bot/LoginSwitch.tla` | One request with one irreversible action over two ordered logins, up to three limits or sign-outs and two restarts | `bots/runner.ts` (`runManager`, `retry`, `takeOut`, `recordLimits`, `waitForManager`, `recap`) and `selectCrew()` in `bots/crew.logic.ts`. TLC checked 872 states. It leaves out helpers, a provider that stops before confirming a result (the turn ends there and is never retried) and how a model uses the record it gets. | ActsOnce, SilentWhileOneHasRoom, OnlyTheSpentLoginIsSkipped, RequestIsAnswered |
 | `bot/WorkerClaims.tla` | Two workers, three resources (account, form, desktop), the bot's own turn with the Mac's controls, and up to two corrections per assignment | `bots/runner.ts` keeps claims until exit, gives the bot the Mac only when no worker claims `desktop`, and refuses a `desktop` assignment while the bot holds it. `commands/commands.logic.ts` and `app.ts` check the work ID and revision before Stop withdraws that assignment's open message cards. `cards/cards.ts` rechecks them after an asynchronous review. TLC checked 57,903 states. `StopShown` records the user’s stop. `Stop` models a manager cancelling a worker in memory. The model tracks one question per job and omits answer delivery and external actions. | OneOwner, FinishedReleases, OnlyCurrentRevisionReports, StopTheShownAssignment, StoppedWorkerCannotAsk, ReviewMatchesAssignment, OneMacDriver |
 | `bot/WorkerReports.tla` | One worker report and a later correction | `bots/runner.ts` commits the result with the held report, then moves it to the queue. The manager can start on the report or receive it during a turn. `app.ts` skips the generic resume for an unconfirmed report from that origin. TLC checked 27 states. The model follows one correction through acknowledgement and exhausted retries. It omits a crash before acknowledgement, routine reports, batch order and provider side effects. | PendingReportSurvives, StoppedReportsStayStopped, OneResume, CorrectionSurvivesLimit |
-| `memory/WorkLog.tla` | One saved report and one extraction in progress | `memory/notes.ts` rechecks the chat and the owner's work log before saving. `packages/core/src/state.logic.ts` removes a source link after edits. `memory/memory.logic.ts` limits report reads to the owner and Everyone. TLC checked 224 states. The model assumes an eligible quote and omits search ranking and expiry. | OriginalSourceOnly, PrivateReportsStayPrivate, LateNotesCannotOverwrite, UnrelatedWritesDoNotBlock |
-| `memory/MemoryRefresh.tla` | A running manager, one source and two accepted chat updates | `bots/runner.ts` waits for the previous update before sampling grants. `bots/session.logic.ts` compares source IDs and creation sequences. TLC checked 144 states. The model covers replacement, grant and revocation. It checks the context sent to the harness and leaves out provider failures and model behavior. | RefreshOnAccessChange, SeenNeverRewinds |
 | `bot/` | a bot at work, pausing and resuming it, Stop, restarts, every login running out | `bots/runner.ts` (send, drain, startManager, abortAll, pause, stop, pickUp; `selectCrew()` in `crew.logic.ts`, `waitForManager()`, `takeOut()` and the retry that keeps chat corrections with the original message when a manager is cut off and no login is left); `bot.update`, `turn.stop` and startup in `app.ts`. Stop also works while messages only wait (the composer shows it for a queue). | StaysStillWhilePaused, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, WaitsOnlyForTheReset, OnlyStopDrops |
 | `voice/VoiceTask.tla` | His words and the bot's results on a live call, through voices that drop or go on hold: two things he says and two results | `calls/calls.ts` hands his words to the bot once (`handOff`, `rescue`, `keepWords`), also when the voice dies, he puts the call on hold or he hangs up. A result waits while he talks. If the voice goes before the result is heard, the next voice says it (`askAgain`). TLC checked 1,362 states. It assumes the voice stops as soon as he talks over it, and leaves out transcription errors and the audio itself. | WordsReachTheBotOnce, NoWordsLost, ResultStaysInChat, ResultIsSpokenOrWaiting, WaitForPause, SilentWithoutALine |
 | `voice/VoiceDecision.tla` | One spoken yes with up to three send approvals | `calls/calls.ts` takes a yes only for the single open card, only if the voice really asked its question, and only if he started talking after his device had played it to the end. A second card, a typed message, any other spoken words or closing the card drops the question. After a voice change it is asked again. TLC checked 672 states. It leaves out transcription errors and the account action after approval. | NoStaleYes |
@@ -87,12 +85,6 @@ In a copy of `bot/WorkerClaims.tla`, remove the check against the other worker's
 | WorkerReports | StoppedReportsStayStopped | Keep the queued report in `Stop`. |
 | WorkerReports | OneResume | Allow the generic resume in `Restart` while a report is unconfirmed. |
 | WorkerReports | CorrectionSurvivesLimit | Leave `copies` unchanged in `NoBackup`, or increment `copies` unconditionally in `Retain`. |
-| WorkLog | OriginalSourceOnly | Keep the link in `Edit`. |
-| WorkLog | PrivateReportsStayPrivate | Check only membership in `scopes` in `Read`. |
-| WorkLog | LateNotesCannotOverwrite | Ignore a changed chat or a work log edit in `Complete`. |
-| WorkLog | UnrelatedWritesDoNotBlock | Discard an extraction when another bot changes its own facts. |
-| MemoryRefresh | RefreshOnAccessChange | Remove `pending = {}` in `Send`. Grant access, send, revoke, then send again before the first acknowledgement. |
-| MemoryRefresh | SeenNeverRewinds | Keep `seen` unchanged in `Acknowledge`. |
 | Inbox | OnlyReviewedGrant | Compare only the policy in `Save`. |
 | Inbox | SendChecksCurrentInbox | Skip the comparison with `offer` in `Deliver`. |
 | Inbox | DeletedPairsLeaveNoMail | Keep the queue in `Replace`. |
@@ -310,13 +302,11 @@ The card model separates a provider receipt from the acceptance recorded by Chit
 | ExistingHookHasRoutine | In `GitHubReturns422`, move the routine to `failed`. |
 | AcceptedDeliveryIsQueuedOrRun | In `SignedDelivery`, mark the delivery seen while confirming setup without queueing it. |
 
-## Reproducing the worker and memory races
+## Reproducing the worker race
 
-`apps/server/src/cards/assignment.test.ts` holds a review open while the worker stops, changes assignment or takes a correction. `apps/server/src/app.test.ts` covers the two races below.
+`apps/server/src/cards/assignment.test.ts` holds a review open while the worker stops, changes assignment or takes a correction. `apps/server/src/app.test.ts` covers the race below.
 
 When the runner loses an update, the shortest failing trace for `CorrectionSurvivesLimit` has five steps. A worker finishes, the runner queues the report, the manager starts on it, the user corrects it and no backup is available. The runner keeps that message on the same report ID. It checks the item ID again before retrying so a prior acknowledgement cannot add a second copy.
-
-`RefreshOnAccessChange` fails in four steps when updates can overlap. Grant access, send a message, revoke access and send another message before the first acknowledgement arrives. The runner waits for that acknowledgement before reading the new grants.
 
 ## Replay the bugs
 

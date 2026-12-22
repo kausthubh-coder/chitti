@@ -8,13 +8,13 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
+import { FULL_SHARE, WORKING_WINDOW_TOKENS } from "../../bots/session.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import {
   type Account,
   answerInput,
   type Harness,
-  HarnessError,
   type HarnessEvent,
   type Limits,
   TOOL_WAIT_MS,
@@ -29,7 +29,6 @@ import {
   resultFailure,
   TURN_FAILURES,
 } from "./claudeFailure.logic.ts";
-import { readClaudeHistory } from "./claudeHistory.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 import { fromUsage, withTurnLimit } from "./claudeLimits.logic.ts";
 import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } from "./claudeLogin.ts";
@@ -99,6 +98,17 @@ export async function userContent(text: string, images: string[]): Promise<UserC
   return [...blocks, { type: "text", text }];
 }
 
+function stillOpen({ openWork }: TurnRequest) {
+  const lines = openWork?.() ?? [];
+  if (!lines.length) return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "SessionStart" as const,
+      additionalContext: `Still open right now, from Chitti's records:\n${lines.join("\n")}`,
+    },
+  };
+}
+
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
   private wake: (() => void) | null = null;
@@ -157,37 +167,6 @@ export class ClaudeHarness implements Harness {
 
   get computerUse() {
     return !!this.cuaRepl && !!computerServer(this.cuaRepl);
-  }
-
-  async ask(prompt: string, cwd: string): Promise<string> {
-    let text = "";
-    let hint: SDKAssistantMessageError | undefined;
-    let failure: ClaudeFailure | null = null;
-    try {
-      for await (const m of query({
-        prompt,
-        options: {
-          model: MODEL_FAMILY,
-          cwd,
-          tools: [],
-          settingSources: [],
-          settings: { claudeMdExcludes: parentInstructionFiles(cwd) },
-          skills: [],
-          strictMcpConfig: true,
-          persistSession: false,
-          env: claudeEnvironment(this.folder),
-          stderr: () => {},
-        },
-      }) as AsyncIterable<SDKMessage>) {
-        if (m.type === "assistant") hint = m.error;
-        if (m.type === "result") failure = resultFailure(m, hint);
-        if (m.type === "result" && m.subtype === "success") text = m.result ?? "";
-      }
-    } catch (error) {
-      failure ??= claudeFailure(error instanceof Error ? error.message : String(error), null, hint);
-    }
-    if (failure) throw new HarnessError(TURN_FAILURES[failure], CLAUDE_ERRORS[failure]);
-    return text;
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
@@ -254,12 +233,14 @@ export class ClaudeHarness implements Harness {
           ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
           settingSources: ["project"],
           settings: {
+            autoCompactWindow: WORKING_WINDOW_TOKENS,
             claudeMdExcludes: [
               ...parentInstructionFiles(request.cwd),
               ...(this.folder ? [join(this.folder, "CLAUDE.md"), join(this.folder, "rules", "**")] : []),
             ],
           },
           skills: botSkills(request.cwd),
+          hooks: { SessionStart: [{ matcher: "compact", hooks: [async () => stillOpen(request)] }] },
           strictMcpConfig: true,
           systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
@@ -283,6 +264,7 @@ export class ClaudeHarness implements Harness {
             ...claudeEnvironment(this.folder),
             CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
             MCP_TIMEOUT: "120000",
+            CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(FULL_SHARE * 100),
             CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
             ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
           },
@@ -409,10 +391,6 @@ export class ClaudeHarness implements Harness {
   async steer(session: string, text: string, images: string[]) {
     const inbox = this.inboxes.get(session);
     return inbox ? inbox.push(await userContent(text, images), "now") : false;
-  }
-
-  async history(session: string) {
-    return readClaudeHistory(this.folder, session);
   }
 
   account(): Promise<Account | null> {

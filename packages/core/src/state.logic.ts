@@ -4,7 +4,6 @@ import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
-import { currentMemoryImports } from "./memory.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type {
   AppState,
@@ -18,12 +17,11 @@ import type {
   ChatItemOf,
   ChittiEvent,
   EventBody,
-  Fact,
   FailedRun,
   Handoff,
   NoteHandoff,
 } from "./protocol.ts";
-import { browserResource, CHAT_ORIGIN, TEAM } from "./protocol.ts";
+import { browserResource, CHAT_ORIGIN } from "./protocol.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -37,11 +35,7 @@ import {
 export const emptyState = (): AppState => ({
   seq: 0,
   bots: {},
-  facts: {},
-  imports: {},
-  memoryChanges: {},
-  tidy: {},
-  notedAt: {},
+  memory: {},
   routines: {},
   failedRuns: {},
   leases: {},
@@ -89,61 +83,28 @@ function appendChatItem(s: BotState, item: ChatItem): BotState {
 
 export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
-  const next = { ...currentMemoryImports(state, event.at), seq: event.seq };
+  const next = { ...state, seq: event.seq };
   switch (event.type) {
     case "notice.resolved":
       return next;
     case "fact.added":
-      return {
-        ...next,
-        facts: { ...state.facts, [event.fact.id]: event.fact },
-        memoryChanges: memoryChanged(state.memoryChanges, event.seq, event.fact.id, memoryAudience(event.fact)),
-      };
-    case "fact.updated": {
-      const fact = state.facts[event.factId];
-      if (!fact) return next;
-      const updated = { ...fact, ...event.patch };
-      if (fact.workLog && (updated.text !== fact.text || updated.scope !== fact.scope))
-        updated.workLog = { at: fact.workLog.at };
-      return {
-        ...next,
-        facts: { ...state.facts, [fact.id]: updated },
-        memoryChanges: memoryChanged(
-          state.memoryChanges,
-          event.seq,
-          fact.id,
-          memoryAudience(fact),
-          memoryAudience(updated),
-        ),
-      };
-    }
-    case "fact.removed": {
-      const fact = state.facts[event.factId];
-      return fact
-        ? {
-            ...next,
-            facts: without(state.facts, fact.id),
-            memoryChanges: memoryChanged(state.memoryChanges, event.seq, fact.id, memoryAudience(fact)),
-          }
-        : next;
-    }
-    case "memory.import.read":
-      return { ...next, imports: { ...next.imports, [event.draft.id]: { ...event.draft, status: "draft" } } };
-    case "memory.import.saved":
-      return {
-        ...next,
-        imports: { ...next.imports, [event.saved.id]: { ...event.saved, status: "saved", seq: event.seq } },
-      };
-    case "memory.import.undone":
-      return { ...next, imports: without(next.imports ?? {}, event.importId) };
-    case "memory.import.recorded":
+    case "fact.updated":
+    case "fact.removed":
       return next;
-    case "tidy.proposed":
-      return { ...next, tidy: { ...state.tidy, [event.proposal.id]: event.proposal } };
-    case "memory.noted":
-      return { ...next, notedAt: { ...state.notedAt, [event.botId]: event.through } };
-    case "tidy.resolved":
-      return { ...next, tidy: without(state.tidy, event.proposalId) };
+    case "memory.learned": {
+      const kept = (state.memory[event.scope] ?? []).filter(
+        (entry) => entry.id !== event.entry.id && !event.replaces?.includes(entry.id),
+      );
+      return { ...next, memory: { ...state.memory, [event.scope]: [...kept, event.entry] } };
+    }
+    case "memory.dropped":
+      return {
+        ...next,
+        memory: {
+          ...state.memory,
+          [event.scope]: (state.memory[event.scope] ?? []).filter((entry) => !event.ids.includes(entry.id)),
+        },
+      };
     case "webhook.received":
     case "routine.run.causes":
     case "routine.run.step":
@@ -531,7 +492,6 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "bot.deleted": {
       const bots = without(state.bots, event.botId);
       const resource = browserResource(event.botId);
-      const formerReaders: string[] = [];
       for (const [id, reader] of Object.entries(bots)) {
         const queue = reader.queue?.filter((m) => m.origin?.type !== "handoff" || m.origin.fromBotId !== event.botId);
         if (queue && queue.length !== reader.queue?.length) bots[id] = { ...reader, queue };
@@ -541,10 +501,6 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             bot: { ...reader.bot, handoffFrom: reader.bot.handoffFrom.filter((source) => source !== event.botId) },
           };
         }
-        if (!reader.bot.memoryFrom?.includes(event.botId)) continue;
-        const memoryFrom = reader.bot.memoryFrom.filter((source) => source !== event.botId);
-        bots[id] = { ...bots[id]!, bot: { ...bots[id]!.bot, memoryFrom } };
-        formerReaders.push(`reader:${id}`);
       }
       return clearFailedRuns(
         {
@@ -559,13 +515,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             Object.entries(state.t3Threads ?? {}).filter(([, thread]) => thread.botId !== event.botId),
           ),
           cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
-          memoryChanges: Object.values(state.facts)
-            .filter((fact) => fact.scope === event.botId)
-            .reduce(
-              (changes, fact) => memoryChanged(changes, event.seq, fact.id, fact.scope, ...formerReaders),
-              state.memoryChanges,
-            ),
-          facts: Object.fromEntries(Object.entries(state.facts).filter(([, f]) => f.scope !== event.botId)),
+          memory: without(state.memory, event.botId),
           routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),
           activeRoutineRuns: Object.fromEntries(
             Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.botId !== event.botId),
@@ -693,6 +643,8 @@ const gist = (text: string) => {
   return line.length > 140 ? `${line.slice(0, 139)}…` : line;
 };
 
+export const RESET_LINE = "New conversation";
+
 const askerName = (state: AppState, h: Pick<Handoff, "from" | "thread">) =>
   h.thread ? `${h.thread.project} thread` : nameOf(state, h.from);
 
@@ -747,14 +699,6 @@ function isRetired(item: ChatItem) {
       item.steps.every((step) => step.kind === "you" && RETIRED_STEPS.some((start) => step.title.startsWith(start)))
     );
   return false;
-}
-
-function memoryAudience(fact: Fact) {
-  return fact.workLog && fact.scope !== TEAM ? `reader:${fact.scope}` : fact.scope;
-}
-
-function memoryChanged(changes: AppState["memoryChanges"], seq: number, factId: string, ...scopes: string[]) {
-  return { ...changes, [factId]: { seq, scopes: [...new Set([...(changes[factId]?.scopes ?? []), ...scopes])] } };
 }
 
 function withWatchablePending(state: AppState): AppState {
@@ -907,6 +851,25 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const threads = Object.keys(sessions).length ? { ...others, [event.thread]: { subscription, sessions } } : others;
       const { threads: _threads, ...rest } = s;
       return Object.keys(threads).length ? { ...rest, threads } : rest;
+    }
+    case "chat.reset": {
+      const {
+        cutOff: _cutOff,
+        recentWork: _recentWork,
+        threads: _threads,
+        reports: _reports,
+        queue: _queue,
+        ...rest
+      } = s;
+      const line: ChatItem = {
+        kind: "note",
+        id: `reset-${event.seq}`,
+        botId: s.bot.id,
+        at: event.at,
+        text: RESET_LINE,
+        reset: true,
+      };
+      return appendChatItem({ ...rest, sessions: {}, resetAt: event.at }, line);
     }
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;

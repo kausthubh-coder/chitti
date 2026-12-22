@@ -74,5 +74,4 @@ await checkChat("exchange", async ({ page, chitti, base, shot }) => {
   await settings.getByRole("button", { name: "All with Handoffs" }).click();
   await settings.getByText("Includes bots you enable later.").waitFor();
   assert.equal(log.state().bots.travel?.bot.handoffFrom, null);
-  assert.equal(log.state().bots.travel?.bot.memoryFrom, undefined);
 });

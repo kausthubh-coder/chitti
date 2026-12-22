@@ -314,22 +314,3 @@ test("a terminal Codex rejection in the start reply settles without a second not
   expect(result.error).toContain("sign-in");
   expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(0);
 }, 2000);
-
-test("a memory note asked of Codex runs read-only without tools and reports a limit as a limit", async () => {
-  const app = fixture(`
-    if (method === "thread/start") capture([params.ephemeral, params.sandbox, params.config["features.shell_tool"]]);
-    if (method === "turn/start") {
-      capture(params.sandboxPolicy);
-      start();
-      if (attempts++) finish({message: "private fixture", codexErrorInfo: "usageLimitExceeded"});
-      else {
-        notify("item/completed", {item: {id: "a", type: "agentMessage", text: "noted"}});
-        finish();
-      }
-      continue;
-    }
-  `);
-  expect(await app.harness.ask("Read this chat", app.root)).toBe("noted");
-  expect(app.responses()).toEqual([[true, "read-only", false], { type: "readOnly", networkAccess: false }]);
-  await expect(app.harness.ask("Read this chat", app.root)).rejects.toMatchObject({ failure: "limit" });
-});

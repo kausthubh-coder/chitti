@@ -232,11 +232,15 @@ dispatch({
   apps: [],
   screenAccess: { browser: true, mac: false, downloads: "deny" },
 });
-dispatch({
-  type: "fact.add",
+chitti.log.append({
+  type: "memory.learned",
   scope: botId,
-  text: "Rowan Vale, rowan@example.test, is authorized to work in the US and fixes lab instruments for a living.",
-  source: "you said it in chat",
+  entry: {
+    id: crypto.randomUUID(),
+    text: "Rowan Vale, rowan@example.test, is authorized to work in the US and fixes lab instruments for a living.",
+    at: Date.now(),
+    source: "he said",
+  },
 });
 mkdirSync(join(botFolder(home, botId), "files"), { recursive: true });
 writeFileSync(join(botFolder(home, botId), "files", "rowan-vale-resume.pdf"), resume);

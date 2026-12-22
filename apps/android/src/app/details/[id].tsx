@@ -1,22 +1,18 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
-import type { SharedSkill } from "@chitti/core/protocol";
+import { INSTRUCTIONS_MAX, type SharedSkill } from "@chitti/core/protocol";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Bell,
-  Brain,
   Check,
   ChevronDown,
-  ChevronRight,
   CirclePlay,
   Mail,
   Pause,
   Pencil,
-  Pin,
   Play,
   Plus,
   Search,
@@ -37,192 +33,7 @@ import { feel } from "../../lib/haptics";
 import { getClient, useApi, useChitti } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { Button, Divider, NavRow, Panel, Section, SettingRow, T } from "../../ui/kit";
-
-function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
-  const { status } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const online = status === "online";
-  const save = async (choice: (typeof memory.choices)[number]) => {
-    if (!online || busy) return;
-    setBusy(true);
-    const receipt = await getClient().send(choice.command);
-    setBusy(false);
-    setError(receipt.ok ? null : receipt.error);
-    setSelected(null);
-  };
-  const toggle = () => {
-    setOpen(!open);
-    setSelected(null);
-    setError(null);
-  };
-  const { c } = useTheme();
-  return (
-    <View style={{ gap: 6 }}>
-      <T v="meta">{memory.readers}</T>
-      {memory.choices.length ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          onPress={toggle}
-          style={{ flexDirection: "row", alignItems: "center", minHeight: 52, gap: 8 }}
-        >
-          <View style={{ flex: 1 }}>
-            <T v="label">Memory sources</T>
-            <T v="meta" color={c.ink2}>
-              {memory.sources}
-            </T>
-          </View>
-          <ChevronRight size={17} color={c.ink3} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
-        </Pressable>
-      ) : (
-        <T v="meta">{memory.sources}</T>
-      )}
-      {open
-        ? memory.choices.map((choice) => {
-            const active = choice.key === selected;
-            return (
-              <View key={choice.id} style={{ borderTopWidth: 1, borderColor: c.line }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: active, disabled: busy }}
-                  disabled={busy}
-                  style={{ flexDirection: "row", alignItems: "center", minHeight: 48, gap: 8 }}
-                  onPress={() => {
-                    setError(null);
-                    setSelected(active ? null : choice.key);
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <T v="label">{choice.name}</T>
-                  </View>
-                  <T v="meta" color={c.ink2}>
-                    {choice.on ? "Reading" : "Off"}
-                  </T>
-                  <ChevronRight
-                    size={17}
-                    color={c.ink3}
-                    style={{ transform: [{ rotate: active ? "90deg" : "0deg" }] }}
-                  />
-                </Pressable>
-                {active ? (
-                  <View style={{ gap: 10, padding: 14, borderRadius: 16, backgroundColor: c.bubble }}>
-                    <T v="meta">{choice.impact}</T>
-                    {online ? (
-                      <Button title={choice.action} primary={!choice.on} disabled={busy} onPress={() => save(choice)} />
-                    ) : (
-                      <T v="meta" color={c.need}>
-                        Reconnect to change access.
-                      </T>
-                    )}
-                    <Button title="Cancel" quiet disabled={busy} onPress={() => setSelected(null)} />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })
-        : null}
-      {error ? (
-        <View accessibilityLiveRegion="polite">
-          <T color={c.need}>{error}</T>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function BotMemory({ botId, name }: { botId: string; name: string }) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [fact, setFact] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const s = state.bots[botId];
-  if (!s) return null;
-  const memory = botMemory(state, s.bot);
-  return (
-    <Section title="Memory">
-      <Panel>
-        <NavRow
-          icon={<Brain size={18} color={c.ink2} strokeWidth={1.75} />}
-          title={`What ${name} remembers`}
-          line={memory.summary}
-          expanded={open}
-          onPress={() => setOpen(!open)}
-        />
-        {open ? (
-          <View style={{ gap: 10, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 14 }}>
-            <MemorySources memory={memory} />
-            <TextInput
-              value={fact}
-              accessibilityLabel="New fact"
-              maxLength={500}
-              placeholder={`Tell ${name} something`}
-              onChangeText={setFact}
-              placeholderTextColor={c.ink3}
-              style={[
-                TYPE.body,
-                { minHeight: 48, borderRadius: 14, backgroundColor: c.field, paddingHorizontal: 14, color: c.ink },
-              ]}
-            />
-            {fact.trim() ? (
-              <Button
-                title="Add fact"
-                primary
-                onPress={async () => {
-                  const result = await getClient().send({ type: "fact.add", scope: botId, text: fact.trim() });
-                  if (result.ok) setFact("");
-                  setError(result.ok ? null : result.error);
-                }}
-              />
-            ) : null}
-            {error ? <T color={c.need}>{error}</T> : null}
-            {memory.own.map((f) => (
-              <View
-                key={f.id}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  paddingTop: 8,
-                  borderTopWidth: 1,
-                  borderColor: c.line,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <T>{f.text}</T>
-                  <T v="meta" color={c.ink2}>
-                    {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
-                  </T>
-                </View>
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityLabel={`Pin ${f.text}`}
-                  accessibilityState={{ checked: f.pinned }}
-                  style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
-                  onPress={async () => {
-                    const result = await getClient().send({
-                      type: "fact.update",
-                      factId: f.id,
-                      patch: { pinned: !f.pinned },
-                    });
-                    setError(result.ok ? null : result.error);
-                  }}
-                >
-                  <Pin size={18} color={c.ink} fill={f.pinned ? c.ink : "none"} />
-                </Pressable>
-              </View>
-            ))}
-            <Button title="Manage all memory" quiet onPress={() => router.replace("/memory")} />
-          </View>
-        ) : null}
-      </Panel>
-    </Section>
-  );
-}
+import { Button, Divider, Panel, Section, SettingRow, T } from "../../ui/kit";
 
 function Instructions({ botId, saved }: { botId: string; saved: string }) {
   const { c } = useTheme();
@@ -237,7 +48,7 @@ function Instructions({ botId, saved }: { botId: string; saved: string }) {
           setMessage(null);
         }}
         multiline
-        maxLength={12000}
+        maxLength={INSTRUCTIONS_MAX}
         accessibilityLabel="Instructions"
         placeholder="How this bot should work, what to check, and when to ask you."
         placeholderTextColor={c.ink3}
@@ -546,7 +357,6 @@ export default function Details() {
         <Instructions key={`${id}-${s.bot.instructions ?? ""}`} botId={id} saved={s.bot.instructions ?? ""} />
         <BotVoice key={`voice-${id}-${s.createdSeq}`} bot={s.bot} />
         <CallHistory key={`calls-${id}-${s.createdSeq}`} botId={id} createdSeq={s.createdSeq} />
-        <BotMemory botId={id} name={shownName} />
         <BotSkills botId={s.bot.id} chosen={s.bot.skills} />
         <BotRoutines botId={id} />
         <Section title="Advanced">

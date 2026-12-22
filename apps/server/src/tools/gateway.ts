@@ -20,6 +20,7 @@ export type Tool<S extends z.ZodType = z.ZodType, R extends ToolResult = string>
   input: S;
   managerOnly?: boolean;
   forThreads?: boolean;
+  loaded?: boolean;
   available?: (botId: string) => boolean;
   run(args: z.infer<S>, ctx: ToolContext): Promise<R>;
 };
@@ -78,7 +79,7 @@ export function createToolGateway(
           instructions:
             role === "thread"
               ? "Chitti runs Kausthubh's bots. Ask his CTO bot to do things in the services his projects use (databases, hosting, DNS, analytics, auth, payments, dashboards) instead of asking him."
-              : "Chitti's tools: ask Kausthubh questions and approvals, remember facts, sign in to sites.",
+              : "Chitti's tools: ask Kausthubh questions and approvals, search earlier work, sign in to sites, and use his accounts, calls, phone, planner and T3 Code.",
         };
       case "ping":
         return {};
@@ -91,6 +92,7 @@ export function createToolGateway(
             .map((t) => ({
               name: t.name,
               description: t.description,
+              ...(role === "thread" ? {} : { _meta: { "anthropic/alwaysLoad": t.loaded === true } }),
               inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
             })),
         };

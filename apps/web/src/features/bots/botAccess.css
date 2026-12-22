@@ -1,10 +1,8 @@
-.cx .bot-access,
-.cx .bot-memory {
+.cx .bot-access {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.cx .access-item,
-.cx .memory-fact {
+.cx .access-item {
   border-top: 1px solid var(--line);
 }
 .cx .access-toggle {
@@ -45,8 +43,7 @@
   color: var(--need);
 }
 .cx .access-list,
-.cx .access-detail,
-.cx .bot-memory .facts {
+.cx .access-detail {
   display: grid;
   gap: 10px;
   padding: 10px 16px 16px;
@@ -69,8 +66,7 @@
   padding: 14px;
   color: var(--ink);
 }
-.cx .access-rule,
-.cx .memory-fact {
+.cx .access-rule {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -91,15 +87,6 @@
 .cx .access-detail .remove {
   background: var(--field);
 }
-.cx .memory-fact {
-  font: var(--t-body);
-  font-size: 14px;
-  color: var(--ink);
-}
-.cx .memory-fact .meta {
-  display: block;
-}
-.cx .bot-memory .in,
 .cx .access-list .in {
   width: 100%;
   min-width: 0;

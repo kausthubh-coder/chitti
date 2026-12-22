@@ -97,6 +97,7 @@ export function createApprovals(deps: {
 
   const confirmAction = defineTool({
     name: "confirm_action",
+    loaded: true,
     description:
       "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once he allows it, do that one action yourself on the same tab, then check the result. If he denies it, don't.",
     input: z.object({

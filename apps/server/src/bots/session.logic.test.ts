@@ -1,47 +1,50 @@
 import { expect, test } from "bun:test";
-import { type ChittiEvent, type EventBody, TEAM } from "@chitti/core/protocol";
+import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
-import { catchUp, lostSession, seenNow, sessionReason } from "./session.logic.ts";
+import {
+  changedInstructions,
+  fingerprint,
+  jobOpen,
+  lostSession,
+  nearlyFull,
+  othersWorking,
+  sessionReason,
+  staleCards,
+  type Told,
+} from "./session.logic.ts";
 
-test("a resumed manager and worker hear the new job, changed tools and a later removal once", () => {
-  const before = applyEvent(emptyState(), {
-    type: "bot.created",
-    seq: 1,
-    at: 1,
-    bot: {
-      id: "school",
-      color: "teal",
-      blob: 2,
-      about: "Track my CS homework.",
-      task: "",
-      apps: [],
-      skills: [],
-      createdAt: 1,
+const HOUR = 3_600_000;
+
+function play(at: number, bodies: EventBody[]): AppState {
+  return bodies.reduce(
+    (state, body) => applyEvent(state, { ...body, seq: state.seq + 1, at } as ChittiEvent),
+    emptyState(),
+  );
+}
+
+const bot = (id: string): EventBody => ({
+  type: "bot.created",
+  bot: { id, color: "teal", blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 1 },
+});
+
+const card = (at: number): EventBody => ({
+  type: "item.added",
+  item: {
+    kind: "card",
+    id: "uploads",
+    botId: "jobs",
+    at,
+    answer: null,
+    waiter: { kind: "message" },
+    card: {
+      type: "question",
+      prompt: "Uploads are broken. Apply by hand?",
+      options: [
+        { key: "A", label: "Yes" },
+        { key: "B", label: "Wait" },
+      ],
     },
-  });
-  const changed = applyEvent(before, {
-    type: "bot.updated",
-    seq: 2,
-    at: 2,
-    botId: "school",
-    patch: { about: "Track internship applications.", screenAccess: { browser: true, mac: false, downloads: "deny" } },
-  });
-  const cleared = applyEvent(changed, {
-    type: "bot.updated",
-    seq: 3,
-    at: 3,
-    botId: "school",
-    patch: { about: "" },
-  });
-  for (const role of ["manager", "worker"] as const) {
-    const note = catchUp(changed, "school", seenNow(before, "school", 1), 2, role);
-    expect(note).toContain("Track internship applications.");
-    expect(note).not.toContain("CS homework");
-    expect(note).toContain("Mac apps are off");
-    expect(note).toContain("Do not download");
-    expect(catchUp(changed, "school", seenNow(changed, "school", 2), 3, role)).toBe("");
-    expect(catchUp(cleared, "school", seenNow(changed, "school", 2), 3, role)).toContain("job description was cleared");
-  }
+  },
 });
 
 test("a new session is 'first' only when the bot never had one on that harness", () => {
@@ -55,68 +58,54 @@ test("only a missing conversation counts as a lost session", () => {
   expect(lostSession(null)).toBe(false);
 });
 
-test("a resumed session gets the facts and instructions that changed since it last looked", () => {
-  let seq = 0;
-  let state = emptyState();
-  const apply = (body: EventBody) => {
-    state = applyEvent(state, { ...body, seq: ++seq, at: 0 } as ChittiEvent);
-  };
-  apply({
-    type: "bot.created",
-    bot: {
-      id: "school",
-      color: "blue",
-      blob: 0,
-      about: "",
-      task: "",
-      apps: [],
-      skills: [],
-      createdAt: 0,
-    },
-  });
-  apply({
-    type: "fact.added",
-    fact: { id: "f1", scope: TEAM, text: "He lives in Eastern time.", source: "he said it", at: 0, pinned: false },
-  });
-  const seen = seenNow(state, "school");
-  expect(catchUp(state, "school", seen)).toBe("");
-
-  apply({
-    type: "fact.added",
-    fact: { id: "f2", scope: "school", text: "Quizzes close Friday at noon.", source: "Moodle", at: 0, pinned: false },
-  });
-  apply({ type: "bot.updated", botId: "school", patch: { instructions: "Keep reports to two lines." } });
-  const memory =
-    "\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [f2] Quizzes close Friday at noon. (scope: school; source: Moodle; date: 1970-01-01)";
-  expect(catchUp(state, "school", seen)).toBe(
-    `${memory}\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
-  );
-  expect(catchUp(state, "school", seenNow(state, "school"))).toBe("");
-
-  const afterRestart = catchUp(state, "school", undefined);
-  expect(afterRestart).toContain("[f1] He lives in Eastern time.");
-  expect(afterRestart).toContain("[f2] Quizzes close Friday at noon.");
-  expect(afterRestart).not.toContain("Your instructions changed");
+test("a chat shortens while quiet only from 70% of its working window, and never when small", () => {
+  expect(nearlyFull({ usedTokens: 279_000, windowTokens: 1_000_000 })).toBe(false);
+  expect(nearlyFull({ usedTokens: 280_000, windowTokens: 1_000_000 })).toBe(true);
+  expect(nearlyFull({ usedTokens: 139_000, windowTokens: 200_000 })).toBe(false);
+  expect(nearlyFull({ usedTokens: 140_000, windowTokens: 200_000 })).toBe(true);
+  expect(nearlyFull({ usedTokens: 50_000, windowTokens: null })).toBe(false);
 });
 
-test("a resumed manager notices its role changing while a worker sees only access changes", () => {
-  const state = applyEvent(emptyState(), {
-    type: "bot.created",
+test("a session hears changed standing instructions and role once, and nothing when both are the same", () => {
+  const told: Told = {
+    session: "s",
+    botId: "jobs",
+    thread: "manager",
+    standing: fingerprint("Be brief."),
+    role: fingerprint("Apply to jobs."),
     seq: 1,
     at: 1,
-    bot: { id: "travel", color: "blue", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 1 },
-  });
-  const before = seenNow(state, "travel", 100);
-  const next = applyEvent(state, {
-    type: "bot.updated",
-    seq: 2,
-    at: 2,
-    botId: "travel",
-    patch: { primary: true, apps: ["plugin.handoff"] },
-  });
-  expect(catchUp(next, "travel", before, 101)).toContain("You are the primary bot.");
-  expect(catchUp(next, "travel", before, 101, "worker")).not.toContain("primary bot");
-  expect(catchUp(next, "travel", before, 101, "worker")).toContain("Check your tools");
-  expect(catchUp(state, "travel", seenNow(next, "travel", 101), 102)).toContain("no longer the primary bot");
-  expect(catchUp(next, "travel", seenNow(next, "travel", 101), 102)).toBe("");
+  };
+  expect(changedInstructions(told, "Be brief.", "Apply to jobs.")).toBe("");
+  expect(changedInstructions(told, "Be brief.", "Track flights.")).toBe(
+    "\n\nYour instructions changed. They now read:\nTrack flights.",
+  );
+  expect(changedInstructions(told, "Be clear.", "Apply to jobs.")).toBe(
+    "\n\nYour standing instructions changed. They now read:\nBe clear.",
+  );
+  expect(changedInstructions(null, "Be clear.", "Apply to jobs.")).toBe(
+    "\n\nYour standing instructions changed. They now read:\nBe clear.",
+  );
+});
+
+test("a question that has waited for hours is named with its id, and a fresh one is not", () => {
+  const state = play(HOUR, [bot("jobs"), card(HOUR)]);
+  expect(staleCards(state, "jobs", 2 * HOUR)).toBe("");
+  expect(staleCards(state, "jobs", 5 * HOUR)).toBe(
+    '\n[He still sees your card from Jan 1 at 1:00 AM: "Uploads are broken. Apply by hand?". If any of it is no longer true, call close_card with uploads.]',
+  );
+  expect(jobOpen(state, "jobs")).toBe(true);
+});
+
+test("a bot hears which other bots are working now, and nothing when none are", () => {
+  const base = [bot("jobs"), bot("career"), bot("mail")];
+  expect(othersWorking(play(1, base), "jobs")).toBe("");
+  const state = play(1, [
+    ...base,
+    { type: "work.started", botId: "career", workId: "w1", task: "Resubmit the Acme application", worker: "sol" },
+  ]);
+  expect(othersWorking(state, "jobs")).toBe(
+    '\n[Other bots working right now: career on "Resubmit the Acme application"]',
+  );
+  expect(othersWorking(state, "career")).toBe("");
 });

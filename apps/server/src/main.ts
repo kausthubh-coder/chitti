@@ -143,13 +143,7 @@ const stopAccountWatch = accounts
       () => invalidateConnections(chitti.connectionServices),
     )
   : () => {};
-const scheduler = createScheduler({
-  log: chitti.log,
-  home: config.home,
-  tidy: chitti.tidy,
-  takeNotes: chitti.takeNotes,
-  report,
-});
+const scheduler = createScheduler({ log: chitti.log });
 const login = [
   config.trustLocal ? "trusts every program on this Mac as you" : "trusts Tailscale",
   config.publicOrigin ? `requires a device passkey at ${config.publicOrigin}` : null,

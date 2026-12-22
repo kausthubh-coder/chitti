@@ -30,7 +30,6 @@ await checkChat(
     assert.equal(trip().bot.color, "teal");
     assert.equal(trip().bot.blob, 2);
     assert.deepEqual(trip().bot.apps, []);
-    assert.deepEqual(trip().bot.memoryFrom ?? [], []);
     assert.equal(trip().bot.template, undefined);
     assert.deepEqual(trip().bot.screenAccess, { browser: true, mac: true, downloads: "ask" });
     await shot("hello");
@@ -62,8 +61,6 @@ await checkChat(
     const requestField = form.getByPlaceholder("What should I do now?");
     assert(await requestField.evaluate((el) => document.activeElement === el));
     await requestField.fill(request);
-    await form.getByRole("button", { name: /^Memory/ }).click();
-    await form.getByRole("button", { name: "trip-planner", exact: true }).click();
     await form.getByRole("radiogroup", { name: "Downloads" }).getByRole("radio", { name: "Never" }).click();
     await form.locator(".np-access").scrollIntoViewIfNeeded();
     await shot("review");
@@ -72,7 +69,6 @@ await checkChat(
     await page.getByText(request, { exact: true }).first().waitFor();
     const rail = () => log.state().bots.rail!;
     assert.equal(rail().items.filter((i) => i.kind === "user").length, 1);
-    assert.deepEqual(rail().bot.memoryFrom, ["trip-planner"]);
     assert.equal(rail().bot.template, undefined);
     assert.deepEqual(rail().bot.screenAccess, { browser: true, mac: true, downloads: "deny" });
     assert(!rail().bot.primary);
@@ -116,7 +112,6 @@ await checkChat(
     assert.equal(groceries.color, after);
     assert.equal(groceries.about, "Groceries every week, and plan meals around them.");
     assert.deepEqual(groceries.apps, []);
-    assert.deepEqual(groceries.memoryFrom ?? [], []);
     assert.deepEqual(groceries.screenAccess, { browser: true, mac: true, downloads: "ask" });
     assert.equal(groceries.template, undefined);
   },

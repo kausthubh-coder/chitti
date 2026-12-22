@@ -40,10 +40,10 @@ const mine = (id: string, text: string, at: number, extra = {}): ChatItem => ({
   ...extra,
 });
 
-test("his message reaches the bot with one short tag in front, and nothing else changes", () => {
+test("his message reaches the bot with one tag naming it and when he sent it, and nothing else changes", () => {
   const s = state([mine("1a2b3c4d-0000", "Archive the promos\nand the newsletters", 10)]);
   expect(forModel(s, "Archive the promos\nand the newsletters", "1a2b3c4d-0000")).toBe(
-    "[msg 1a2b3c4d] Archive the promos\nand the newsletters",
+    "[msg 1a2b3c4d, Thu, Jan 1, 1970 at 12:00 AM UTC] Archive the promos\nand the newsletters",
   );
   expect(forModel(s, "It's time for your routine.", null)).toBe("It's time for your routine.");
 });
@@ -66,7 +66,7 @@ test("only his reactions to the bot's messages since its last turn come first", 
   expect(forModel(s, "And the receipts", "dddd4444-x")).toBe(
     [
       'Kausthubh reacted 👍 to your message [msg aaaa1111] "Archived 40 newsletters.".',
-      "[msg dddd4444] And the receipts",
+      "[msg dddd4444, Thu, Jan 1, 1970 at 12:00 AM UTC] And the receipts",
     ].join("\n"),
   );
 });
@@ -80,9 +80,9 @@ test("a reply names the message it answers, and quoted text never carries a tag 
   ]);
   const text = forModel(s, "Which ones?", "eeee5555-x");
   expect(text).toBe(
-    '[msg eeee5555] Kausthubh replied to your message [msg aaaa1111] "Done archived them.": Which ones?',
+    '[msg eeee5555, Thu, Jan 1, 1970 at 12:00 AM UTC] Kausthubh replied to your message [msg aaaa1111] "Done archived them.": Which ones?',
   );
-  expect(text.match(/\[msg \w+\]/g)).toEqual(["[msg eeee5555]", "[msg aaaa1111]"]);
+  expect(text.match(/\[msg \w+/g)).toEqual(["[msg eeee5555", "[msg aaaa1111"]);
 });
 
 test("tags come out of text without touching anything else", () => {

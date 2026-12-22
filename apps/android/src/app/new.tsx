@@ -1,8 +1,8 @@
 import { botSetup, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
-import { botName, nameOf, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
+import { nameOf, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
 import type { ConnectionsView } from "@chitti/core/protocol";
 import { router, useIsFocused } from "expo-router";
-import { Brain, Check, ChevronRight, Layers, MessagesSquare, Plug, Plus, Star } from "lucide-react-native";
+import { Check, ChevronRight, Layers, MessagesSquare, Plug, Plus, Star } from "lucide-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { ScreenAccessRows } from "../features/bots/BotAccess";
@@ -11,7 +11,7 @@ import { NewBotIdentity } from "../features/bots/NewBotIdentity";
 import { Sheet } from "../features/sheet/Sheet";
 import { useApiResult, useChitti, useClient } from "../lib/store";
 import { TYPE, useTheme } from "../lib/theme";
-import { Avatar, BlobFace } from "../ui/Avatar";
+import { BlobFace } from "../ui/Avatar";
 import { Brand } from "../ui/Brand";
 import { Button, Divider, Panel, T } from "../ui/kit";
 
@@ -139,7 +139,7 @@ export default function NewBot() {
     ...newBotAppearance(state),
     primary: hasState && peers.length === 0,
   }));
-  const { about, selected, memoryFrom, handoffFrom, color, blob } = draft;
+  const { about, selected, handoffFrom, color, blob } = draft;
   const conflict = !!(draft.primary && primary);
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -234,9 +234,6 @@ export default function NewBot() {
       : handoffFrom.length
         ? handoffFrom.map((peer) => nameOf(state, peer)).join(", ")
         : "No bots";
-  const memoryLabel = memoryFrom.length
-    ? `Its own, Everyone's and ${memoryFrom.map((peer) => nameOf(state, peer)).join(", ")}`
-    : "Its own facts and Everyone's";
   return (
     <Sheet
       grouped
@@ -248,7 +245,7 @@ export default function NewBot() {
               onPress={() =>
                 change({
                   selected: [],
-                  ...selectPeers(state, draft, { memoryFrom: [], handoffFrom: handoffFrom === null ? null : [] }),
+                  ...selectPeers(state, draft, { handoffFrom: handoffFrom === null ? null : [] }),
                 })
               }
             />
@@ -398,35 +395,6 @@ export default function NewBot() {
           })}
           <Divider />
           <ScreenAccessRows access={draft.screenAccess} onPick={(screenAccess) => change({ screenAccess })} />
-          <Divider />
-          <Disclosure
-            title="Memory"
-            summary={memoryLabel}
-            icon={<Brain size={18} color={c.ink2} strokeWidth={1.75} />}
-            open={open === "Memory"}
-            onToggle={() => toggle("Memory")}
-          >
-            <T v="meta" color={c.ink2}>
-              It always reads its own facts and Everyone's. Choose other bots whose facts it can read. Work logs stay
-              private.
-            </T>
-            {peers.map((bot) => (
-              <ChoiceRow
-                key={bot.id}
-                on={memoryFrom.includes(bot.id)}
-                label={botName(bot)}
-                accessibilityLabel={`Read memory from ${botName(bot)}`}
-                onPress={() => change(selectPeers(state, draft, { memoryFrom: toggleChoice(memoryFrom, bot.id) }))}
-              >
-                <Avatar bot={bot} size={26} face="resting" />
-              </ChoiceRow>
-            ))}
-            {!peers.length ? (
-              <T v="meta" color={c.ink3}>
-                No other bots yet.
-              </T>
-            ) : null}
-          </Disclosure>
           {inbox ? (
             <>
               <Divider />

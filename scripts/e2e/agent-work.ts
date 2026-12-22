@@ -129,18 +129,26 @@ try {
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
-  dispatch({
-    type: "fact.add",
+  app.log.append({
+    type: "memory.learned",
     scope: botId,
-    text: "For regional trains I leave from Durham, want a direct train and need to arrive before 10 AM.",
-    source: "you said it in chat",
+    entry: {
+      id: crypto.randomUUID(),
+      text: "For regional trains I leave from Durham, want a direct train and need to arrive before 10 AM.",
+      at: Date.now(),
+      source: "he said",
+    },
   });
   dispatch({ type: "bot.create", id: "other", about: "Other itineraries", apps: [] });
-  dispatch({
-    type: "fact.add",
+  app.log.append({
+    type: "memory.learned",
     scope: "other",
-    text: "For regional trains I leave from Cary and prefer a late arrival.",
-    source: "you said it in chat",
+    entry: {
+      id: crypto.randomUUID(),
+      text: "For regional trains I leave from Cary and prefer a late arrival.",
+      at: Date.now(),
+      source: "he said",
+    },
   });
   const browser = await app.browsers.chromeFor(botId);
   await browser.open(site.url.href);

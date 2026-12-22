@@ -346,36 +346,28 @@ export function AssistantSheet({
       await send(`Save this file to Drive: ${card.detail}`);
       return;
     }
+    if (card.kind === "remember") {
+      await send(`Remember this: ${card.detail}`);
+      return;
+    }
     busy.current = true;
     setTurn(undefined);
     setNotice(undefined);
     try {
-      if (card.kind === "remember") {
-        const receipt = await client.send({
-          type: "fact.add",
-          scope: bot.id,
-          text: card.detail,
-          source: context?.url?.slice(0, 80) ?? "Android assistant",
-        });
-        if (!receipt.ok) throw Error(receipt.error);
-        setLocalCaption({ bot: "I saved that to memory." });
-        void speak("I saved that to memory.");
-      } else {
-        const due = assistDeadline(card.detail);
-        if (!due) throw Error("I couldn't read the deadline on this page.");
-        const permission = await Native?.assistantCalendarPermission();
-        if (!permission?.granted) throw Error("Allow Calendar access to add this deadline.");
-        const title = context?.title ? `${context.title} due` : "Deadline";
-        const id = await Native?.assistantCalendarAdd(title, due.start, due.end, due.allDay);
-        if (!id) throw Error("Couldn't add the deadline to your calendar.");
-        const time = new Date(due.start).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-        setCalendar({ id, title, start: due.start, allDay: due.allDay });
-        const caption = due.allDay
-          ? "I added the deadline to your calendar."
-          : `Done, it’s in for ${new Date(due.start).toLocaleDateString("en-US", { weekday: "long" })} at ${time}.`;
-        setLocalCaption({ you: "Add the deadline to my calendar", bot: caption });
-        void speak(caption);
-      }
+      const due = assistDeadline(card.detail);
+      if (!due) throw Error("I couldn't read the deadline on this page.");
+      const permission = await Native?.assistantCalendarPermission();
+      if (!permission?.granted) throw Error("Allow Calendar access to add this deadline.");
+      const title = context?.title ? `${context.title} due` : "Deadline";
+      const id = await Native?.assistantCalendarAdd(title, due.start, due.end, due.allDay);
+      if (!id) throw Error("Couldn't add the deadline to your calendar.");
+      const time = new Date(due.start).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      setCalendar({ id, title, start: due.start, allDay: due.allDay });
+      const caption = due.allDay
+        ? "I added the deadline to your calendar."
+        : `Done, it’s in for ${new Date(due.start).toLocaleDateString("en-US", { weekday: "long" })} at ${time}.`;
+      setLocalCaption({ you: "Add the deadline to my calendar", bot: caption });
+      void speak(caption);
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : "Couldn't finish that action.");
     } finally {

@@ -40,7 +40,7 @@ const mcp = Bun.serve({
         .catch(() => null);
       if (body?.method === "tools/call") {
         const name = body.params.name;
-        if (!["work", "work_status", "chat_history", "react", "reply"].includes(name)) {
+        if (!["work", "work_status", "search", "react", "reply"].includes(name)) {
           calls.set("blocked", (calls.get("blocked") ?? 0) + 1);
           return new Response(null, { status: 403 });
         }

@@ -1,5 +1,4 @@
-import { memoryGuard } from "@chitti/core/botAccess.logic";
-import { botName, nameOf } from "@chitti/core/bots.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
   AddAccountRequest,
@@ -17,7 +16,6 @@ import { UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, runApproved } from "../cards/execution.ts";
 import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { readableFacts } from "../memory/memory.logic.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
@@ -28,18 +26,7 @@ export const ConnectionRequest = z.discriminatedUnion("kind", [
 ]);
 export type ConnectionRequest = z.infer<typeof ConnectionRequest>;
 
-const Read = z.enum([
-  "bots",
-  "routines",
-  "runs",
-  "memory",
-  "rules",
-  "plugins",
-  "usage",
-  "devices",
-  "connections",
-  "skills",
-]);
+const Read = z.enum(["bots", "routines", "runs", "rules", "plugins", "usage", "devices", "connections", "skills"]);
 
 const SECRET_VALUE =
   /\b(?:password|passcode|otp|(?:verification|security)[_ -]?code|(?:api|access|refresh)[_ -]?key|(?:api[_ -]?|access[_ -]?|refresh[_ -]?)?token|webhook[_ -]?secret|authorization)\s*[:=]\s*\S|\bBearer\s+[A-Za-z0-9_.-]{12,}|\b(?:sk-[\w-]{20,}|gh[pousr]_[\w-]{20,}|github_pat_[\w-]{20,}|eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+)\b/i;
@@ -53,9 +40,7 @@ function secretValue(value: unknown): boolean {
 function targetBotId(command: Command, state: AppState) {
   if ("botId" in command) return command.botId ?? undefined;
   if ("routineId" in command) return state.routines[command.routineId]?.botId;
-  if ("factId" in command) return state.facts[command.factId]?.scope;
   if (command.type === "bot.create") return command.id;
-  if (command.type === "fact.add") return command.scope;
   return undefined;
 }
 
@@ -96,7 +81,7 @@ function current(command: Command, state: AppState) {
         routines: Object.values(state.routines)
           .filter((routine) => routine.botId === command.botId)
           .map(routineDefinition),
-        facts: Object.values(state.facts).filter((fact) => fact.scope === command.botId),
+        memory: state.memory[command.botId],
       };
     case "routine.add":
       return state.bots[command.botId]?.bot.id;
@@ -106,9 +91,6 @@ function current(command: Command, state: AppState) {
       const routine = state.routines[command.routineId];
       return routine && routineDefinition(routine);
     }
-    case "fact.update":
-    case "fact.remove":
-      return state.facts[command.factId];
     case "rule.set":
       return state.rules[
         command.botId ? `${command.botId}:${command.app}:${command.group}` : `${command.app}:${command.group}`
@@ -138,7 +120,7 @@ function approvalSummary(command: Command, state: AppState, caller: string, befo
       routines: Object.values(state.routines)
         .filter((r) => r.botId === target)
         .map(routineMetadata),
-      facts: Object.values(state.facts).filter((f) => f.scope === target).length,
+      memories: state.memory[target]?.length ?? 0,
     };
   return botMetadata(bot);
 }
@@ -154,7 +136,6 @@ function approvalTitle(command: Command, state: AppState) {
       const labels: Record<string, string> = {
         about: "description",
         paused: "pause setting",
-        memoryFrom: "memory sources",
       };
       return `Change ${name}’s ${
         Object.keys(command.patch)
@@ -176,14 +157,6 @@ function approvalTitle(command: Command, state: AppState) {
       const action = command.type === "routine.update" ? "Edit" : command.type === "routine.remove" ? "Remove" : "Run";
       return `${action} ${name}’s routine "${state.routines[command.routineId]?.title ?? command.routineId}"?`;
     }
-    case "fact.add":
-      return `Add a fact to ${name} memory?`;
-    case "fact.import":
-      return `Import ${command.facts.length} memory facts?`;
-    case "fact.update":
-      return `Edit a fact in ${name} memory?`;
-    case "fact.remove":
-      return `Remove a fact from ${name} memory?`;
     case "chat.send":
       return `Send a message to ${name}?`;
     case "chat.react":
@@ -219,7 +192,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot, routine and fact IDs and to keep existing app and skill keys when editing. Your own routines and unpinned private memory can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -236,7 +209,6 @@ export function managerTools(deps: {
             routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
-            memory: () => readableFacts(state, botId),
             rules: () => state.rules,
             plugins: () => PLUGINS.map((plugin) => ({ ...plugin, on: state.plugins[plugin.id] ?? false })),
             usage: deps.usage,
@@ -273,38 +245,18 @@ export function managerTools(deps: {
           const summary = command ? approvalSummary(command, state, botId, before) : undefined;
           const rows: ApprovalCard["rows"] = Object.entries(command ?? connection ?? {}).flatMap<[string, string]>(
             ([key, value]) => {
-              if (key === "type" || key === "memoryGuard" || key === "memoryFrom") return [];
+              if (key === "type") return [];
               if (key === "patch")
-                return Object.entries(value)
-                  .filter(([field]) => field !== "memoryFrom")
-                  .map(([field, next]): [string, string] => [field, display(next)]);
+                return Object.entries(value).map(([field, next]): [string, string] => [field, display(next)]);
               return [[key, display(value)]];
             },
           );
-          const sources =
-            command?.type === "bot.create"
-              ? command.memoryFrom
-              : command?.type === "bot.update"
-                ? command.patch.memoryFrom
-                : undefined;
-          const guard = (snapshot: AppState) =>
-            sources && target ? memoryGuard(snapshot, target, sources) : undefined;
-          if (sources && target) {
-            const names = (ids: string[]) => ids.map((id) => nameOf(state, id)).join(", ") || "None";
-            rows.push(
-              ["Reads now", names(state.bots[target]?.bot.memoryFrom ?? [])],
-              ["Read after approval", names(sources)],
-              ["Access", "All past and future facts from these bots. Previously read facts may remain in chat."],
-            );
-          }
-          const sourcesOnly = command?.type === "bot.update" && sources && Object.keys(command.patch).length === 1;
-          if (summary !== undefined && !sourcesOnly)
-            rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
-          const digest = (snapshot: unknown, memory = guard(state)) =>
+          if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
+          const digest = (snapshot: unknown) =>
             actionDigest(
               webhook?.waiter
                 ? { tool: "github_webhook", request: webhook.waiter.request }
-                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot, memory },
+                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot },
             );
           const { id, answer } = await cards.askApproval(
             botId,
@@ -338,19 +290,12 @@ export function managerTools(deps: {
             if (typeof latestPolicy === "object") return latestPolicy.refuse;
             if (
               (target && latest.bots[target]?.createdSeq !== state.bots[target]?.createdSeq) ||
-              JSON.stringify(guard(latest)) !== JSON.stringify(guard(state)) ||
               JSON.stringify(current(command, latest)) !== JSON.stringify(before)
             )
               return "The setting changed while you waited. Read it again and ask about the new change.";
           }
           if (webhook?.waiter) return execute();
-          return runApproved(
-            log,
-            botId,
-            id,
-            digest(command ? current(command, latest) : undefined, guard(latest)),
-            execute,
-          );
+          return runApproved(log, botId, id, digest(command ? current(command, latest) : undefined), execute);
         }
         return execute();
       },

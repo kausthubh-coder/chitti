@@ -194,7 +194,6 @@ try {
       },
       sharedSkills: join(home, "skills"),
       holdReportsMs: 1000,
-      ask: (prompt) => claude.ask(prompt, home),
       report,
     });
     started.log.subscribe((event) => {
@@ -222,7 +221,11 @@ try {
       "I can work 8 hours a week this spring, starting Spring 2027.",
       "I want to be a lab TA because explaining titrations to classmates in study group is how I learned them myself.",
     ])
-      dispatch({ type: "fact.add", scope: botId, text, source: "you said it in chat" });
+      app.log.append({
+        type: "memory.learned",
+        scope: botId,
+        entry: { id: crypto.randomUUID(), text, at: Date.now(), source: "he said" },
+      });
   const now = Date.now();
   const longAgo = now - 21 * DAY;
   const seeded = [
@@ -237,7 +240,6 @@ try {
         : { kind: "bot" as const, text: `${(i + 2) * (i + 6)}.` },
     ),
   ];
-  app.log.append({ type: "memory.noted", botId, through: longAgo - DAY });
   app.log.append(
     ...seeded.map((entry, i) => ({
       type: "item.added" as const,
@@ -254,12 +256,6 @@ try {
             },
     })),
   );
-
-  const noted = await chitti.takeNotes(now).then(
-    (saved) => `saved ${saved}`,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  );
-  console.log(`notes: ${noted}`);
 
   const browser = await app.browsers.chromeFor(botId);
   await browser.open(new URL("/sign-in", site.url).href);
@@ -352,8 +348,6 @@ try {
   });
 
   await task("recall with source", async () => {
-    const fact = Object.values(chitti.log.state().facts).find((f) => f.scope === botId && f.text.includes("Priya"));
-    if (!fact) return { ok: false, note: `the note-taker saved no fact about the lab partner (${noted})` };
     const { reply, card } = await chat("Who's my CHEM 101 lab partner, and how do you know?");
     if (card) return { ok: false, note: "asked for help" };
     if (!reply?.includes(partner)) return { ok: false, note: `reply: ${reply?.slice(0, 300)}` };

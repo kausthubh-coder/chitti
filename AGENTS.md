@@ -65,7 +65,7 @@ A review guards the PR's own goal, stated in its `## Why`.
 ## Working with me
 
 - A question gets an answer, not an action. When I ask for a plan, plan.
-- Extend what exists. Propose a rewrite only in a plan, and wait.
+- Replace, don't patch. When a system is wrong, build the simple version Codex or Grok Bot would have, move his data over, and delete the old one in the same PR.
 
 ## How we write code
 

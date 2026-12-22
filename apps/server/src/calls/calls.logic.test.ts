@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState, ITEMS_KEPT } from "@chitti/core/state.logic";
-import { noteBatch } from "../memory/notes.logic.ts";
 import {
   askedAloud,
   callMessage,
@@ -54,24 +53,6 @@ test("only a complete decision answers a card, leaving corrections and questions
   expect(spokenDecision("No, I mean Jaal.")).toBeNull();
   expect(spokenDecision("Wait, what's in it?")).toBeNull();
   expect(spokenDecision("Yes, but hold off.")).toBeNull();
-});
-
-test("a private assistant conversation stays out of automatic memory extraction", () => {
-  const ids = { botId: "school", callId: "v1" };
-  const state = play([
-    school,
-    { type: "call.started", ...ids, from: "you", reason: null, assistant: true },
-    { type: "call.answered", ...ids },
-    { type: "call.said", ...ids, role: "you", text: "My school meeting moved to Fridays." },
-    { type: "call.said", ...ids, role: "bot", text: "I see Friday on the calendar." },
-    { type: "call.ended", ...ids, status: "ended" },
-    {
-      type: "item.added",
-      item: { kind: "user", botId: "school", id: "text", at: 1_793_000_008_000, text: "I prefer short emails." },
-    },
-  ]);
-  const notes = noteBatch(state, "school", 1_793_000_009_000);
-  expect(notes.pages.flat().map((line) => line.id)).toEqual(["text"]);
 });
 
 test("a long conversation keeps its latest answer when chat traffic rolls past the start of the session", () => {

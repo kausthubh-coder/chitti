@@ -14,6 +14,7 @@ export type TurnRequest = {
   text: string;
   images: string[];
   tools: ToolServer;
+  openWork?: () => string[];
   computer?: boolean;
   browser: { socket: string } | null;
   scripts?: ScriptGrant;
@@ -63,15 +64,11 @@ export class HarnessError extends Error {
   }
 }
 
-export type PastStep = { at: number; text: string } & ({ tool?: undefined } | { tool: string; input: string });
-
 export interface Harness {
   readonly name: HarnessName;
   readonly computerUse?: boolean;
   run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult>;
-  ask(prompt: string, cwd: string): Promise<string>;
   steer(session: string, text: string, images: string[]): Promise<boolean>;
-  history(session: string): Promise<PastStep[]>;
   limits(): Promise<Limits | null>;
   account(): Promise<Account | null>;
   signIn(): Promise<SignIn>;

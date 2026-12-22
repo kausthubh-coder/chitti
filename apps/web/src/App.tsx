@@ -6,7 +6,6 @@ import { NewBotSheet } from "./features/bots/NewBotSheet";
 import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
 import { FileView } from "./features/files/FileView";
-import { MemoryImport } from "./features/memory/MemoryImport";
 import { PAGES } from "./features/pages";
 import { Palette } from "./features/palette/Palette";
 import { Dock, isTab } from "./features/phone/Dock";
@@ -100,13 +99,6 @@ function Main() {
           <div className="chat-under" inert={thread !== null}>
             <ChatView key={botId} botId={botId} phone infoOpen={info} onInfo={() => setInfo((v) => !v)} />
           </div>
-        ) : route.name === "memory" && route.importId ? (
-          <div className="pscreen">
-            <div className="sbar-space" />
-            <div className="scroll">
-              <MemoryImport importId={route.importId} phone />
-            </div>
-          </div>
         ) : page ? (
           <div className={`pscreen${isTab(route.name) ? " tabbed" : ""}`}>
             <div className="sbar-space" />
@@ -125,7 +117,7 @@ function Main() {
         ) : (
           <PhoneHome onNewBot={openNew} />
         )}
-        {isTab(route.name) && !(route.name === "memory" && route.importId) ? (
+        {isTab(route.name) ? (
           <Dock active={route.name} count={todayOf(state).count} onSearch={() => setSheet("search")} />
         ) : null}
         {botId && info ? (
@@ -150,12 +142,6 @@ function Main() {
       {botId ? (
         <div className="chat-under" inert={thread !== null}>
           <ChatView key={botId} botId={botId} phone={false} infoOpen={info} onInfo={() => setInfo((v) => !v)} />
-        </div>
-      ) : route.name === "memory" && route.importId ? (
-        <div className="col">
-          <div className="scroll">
-            <MemoryImport importId={route.importId} phone={false} />
-          </div>
         </div>
       ) : page ? (
         <div className="col">

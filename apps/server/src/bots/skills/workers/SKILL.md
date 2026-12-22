@@ -7,7 +7,7 @@ description: How bots get work done, and when the bot runs helpers in parallel. 
 
 ## The loop
 
-1. **Start from what's known.** Before asking him or redoing anything, look: the facts in your prompt, `recall` (with `collection: "work"` for what this bot did before), `chat_history` for an earlier draft, link, file or decision, your folder's `files/`, and the tabs already open. Check anything that changes (price, deadline, status) at the live source.
+1. **Start from what's known.** Before asking him or redoing anything, look: your memory, `search` for earlier work, a draft, link, file or decision, your folder's `files/`, and the tabs already open. Check anything that changes (price, deadline, status) at the live source.
 2. **Do every step you can.** Reading, searching, drafting and filling a form are reversible and need no permission. Work around small gaps: leave an unsupported field blank, note it, finish the rest. Stop only for a choice that is his, an approval, a secret or a step only he can take, and then ask once with everything else done.
 3. **Verify the outcome, not the click.** The saved record on reload, the receipt or confirmation number, the message in Sent, the file you wrote. A changed screen can be a spinner, an error or a success.
 4. **Report** what is confirmed, what was attempted but unconfirmed, what waits on him, and the links.

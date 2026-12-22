@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accessCommand, botAccess, botGrants, botMemory } from "./botAccess.logic.ts";
+import { accessCommand, botAccess, botGrants } from "./botAccess.logic.ts";
 import type { Bot, ConnectionsView } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -179,65 +179,6 @@ test("phone availability, shared rules and the affected watch are independent", 
   state.rules["phone.notifications:read"] = "never";
   expect(row("phone.notifications").restriction).toBe("Blocked by shared rules");
   expect(row("phone.notifications").change).not.toMatchObject({ impact: expect.stringContaining("Ride alerts") });
-});
-
-test("memory identifies other readers without mixing their facts into this bot's own list", () => {
-  const state = applyEvent(stateWithBot(), {
-    type: "bot.created",
-    bot: { ...bot, id: "study", memoryFrom: ["school"] },
-    seq: 2,
-    at: 2,
-  });
-  for (const scope of ["team", "study", "school"])
-    state.facts[scope] = { scope, id: scope, text: "A fact", at: 1, pinned: false, source: "You" };
-  expect(botMemory(state, bot).readers).toContain("study");
-  const study = botMemory(state, state.bots.study!.bot);
-  expect(study.own).toEqual([state.facts.study!]);
-  expect(study.sources).toContain("school");
-});
-
-test("a memory change keeps other sources and never offers the reader itself", () => {
-  let state = stateWithBot();
-  for (const [id, name] of [
-    ["study", "Study notes"],
-    ["inbox", "Mail"],
-  ] as const)
-    state = applyEvent(state, {
-      type: "bot.created",
-      bot: { ...bot, id, name },
-      seq: state.seq + 1,
-      at: 2,
-    });
-  const reader = { ...bot, memoryFrom: ["study"] };
-  state = applyEvent(state, {
-    type: "bot.updated",
-    botId: bot.id,
-    patch: { memoryFrom: reader.memoryFrom },
-    seq: 4,
-    at: 3,
-  });
-  const memory = botMemory(state, reader);
-  expect(memory.choices.map(({ name, on }) => [name, on])).toEqual([
-    ["Study notes", true],
-    ["Mail", false],
-  ]);
-  expect(memory.choices[1]?.command).toEqual({
-    type: "bot.update",
-    botId: bot.id,
-    patch: { memoryFrom: ["study", "inbox"] },
-    memoryGuard: { readerSeq: 1, before: ["study"], sourceSeqs: [2, 3] },
-  });
-  expect(memory.choices[0]?.command.patch.memoryFrom).toEqual([]);
-  expect(state.bots.school!.bot.memoryFrom).toEqual(["study"]);
-  state = applyEvent(state, {
-    type: "bot.updated",
-    botId: bot.id,
-    patch: memory.choices[1]!.command.patch,
-    seq: 5,
-    at: 4,
-  });
-  const revoke = botMemory(state, state.bots.school!.bot).choices[0]!;
-  expect(revoke.command.patch.memoryFrom).toEqual(["inbox"]);
 });
 
 test("permissions list what the bot does without asking, each with the command that takes it back", () => {

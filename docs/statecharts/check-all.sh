@@ -35,8 +35,6 @@ run screen TakeOver.tla TakeOver.cfg ""
 run screen ViewerStream.tla ViewerStream.cfg ""
 run bot WorkerClaims.tla WorkerClaims.cfg ""
 run bot WorkerReports.tla WorkerReports.cfg ""
-run memory WorkLog.tla WorkLog.cfg ""
-run memory MemoryRefresh.tla MemoryRefresh.cfg ""
 
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts
