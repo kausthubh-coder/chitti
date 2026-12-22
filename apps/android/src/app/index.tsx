@@ -165,6 +165,8 @@ function Chats() {
   const [showHidden, setShowHidden] = useState(false);
   const [undo, setUndo] = useState<BotRow | null>(null);
   const [held, setHeld] = useState<{ id: string; rect: RowRect } | null>(null);
+  const [pastSpot, setPastSpot] = useState(false);
+  const spotEnd = useRef(0);
   const byId = new Map(bots.map((b) => [b.id, b]));
   const searching = finding || query.trim().length > 0;
   const plan = chatList(bots, { skipped });
@@ -252,7 +254,10 @@ function Chats() {
             ref={list}
             data={live(shown.rest)}
             keyExtractor={(b) => b.id}
-            onScroll={onScroll}
+            onScroll={(e) => {
+              onScroll(e);
+              setPastSpot(e.nativeEvent.contentOffset.y > spotEnd.current);
+            }}
             onScrollBeginDrag={() => openRow.current?.close()}
             scrollEventThrottle={32}
             itemLayoutAnimation={still ? undefined : MOVE}
@@ -262,7 +267,13 @@ function Chats() {
                 {title}
                 <UpdateBanner />
                 {ask && spot ? (
-                  <Animated.View key={ask.card.id} entering={still ? undefined : FadeIn.duration(260)}>
+                  <Animated.View
+                    key={ask.card.id}
+                    entering={still ? undefined : FadeIn.duration(260)}
+                    onLayout={({ nativeEvent: { layout } }) => {
+                      spotEnd.current = layout.y + layout.height;
+                    }}
+                  >
                     <Spot
                       row={spot}
                       card={ask.card}
@@ -313,7 +324,7 @@ function Chats() {
         <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top, left: 12, right: 12 }}>
           <Peek
             row={plan.spot}
-            away={scrolled}
+            away={scrolled && pastSpot}
             onTop={() => {
               feel.toggle();
               list.current?.scrollToOffset({ offset: 0, animated: !still });

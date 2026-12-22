@@ -16,7 +16,8 @@ import { Round, T, usePill } from "./kit";
 import { Offline } from "./Offline";
 
 const BAR = 58;
-const SHRINK_FROM = 24;
+const SHRINK_FROM = 84;
+const HERO_SHRINK_FROM = 216;
 const SHRINK_OVER = 20;
 
 export function Page({
@@ -37,7 +38,7 @@ export function Page({
   const onScroll = useAnimatedScrollHandler((e) => {
     y.value = e.contentOffset.y;
   });
-  const from = hero ? 150 : SHRINK_FROM;
+  const from = hero ? HERO_SHRINK_FROM : SHRINK_FROM;
   const small = useAnimatedStyle(() => ({
     opacity: interpolate(y.value, [from, from + SHRINK_OVER], [0, 1], "clamp"),
   }));
