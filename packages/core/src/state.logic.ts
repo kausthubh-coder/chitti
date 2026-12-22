@@ -1,4 +1,4 @@
-import { type BotStatus, botName, jobLine, nameOf } from "./bots.logic.ts";
+import { type BotStatus, botName, jobLine, nameOf, orderBots } from "./bots.logic.ts";
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
@@ -1197,15 +1197,26 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
   };
 }
 
-function cardLine(card: Card): string {
+export function botRows(state: AppState) {
+  return orderBots(
+    Object.values(state.bots).map((s) => {
+      const card = openCard(s);
+      return { ...summarize(s, card), state: s, card: s.call?.status === "ringing" ? null : card };
+    }),
+  );
+}
+
+export type BotRow = ReturnType<typeof botRows>[number];
+
+export function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
-  if (card.type === "login-permission" && card.saved) return `Choose a card for ${card.site}`;
+  if (card.type === "login-permission" && card.saved) return `Which card for ${card.host}?`;
   if (card.type === "login-permission")
-    return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;
-  if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
+    return card.choices ? `Which login for ${card.host}?` : `Use your ${card.site} login?`;
+  if (card.type === "phone-access") return `Use ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
   if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;
 }

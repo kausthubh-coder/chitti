@@ -160,7 +160,7 @@ function AccountItem({
             <View style={{ flexDirection: "row" }}>
               {users.slice(0, 3).map((b, j) => (
                 <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-                  <Avatar bot={b} face="resting" size={22} dot={false} />
+                  <Avatar bot={b} face="resting" size={22} />
                 </View>
               ))}
             </View>

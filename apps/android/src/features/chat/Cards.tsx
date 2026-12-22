@@ -67,7 +67,7 @@ export async function confirmWithFingerprint(reason: string) {
   return result.success;
 }
 
-function useAnswer(item: CardItem) {
+export function useAnswer(item: CardItem) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const answer = async (key: string, value: CardAnswer) => {
@@ -409,7 +409,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
   return (
     <View style={box}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {bot ? <Avatar bot={bot} face="need" size={22} dot={false} /> : <Hand size={15} color={c.need} />}
+        {bot ? <Avatar bot={bot} face="need" size={22} /> : <Hand size={15} color={c.need} />}
         <T v="cap" style={{ fontFamily: FONTS.semibold, fontSize: 14 }} lines={1}>
           {nameOf(state, item.botId)}
         </T>

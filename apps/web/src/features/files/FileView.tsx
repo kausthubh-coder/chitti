@@ -42,7 +42,7 @@ export function FileView({ botId, path }: { botId: string; path: string }) {
     type && !page ? [type.label, info.status === "ready" ? formatBytes(info.info.size) : null, owner] : [owner];
   const header = (
     <>
-      {s ? <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} /> : null}
+      {s ? <Avatar bot={s.bot} face={avatarFace(s)} size={28} /> : null}
       <div className="pvt">
         <b title={fileName(path)}>{title}</b>
         <span className="meta">{meta.filter(Boolean).join(" · ")}</span>

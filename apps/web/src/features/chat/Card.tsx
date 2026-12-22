@@ -8,10 +8,10 @@ import {
   siteLabel,
 } from "@chitti/core/approval.logic";
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
+import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import type { OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
-import { phonePlugin } from "@chitti/core/phone.logic";
 import {
   type ApprovalCard,
   type BlockedCard,
@@ -137,24 +137,6 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
   const { payment } = card;
-  if (payment?.pageTotal)
-    return (
-      <>
-        <Buttons
-          no="Don't pay"
-          yes="Check again"
-          busy={busy}
-          onNo={() => answer({ type: "decline" })}
-          onYes={() =>
-            answer(
-              { type: "decline" },
-              `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
-            )
-          }
-        />
-        <Problem error={error} />
-      </>
-    );
   return (
     <>
       {expired ? (
@@ -163,13 +145,20 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         </p>
       ) : null}
       <Buttons
-        no={card.decline}
-        yes={payment ? `Pay ${payment.amount}` : card.confirm}
+        no={declineLabel(card)}
+        yes={acceptLabel(card)}
         busy={busy}
         off={expired}
         danger={card.action === "delete"}
         onNo={() => answer({ type: "decline" })}
-        onYes={() => answer({ type: "approve" })}
+        onYes={() =>
+          payment?.pageTotal
+            ? answer(
+                { type: "decline" },
+                `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
+              )
+            : answer({ type: "approve" })
+        }
       />
       <Problem error={error} />
     </>
@@ -348,6 +337,7 @@ function CardBody({ asked }: { asked: CardState }) {
         <>
           <ApprovalHead card={card} />
           <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
+          {card.action === "pay" ? <PaymentWarning card={card} /> : null}
         </>
       );
     case "blocked":
@@ -367,10 +357,7 @@ function CardBody({ asked }: { asked: CardState }) {
       );
     case "phone-access":
       return (
-        <IconHead
-          icon={<Smartphone className="i" />}
-          title={`Use ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`}
-        >
+        <IconHead icon={<Smartphone className="i" />} title={askTitle(card)}>
           <p className="cd">
             {name} wants to {card.action}. A yes lasts 10 minutes.
           </p>
@@ -382,13 +369,7 @@ function CardBody({ asked }: { asked: CardState }) {
       return (
         <IconHead
           icon={card.saved ? <CreditCard className="i" /> : card.site.slice(0, 1).toUpperCase()}
-          title={
-            card.saved
-              ? `Which card for ${card.host}?`
-              : card.choices
-                ? `Which login for ${card.host}?`
-                : `Use your ${card.site} login?`
-          }
+          title={askTitle(card)}
         >
           {card.reason ? <p className="cd">{card.reason}</p> : null}
           {card.host !== card.site && !card.choices ? <p className="cd">It signs in on {card.host}.</p> : null}
@@ -444,7 +425,7 @@ export function OpenCard({ card: asked }: { card: CardState }) {
   const ref = useApprovalTimings(asked);
   if (card.type === "dynamic") return <DynamicForm asked={asked} card={card} />;
   return (
-    <section className="acard" id={`request-${id}`} aria-label={settledTitle(asked)} ref={ref}>
+    <section className="acard" id={`request-${id}`} aria-label={askTitle(card)} ref={ref}>
       <WhoAsked asked={asked} />
       <CardBody asked={asked} />
       {card.type === "login-permission" && card.choices ? (
@@ -515,7 +496,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
         })}
       </div>
       <Buttons
-        no="Not now"
+        no={first.card.type === "approval" ? declineLabel(first.card) : "Not now"}
         yes={`${verb} ${chosen.length}`}
         busy={busy}
         off={!chosen.length || expired}
@@ -563,6 +544,11 @@ function ApprovalHead({ card }: { card: ApprovalCard }) {
       <p className="ct">{pay?.title ?? card.title}</p>
     </>
   );
+}
+
+function PaymentWarning({ card }: { card: ApprovalCard }) {
+  const { warning } = paymentView(card);
+  return warning ? <p className="cwarn">{warning}</p> : null;
 }
 
 export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
@@ -627,7 +613,6 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
       {card.preview ? (
         <div className="ctext">{card.action === "send" ? card.preview : <Markdown text={card.preview} />}</div>
       ) : null}
-      {pay?.warning ? <p className="cwarn">{pay.warning}</p> : null}
     </>
   );
 }

@@ -51,7 +51,7 @@ function RowBody({ icon: Icon, brand, bot, title, sub, bad, value }: RowLook) {
     <>
       {Icon ? <Icon className="i" aria-hidden /> : null}
       {brand ? <Brand name={brand} /> : null}
-      {bot ? <Avatar bot={bot.bot} face={faceOf(bot)} size={32} dot={false} /> : null}
+      {bot ? <Avatar bot={bot.bot} face={faceOf(bot)} size={32} /> : null}
       <span className="rt">
         <b>{title}</b>
         {sub ? <small>{sub}</small> : null}
@@ -233,7 +233,7 @@ export function Faces({ bots }: { bots: Bot[] }) {
   return (
     <span className="faces">
       {bots.slice(0, 4).map((bot) => (
-        <Avatar key={bot.id} bot={bot} face="resting" size={24} dot={false} />
+        <Avatar key={bot.id} bot={bot} face="resting" size={24} />
       ))}
       {bots.length > 4 ? <span>+{bots.length - 4}</span> : null}
     </span>

@@ -1,26 +1,36 @@
+import { askTitle } from "@chitti/core/ask.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, chatList, chatSignal, SIGNAL_LABEL } from "@chitti/core/bots.logic";
-import { openRequests, timeLabel } from "@chitti/core/chat.logic";
-import { ChevronRight, Hand, Search, Settings, SquarePen, X } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useRef, useState } from "react";
+import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
+import { timeLabel } from "@chitti/core/chat.logic";
+import { withoutHidden } from "@chitti/core/hidden.logic";
+import type { BotRow } from "@chitti/core/state.logic";
+import { Pin, Search, Settings, SquarePen, X } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { useUnreadChats } from "../../lib/read";
 import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
-import { useHidden } from "./hidden";
-import { withoutHidden } from "./hidden.logic";
-import { type MenuAt, RowMenu } from "./RowMenu";
+import { type MenuAt, RowMenu, rowActions } from "./RowMenu";
 import { SearchResults } from "./SearchResults";
+import { Spot } from "./Spot";
+import { SwipeRow } from "./SwipeRow";
+import { setHidden, setSkipped, useHidden, useSkipped } from "./saved";
+import { type Order, useSettledOrder } from "./useSettledOrder";
 import "./chats.css";
 
-type ChatRow = ReturnType<typeof useOrderedBots>[number];
-
 const LONG_PRESS_MS = 420;
-const DRIFT_PX = 10;
+const DRIFT_PX = 8;
 
 function useRowGestures(openMenu: (at: MenuAt) => void) {
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -89,14 +99,37 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   rows[next]?.scrollIntoView({ block: "nearest" });
 }
 
-function Signal({ row, unread }: { row: ChatRow; unread: boolean }) {
-  const signal = chatSignal(row, unread);
-  if (!signal) return null;
-  return <i className={`signal ${signal}`} role="img" aria-label={SIGNAL_LABEL[signal]} />;
-}
+const PEEK_SPEAKS_MS = 5000;
+const UNDO_MS = 5000;
 
-function NeedsYou() {
-  return <Hand className="needs" role="img" aria-label="Needs you" />;
+function Peek({ row, away, onTop }: { row: BotRow | undefined; away: boolean; onTop: () => void }) {
+  const [says, setSays] = useState<string | null>(null);
+  const card = row?.card;
+  const id = away ? card?.id : undefined;
+  useEffect(() => {
+    if (!id) return;
+    setSays(id);
+    const timer = setTimeout(() => setSays(null), PEEK_SPEAKS_MS);
+    return () => clearTimeout(timer);
+  }, [id]);
+  if (!row || !card) return null;
+  const asked = askTitle(card.card);
+  return (
+    <button
+      type="button"
+      className="peek"
+      data-on={away || undefined}
+      tabIndex={away ? 0 : -1}
+      aria-hidden={!away}
+      aria-label={`${botName(row.state.bot)} is waiting: ${asked}. Go to the top`}
+      onClick={onTop}
+    >
+      <span className="peeksay ell" data-on={(away && says === id) || undefined}>
+        {asked}
+      </span>
+      <Avatar bot={row.state.bot} face={away ? "need" : "resting"} size={40} />
+    </button>
+  );
 }
 
 export function ChatList({
@@ -104,175 +137,266 @@ export function ChatList({
   phone,
   search,
   onNewBot,
-  onDetails,
 }: {
   route: Route;
   phone: boolean;
   search: RefObject<HTMLInputElement | null>;
   onNewBot: () => void;
-  onDetails: (botId: string) => void;
 }) {
   const { state } = useChitti();
-  const ordered = useOrderedBots(state);
-  const unread = useUnreadChats(ordered);
+  const bots = useOrderedBots(state);
+  const unread = useUnreadChats(bots);
   const hidden = useHidden();
-  const [showHidden, setShowHidden] = useState(false);
-  const { pins, rest } = chatList(ordered);
-  const quiet = withoutHidden(rest, hidden);
-  const waiting = ordered.filter((b) => b.status === "need");
-  const openFirstWaiting = () => {
-    const first = waiting[0];
-    if (!first) return;
-    navigate({ name: "bot", botId: first.id });
-    const request = openRequests(state.cards, first.id)[0];
-    if (request) revealMessage(first.id, request.id);
-  };
-  const rows = showHidden ? rest : quiet.shown;
+  const skipped = useSkipped();
   const now = useNow();
+  const scroll = useRef<HTMLDivElement>(null);
+  const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
+  const [finding, setFinding] = useState(false);
+  const [scope, setScope] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [undo, setUndo] = useState<BotRow | null>(null);
   const gestures = useRowGestures(setMenu);
   const current = route.name === "bot" ? route.botId : null;
-  const searching = query.trim().length > 0;
-  const menuRow = menu ? ordered.find((b) => b.id === menu.botId) : undefined;
-  const chatProps = (b: ChatRow) => ({
+  const byId = new Map(bots.map((b) => [b.id, b]));
+
+  const searching = finding || query.trim().length > 0;
+  const plan = chatList(bots, { skipped, open: phone ? null : current });
+  const quiet = withoutHidden(plan.rest, hidden);
+  const wanted: Order = {
+    spot: plan.spot?.card ? { id: plan.spot.id, card: plan.spot.card } : null,
+    pins: plan.pins.map((b) => b.id),
+    rest: (showHidden ? plan.rest : quiet.shown).map((b) => b.id),
+  };
+  const { shown, scrolled, moveNow } = useSettledOrder(wanted, scroll, !searching);
+  const live = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
+  const spot = shown.spot && byId.get(shown.spot.id);
+  const pins = live(shown.pins);
+  const rows = live(shown.rest);
+
+  const openCard = current ? byId.get(current)?.card?.id : undefined;
+  useEffect(() => {
+    if (openCard && skipped.includes(openCard)) setSkipped(openCard, false);
+  }, [openCard, skipped]);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  const openAsk = (id: string, cardId: string) => {
+    navigate({ name: "bot", botId: id });
+    revealMessage(id, cardId);
+  };
+  const actionsFor = (b: BotRow) =>
+    rowActions(b, unread.has(b.id), hidden, (row, hid) => {
+      moveNow();
+      setUndo(hid ? row : null);
+    });
+  const chatProps = (b: BotRow) => ({
     type: "button" as const,
     "data-chat": b.id,
+    "data-state": b.status,
     "aria-current": current === b.id ? ("true" as const) : undefined,
     ...gestures(b.id),
   });
+  const faceOf = (b: BotRow) => avatarFace(b.state, b, unread.has(b.id));
+  const words = (b: BotRow) => (
+    <span className="sr">
+      {rowWords(b, faceOf(b) === "error", unread.has(b.id), isPinned(b.state.bot))
+        .map((word) => `, ${word}`)
+        .join("")}
+    </span>
+  );
   const clear = () => {
     setQuery("");
+    setScope(null);
+    setFinding(false);
     search.current?.blur();
   };
+  const scoped = scope ? byId.get(scope) : undefined;
+  const menuRow = menu ? byId.get(menu.botId) : undefined;
   return (
     <aside className={phone ? "pscreen chats" : "side chats"} aria-label="Chats">
       {phone ? <div className="sbar-space" /> : null}
       <Offline />
-      <LargePage title="Chats">
-        {searching ? (
-          <SearchResults query={query} bots={ordered} onDone={clear} />
-        ) : (
+      <header className="listhead">
+        <h1 className="large">Chats</h1>
+        {searching ? null : (
+          <Peek
+            row={plan.spot ?? undefined}
+            away={scrolled && plan.spot !== null}
+            onTop={() => scroll.current?.scrollTo({ top: 0, behavior: "smooth" })}
+          />
+        )}
+      </header>
+      {searching ? (
+        <div className="scroll">
+          <SearchResults
+            query={query}
+            scope={scope}
+            bots={bots}
+            onQuery={setQuery}
+            onScope={(id) => {
+              setScope(id);
+              search.current?.focus();
+            }}
+            onDone={clear}
+          />
+        </div>
+      ) : (
+        <div className="scroll" ref={scroll}>
           <nav aria-label="Chats" onKeyDown={moveFocus}>
-            {waiting.length ? (
-              <button type="button" className="waiting" onClick={openFirstWaiting}>
-                <Hand className="needs" aria-hidden />
-                <span className="grow">{waiting.length} waiting for you</span>
-                <ChevronRight className="i s" aria-hidden />
-              </button>
-            ) : null}
+            <div aria-live="polite">
+              {shown.spot && spot ? (
+                <div data-row={spot.id} data-kind="spot" className="spotwrap" key={shown.spot.card.id}>
+                  <Spot
+                    row={spot}
+                    card={shown.spot.card}
+                    size={phone ? 76 : 64}
+                    now={now}
+                    onOpen={() => shown.spot && openAsk(spot.id, shown.spot.card.id)}
+                    onSkip={() => {
+                      moveNow();
+                      if (shown.spot) setSkipped(shown.spot.card.id, true);
+                    }}
+                    onAnswer={moveNow}
+                  />
+                </div>
+              ) : null}
+            </div>
             {pins.length ? (
               <div className="pins" data-count={pins.length}>
                 {pins.map((b) => (
-                  <button key={b.id} className="pin" {...chatProps(b)}>
-                    <Avatar
-                      bot={b.state.bot}
-                      face={avatarFace(b.state, b, unread.has(b.id))}
-                      size={phone ? 84 : 64}
-                      dot={false}
-                    />
-                    <span className="pinname">
-                      <Signal row={b} unread={unread.has(b.id)} />
-                      <span className="ell">{botName(b.state.bot)}</span>
-                      {b.status === "need" ? <NeedsYou /> : null}
-                    </span>
-                  </button>
+                  <div key={b.id} data-row={b.id} data-kind="pin" className="pinwrap">
+                    <button className="pin" {...chatProps(b)}>
+                      {b.card ? <span className="says ell">{askTitle(b.card.card)}</span> : null}
+                      <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 84 : 64} />
+                      <span className="pinname">
+                        {unread.has(b.id) ? <i className="unread" /> : null}
+                        <span className="ell">{botName(b.state.bot)}</span>
+                        {words(b)}
+                      </span>
+                      <span className="pinline ell">{b.status === "work" ? b.line : ""}</span>
+                    </button>
+                  </div>
                 ))}
               </div>
             ) : null}
             {rows.map((b) => (
-              <button key={b.id} className="bot" {...chatProps(b)}>
-                <span className="gutter">
-                  <Signal row={b} unread={unread.has(b.id)} />
-                </span>
-                <Avatar
-                  bot={b.state.bot}
-                  face={avatarFace(b.state, b, unread.has(b.id))}
-                  size={phone ? 52 : 44}
-                  dot={false}
-                />
-                <span className="lines">
-                  <span className="nm">
-                    <b className="ell">{botName(b.state.bot)}</b>
-                    <time>{timeLabel(b.statusAt, now)}</time>
-                  </span>
-                  <span className="lnrow">
+              <SwipeRow key={b.id} data-row={b.id} data-kind="row" {...actionsFor(b)}>
+                <button className="bot" {...chatProps(b)} data-failed={faceOf(b) === "error" || undefined}>
+                  <span className="gutter">{unread.has(b.id) ? <i className="unread" /> : null}</span>
+                  <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 52 : 44} />
+                  <span className="lines">
+                    <span className="nm">
+                      <b className="ell">{botName(b.state.bot)}</b>
+                      {isPinned(b.state.bot) ? <Pin className="pinned" aria-hidden /> : null}
+                      {words(b)}
+                      <time>{timeLabel(b.statusAt, now)}</time>
+                    </span>
                     <span className="ln">{b.line}</span>
-                    {b.status === "need" ? <NeedsYou /> : null}
                   </span>
-                </span>
-              </button>
+                </button>
+              </SwipeRow>
             ))}
             {quiet.hiddenCount > 0 ? (
               <button
                 type="button"
                 className="hidden-bots"
                 aria-expanded={showHidden}
-                onClick={() => setShowHidden((shown) => !shown)}
+                onClick={() => {
+                  moveNow();
+                  setShowHidden((all) => !all);
+                }}
               >
-                {showHidden ? "Hide quiet bots" : `Show hidden bots (${quiet.hiddenCount})`}
+                {showHidden ? "Show fewer" : `${quiet.hiddenCount} hidden`}
               </button>
             ) : null}
-            {ordered.length === 0 ? (
+            {bots.length === 0 ? (
               <button type="button" className="empty-bots" onClick={onNewBot}>
                 <b>No bots yet</b>
                 <span>Make your first one: it gets its own chat, folder and memory.</span>
               </button>
             ) : null}
           </nav>
-        )}
-      </LargePage>
+        </div>
+      )}
+      {undo ? (
+        <div className="toast" role="status">
+          <span className="ell">{botName(undo.state.bot)} is hidden until it needs you</span>
+          <button
+            type="button"
+            onClick={() => {
+              moveNow();
+              setHidden(undo.state.bot, false);
+              setUndo(null);
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      ) : null}
       <div className="listbar">
-        <button
-          type="button"
-          className="tap"
-          aria-label="Settings"
-          title="Settings"
-          aria-current={current || route.name === "home" ? undefined : "page"}
-          onClick={() => navigate({ name: "settings" })}
-        >
-          <Settings className="i" />
-        </button>
+        {searching ? null : (
+          <button
+            type="button"
+            className="tap"
+            aria-label="Settings"
+            title="Settings"
+            aria-current={current || route.name === "home" ? undefined : "page"}
+            onClick={() => navigate({ name: "settings" })}
+          >
+            <Settings className="i" />
+          </button>
+        )}
         <search className="searchfield">
           <Search className="i s" aria-hidden />
+          {scoped ? (
+            <button
+              type="button"
+              className="inchat"
+              aria-label={`Search all chats, not only ${botName(scoped.state.bot)}`}
+              onClick={() => setScope(null)}
+            >
+              <Avatar bot={scoped.state.bot} face="resting" size={24} />
+              <span className="ell">{botName(scoped.state.bot)}</span>
+            </button>
+          ) : null}
           <input
             ref={search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onFocus={() => setFinding(true)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               const results = event.currentTarget.closest(".chats")?.querySelectorAll<HTMLButtonElement>(".hit");
               if (event.key === "Escape") clear();
-              else if (event.key === "Enter") results?.[0]?.click();
+              else if (event.key === "Backspace" && !query && scope) setScope(null);
+              else if (event.key === "Enter" && query.trim()) results?.[0]?.click();
               else if (event.key === "ArrowDown") results?.[0]?.focus();
               else return;
               event.preventDefault();
             }}
             type="text"
             enterKeyHint="search"
-            placeholder="Search"
+            placeholder={scoped ? "" : "Search"}
             aria-label="Search bots and messages"
             autoComplete="off"
           />
-          {query ? (
-            <button type="button" className="clear" aria-label="Clear search" onClick={clear}>
-              <X className="i s" />
-            </button>
-          ) : null}
         </search>
-        <button type="button" className="tap" aria-label="New bot" title="New bot" onClick={onNewBot}>
-          <SquarePen className="i" />
-        </button>
+        {searching ? (
+          <button type="button" className="tap" aria-label="Close search" onClick={clear}>
+            <X className="i" />
+          </button>
+        ) : (
+          <button type="button" className="tap" aria-label="New bot" title="New bot" onClick={onNewBot}>
+            <SquarePen className="i" />
+          </button>
+        )}
       </div>
       {menu && menuRow ? (
-        <RowMenu
-          s={menuRow.state}
-          at={menu}
-          working={menuRow.status === "work"}
-          unread={unread.has(menuRow.id)}
-          onDetails={() => onDetails(menuRow.id)}
-          onClose={() => setMenu(null)}
-        />
+        <RowMenu row={menuRow} at={menu} actions={actionsFor(menuRow)} onClose={() => setMenu(null)} />
       ) : null}
     </aside>
   );

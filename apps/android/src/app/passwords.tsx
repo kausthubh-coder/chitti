@@ -38,7 +38,7 @@ function Avatars({ bots }: { bots: Bot[] }) {
     <View style={{ flexDirection: "row" }}>
       {bots.slice(0, 3).map((b, j) => (
         <View key={b.id} style={{ marginLeft: j ? -6 : 0 }}>
-          <Avatar bot={b} face="resting" size={22} dot={false} />
+          <Avatar bot={b} face="resting" size={22} />
         </View>
       ))}
     </View>
@@ -155,7 +155,7 @@ function SessionDetail({ session }: { session: SignIns["sessions"][number] }) {
           <ActionRow
             key={botId}
             label={`${name} · ${expiryLine(expiresAt, now)}`}
-            icon={bot ? <Avatar bot={bot} face="resting" size={20} dot={false} /> : null}
+            icon={bot ? <Avatar bot={bot} face="resting" size={20} /> : null}
             action={
               <Button
                 title={busy === botId ? "Signing out…" : "Sign out"}
@@ -467,7 +467,7 @@ export default function Passwords() {
                     <RulePicker
                       key={b.id}
                       label={botName(b)}
-                      icon={<Avatar bot={b} face="resting" size={20} dot={false} />}
+                      icon={<Avatar bot={b} face="resting" size={20} />}
                       where={l.host}
                       current={loginRuleFor(state, b.id, l.id)}
                       pick={(a) =>

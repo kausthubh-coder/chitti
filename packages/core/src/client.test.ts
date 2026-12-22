@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { approvals, createClient } from "./client.ts";
 import { type AppState, type Bot, type ChittiEvent, ClientMessage, type EventBody } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
-import { summaryState } from "./sync.logic.ts";
+import { listToKeep, summaryState } from "./sync.logic.ts";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -63,6 +63,23 @@ test("after a dropped connection the client resumes from the last event it saw a
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
   expect(await sent).toEqual({ commandId: "cmd-1", ok: true });
   expect(client.getSnapshot().status).toBe("online");
+  client.close();
+});
+
+test("a saved list shows before the Mac answers, and the Mac's own state then replaces it", () => {
+  FakeSocket.all = [];
+  const bot = { id: "school", name: "school", job: "", color: "blue", blob: 0, createdAt: 1 } as unknown as Bot;
+  const seen = applyEvent(emptyState(), { seq: 7, at: 1, type: "bot.created", bot } as unknown as ChittiEvent);
+  const saved = JSON.parse(JSON.stringify(listToKeep(seen))) as AppState;
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), saved });
+  expect(Object.keys(client.getSnapshot().state.bots)).toEqual(["school"]);
+  expect(client.getSnapshot().hasState).toBe(false);
+  const socket = FakeSocket.all[0]!;
+  socket.open();
+  expect(JSON.parse(socket.sent[0]!).after).toBe(0);
+  socket.receive({ type: "snapshot", state: { ...emptyState(), seq: 9 } });
+  expect(client.getSnapshot().state.bots).toEqual({});
+  expect(client.getSnapshot().hasState).toBe(true);
   client.close();
 });
 

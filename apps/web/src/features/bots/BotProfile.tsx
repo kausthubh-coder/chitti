@@ -153,7 +153,7 @@ function Hero({ s, phone, inChat }: { s: BotState; phone: boolean; inChat: InCha
   ];
   return (
     <div className="bighead">
-      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={phone ? 116 : 104} dot={false} playful />
+      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={phone ? 116 : 104} playful />
       <h1>{botName(bot)}</h1>
       {doing ? <p>{doing}</p> : null}
       <div className="roundacts">
@@ -293,7 +293,7 @@ function Body({
       </button>
       {asking ? (
         <Alert
-          art={<Avatar bot={bot} face={asking === "over" ? "resting" : "error"} size={76} dot={false} />}
+          art={<Avatar bot={bot} face={asking === "over" ? "resting" : "error"} size={76} />}
           title={asking === "over" ? `Start over with ${name}?` : `Delete ${name}?`}
           act={asking === "over" ? "Start over" : "Delete"}
           danger={asking === "delete"}

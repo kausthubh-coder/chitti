@@ -133,4 +133,5 @@ test("the payment sheet always has the amount, site and card, and warns about a 
     ],
     warning: "The bot didn't give the amount. Check the details before you pay.",
   });
+  expect(paymentView({ ...pay, payment: undefined, rows: [["Card", "Visa ending 4242"]] }).rows).toEqual([rows[0]!]);
 });

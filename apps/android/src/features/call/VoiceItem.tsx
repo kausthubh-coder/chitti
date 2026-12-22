@@ -43,7 +43,7 @@ export function VoiceItem({ item }: { item: ChatItemOf<"call"> }) {
           backgroundColor: pressed ? c.hover : "transparent",
         })}
       >
-        {bot ? <Avatar bot={bot} face={session.live ? "listening" : "resting"} size={30} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face={session.live ? "listening" : "resting"} size={30} /> : null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <T v="sub" style={{ fontSize: 16 }}>
             {title}

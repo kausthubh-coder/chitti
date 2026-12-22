@@ -149,5 +149,5 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
 }
 
 const Peek = ({ name, onShow }: { name: string; onShow: () => void }) => (
-  <button type="button" className="peek" tabIndex={-1} aria-label={`Show ${name}`} onClick={onShow} />
+  <button type="button" className="sidepage" tabIndex={-1} aria-label={`Show ${name}`} onClick={onShow} />
 );

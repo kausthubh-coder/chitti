@@ -120,7 +120,7 @@
 .cx .reel > section {
   position: relative;
 }
-.cx .reel .peek {
+.cx .reel .sidepage {
   position: absolute;
   inset: 0;
 }
