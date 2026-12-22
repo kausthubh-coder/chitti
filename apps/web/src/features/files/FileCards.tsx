@@ -4,6 +4,7 @@ import {
   fileType,
   fileUrl,
   formatBytes,
+  pictureUrl,
   thumbnailed,
   thumbUrl,
 } from "@chitti/core/files.logic";
@@ -82,7 +83,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
   if (type.kind === "image")
     return (
       <a className="fc shot" href={href} onClick={open} aria-label={name} title={name}>
-        <ChatImage src={type.convert ? thumbUrl(botId, path) : fileUrl(botId, path)} alt={name} />
+        <ChatImage src={pictureUrl(botId, path)} alt={name} />
       </a>
     );
   if (type.kind === "video")

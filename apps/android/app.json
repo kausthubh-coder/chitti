@@ -85,7 +85,8 @@
         }
       ],
       "./plugins/withReleaseSigning.js",
-      "./plugins/withScreenPip.js"
+      "./plugins/withScreenPip.js",
+      "./plugins/withLaunchLinks.js"
     ],
     "extra": {
       "publicServer": "https://chitti.kausthubh2007.workers.dev",

@@ -2,8 +2,8 @@ import {
   type FileKind,
   fileName,
   fileType,
-  fileUrl,
   formatBytes,
+  pictureUrl,
   thumbnailed,
   thumbUrl,
 } from "@chitti/core/files.logic";
@@ -110,7 +110,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
         style={({ pressed }) => ({ borderRadius: 18, overflow: "hidden", opacity: pressed ? 0.85 : 1 })}
       >
         <ChittiImage
-          path={type.kind === "image" && !type.convert ? fileUrl(botId, path) : thumbUrl(botId, path)}
+          path={pictureUrl(botId, path)}
           resizeMode="cover"
           style={{ width: 240, height: type.kind === "video" ? 135 : 180, backgroundColor: c.bubble }}
         />

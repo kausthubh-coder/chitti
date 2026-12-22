@@ -13,7 +13,7 @@ import { fetchChitti, getClient, useApiResult, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
-import { setDraft } from "../chat/Composer";
+import { drafts } from "../chat/drafts";
 import { sendMessage } from "../chat/outbox";
 import { openFile } from "../files/files";
 import { openSettings, PAGES } from "../settings/pages";
@@ -404,7 +404,7 @@ export function SearchResults({
           title="Ask a bot instead"
           bots={bots}
           onPick={(b) => {
-            setDraft(b.id, text);
+            drafts.write(b.state.bot, { text });
             onDone();
             openChat(b.id);
           }}

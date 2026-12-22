@@ -1,42 +1,37 @@
+import { botName } from "@chitti/core/bots.logic";
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
-import type { Attachment, PagePart } from "@chitti/core/protocol";
+import { pictureUrl } from "@chitti/core/files.logic";
+import type { Bot, PagePart } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
 import { ArrowUp, AudioLines, LayoutPanelTop, Plus, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { fetchChitti } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
+import { ChittiImage } from "../../ui/ChittiImage";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { Fab, T, useFloat, usePill, usePress } from "../../ui/kit";
+import { drafts, useDraft } from "./drafts";
+import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
 
-const drafts = new Map<string, string>();
-
-type Pending = Attachment & { uri: string };
-const pendingDrafts = new Map<string, Pending[]>();
-
-export function setDraft(botId: string, text: string) {
-  drafts.set(botId, text);
-}
-
 const toWrite = new Set<string>();
 
-export function startWriting(botId: string, text: string) {
-  setDraft(botId, text);
-  toWrite.add(botId);
+export function startWriting(bot: DraftOwner, text: string) {
+  drafts.write(bot, { text });
+  toWrite.add(bot.id);
 }
 
 export function Composer({
-  botId,
-  name,
+  bot,
   onHeight,
   replying,
   onCancelReply,
@@ -45,8 +40,7 @@ export function Composer({
   onCancelPart,
   above,
 }: {
-  botId: string;
-  name: string;
+  bot: Bot;
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
@@ -55,13 +49,14 @@ export function Composer({
   onCancelPart?: () => void;
   above?: ReactNode;
 }) {
+  const { id: botId } = bot;
+  const name = botName(bot);
   const { c } = useTheme();
   const float = useFloat();
   const pill = usePill();
   const squish = usePress();
   const insets = useSafeAreaInsets();
-  const [text, setText] = useState(() => drafts.get(botId) ?? "");
-  const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
+  const { text, paths } = useDraft(bot);
   const [note, setNote] = useState<string | null>(null);
   const input = useRef<TextInput>(null);
   const skillPrefix = skillQuery(text);
@@ -71,24 +66,16 @@ export function Composer({
   }, [replying]);
   useFocusEffect(
     useCallback(() => {
-      if (!toWrite.delete(botId)) return;
-      setText(drafts.get(botId) ?? "");
-      input.current?.focus();
+      if (toWrite.delete(botId)) input.current?.focus();
     }, [botId]),
   );
-  const update = (v: string) => {
-    setText(v);
-    drafts.set(botId, v);
-  };
-  const keep = (next: Pending[]) => {
-    setPending(next);
-    pendingDrafts.set(botId, next);
-  };
+  const update = (next: string) => drafts.write(bot, { text: next });
+  const attachPaths = (added: string[]) => drafts.write(bot, { paths: [...drafts.read(bot).paths, ...added] });
   const attach = async () => {
     const picked = await launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true });
     if (picked.canceled) return;
     setNote(picked.assets.length === 1 ? "Uploading…" : `Uploading ${picked.assets.length} images…`);
-    const added: Pending[] = [];
+    const added: string[] = [];
     for (const asset of picked.assets) {
       const name = asset.fileName ?? `photo-${Date.now()}.${asset.mimeType === "image/png" ? "png" : "jpg"}`;
       const saved = await fetch(asset.uri)
@@ -101,31 +88,30 @@ export function Composer({
         .catch(() => null);
       if (!saved) {
         setNote(`Couldn't upload ${name}.`);
-        keep([...(pendingDrafts.get(botId) ?? []), ...added]);
+        attachPaths(added);
         return;
       }
-      added.push({ path: saved.path, uri: asset.uri });
+      added.push(saved.path);
     }
     setNote(null);
-    keep([...(pendingDrafts.get(botId) ?? []), ...added]);
+    attachPaths(added);
   };
   const send = () => {
     const value = text.trim();
-    if (!value && !pending.length) return;
-    update("");
-    keep([]);
+    if (!value && !paths.length) return;
     feel.commit();
     sendMessage({
       botId,
       text: value,
-      paths: pending.map(({ path }) => path),
+      paths,
       replyTo: replying ? quoteOf(replying) : null,
       ...(part ? { part } : {}),
     });
+    drafts.clear(bot);
     onCancelReply();
     onCancelPart?.();
   };
-  const canSend = text.trim().length > 0 || pending.length > 0;
+  const canSend = text.trim().length > 0 || paths.length > 0;
   const act = canSend ? send : onCall;
   const ActIcon = canSend ? ArrowUp : AudioLines;
   return (
@@ -243,20 +229,24 @@ export function Composer({
             </T>
           </View>
         ) : null}
-        {pending.length ? (
+        {paths.length ? (
           <ScrollView
             horizontal
             accessibilityLabel="Attachments"
             style={{ width: "100%" }}
             contentContainerStyle={{ gap: 8, paddingLeft: 50 }}
           >
-            {pending.map((a) => (
-              <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
-                <Image source={{ uri: a.uri }} style={{ width: 64, height: 64 }} accessibilityLabel={a.path} />
+            {paths.map((path) => (
+              <View key={path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
+                <ChittiImage
+                  path={pictureUrl(botId, path)}
+                  style={{ width: 64, height: 64 }}
+                  accessibilityLabel={path}
+                />
                 <Pressable
-                  onPress={() => keep(pending.filter((p) => p.path !== a.path))}
+                  onPress={() => drafts.write(bot, { paths: paths.filter((other) => other !== path) })}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${a.path.split("/").at(-1)}`}
+                  accessibilityLabel={`Remove ${path.split("/").at(-1)}`}
                   hitSlop={10}
                   style={{
                     position: "absolute",

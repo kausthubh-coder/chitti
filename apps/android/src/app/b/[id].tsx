@@ -505,8 +505,7 @@ export default function Chat() {
           </View>
         ) : null}
         <Composer
-          botId={id}
-          name={name}
+          bot={s.bot}
           onHeight={setComposerHeight}
           replying={replying}
           onCancelReply={() => setReplyTo(null)}
