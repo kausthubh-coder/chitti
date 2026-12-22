@@ -23,6 +23,7 @@ import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
+import { useChatLinks } from "../lib/openChat";
 import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 import { CatchBroken } from "../ui/Broken";
@@ -43,6 +44,7 @@ function Shell() {
   const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
   useOutbox();
+  useChatLinks();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
   }, [c.bg]);
