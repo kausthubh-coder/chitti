@@ -4,6 +4,7 @@
 
 The class names are the web's. The Android app shows the same cards (`features/android.md`).
 - One card, one question, at most two buttons. Card kinds share one shell (`.acard` in `apps/web/src/features/chat/Card.tsx`): the title (`.ct`), a quiet line (`.cd`), the facts (`.ckv`), then the buttons (`.cbtns`, with the yes in `.cbtn.yes`). The yes is ink. A delete is red.
+- Facts: a short value sits beside its label, a longer one under it (`.ckv .long`), cut at five lines (`.cclip`) with "Show all" (`.cshowall`). A long form folds its plain answers under "12 more answers" (`.cfolded`); the site, account, amounts, people and what gets public stay out of the fold. The buttons stay above the message box while he scrolls. No card shows JSON, field names or ids.
 - Settled: an answered question is a bot bubble of at most two lines (`#request-<id>`, a tap opens the rest) and his answer is his own bubble (`#reply-<id>`). An email, booking, application or payment stays as `.acard.thing` without buttons; press it for everything he saw. What a rule allowed is only in History. "Always allow this" sits under his newest reply after a yes, never for a payment. For a rule it opens the rule before saving. The server refuses it for any other card (`card.always`).
 - Who asked: when the request came from a routine, an email, a web page or another bot, the card starts with one quiet line that says so (`.cwho`). A request he made in this chat has no line.
 - "Send it" after a draft: the bot shows drafts in one quote block (From, To, Subject, the text). His "send it" sends exactly that without a card; any other word, recipient, attachment or From asks. `scripts/e2e/his-request.ts` has the cases.
@@ -32,6 +33,7 @@ With `CHITTI_HARNESS=fake`, a message to a bot makes it post a real card: `ask: 
 - `bun scripts/e2e/prompts.ts` (after `bun run build`; add `firefox` for Firefox): a form with several questions and one with a single question, answered, skipped and read back.
 - `bun scripts/e2e/prompts-android.ts <agent-device command>` (stop `bun run dev` first; it serves the port your debug build talks to): the same forms on the phone, answered by tapping, checked in the event log.
 - `bun scripts/e2e/card-blocks-polish.ts` (after `bun run build`): every form block at 390 and 1440 in both themes, calendar keys, the review step and what the model reads back.
+- `bun scripts/e2e/readable-cards.ts` (after `bun run build`; add `firefox` for Firefox): every card kind with long text at 390 and 1440 in both themes. It fails on raw values, text that runs off a card, and buttons that are covered or out of view. Screenshots go to `.agents/reports/readable-cards/after`; look at them.
 - `bun scripts/e2e/approvalReview.e2e.ts` (after `bun run build`): a draft that arrives while he reads the list stays out of the yes, and an added Bcc asks again.
 - Take over: `bun test apps/server/src/commands/handback.behavior.test.ts apps/server/src/screen/screenTools.test.ts`.
 

@@ -24,7 +24,12 @@ export function approvalScreen(card: ApprovalCard): "tab" | "desktop" | null {
   return card.site && card.action !== "use" ? (isWebSite(card.site) ? "tab" : "desktop") : null;
 }
 
-export const siteLabel = (site: string) => (isWebSite(site) ? new URL(site).host : site);
+export function siteLabel(site: string): string {
+  if (isWebSite(site)) return new URL(site).host;
+  if (!/^[\w-]+(?:\.[\w-]+)+$/.test(site)) return site;
+  const app = site.split(".").findLast((part) => part.length > 2) ?? site;
+  return app.charAt(0).toUpperCase() + app.slice(1);
+}
 
 export function ruleOffered(card: ApprovalCard, botId: string): RuleDraft | null {
   if (!startedByHim(card.origin ?? { type: "chat" }) || card.action === "pay" || card.action === "merge") return null;

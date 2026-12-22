@@ -1,3 +1,4 @@
+import { nameOf } from "@chitti/core/bots.logic";
 import { codingAccessOf, modeLabel } from "@chitti/core/coding.logic";
 import { z } from "zod";
 import { looksLikeKey } from "../cto/cto.logic.ts";
@@ -13,6 +14,10 @@ const MESSAGE_CHARS = 2500;
 
 export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | null }) {
   const { log, gate } = deps;
+  const threadTitle = (id: string) => {
+    const title = log.state().t3Threads[id]?.title;
+    return title && !looksLikeKey(title) ? title : "One Chitti can't name";
+  };
   const available = gate.available("t3");
   const client = () => {
     const t3 = deps.t3();
@@ -40,7 +45,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         "read",
         botId,
         ctx,
-        { title: `Let ${botId} read its T3 threads?`, rows: [] },
+        { title: `Let ${nameOf(log.state(), botId)} read its coding threads?`, rows: [] },
         () => ({}),
         async () => {
           const mine = Object.values(log.state().t3Threads)
@@ -68,7 +73,10 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         "read",
         botId,
         ctx,
-        { title: `Let ${botId} read T3 thread ${id}?`, rows: [["Thread", id]] },
+        {
+          title: `Let ${nameOf(log.state(), botId)} read a coding thread?`,
+          rows: [["Thread", threadTitle(id)]],
+        },
         () => ({ thread: id, messages }),
         async () => {
           const owner = log.state().t3Threads[id]?.botId;

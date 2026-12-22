@@ -10,6 +10,7 @@ import {
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
+import { detailRows } from "@chitti/core/cardFacts.logic";
 import { cardAsked, needsFingerprint } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
@@ -604,7 +605,7 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
           {`\n${about.pr.title}\n${about.pr.head} into ${about.pr.base}. ${about.pr.files} ${about.pr.files === 1 ? "file" : "files"}, +${about.pr.additions} −${about.pr.deletions}. ${checksSummary(about.pr.checks).text}.`}
         </Quiet>
       ) : null}
-      <Rows rows={[...on, ...card.rows]} />
+      <Rows rows={[...on, ...detailRows(card).map(({ label, value }) => [label, value] as const)]} />
       {card.file ? (
         <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.bubble2 }}>
           <T style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 21 }}>{card.file.name}</T>

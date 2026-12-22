@@ -1,4 +1,5 @@
 import { approvalOrigin, approvalScreen, paymentView, siteLabel } from "./approval.logic.ts";
+import { detailRows, type Fact } from "./cardFacts.logic.ts";
 import { needsFingerprint } from "./chat.logic.ts";
 import type { ApprovalCard, AppState, Card, CardAnswer } from "./protocol.ts";
 import { cardLine } from "./state.logic.ts";
@@ -20,7 +21,8 @@ export function acceptLabel(card: ApprovalCard): string {
   return card.payment ? `Pay ${card.payment.amount}` : card.confirm;
 }
 
-const rowText = ([name, value]: [string, string]) => (PLAIN_ROWS.has(name) ? value : `${name} ${value}`);
+const rowText = ({ label, value }: Pick<Fact, "label" | "value">) =>
+  PLAIN_ROWS.has(label) ? value : `${label} ${value}`;
 const lines = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join("\n");
 
 function paymentText(card: ApprovalCard, state: AppState): Pick<Ask, "facts" | "detail"> {
@@ -33,7 +35,13 @@ function paymentText(card: ApprovalCard, state: AppState): Pick<Ask, "facts" | "
       card.site && siteLabel(card.site),
       approvalOrigin(card.origin, state),
     ),
-    detail: [...card.rows.filter(([, value]) => value !== paysWith).map(rowText), card.goal, card.preview]
+    detail: [
+      ...detailRows(card)
+        .filter(({ value }) => value !== paysWith)
+        .map(rowText),
+      card.goal,
+      card.preview,
+    ]
       .filter(Boolean)
       .join(" · "),
   };
@@ -41,18 +49,20 @@ function paymentText(card: ApprovalCard, state: AppState): Pick<Ask, "facts" | "
 
 function approvalFacts(card: ApprovalCard, state: AppState): string {
   const email = card.about?.kind === "email" ? card.about.email : null;
+  const facts = detailRows(card);
   const short = [
     card.site ? siteLabel(card.site) : "",
     email ? `To ${email.to.join(", ")}` : "",
     email?.cc.length ? `Cc ${email.cc.join(", ")}` : "",
     email?.bcc?.length ? `Bcc ${email.bcc.join(", ")}` : "",
     email?.subject ?? "",
-    ...card.rows.map(rowText),
+    ...facts.filter(({ long }) => !long).map(rowText),
   ];
   return lines(
+    card.goal,
     short.filter(Boolean).join(" · "),
     approvalOrigin(card.origin, state),
-    card.goal,
+    ...facts.filter(({ long }) => long).map(({ label, value }) => `${label}: ${value}`),
     email?.body,
     card.preview,
   );

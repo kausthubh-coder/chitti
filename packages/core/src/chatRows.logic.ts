@@ -118,10 +118,19 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
       const together = command && last?.type === "reply" && last.items[0]!.closed?.commandId === command ? last : null;
       if (together) rows.pop();
       const before = rows.at(-1);
-      if (!result.thing)
-        say({ type: "asked", id, item, text: askedText(item), first: true, last: true, late: result.late });
-      else if (together && before?.type === "thing") before.items.push(item);
-      else rows.push({ type: "thing", id, items: [item], late: result.late });
+      const asked = askedText(item);
+      if (!result.thing && (asked || result.late))
+        say({
+          type: "asked",
+          id,
+          item,
+          text: asked || "I asked you something here.",
+          first: true,
+          last: true,
+          late: result.late,
+        });
+      else if (result.thing && together && before?.type === "thing") before.items.push(item);
+      else if (result.thing) rows.push({ type: "thing", id, items: [item], late: result.late });
       const items = [...(together?.items ?? []), item];
       if (result.reply !== null)
         say({
