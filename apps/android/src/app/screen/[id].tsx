@@ -26,7 +26,7 @@ export default function Screen() {
     if (desktop) return;
     if (mode === "take") void screens.take(id, item ?? null);
     else screens.watch(id, item ?? null);
-    router.replace({ pathname: "/b/[id]", params: { id } });
+    router.dismissTo({ pathname: "/b/[id]", params: { id } });
   }, [desktop, id, item, mode]);
   if (!desktop) return <View style={{ flex: 1, backgroundColor: "#141210" }} />;
   const query = new URLSearchParams({

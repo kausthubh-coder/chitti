@@ -1,12 +1,12 @@
 import { botName } from "@chitti/core/bots.logic";
 import type { BotState } from "@chitti/core/protocol";
-import { router } from "expo-router";
 import { Phone, PhoneOff } from "lucide-react-native";
 import { type ReactNode, useEffect } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { useOpenChat } from "../../lib/openChat";
 import { getClient } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -70,6 +70,7 @@ function Round({
 
 export function Ringing({ s, item }: { s: BotState; item: Call }) {
   const { c } = useTheme();
+  const openChat = useOpenChat();
   const insets = useSafeAreaInsets();
   const decline = () => getClient().send({ type: "call.decline", botId: s.bot.id, callId: item.id });
   const ring = useSharedValue(0);
@@ -117,7 +118,7 @@ export function Ringing({ s, item }: { s: BotState; item: Call }) {
       <Pressable
         onPress={() => {
           decline();
-          router.navigate(`/b/${s.bot.id}`);
+          openChat(s.bot.id);
         }}
         style={{
           paddingHorizontal: 14,
@@ -143,7 +144,7 @@ export function Ringing({ s, item }: { s: BotState; item: Call }) {
           color={c.answer}
           onPress={() =>
             calls.answer(s.bot, item.id).then((ok) => {
-              if (ok) router.navigate(`/b/${s.bot.id}`);
+              if (ok) openChat(s.bot.id);
             })
           }
         >
