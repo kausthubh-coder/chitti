@@ -671,7 +671,7 @@ test("a bot told not to report back stays quiet when it finishes, but still buzz
   rig.ended("t1");
   rig.log.append({
     type: "item.added",
-    item: { kind: "card", id: "c1", botId: "inbox", at: 1, card: question },
+    item: { kind: "card", id: "c1", botId: "inbox", at: 1, card: question, answer: null },
   });
   await Bun.sleep(20);
   expect(rig.messages()).toEqual([]);
@@ -685,7 +685,7 @@ test("with notifications off nothing buzzes, not even a card held from just befo
   const ask = (id: string) =>
     rig.log.append({
       type: "item.added",
-      item: { kind: "card", id, botId: "inbox", at: 1, card: question },
+      item: { kind: "card", id, botId: "inbox", at: 1, card: question, answer: null },
     });
   ask("held");
   rig.log.append({ type: "notifications.set", on: false });

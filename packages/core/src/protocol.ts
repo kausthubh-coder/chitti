@@ -1785,6 +1785,7 @@ export const Command = z.discriminatedUnion("type", [
     primary: z.literal(true).optional(),
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
+    greet: z.literal(true).optional(),
     id: BotId,
     job: z.string().max(JOB_MAX),
     apps: z.array(z.string()).default([]),

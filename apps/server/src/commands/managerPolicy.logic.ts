@@ -21,14 +21,14 @@ const policies: {
   "notifications.set": () => ({ refuse: "Only Kausthubh can turn notifications on or off." }),
   "bot.primary": () => ({ refuse: "Only Kausthubh can choose the primary bot." }),
   "bot.pin": () => ({ refuse: "Only Kausthubh can pin a chat." }),
-  "bot.create": ({ firstRequest, handoffFrom, primary, screenAccess }) =>
+  "bot.create": ({ firstRequest, greet, handoffFrom, primary, screenAccess }) =>
     screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }
       : primary
         ? { refuse: "Only Kausthubh can choose the primary bot." }
         : handoffFrom !== undefined
           ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
-          : firstRequest
+          : firstRequest || greet
             ? { refuse: "Only Kausthubh can start a new bot with a first request." }
             : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
