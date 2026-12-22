@@ -28,7 +28,7 @@ export default function Screen() {
     else screens.watch(id, item ?? null);
     router.dismissTo({ pathname: "/b/[id]", params: { id } });
   }, [desktop, id, item, mode]);
-  if (!desktop) return <View style={{ flex: 1, backgroundColor: "#141210" }} />;
+  if (!desktop) return <View style={{ flex: 1, backgroundColor: "#131313" }} />;
   const query = new URLSearchParams({
     client: "android",
     screen: "desktop",
@@ -59,10 +59,10 @@ export default function Screen() {
     );
   }
   return (
-    <View style={{ flex: 1, backgroundColor: "#141210" }}>
+    <View style={{ flex: 1, backgroundColor: "#131313" }}>
       <WebView
         source={{ uri: url }}
-        style={{ flex: 1, backgroundColor: "#141210" }}
+        style={{ flex: 1, backgroundColor: "#131313" }}
         onMessage={(e) => {
           if (e.nativeEvent.data === "closed") router.back();
         }}

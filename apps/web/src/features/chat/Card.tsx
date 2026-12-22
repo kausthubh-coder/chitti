@@ -96,7 +96,7 @@ export function Buttons({
   const kind = `cbtn yes${danger ? " del" : ""}`;
   if (busy)
     return (
-      <div className="cbtns one" role="status">
+      <div className="cbtns" role="status">
         <span className={`${kind} busy`}>
           <i />
           {yes}
@@ -104,7 +104,7 @@ export function Buttons({
       </div>
     );
   return (
-    <div className={no ? "cbtns" : "cbtns one"}>
+    <div className="cbtns">
       {no ? (
         <button type="button" className="cbtn" onClick={onNo}>
           {no}

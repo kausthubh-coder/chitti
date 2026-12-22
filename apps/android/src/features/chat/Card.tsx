@@ -470,8 +470,8 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
           <View
             key={id}
             style={{
-              marginHorizontal: -16,
-              paddingHorizontal: 16,
+              marginHorizontal: -14,
+              paddingHorizontal: 14,
               paddingTop: 10,
               gap: 6,
               borderTopWidth: 1,
@@ -701,7 +701,17 @@ export function SettledCard({ items, newest }: { items: CardItem[]; newest: bool
   const asked = several ? groupTitle(items, name) : result.asked;
   const Icon = TONE[result.tone];
   return (
-    <View style={{ alignSelf: "flex-start", maxWidth: "92%", marginTop: 6, borderRadius: 22, backgroundColor: c.card }}>
+    <View
+      style={{
+        alignSelf: "flex-start",
+        maxWidth: "92%",
+        marginTop: 6,
+        borderRadius: 18,
+        backgroundColor: c.card,
+        borderWidth: 1,
+        borderColor: c.line,
+      }}
+    >
       <Pressable
         disabled={!opens}
         onPress={() => {

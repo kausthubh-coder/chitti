@@ -1,23 +1,22 @@
 @import "tailwindcss";
-@import "@fontsource-variable/figtree";
 @import "@fontsource-variable/inter";
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --bg: oklch(100% 0 0);
-  --side: oklch(98.6% 0.002 70);
-  --bubble: oklch(93.6% 0.004 70);
-  --bubble-2: oklch(100% 0 0);
-  --me: oklch(17% 0.004 70);
+  --bg: oklch(99.4% 0 0);
+  --side: oklch(97.61% 0 0);
+  --bubble: oklch(96.12% 0 0);
+  --bubble-2: oklch(96.12% 0 0);
+  --me: oklch(15.91% 0 0);
   --on-me: oklch(100% 0 0);
   --field: oklch(100% 0 0);
-  --sunken: oklch(96.4% 0.003 70);
-  --card: oklch(97.4% 0.003 70);
-  --ink: oklch(20% 0.006 70);
-  --ink2: oklch(38% 0.008 70);
-  --ink3: oklch(50% 0.008 70);
-  --on-ink: oklch(99% 0 0);
+  --sunken: oklch(97.61% 0 0);
+  --card: oklch(100% 0 0);
+  --ink: oklch(17.3% 0 0);
+  --ink2: oklch(42.76% 0 0);
+  --ink3: oklch(53.82% 0 0);
+  --on-ink: oklch(99.4% 0 0);
   --unread: oklch(56.7% 0.2045 257.4);
   --need: oklch(52% 0.19 35);
   --ok: oklch(62% 0.15 150);
@@ -25,9 +24,10 @@
   --select: oklch(0% 0 0 / 0.06);
   --line: oklch(0% 0 0 / 0.08);
   --line2: oklch(0% 0 0 / 0.14);
-  --scrim: oklch(20% 0.005 70 / 0.35);
+  --scrim: oklch(0% 0 0 / 0.35);
   --float: 0 0 0 1px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
   --pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 40px rgb(0 0 0 / 0.16);
+  --edge: 0 0 0 1px var(--line);
   --blue: oklch(62% 0.13 245);
   --teal: oklch(64% 0.1 195);
   --orange: oklch(70% 0.15 62);
@@ -44,19 +44,19 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: oklch(15% 0.004 70);
-  --side: oklch(18.5% 0.005 70);
-  --bubble: oklch(22.5% 0.005 70);
-  --bubble-2: oklch(26% 0.006 70);
-  --me: oklch(95% 0.003 70);
-  --on-me: oklch(16% 0.004 70);
-  --field: oklch(20.5% 0.005 70);
-  --sunken: oklch(12.5% 0.004 70);
-  --card: oklch(22.5% 0.005 70);
-  --ink: oklch(94% 0.008 85);
-  --ink2: oklch(78% 0.01 80);
-  --ink3: oklch(66% 0.012 75);
-  --on-ink: oklch(17% 0.006 70);
+  --bg: oklch(18.67% 0 0);
+  --side: oklch(20.9% 0 0);
+  --bubble: oklch(26.03% 0 0);
+  --bubble-2: oklch(27.68% 0 0);
+  --me: oklch(96.12% 0 0);
+  --on-me: oklch(16.84% 0 0);
+  --field: oklch(21.78% 0 0);
+  --sunken: oklch(16.38% 0 0);
+  --card: oklch(21.78% 0 0);
+  --ink: oklch(96.42% 0 0);
+  --ink2: oklch(78.26% 0 0);
+  --ink3: oklch(65% 0 0);
+  --on-ink: oklch(16.84% 0 0);
   --unread: oklch(62% 0.19 257.4);
   --need: oklch(72% 0.15 38);
   --ok: oklch(74% 0.13 150);
@@ -64,9 +64,10 @@
   --select: oklch(100% 0 0 / 0.08);
   --line: oklch(100% 0 0 / 0.08);
   --line2: oklch(100% 0 0 / 0.14);
-  --scrim: oklch(8% 0.004 70 / 0.6);
+  --scrim: oklch(0% 0 0 / 0.6);
   --float: inset 0 0 0 1px oklch(100% 0 0 / 0.07), 0 8px 24px oklch(0% 0 0 / 0.4);
   --pop: inset 0 0 0 1px oklch(100% 0 0 / 0.09), 0 16px 48px oklch(0% 0 0 / 0.55);
+  --edge: 0 0 0 1px var(--line);
   --blue: oklch(74% 0.1 245);
   --teal: oklch(76% 0.09 195);
   --orange: oklch(78% 0.12 62);
@@ -82,7 +83,7 @@
 }
 
 @theme inline {
-  --font-sans: "Figtree Variable", "Figtree", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
   --color-bg: var(--bg);
   --color-side: var(--side);
@@ -115,6 +116,7 @@
   --color-olive: var(--olive);
   --shadow-float: var(--float);
   --shadow-pop: var(--pop);
+  --shadow-edge: var(--edge);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --text-meta: 13px;
   --text-meta--line-height: 18px;
@@ -138,6 +140,7 @@ body,
 body {
   font: 400 15px / 22px var(--font-sans);
   color: var(--ink);
+  letter-spacing: -0.011em;
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }

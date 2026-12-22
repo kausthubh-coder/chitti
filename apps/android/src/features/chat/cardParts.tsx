@@ -95,12 +95,13 @@ export function CardButton({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: off, busy }}
+      hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
       style={({ pressed }) => [
         {
-          minHeight: 46,
-          paddingHorizontal: 12,
-          paddingVertical: 6,
-          borderRadius: 23,
+          minHeight: 34,
+          paddingHorizontal: 15,
+          paddingVertical: 7,
+          borderRadius: 17,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
@@ -113,12 +114,27 @@ export function CardButton({
       ]}
     >
       {busy ? <ActivityIndicator size={16} color={color} /> : null}
-      <T color={color} style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 19, textAlign: "center" }}>
+      <T color={color} style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, textAlign: "center" }}>
         {title}
       </T>
     </Pressable>
   );
 }
+
+export const ButtonRow = ({ children }: { children: ReactNode }) => (
+  <View
+    style={{
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      columnGap: 8,
+      rowGap: 10,
+      marginTop: 4,
+    }}
+  >
+    {children}
+  </View>
+);
 
 export function Buttons({
   no,
@@ -138,10 +154,10 @@ export function Buttons({
   onYes: () => void;
 }) {
   return (
-    <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-      {no && !busy ? <CardButton title={no} onPress={onNo} style={{ flex: 1 }} /> : null}
-      <CardButton yes title={yes} busy={busy} off={off} danger={danger} onPress={onYes} style={{ flex: 1.35 }} />
-    </View>
+    <ButtonRow>
+      {no && !busy ? <CardButton title={no} onPress={onNo} /> : null}
+      <CardButton yes title={yes} busy={busy} off={off} danger={danger} onPress={onYes} />
+    </ButtonRow>
   );
 }
 
@@ -182,10 +198,12 @@ export function Frame({ label, wide = false, children }: { label: string; wide?:
         width: wide ? "100%" : "92%",
         maxWidth: 420,
         marginTop: 6,
-        padding: 16,
+        padding: 14,
         gap: 10,
-        borderRadius: 24,
+        borderRadius: 18,
         backgroundColor: c.card,
+        borderWidth: 1,
+        borderColor: c.line,
       }}
     >
       {children}
@@ -224,7 +242,7 @@ export function Choice({
       accessibilityRole={role}
       accessibilityLabel={note ? `${title}. ${note}` : title}
       accessibilityState={role === "button" ? { disabled: off } : { checked: on, disabled: off }}
-      style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 16 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 14 }}
     >
       <View
         style={{
@@ -265,9 +283,9 @@ export const Choices = ({ label, last, children }: { label: string; last?: boole
   <View
     accessibilityLabel={label}
     style={{
-      marginHorizontal: -16,
+      marginHorizontal: -14,
       ...(last
-        ? { marginBottom: -16, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: "hidden" }
+        ? { marginBottom: -14, borderBottomLeftRadius: 17, borderBottomRightRadius: 17, overflow: "hidden" }
         : {}),
     }}
   >

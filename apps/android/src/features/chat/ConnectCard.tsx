@@ -9,7 +9,7 @@ import { T } from "../../ui/kit";
 import { useConnectionsView } from "../connections/connectionsApi";
 import { McpSheet } from "../connections/McpSheet";
 import { useConnect } from "../connections/useConnect";
-import { Buttons, CardButton, More, Problem, Quiet, useAnswer } from "./cardParts";
+import { ButtonRow, Buttons, CardButton, More, Problem, Quiet, useAnswer } from "./cardParts";
 
 type Target<K extends ConnectCard["target"]["kind"]> = Extract<ConnectCard["target"], { kind: K }>;
 
@@ -78,7 +78,9 @@ function McpAsk({ asked, target }: { asked: CardState; target: Target<"mcp"> }) 
       )}
       <Problem error={error} />
       {link.type === "command" ? (
-        <CardButton title="Not now" busy={busy} onPress={dismiss} />
+        <ButtonRow>
+          <CardButton title="Not now" busy={busy} onPress={dismiss} />
+        </ButtonRow>
       ) : (
         <Buttons no="Not now" yes="Review" busy={busy} onNo={dismiss} onYes={() => setOpen(true)} />
       )}

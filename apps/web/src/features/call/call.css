@@ -176,7 +176,7 @@
   display: grid;
   gap: 14px;
   padding: 16px 18px;
-  font: 400 17px / 24px var(--font-msg);
+  font: 400 17px / 24px var(--font);
 }
 .cx .phone .calllines {
   padding-bottom: 4px;

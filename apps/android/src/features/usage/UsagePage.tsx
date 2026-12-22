@@ -212,7 +212,7 @@ function Plan({
   return (
     <Animated.View
       onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
-      style={[{ borderRadius: 20, backgroundColor: c.card }, held]}
+      style={[{ borderRadius: 20, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }, held]}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <Pressable
