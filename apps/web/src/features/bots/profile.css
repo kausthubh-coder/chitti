@@ -32,7 +32,7 @@
 .cx .bighead {
   display: grid;
   justify-items: center;
-  padding: 2px 12px 22px;
+  padding: 26px 12px 22px;
   text-align: center;
 }
 .cx .bighead h1 {
@@ -207,4 +207,7 @@
   color: var(--ink);
   font: 600 16px / 22px var(--font);
   font-variant-numeric: tabular-nums;
+}
+.cx .ksheet .bighead {
+  padding-top: 32px;
 }

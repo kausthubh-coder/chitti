@@ -3,6 +3,11 @@ import { Problem } from "./kit";
 
 const NEAR = 500;
 
+const focusEnd = (field: HTMLTextAreaElement | null) => {
+  field?.focus({ preventScroll: true });
+  field?.setSelectionRange(field.value.length, field.value.length);
+};
+
 export function WriteCard({
   label,
   text,
@@ -73,12 +78,7 @@ export function WriteCard({
               rows={oneLine ? 1 : 3}
               value={draft}
               placeholder={empty}
-              ref={(field) => {
-                if (field && document.activeElement !== field) {
-                  field.focus({ preventScroll: true });
-                  field.setSelectionRange(field.value.length, field.value.length);
-                }
-              }}
+              ref={focusEnd}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={finish}
               onKeyDown={onKey}

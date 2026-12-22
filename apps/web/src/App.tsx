@@ -32,7 +32,7 @@ function Main() {
   const { state, status, hasState } = useChitti();
   const bots = useOrderedBots(state);
   useChatBadge(bots, hasState && status === "online");
-  const [creating, setCreating] = useState(false);
+  const [making, setMaking] = useState<"first" | "new" | null>(null);
   const [info, setInfo] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 
@@ -55,8 +55,8 @@ function Main() {
     if (!phone && route.name === "home" && firstBot) navigate({ name: "bot", botId: firstBot }, true);
   }, [phone, route.name, firstBot]);
 
-  const openNew = useCallback(() => setCreating(true), []);
-  const closeNew = useCallback(() => setCreating(false), []);
+  const openNew = useCallback(() => setMaking("new"), []);
+  const closeNew = useCallback(() => setMaking(null), []);
   const toggleInfo = useCallback(() => setInfo((open) => !open), []);
   const closeInfo = useCallback(() => setInfo(false), []);
   const botId = route.name === "bot" ? route.botId : null;
@@ -66,22 +66,23 @@ function Main() {
     route.name === "bot" && route.thread ? (
       <ThreadView botId={route.botId} threadId={route.thread} phone={phone} />
     ) : null;
-  const first = hasState && !bots.length && route.name === "home";
-  const making = creating || first;
+  const home = route.name === "home";
+  if (home && hasState && !bots.length && !making) setMaking("first");
+  if (!home && making === "first") setMaking(null);
   const away = botId !== null || isSettings(route);
 
   const main = botId ? (
-    <div className="chat-under" inert={thread !== null || (phone && (info || making))}>
+    <div className="chat-under" inert={thread !== null || (phone && (info || making !== null))}>
       <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={info} onInfo={toggleInfo} />
     </div>
   ) : isSettings(route) ? (
     <Settings route={route} phone={phone} />
   ) : null;
-  const maker = making ? <NewBot phone={phone} first={first && !creating} onClose={closeNew} /> : null;
+  const maker = making ? <NewBot phone={phone} first={making === "first"} onClose={closeNew} /> : null;
 
   return (
     <div className={`cx ${phone ? "phone" : `desk${botId && info && !making ? "" : " wide"}`}`}>
-      <div className="list-under" inert={phone && (away || making)}>
+      <div className="list-under" inert={phone && (away || making !== null)}>
         <ChatList
           route={route}
           phone={phone}

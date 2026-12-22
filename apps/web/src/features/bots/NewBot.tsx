@@ -1,6 +1,6 @@
 import { nameProblem, newBotCommand, ownLook, readyBots } from "@chitti/core/readyBots.logic";
 import { X } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
@@ -24,17 +24,16 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
   const taken = own && name.trim() ? nameProblem(state, name) : null;
   const waiting = busy || made !== null;
   const arrived = made !== null && state.bots[made] !== undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!arrived || made === null) return;
     onClose();
     navigate({ name: "bot", botId: made });
   }, [arrived, made, onClose]);
   const pages = () => [...(reel.current?.children ?? [])] as HTMLElement[];
   const middle = (page: HTMLElement) => page.offsetLeft + page.offsetWidth / 2;
-  const show = (index: number) => {
+  const show = (index: number, still = matchMedia("(prefers-reduced-motion: reduce)").matches) => {
     const page = pages()[index];
     if (!page || !reel.current) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     reel.current.scrollTo({ left: middle(page) - reel.current.clientWidth / 2, behavior: still ? "auto" : "smooth" });
     if (index === ready.length) field.current?.focus({ preventScroll: true });
   };
@@ -108,6 +107,7 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
               tabIndex={own ? 0 : -1}
               onChange={(event) => {
                 setName(event.target.value);
+                if (!own) show(ready.length, true);
                 setProblem(null);
               }}
             />

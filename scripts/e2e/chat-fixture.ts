@@ -22,7 +22,11 @@ type Fixture = {
 export async function checkChat(
   suite: string,
   run: (fixture: Fixture) => Promise<void>,
-  options: { empty?: boolean; sampleThreads?: Record<string, ThreadDetail> } = {},
+  options: {
+    empty?: boolean;
+    sampleThreads?: Record<string, ThreadDetail>;
+    with?: (home: string) => Partial<Parameters<typeof createChitti>[0]>;
+  } = {},
 ) {
   const out = resolve(".agents/reports/grok-runtime", suite);
   mkdirSync(out, { recursive: true });
@@ -45,6 +49,7 @@ export async function checkChat(
           harnesses: { codex: new FakeHarness("codex", 10, 40), claude: new FakeHarness("claude", 10) },
           sharedSkills: join(home, "skills"),
           sampleThreads: options.sampleThreads,
+          ...options.with?.(home),
         });
         if (!options.empty) seedLab(chitti.log);
         reservation.stop();
@@ -74,7 +79,7 @@ export async function checkChat(
                 document.documentElement.scrollWidth <= innerWidth + 1 &&
                 [
                   ...document.querySelectorAll(
-                    ".dyn-review,.exchange-sheet[open],.inbox-settings,.md-codebar,.copy-manual,.np-access,.t3card,.threadview,.bot-coding",
+                    ".dyn-review,.exchange-sheet[open],.md-codebar,.copy-manual,.t3card,.threadview,.kpage,.ksheet",
                   ),
                 ].every((node) => {
                   const r = node.getBoundingClientRect();
