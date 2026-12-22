@@ -67,7 +67,7 @@ export function VoiceNote({ item, note }: { item: ChatItemOf<"bot">; note: Note 
   const inCall = onCall(useCall());
   const color = c[useChitti().state.bots[item.botId]?.bot.color ?? "blue"];
   useEffect(() => {
-    if (inCall) voiceNotes.pause();
+    if (inCall) voiceNotes.stop();
   }, [inCall]);
   const Icon = on ? Pause : Play;
   return (

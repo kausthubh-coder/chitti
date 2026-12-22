@@ -33,6 +33,7 @@ import { RuleSheet } from "../../features/rules/RuleSheet";
 import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
 import { screens, useIsLastSeenChat, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
+import { voiceNotes } from "../../features/voiceNote/voiceNotePlayer";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
@@ -267,7 +268,10 @@ export default function Chat() {
   useFocusEffect(
     useCallback(() => {
       setChatOnScreen(id);
-      return () => setChatOnScreen(null);
+      return () => {
+        setChatOnScreen(null);
+        voiceNotes.pause();
+      };
     }, [id]),
   );
   if (!s)
