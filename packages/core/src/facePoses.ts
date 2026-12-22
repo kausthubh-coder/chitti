@@ -5,10 +5,11 @@ export const RELAXED = {
   head: { fx: 0, fy: 0, brow: 0, worry: 0, mw: 1.3, mc: 0.6, mo: 0, mx: 0 },
   lid: { lid: 0, arc: 0, blink: 0, es: 1, browOn: 0 },
   body: { x: 0, y: 0, r: 0, sx: 1, sy: 1 },
+  hat: { hx: 0, hy: 0, hr: 0, tip: 0 },
 };
 export type FacePart = keyof typeof RELAXED;
 export type FaceValues = typeof RELAXED;
-type AllValues = FaceValues["eye"] & FaceValues["head"] & FaceValues["lid"] & FaceValues["body"];
+type AllValues = FaceValues["eye"] & FaceValues["head"] & FaceValues["lid"] & FaceValues["body"] & FaceValues["hat"];
 export type FaceMove = Partial<AllValues>;
 
 const spring = (ms: number, bounce: number) => {
@@ -20,6 +21,7 @@ export const FACE_SPRINGS: Record<FacePart, ReturnType<typeof spring>> = {
   head: spring(340, 0.12),
   lid: spring(180, 0),
   body: spring(420, 0.36),
+  hat: spring(560, 0.5),
 };
 
 export type Cue = readonly [ms: number, to: FaceMove | "pose"];
@@ -125,7 +127,7 @@ export const FACE_MOTION: Record<AvatarFace, FaceMotion> = {
   },
   hello: {
     pose: { lid: 0.02, es: 1.04, mc: 1, mw: 1.6 },
-    enter: JUMP,
+    enter: [...JUMP, [700, { tip: 1 }], [1300, { tip: 0 }]],
     blink: [2600, 5200],
     turns: [
       LEFT,
@@ -224,8 +226,9 @@ export const FACE_MOTION: Record<AvatarFace, FaceMotion> = {
 
 export const POKE: Cue[] = [
   [0, { sy: 0.8, sx: 1.13, es: 1.15, lid: 0 }],
-  [100, { sy: 1, sx: 1 }],
+  [100, { sy: 1, sx: 1, tip: 1 }],
   [380, { arc: 1, mc: 1.1, mw: 1.6 }],
+  [800, { tip: 0 }],
   [1150, "pose"],
 ];
 export const TICKLE: Cue[] = [
@@ -255,6 +258,8 @@ export function withMove(values: FaceValues, move: FaceMove): FaceValues {
     if (next[part] === values[part]) Object.assign(next, { [part]: { ...values[part] } });
     Object.assign(next[part], { [name]: value });
   }
+  const { body, head } = next;
+  next.hat = { hx: body.x, hy: body.y, hr: body.r + head.fx, tip: next.hat.tip };
   return next;
 }
 

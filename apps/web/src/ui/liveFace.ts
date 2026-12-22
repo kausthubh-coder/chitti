@@ -1,3 +1,4 @@
+import { ACCESSORIES, type Accessory, accessoryPlace } from "@chitti/core/accessories.logic";
 import type { AvatarFace } from "@chitti/core/avatar.logic";
 import { drawFace, SMALL_FACE } from "@chitti/core/faceDraw.logic";
 import { FacePlayer, FaceStage } from "@chitti/core/facePlayer.logic";
@@ -45,6 +46,11 @@ reduced.addEventListener("change", () => {
   for (const face of live) face.setStill();
 });
 
+export function wornPlace(accessory: Accessory, values: FaceValues, small: boolean) {
+  const { x, y, r } = accessoryPlace(ACCESSORIES[accessory].follows, values, small);
+  return `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(2)} 12 5)`;
+}
+
 export function faceAttributes({ eye, head, lid, body }: FaceValues, small: boolean) {
   return {
     ...drawFace(eye, head, lid, small),
@@ -55,7 +61,7 @@ export function faceAttributes({ eye, head, lid, body }: FaceValues, small: bool
 export class LiveFace {
   readonly player: FacePlayer;
   private values: FaceValues;
-  private speed: Record<FacePart, Record<string, number>> = { eye: {}, head: {}, lid: {}, body: {} };
+  private speed: Record<FacePart, Record<string, number>> = { eye: {}, head: {}, lid: {}, body: {}, hat: {} };
   private small: boolean;
   private quiet: boolean;
   private still = false;
@@ -65,6 +71,7 @@ export class LiveFace {
     face: AvatarFace,
     size: number,
     private voice?: () => number,
+    private accessory?: Accessory,
   ) {
     this.small = size < SMALL_FACE;
     this.quiet = this.small && face === "resting";
@@ -148,7 +155,7 @@ export class LiveFace {
   private draw() {
     const next = faceAttributes(this.values, this.small);
     const [body] = this.svg.children;
-    const [, whites, pupils, lids, smile, brows, mouth] = body!.children;
+    const [, whites, pupils, lids, smile, brows, mouth, worn] = body!.children;
     body!.setAttribute("transform", next.place);
     whites!.setAttribute("d", next.whites);
     pupils!.setAttribute("d", next.pupils);
@@ -157,5 +164,6 @@ export class LiveFace {
     brows!.setAttribute("d", next.brows);
     brows!.setAttribute("opacity", String(next.browsOn));
     mouth!.setAttribute("d", next.mouth);
+    if (worn && this.accessory) worn.setAttribute("transform", wornPlace(this.accessory, this.values, this.small));
   }
 }

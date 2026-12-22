@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Accessory } from "./accessories.logic.ts";
 
 export const HarnessName = z.enum(["codex", "claude"]);
 export type HarnessName = z.infer<typeof HarnessName>;
@@ -130,6 +131,7 @@ export const Bot = z.object({
   pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
+  accessory: Accessory.nullable().optional(),
   about: z.string(),
   instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
   task: z.string(),
@@ -1774,6 +1776,7 @@ export const Command = z.discriminatedUnion("type", [
     name: BotName.optional(),
     color: BotColor.optional(),
     blob: z.number().int().min(0).max(2).optional(),
+    accessory: Accessory.optional(),
     primary: z.literal(true).optional(),
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
@@ -1817,6 +1820,7 @@ export const Command = z.discriminatedUnion("type", [
       skills: true,
       color: true,
       blob: true,
+      accessory: true,
       paused: true,
     })
       .extend({ handoffFrom: z.array(BotId).nullable() })

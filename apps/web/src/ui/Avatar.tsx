@@ -1,13 +1,17 @@
+import { type Accessory, type AccessoryMark, accessoryMarks } from "@chitti/core/accessories.logic";
 import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace, showsDot } from "@chitti/core/avatar.logic";
 import { SMALL_FACE } from "@chitti/core/faceDraw.logic";
 import { poseOf } from "@chitti/core/facePoses";
 import type { Bot } from "@chitti/core/protocol";
 import { createContext, type PointerEvent, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
-import { faceAttributes, LiveFace } from "./liveFace";
+import { faceAttributes, LiveFace, wornPlace } from "./liveFace";
 
 export const AvatarOnline = createContext(true);
 
 const DRAG_FROM = 6;
+const PAINT = { ink: AVATAR_INK, white: AVATAR_WHITE };
+const paint = (name: AccessoryMark["fill"]) =>
+  name === undefined ? "none" : name === "ink" || name === "white" ? PAINT[name] : `var(--${name})`;
 
 function usePlay(live: { current: LiveFace | null }) {
   const held = useRef<{ x: number; y: number; at: number; vx: number; vy: number; dragged: boolean } | null>(null);
@@ -52,10 +56,12 @@ export function BlobFace({
   size,
   voice,
   playful = false,
+  accessory,
   children,
 }: {
   blob: number;
   color: string;
+  accessory?: Accessory | null;
   face: AvatarFace;
   size: number;
   voice?: () => number;
@@ -64,10 +70,14 @@ export function BlobFace({
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const live = useRef<LiveFace | null>(null);
-  const [first] = useState(() => ({ face, drawing: faceAttributes(poseOf(face), size < SMALL_FACE) }));
+  const [first] = useState(() => ({
+    face,
+    drawing: faceAttributes(poseOf(face), size < SMALL_FACE),
+  }));
   const latest = useRef({ face, voice });
   latest.current = { face, voice };
   const speaks = voice !== undefined;
+  const worn = accessory ?? undefined;
   useLayoutEffect(() => {
     if (!svg.current) return;
     const made = new LiveFace(
@@ -75,10 +85,11 @@ export function BlobFace({
       latest.current.face,
       size,
       speaks ? () => latest.current.voice?.() ?? 0 : undefined,
+      worn,
     );
     live.current = made;
     return () => made.remove();
-  }, [size, speaks]);
+  }, [size, speaks, worn]);
   useLayoutEffect(() => live.current?.show(face), [face]);
   const play = usePlay(live);
   const { drawing } = first;
@@ -119,6 +130,24 @@ export function BlobFace({
             strokeLinecap="round"
             strokeLinejoin="round"
           />
+          {worn ? (
+            <g
+              transform={wornPlace(worn, poseOf(first.face), size < SMALL_FACE)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {accessoryMarks(worn, blob, color, size < SMALL_FACE).map((mark) => (
+                <path
+                  key={mark.d}
+                  d={mark.d}
+                  fill={paint(mark.fill)}
+                  stroke={paint(mark.stroke)}
+                  strokeWidth={mark.width}
+                  opacity={mark.opacity}
+                />
+              ))}
+            </g>
+          ) : null}
         </g>
       </svg>
       {children}
@@ -145,6 +174,7 @@ export function Avatar({
   return (
     <BlobFace
       blob={bot.blob}
+      accessory={bot.accessory}
       color={bot.color}
       face={shown}
       size={size}

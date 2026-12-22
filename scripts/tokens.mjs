@@ -27,6 +27,7 @@ const NAMES = [
   "line2",
   "scrim",
   ...BOT_COLORS,
+  "felt",
   "answer",
   "decline",
   "good",
