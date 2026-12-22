@@ -45,7 +45,7 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --bg: oklch(15% 0.004 70);
-  --side: oklch(15% 0.004 70);
+  --side: oklch(18.5% 0.005 70);
   --bubble: oklch(22.5% 0.005 70);
   --bubble-2: oklch(26% 0.006 70);
   --me: oklch(95% 0.003 70);

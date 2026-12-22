@@ -20,13 +20,27 @@
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 56px;
-  padding-right: 12px;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 60px;
+  padding: 0 12px;
 }
 .cx.phone .listhead {
-  height: 60px;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 0;
+}
+.cx.desk .listhead .tap {
+  min-width: 36px;
+  height: 36px;
+  background: var(--bubble);
+}
+.cx.desk .listhead .tap:hover {
+  background: linear-gradient(var(--hover) 0 0) var(--bubble);
+}
+.cx .listhead .tap svg.i {
+  width: 18px;
+  height: 18px;
 }
 .cx .listhead .large {
   flex: none;
@@ -45,6 +59,10 @@
     transform 300ms cubic-bezier(0.3, 1.3, 0.5, 1),
     opacity 200ms,
     visibility 0s 300ms;
+}
+.cx.desk .peek {
+  flex-direction: row-reverse;
+  margin-right: auto;
 }
 .cx .peek[data-on] {
   opacity: 1;
@@ -73,10 +91,18 @@
 .cx .chats .scroll {
   position: relative;
   overflow-x: hidden;
-  padding: 0 8px 88px;
-  scroll-padding-block: 8px 88px;
+  padding: 0 8px 20px;
+  scroll-padding-block: 20px;
+}
+.cx.desk .chats .scroll {
+  --cut: 0px;
+  mask-image: linear-gradient(transparent, black var(--cut), black calc(100% - 20px), transparent);
+}
+.cx.desk .chats .scroll[data-scrolled] {
+  --cut: 20px;
 }
 .cx.phone .chats .scroll {
+  scroll-padding-block: 8px 88px;
   padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 88px);
 }
 
@@ -91,7 +117,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   align-items: start;
-  padding: 26px 8px 14px;
+  padding: 8px 10px 14px;
 }
 .cx.phone .spot {
   column-gap: 14px;
@@ -150,7 +176,7 @@
 }
 .cx .spot .skip {
   position: absolute;
-  top: 26px;
+  top: 8px;
   right: 0;
   height: 28px;
   padding: 0 10px;
@@ -218,8 +244,8 @@
 @container (max-width: 250px) {
   .cx .spot .sface {
     position: absolute;
-    top: 26px;
-    left: 8px;
+    top: 8px;
+    left: 10px;
   }
   .cx .spot .stext {
     grid-column: 1 / -1;
@@ -234,7 +260,7 @@
     padding: 0;
   }
   .cx .spot .skip {
-    top: 34px;
+    top: 16px;
   }
   .cx .spot .answers button {
     flex: 1 1 auto;
@@ -257,16 +283,16 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: 74px;
-  padding: 0 12px 0 0;
-  border-radius: 16px;
+  height: 60px;
+  padding: 0 10px;
+  border-radius: 12px;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
 }
 .cx.phone .bot {
   height: 80px;
-  padding-right: 16px;
+  padding: 0 16px 0 0;
   border-radius: 0;
   background: var(--bg);
   transform: translateX(var(--x));
@@ -330,41 +356,44 @@
 }
 .cx .bot:focus-visible {
   outline-offset: -2px;
+}
+.cx.phone .bot:focus-visible {
   border-radius: 16px;
 }
 .cx .bot .gutter {
-  width: 20px;
+  width: 24px;
   flex: none;
   display: grid;
   place-items: center;
 }
-.cx.phone .bot .gutter {
-  width: 24px;
-}
 .cx .unread {
-  width: 10px;
-  height: 10px;
+  align-self: center;
+  width: 8px;
+  height: 8px;
   flex: none;
   border-radius: 50%;
   background: var(--unread);
+}
+.cx.phone .unread {
+  width: 10px;
+  height: 10px;
+}
+.cx.desk .pinname .unread {
+  order: 1;
 }
 .cx .bot .lines {
   flex: 1;
   min-width: 0;
   margin-left: 12px;
 }
-.cx .swipe + .swipe .bot::before {
+.cx.phone .swipe + .swipe .bot::before {
   content: "";
   position: absolute;
   top: 0;
-  left: 76px;
-  right: 12px;
-  height: 1px;
-  background: var(--line);
-}
-.cx.phone .swipe + .swipe .bot::before {
   left: 88px;
   right: 0;
+  height: 1px;
+  background: var(--line);
 }
 .cx .bot:is(:hover, [aria-current="true"])::before,
 .cx .swipe:has(.bot:is(:hover, [aria-current="true"])) + .swipe .bot::before {
@@ -398,15 +427,19 @@
   font-variant-numeric: tabular-nums;
 }
 .cx .bot .ln {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px / 19px var(--font);
+  color: var(--ink3);
+}
+.cx.phone .bot .ln {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
-  font: 400 14px / 18px var(--font);
-  color: var(--ink3);
+  white-space: normal;
   overflow-wrap: anywhere;
-}
-.cx.phone .bot .ln {
   font: 400 15px / 20px var(--font);
 }
 .cx .bot[data-state="need"] .ln {
@@ -420,8 +453,8 @@
 .cx .pins {
   display: flex;
   justify-content: center;
-  gap: 6px;
-  padding: 22px 0 8px;
+  gap: 4px;
+  padding: 2px 0 10px;
 }
 .cx.phone .pins {
   gap: 12px;
@@ -434,6 +467,9 @@
   gap: 48px;
 }
 .cx .pins:has(.says) {
+  padding-top: 28px;
+}
+.cx.phone .pins:has(.says) {
   padding-top: 44px;
 }
 .cx .pinwrap {
@@ -452,20 +488,25 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
-  padding: 10px 4px 6px;
-  border-radius: 20px;
+  padding: 10px 4px 8px;
+  border-radius: 14px;
   user-select: none;
   -webkit-user-select: none;
+}
+.cx.phone .pin {
+  padding-bottom: 6px;
+  border-radius: 20px;
 }
 .cx .pinname {
   display: flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  margin-top: 8px;
+  margin-top: 6px;
   font: 500 13px / 18px var(--font);
 }
 .cx.phone .pinname {
+  margin-top: 8px;
   font: 500 14px / 19px var(--font);
 }
 .cx .pinline {
@@ -541,10 +582,6 @@
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px 10px 12px;
-}
-.cx.phone .listbar {
   gap: 6px;
   padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
 }
@@ -553,13 +590,28 @@
   position: absolute;
   z-index: -1;
   inset: -20px 0 0;
-  background: var(--chats-bg, var(--bg));
+  background: var(--bg);
   -webkit-mask-image: linear-gradient(transparent, black 32px);
   mask-image: linear-gradient(transparent, black 32px);
   pointer-events: none;
 }
-.cx .side {
-  --chats-bg: var(--side);
+.cx .setrow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  margin: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font: 500 14px / 20px var(--font);
+  color: var(--ink2);
+}
+.cx .setrow:hover {
+  background: var(--hover);
+}
+.cx .setrow[aria-current="page"] {
+  background: var(--select);
 }
 .cx .searchfield {
   position: relative;
@@ -568,9 +620,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  height: 36px;
   padding: 0 6px 0 13px;
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--bubble);
   color: var(--ink3);
 }
@@ -603,9 +655,12 @@
   height: 32px;
   padding: 0 10px 0 4px;
   border-radius: 16px;
-  background: var(--bubble-2);
+  background: var(--select);
   color: var(--ink);
   font: 600 14px / 20px var(--font);
+}
+.cx.phone .inchat {
+  background: var(--bubble-2);
 }
 
 .cx .results h2 {
