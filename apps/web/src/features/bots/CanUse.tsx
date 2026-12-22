@@ -227,7 +227,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
   const { busy, problem, save } = useSave();
   const [asking, setAsking] = useState(false);
   const row = [...accounts, ...plugins, ...phone].find(({ key }) => key === thing);
-  if (!row?.change || row.change.kind !== "app") return null;
+  if (row?.change?.kind !== "app") return null;
   const { impact } = row.change;
   const app = brandOf(row.key);
   return (
@@ -237,7 +237,9 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
         <span>{lookOf(row).sub}</span>
       </div>
       {thing === "plugin.t3" ? <CodeRows bot={bot} /> : null}
-      {row.rules.length ? <SharedRules app={app} name={app === row.key ? row.title : row.title.split(" · ")[0]!} /> : null}
+      {row.rules.length ? (
+        <SharedRules app={app} name={app === row.key ? row.title : row.title.split(" · ")[0]!} />
+      ) : null}
       <Group>
         <ActRow title={`Take it away from ${botName(bot)}`} onAct={() => setAsking(true)} />
       </Group>
@@ -275,7 +277,9 @@ export function Askers({ bot }: { bot: Bot }) {
           sub="New ones too"
           on={anyone}
           disabled={off}
-          onChange={(on) => set(on ? null : chosen.filter((id) => botCanUsePlugin(state, state.bots[id]!.bot, "handoff")))}
+          onChange={(on) =>
+            set(on ? null : chosen.filter((id) => botCanUsePlugin(state, state.bots[id]!.bot, "handoff")))
+          }
         />
       </Group>
       <Problem>{problem}</Problem>

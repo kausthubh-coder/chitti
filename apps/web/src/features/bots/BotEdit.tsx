@@ -23,12 +23,7 @@ export function BotEdit({ bot, onClose }: { bot: Bot; onClose: () => void }) {
     if (done) onClose();
   };
   return (
-    <Sheet
-      title="Face and name"
-      action={{ label: "Save", ready: changed && !off }}
-      onClose={onClose}
-      onSubmit={submit}
-    >
+    <Sheet title="Face and name" action={{ label: "Save", ready: changed && !off }} onClose={onClose} onSubmit={submit}>
       <div className="bighead">
         <BlobFace {...look} face={changed ? "hello" : "resting"} size={150} playful />
         <input

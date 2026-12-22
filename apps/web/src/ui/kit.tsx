@@ -2,7 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import type { Bot, BotState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Check, ChevronRight, ChevronsUpDown, type LucideIcon, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
@@ -216,7 +216,16 @@ export const DoneChip = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-export const Spinner = () => <span className="spin" aria-hidden="true" />;
+export function Field({ label, ...input }: { label: string } & ComponentProps<"input">) {
+  return (
+    <label className="fieldrow">
+      <span>{label}</span>
+      <input className="writein" autoComplete="off" autoCapitalize="none" spellCheck={false} {...input} />
+    </label>
+  );
+}
+
+export const Spinner = () => <span className="kspin" aria-hidden="true" />;
 
 export function Faces({ bots }: { bots: Bot[] }) {
   return (
@@ -287,12 +296,12 @@ export function Sheet({
   title: string;
   action?: { label: string; ready: boolean };
   onClose: () => void;
-  onSubmit?: () => void;
+  onSubmit?: (form: HTMLFormElement) => void;
   children: ReactNode;
 }) {
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!action || action.ready) onSubmit?.();
+    if (!action || action.ready) onSubmit?.(event.currentTarget);
   };
   return (
     <Dialog className="ksheet" label={title} onClose={onClose}>

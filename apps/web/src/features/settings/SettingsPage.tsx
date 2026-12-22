@@ -1,94 +1,151 @@
-import { SegmentedControl, Toggle } from "bubli";
-import { ChevronRight, ExternalLink, MessageCircle, Monitor } from "lucide-react";
-import { useState } from "react";
-import { setBubbles, useBubbles } from "../../lib/glass";
-import { navigate } from "../../lib/router";
+import { accountRows } from "@chitti/core/connections.logic";
+import { Bell, SunMoon } from "lucide-react";
+import type { ReactNode } from "react";
+import { navigate, type Route } from "../../lib/router";
+import { useChitti } from "../../lib/store";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
-import { CallKey } from "../call/CallKey";
-import { AccountsSection } from "../connections/AccountsSection";
-import { AddConnectionSheet } from "../connections/AddConnectionSheet";
-import { PhoneSection, PluginsSection } from "../connections/PluginSections";
+import { useSave } from "../../lib/useSave";
+import { Group, OpenRow, Problem, Row, Segments, SwitchRow } from "../../ui/kit";
+import { LargePage } from "../../ui/LargePage";
+import { Offline } from "../../ui/Offline";
+import { CallsPage, useCallKey } from "../call/CallsPage";
+import { AccountsPage } from "../connections/AccountsPage";
+import { PasswordsPage } from "../connections/PasswordsPage";
+import { BrokenAccount } from "../connections/SignIn";
 import { useConnections } from "../connections/useConnections";
-import { PAGES } from "../pages";
+import { DevicesPage, useDevices } from "../devices/DevicesPage";
+import { HistoryPage } from "../history/HistoryPage";
+import { UsagePage, usePlans } from "../usage/UsagePage";
+import { weeklyUse } from "../usage/usage.logic";
+import { PAGES } from "./pages";
 import "./settings.css";
 
-const ON = "oklch(62% 0.15 150)";
-
-const THEMES: { key: ThemeChoice; label: string }[] = [
-  { key: "system", label: "System" },
-  { key: "light", label: "Light" },
-  { key: "dark", label: "Dark" },
+const LOOKS: { value: ThemeChoice; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
 ];
 
-const MAC_LINKS = [
-  { href: "http://dashboard/", label: "Mac dashboard", Icon: Monitor },
-  { href: "http://t3/", label: "T3 Code", Icon: MessageCircle },
-];
+type SettingsRoute = Extract<Route, { name: "settings" | (typeof PAGES)[number]["name"] }>;
 
-export function SettingsPage() {
-  const view = useConnections();
-  const [adding, setAdding] = useState(false);
-  const bubbles = useBubbles();
-  const theme = useTheme();
+export const isSettings = (route: Route): route is SettingsRoute =>
+  route.name === "settings" || PAGES.some(({ name }) => name === route.name);
+
+function pageOf(route: SettingsRoute) {
+  switch (route.name) {
+    case "devices":
+      return <DevicesPage />;
+    case "passwords":
+      return <PasswordsPage item={route.item} />;
+    case "usage":
+      return <UsagePage />;
+    case "history":
+      return <HistoryPage />;
+    case "calls":
+      return <CallsPage />;
+    case "accounts":
+      return <AccountsPage item={route.item} />;
+    case "settings":
+      return <AccountsPage />;
+  }
+}
+
+export function Settings({ route, phone }: { route: SettingsRoute; phone: boolean }) {
+  const list = (
+    <LargePage title="Settings" onBack={phone ? () => navigate({ name: "home" }) : undefined} backLabel="Back to chats">
+      <SettingsList current={phone ? null : route.name === "settings" ? "accounts" : route.name} />
+    </LargePage>
+  );
+  if (phone)
+    return (
+      <div className="pscreen kpage" key={route.name}>
+        <div className="sbar-space" />
+        <Offline />
+        {route.name === "settings" ? list : pageOf(route)}
+      </div>
+    );
   return (
-    <div className="page">
-      <nav className="panel" aria-label="Settings">
-        {PAGES.map((p) => (
-          <button key={p.name} type="button" className="pr nav-row" onClick={() => navigate({ name: p.name })}>
-            <p.icon className="i" aria-hidden />
-            <span className="grow">
-              <b>{p.label}</b>
-            </span>
-            <ChevronRight className="i s" aria-hidden />
-          </button>
-        ))}
+    <div className="setcols">
+      <nav className="kpage" aria-label="Settings">
+        {list}
       </nav>
-      <AccountsSection view={view} onAdd={() => setAdding(true)} />
-      <PluginsSection />
-      <PhoneSection />
-      <section className="sec" aria-labelledby="appearance-title">
-        <h3 id="appearance-title">Appearance</h3>
-        <div className="panel">
-          <div className="prrow setting wide">
-            <div className="pr">
-              <span className="grow">
-                <b>Theme</b>
-              </span>
-            </div>
-            <SegmentedControl
-              aria-label="Theme"
-              value={theme}
-              items={THEMES}
-              onValueChange={(choice) => setTheme(choice as ThemeChoice)}
-            />
-          </div>
-          <div className="prrow setting">
-            <div className="pr">
-              <span className="grow">
-                <b>Bubble glass</b>
-                <span>Beta. Controls and menus become soap bubbles on this device</span>
-              </span>
-            </div>
-            <Toggle checked={bubbles} color={ON} aria-label="Bubble glass" onCheckedChange={setBubbles} />
-          </div>
-        </div>
-      </section>
-      <CallKey />
-      <section className="sec" aria-labelledby="mac-title">
-        <h3 id="mac-title">On this Mac</h3>
-        <div className="panel">
-          {MAC_LINKS.map(({ href, label, Icon }) => (
-            <a key={href} href={href} className="pr nav-row">
-              <Icon className="i" aria-hidden />
-              <span className="grow">
-                <b>{label}</b>
-              </span>
-              <ExternalLink className="i s" aria-hidden />
-            </a>
+      <div className="kpage" key={route.name}>
+        {pageOf(route)}
+      </div>
+    </div>
+  );
+}
+
+function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
+  const { state, status } = useChitti();
+  const { off, problem, save } = useSave();
+  const theme = useTheme();
+  const view = useConnections();
+  const plans = usePlans().data?.subscriptions ?? [];
+  const { rows: devices, data } = useDevices();
+  const key = useCallKey();
+  const broken = accountRows(view?.apps ?? []).filter(({ account }) => account.health !== "working");
+  const out = plans.some(({ signedIn }) => signedIn === false);
+  const week = weeklyUse(plans[0]?.windows ?? []);
+  const row = (name: (typeof PAGES)[number]["name"], value?: ReactNode, title?: string, sub?: string) => {
+    const page = PAGES.find((p) => p.name === name)!;
+    return (
+      <OpenRow
+        icon={page.icon}
+        title={title ?? page.label}
+        sub={sub}
+        value={value}
+        current={current === name}
+        onOpen={() => navigate({ name })}
+      />
+    );
+  };
+  return (
+    <div className="kbody">
+      {broken.length ? (
+        <Group>
+          {broken.map((account) => (
+            <BrokenAccount key={`${account.app.key}/${account.account.name}`} row={account} main />
           ))}
-        </div>
-      </section>
-      {adding ? <AddConnectionSheet view={view} onClose={() => setAdding(false)} /> : null}
+        </Group>
+      ) : null}
+      <Group>
+        {row(
+          "devices",
+          devices.length ? `${devices.length} ${devices.length === 1 ? "device" : "devices"}` : null,
+          data?.host ?? "Your Mac",
+          status === "online" ? "Connected" : "Can't reach it",
+        )}
+      </Group>
+      <Group>
+        {row(
+          "accounts",
+          broken.length ? (
+            <span className="bad">{broken.length === 1 ? "1 needs you" : `${broken.length} need you`}</span>
+          ) : null,
+        )}
+        {row("passwords", view?.logins.length || null)}
+      </Group>
+      <Group>
+        {row("usage", out ? <span className="bad">Signed out</span> : week === null ? null : `${week}% this week`)}
+        {row("history")}
+      </Group>
+      <Group help="Off means no sound and no banner. Calls from your bots still ring.">
+        <SwitchRow
+          icon={Bell}
+          title="Notifications"
+          on={!state.notificationsOff}
+          disabled={off}
+          onChange={(on) => save({ type: "notifications.set", on })}
+        />
+        {row("calls", key?.saved ? "ElevenLabs" : null)}
+        <Row
+          icon={SunMoon}
+          title="Look"
+          end={<Segments label="Look" options={LOOKS} picked={theme} onPick={setTheme} />}
+        />
+      </Group>
+      <Problem>{problem}</Problem>
     </div>
   );
 }

@@ -1,518 +1,289 @@
 import { botName } from "@chitti/core/bots.logic";
-import {
-  botsAllowedLogin,
-  expiryLine,
-  loginAccessLine,
-  matchesLogin,
-  offSites,
-  siteApp,
-  siteOff,
-} from "@chitti/core/logins.logic";
-import { loginRuleFor } from "@chitti/core/rules.logic";
-import { SegmentedControl } from "bubli";
-import { Eye, EyeOff, KeyRound, Plus } from "lucide-react";
-import { type FormEvent, useState } from "react";
-import { client, useChitti, useNow } from "../../lib/store";
-import { Avatar } from "../../ui/Avatar";
+import { botsAllowedLogin, expiryLine, offSites, onePasswordLine, siteApp, siteOff } from "@chitti/core/logins.logic";
+import type { ConnectionsView, RuleAction, VaultLogin } from "@chitti/core/protocol";
+import { loginRuleFor, RULE_CHOICES } from "@chitti/core/rules.logic";
+import { Ban, KeyRound, Plus, Search } from "lucide-react";
+import { useState } from "react";
+import { navigate } from "../../lib/router";
+import { useChitti, useNow } from "../../lib/store";
+import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
-import { Bubble } from "../../ui/bubbles";
-import { FormSheet } from "./FormSheet";
-import { OnePasswordSection } from "./OnePasswordSection";
-import { RuleSeg } from "./RuleSeg";
-import {
-  addLogin,
-  forgetPasskey,
-  type SignInsView,
-  signOutBot,
-  useConnections,
-  useSignIns,
-  type VaultLogin,
-} from "./useConnections";
+import { ActRow, Faces, Field, Group, OpenRow, PickRow, Problem, Row, Sheet, SwitchRow } from "../../ui/kit";
+import { Frame } from "../settings/Frame";
+import { ItemHead } from "./AccountsPage";
+import { OnePassword } from "./OnePassword";
+import { addLogin, forgetPasskey, type SignInsView, signOutBot, useConnections, useSignIns } from "./useConnections";
 
 const brandOf = (host: string) => host.split(".").at(-2) ?? host;
 
-function SiteSwitch({ site }: { site: string }) {
-  const { state } = useChitti();
-  const off = siteOff(state, site);
-  return (
-    <div className="pol">
-      <span>Bots can sign in to {site}</span>
-      <SegmentedControl
-        aria-label={`Bots sign in to ${site}`}
-        value={off ? "Off" : "On"}
-        items={[
-          { key: "On", label: "On" },
-          { key: "Off", label: <span className={off ? "ask" : ""}>Off</span> },
-        ]}
-        onValueChange={(label) =>
-          client.send({
-            type: "rule.set",
-            app: siteApp(site),
-            group: "read",
-            action: label === "Off" ? "never" : "allow",
-          })
-        }
-      />
-    </div>
-  );
+type Site = { key: string; host: string; site: string; login: VaultLogin | null };
+
+function sitesOf(view: ConnectionsView | null, signIns: SignInsView | null, off: string[]): Site[] {
+  const logins = view?.logins ?? [];
+  const known = new Set(logins.map(({ site }) => site));
+  const seen = [...(signIns?.sessions ?? []), ...(signIns?.passkeys ?? [])].map(({ site }) => site);
+  const others = [...new Set([...seen, ...off])].filter((site) => !known.has(site)).sort();
+  return [
+    ...logins.map((login) => ({ key: login.id, host: login.host, site: login.site, login })),
+    ...others.map((site) => ({ key: siteApp(site), host: site, site, login: null })),
+  ];
 }
 
-function LoginDetail({ login }: { login: VaultLogin }) {
-  const { state } = useChitti();
-  const bots = Object.values(state.bots).map((s) => s.bot);
-  return (
-    <div className="detail">
-      <p className="dlabel">Bots that can sign in with it</p>
-      {bots.map((b) => {
-        const current = loginRuleFor(state, b.id, login.id);
-        return (
-          <div key={b.id} className="pol">
-            <span className="polbot">
-              <Avatar bot={b} face="resting" size={18} dot={false} />
-              {botName(b)}
-            </span>
-            <RuleSeg
-              label={`${botName(b)} signs in to ${login.host}`}
-              current={current}
-              onPick={(value) =>
-                client.send({ type: "rule.set", app: `login:${login.id}`, group: "read", botId: b.id, action: value })
-              }
-            />
-          </div>
-        );
-      })}
-      {bots.length ? (
-        <p className="meta">Ask shows you a card the first time: No, Once or Always.</p>
-      ) : (
-        <p className="meta">No bots yet.</p>
-      )}
-      <p className="meta">In your {login.vault} vault.</p>
-      <SiteSwitch site={login.site} />
-    </div>
-  );
-}
-
-function SessionDetail({ session }: { session: SignInsView["sessions"][number] }) {
-  const { state } = useChitti();
-  const now = useNow();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const signOut = async (botId: string) => {
-    setBusy(botId);
-    setError(null);
-    const failed = await signOutBot(botId, session.site);
-    setBusy(null);
-    if (failed) setError(failed);
-  };
-  return (
-    <div className="detail">
-      <p className="dlabel">Bots signed in</p>
-      {session.bots.map(({ botId, expiresAt }) => {
-        const bot = state.bots[botId]?.bot;
-        return (
-          <div key={botId} className="pol">
-            <span className="polbot">
-              {bot ? <Avatar bot={bot} face="resting" size={18} dot={false} /> : null}
-              {bot ? botName(bot) : botId}
-              <span className="meta">{expiryLine(expiresAt, now)}</span>
-            </span>
-            <Bubble
-              type="button"
-              className="btn"
-              disabled={busy !== null}
-              aria-label={`Sign ${bot ? botName(bot) : botId} out of ${session.site}`}
-              onClick={() => signOut(botId)}
-            >
-              {busy === botId ? "Signing out…" : "Sign out"}
-            </Bubble>
-          </div>
-        );
-      })}
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <p className="meta">Sign out deletes that bot's cookies for {session.site} in its Chrome.</p>
-      <SiteSwitch site={session.site} />
-    </div>
-  );
-}
-
-function PasskeyDetail({ site, passkeys }: { site: string; passkeys: SignInsView["passkeys"] }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const remove = async (rpId: string, credentialId: string) => {
-    setBusy(credentialId);
-    setError(null);
-    const failed = await forgetPasskey(rpId, credentialId);
-    setBusy(null);
-    if (failed) setError(failed);
-  };
-  return (
-    <div className="detail">
-      <p className="dlabel">Chitti's passkeys</p>
-      {passkeys.map((p) => (
-        <div key={p.credentialId} className="pol">
-          <span className="polbot">
-            <KeyRound className="i s" />
-            {p.rpId} · {p.credentialId.slice(0, 8)}
-          </span>
-          <Bubble
-            type="button"
-            className="btn"
-            disabled={busy !== null}
-            aria-label={`Remove passkey ${p.credentialId.slice(0, 8)} for ${p.rpId}`}
-            onClick={() => remove(p.rpId, p.credentialId)}
-          >
-            {busy === p.credentialId ? "Removing…" : "Remove"}
-          </Bubble>
-        </div>
-      ))}
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <p className="meta">
-        Remove deletes Chitti's copy. {site} still lists the passkey in its security settings; remove it there too.
-      </p>
-      <SiteSwitch site={site} />
-    </div>
-  );
-}
-
-function AddLoginSheet({ vault, onClose, onSaved }: { vault: string; onClose: () => void; onSaved: () => void }) {
-  const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const host = String(fields.get("host") ?? "");
-    form.reset();
-    setShow(false);
-    setBusy(true);
-    setError(null);
-    const failed = await addLogin({
-      host,
-      username: String(fields.get("username") ?? ""),
-      password: String(fields.get("password") ?? ""),
-      authenticator: String(fields.get("authenticator") ?? ""),
-    });
-    setBusy(false);
-    if (failed) {
-      setError(failed);
-      const hostField = form.elements.namedItem("host");
-      if (hostField instanceof HTMLInputElement) hostField.value = host;
-    } else onSaved();
-  };
-  return (
-    <FormSheet title="Add a login" busy={busy} onClose={onClose} onSubmit={submit}>
-      <label className="fl">
-        <span>Website</span>
-        <input
-          className="in"
-          name="host"
-          placeholder="github.com"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          maxLength={2048}
-        />
-      </label>
-      <label className="fl">
-        <span>Email or username</span>
-        <input
-          className="in"
-          name="username"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          maxLength={1024}
-        />
-      </label>
-      <div className="fl">
-        <span id="addlogin-pw">Password</span>
-        <div className="signin-pw">
-          <input
-            className="in"
-            name="password"
-            aria-labelledby="addlogin-pw"
-            type={show ? "text" : "password"}
-            autoComplete="new-password"
-            required
-            maxLength={4096}
-          />
-          <button
-            type="button"
-            className="btn ico"
-            aria-label={show ? "Hide password" : "Show password"}
-            aria-pressed={show}
-            onClick={() => setShow(!show)}
-          >
-            {show ? <EyeOff className="i" /> : <Eye className="i" />}
-          </button>
-        </div>
-      </div>
-      <label className="fl">
-        <span>Authenticator setup key (optional)</span>
-        <input
-          className="in"
-          name="authenticator"
-          type="password"
-          autoComplete="off"
-          maxLength={2048}
-          placeholder="From the site's 2FA page"
-        />
-      </label>
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="signin-foot">
-        <p>Saved to your {vault} vault. Bots never see it, and each one asks you before using it.</p>
-        <Bubble type="submit" className="btn pri press" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
-        </Bubble>
-      </div>
-    </FormSheet>
-  );
-}
-
-export function PasswordsPage({ phone }: { phone: boolean }) {
+export function PasswordsPage({ item }: { item?: string }) {
   const view = useConnections();
   const signIns = useSignIns();
   const { state } = useChitti();
-  const now = useNow();
-  const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<"login" | "vault" | null>(null);
+  const sites = sitesOf(view, signIns, offSites(state));
+  if (item) {
+    const site = sites.find(({ key }) => key === item);
+    if (site) return <SitePage key={item} site={site} signIns={signIns} />;
+    return (
+      <Frame title="Login" parent={{ name: "passwords" }}>
+        <p className="none">{view && signIns ? "This login is gone." : "Loading…"}</p>
+      </Frame>
+    );
+  }
   const q = query.trim().toLowerCase();
-  const siteMatches = (site: string) => !q || site.includes(q);
-  const logins = (view?.logins ?? []).filter((l) => matchesLogin(l, query));
-  const sessions = (signIns?.sessions ?? []).filter((s) => siteMatches(s.site));
-  const passkeySites = [...new Set((signIns?.passkeys ?? []).map((p) => p.site))].filter(siteMatches);
-  const off = offSites(state).filter(siteMatches);
+  const shown = sites.filter(({ host, login }) =>
+    [host, login?.title ?? "", login?.account ?? ""].some((text) => text.toLowerCase().includes(q)),
+  );
   const saveTo = view?.onePassword.vaults[0]?.name;
-  const toggle = (key: string) => setOpen(open === key ? null : key);
+  const use = ({ site, login }: Site) => {
+    if (siteOff(state, site)) return "Never";
+    const allowed = login ? botsAllowedLogin(state, login.id) : [];
+    return allowed.length ? <Faces bots={allowed} /> : login ? "Asks you" : null;
+  };
   return (
-    <div className="page">
-      <div className="ph1">
-        <h2 hidden={phone}>Passwords</h2>
-        <p>Bots sign in with your saved logins. They never see a password.</p>
-      </div>
-      {view ? <OnePasswordSection status={view.onePassword} /> : null}
-      <input
-        className="in loginsearch"
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search sites, logins and accounts"
-        aria-label="Search passwords"
-      />
-      <div className="sec">
-        <h3>
-          Signed in
-          <span>From each bot's Chrome</span>
-        </h3>
-        <div className="panel">
-          {sessions.map((session) => {
-            const expanded = open === `session:${session.site}`;
-            const bots = session.bots.map((b) => state.bots[b.botId]?.bot).filter((b) => b !== undefined);
-            return (
-              <div key={session.site} className="acct">
-                <div className="prrow">
-                  <button
-                    type="button"
-                    className="pr"
-                    aria-expanded={expanded}
-                    onClick={() => toggle(`session:${session.site}`)}
-                  >
-                    <Brand name={brandOf(session.site)} />
-                    <span className="grow">
-                      <b>{session.site}</b>
-                      <span>
-                        {siteOff(state, session.site) ? "Off · " : ""}
-                        {bots.map(botName).join(", ")}
-                        {session.bots.length === 1 ? ` · ${expiryLine(session.bots[0]!.expiresAt, now)}` : ""}
-                      </span>
-                    </span>
-                    <span className="stack">
-                      {bots.slice(0, 4).map((b) => (
-                        <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
-                      ))}
-                    </span>
-                  </button>
-                </div>
-                {expanded ? <SessionDetail session={session} /> : null}
-              </div>
-            );
-          })}
-          {signIns && !sessions.length ? (
-            <p className="meta pad side">
-              {q ? `No signed-in sites match "${query.trim()}".` : "No bot is signed in anywhere yet."}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="sec">
-        <h3>
-          Chitti's passkeys
-          <span>Made when a bot signed in</span>
-        </h3>
-        <div className="panel">
-          {passkeySites.map((site) => {
-            const keys = (signIns?.passkeys ?? []).filter((p) => p.site === site);
-            const expanded = open === `passkey:${site}`;
-            return (
-              <div key={site} className="acct">
-                <div className="prrow">
-                  <button
-                    type="button"
-                    className="pr"
-                    aria-expanded={expanded}
-                    onClick={() => toggle(`passkey:${site}`)}
-                  >
-                    <Brand name={brandOf(site)} />
-                    <span className="grow">
-                      <b>{site}</b>
-                      <span>
-                        {siteOff(state, site) ? "Off · " : ""}
-                        {keys.length === 1 ? "1 passkey" : `${keys.length} passkeys`}
-                      </span>
-                    </span>
-                    <span className="meth">
-                      <KeyRound className="i s" />
-                      Passkey
-                    </span>
-                  </button>
-                </div>
-                {expanded ? <PasskeyDetail site={site} passkeys={keys} /> : null}
-              </div>
-            );
-          })}
-          {signIns && !passkeySites.length ? (
-            <p className="meta pad side">
-              {q
-                ? `No passkeys match "${query.trim()}".`
-                : "None yet. When a site offers to make a passkey while a bot signs in, Chitti keeps it here."}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      {off.length ? (
-        <div className="sec">
-          <h3>
-            Turned off
-            <span>No bot signs in here</span>
-          </h3>
-          <div className="panel">
-            {off.map((site) => (
-              <div key={site} className="acct">
-                <div className="prrow">
-                  <div className="pr">
-                    <Brand name={brandOf(site)} />
-                    <span className="grow">
-                      <b>{site}</b>
-                      <span>Chitti refuses to sign any bot in here</span>
-                    </span>
-                  </div>
-                  <Bubble
-                    type="button"
-                    className="btn connect"
-                    aria-label={`Turn sign-in back on for ${site}`}
-                    onClick={() =>
-                      client.send({ type: "rule.set", app: siteApp(site), group: "read", action: "allow" })
-                    }
-                  >
-                    Turn on
-                  </Bubble>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+    <Frame title="Passwords">
+      <p className="lead">Bots sign in with these. They never see a password.</p>
+      {sites.length > 8 ? (
+        <label className="searchbox">
+          <Search className="i s" aria-hidden />
+          <input
+            className="writein"
+            type="search"
+            aria-label="Search passwords"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
       ) : null}
+      <Group label="Saved logins">
+        {shown.map((site) => (
+          <OpenRow
+            key={site.key}
+            brand={brandOf(site.host)}
+            title={site.host}
+            sub={[
+              site.login?.account,
+              site.login?.method === "passkey" || signIns?.passkeys.some((p) => p.site === site.site)
+                ? "Passkey"
+                : null,
+              site.login ? null : "Not in 1Password",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            value={use(site)}
+            onOpen={() => navigate({ name: "passwords", item: site.key })}
+          />
+        ))}
+        {view && !shown.length ? (
+          <p className="none">
+            {q
+              ? `Nothing matches "${query.trim()}".`
+              : saveTo
+                ? "Nothing here yet. Add a login here or in 1Password."
+                : "Connect 1Password to use your logins. Until then, you sign in yourself when a site asks."}
+          </p>
+        ) : null}
+        {saveTo ? <ActRow icon={Plus} title="Add a login" onAct={() => setSheet("login")} /> : null}
+      </Group>
+      {view ? (
+        <Group label="Where they're kept">
+          <OpenRow
+            brand="op"
+            title="1Password"
+            sub={view.onePassword.state === "failing" ? undefined : onePasswordLine(view.onePassword)}
+            bad={view.onePassword.state === "failing" ? onePasswordLine(view.onePassword) : undefined}
+            onOpen={() => setSheet("vault")}
+          />
+        </Group>
+      ) : null}
+      {sheet === "vault" && view ? <OnePassword status={view.onePassword} onClose={() => setSheet(null)} /> : null}
+      {sheet === "login" && saveTo ? <AddLogin vault={saveTo} onClose={() => setSheet(null)} /> : null}
+    </Frame>
+  );
+}
 
-      <div className="sec">
-        <h3>
-          Logins
-          <span>From 1Password</span>
-        </h3>
-        <div className="panel">
-          {logins.map((l) => {
-            const allowed = botsAllowedLogin(state, l.id);
-            const expanded = open === `login:${l.id}`;
-            return (
-              <div key={l.id} className="acct">
-                <div className="prrow">
-                  <button type="button" className="pr" aria-expanded={expanded} onClick={() => toggle(`login:${l.id}`)}>
-                    <Brand name={brandOf(l.host)} />
-                    <span className="grow">
-                      <b>{l.host}</b>
-                      <span>
-                        {l.account ? `${l.account} · ` : ""}
-                        {siteOff(state, l.site) ? "Off: no bot signs in here" : loginAccessLine(allowed)}
-                      </span>
-                    </span>
-                    {allowed.length ? (
-                      <span className="stack">
-                        {allowed.slice(0, 4).map((b) => (
-                          <Avatar key={b.id} bot={b} face="resting" size={22} dot={false} />
-                        ))}
-                      </span>
-                    ) : null}
-                    <span className="meth">
-                      {l.method === "passkey" ? <KeyRound className="i s" /> : null}
-                      {l.method === "passkey" ? "Passkey" : "Password"}
-                    </span>
-                  </button>
-                </div>
-                {expanded ? <LoginDetail login={l} /> : null}
-              </div>
-            );
-          })}
-          {view && !view.logins.length ? (
-            <p className="meta pad side">
-              {saveTo
-                ? "No logins in these vaults yet. Add one here or in 1Password."
-                : "Connect 1Password to use your logins."}
-            </p>
-          ) : null}
-          {view?.logins.length && !logins.length ? (
-            <p className="meta pad side">No logins match "{query.trim()}".</p>
-          ) : null}
-          {saveTo ? (
-            <button type="button" className="pr" onClick={() => setAdding(true)}>
-              <span className="logo plus">
-                <Plus className="i s" />
-              </span>
-              <span className="grow">
-                <b>Add a login</b>
-                <span>Saved to your {saveTo} vault in 1Password</span>
-              </span>
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      {adding && saveTo ? (
-        <AddLoginSheet
-          vault={saveTo}
-          onClose={() => setAdding(false)}
-          onSaved={() => {
-            setAdding(false);
-            setQuery("");
-          }}
+function AddLogin({ vault, onClose }: { vault: string; onClose: () => void }) {
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const submit = async (form: HTMLFormElement) => {
+    const typed = new FormData(form);
+    const text = (name: string) => String(typed.get(name) ?? "");
+    const fields = {
+      host: text("host"),
+      username: text("username"),
+      password: text("password"),
+      authenticator: text("authenticator"),
+    };
+    form.reset();
+    setShow(false);
+    setBusy(true);
+    setProblem(null);
+    const failed = await addLogin(fields);
+    setBusy(false);
+    if (!failed) return onClose();
+    setProblem(failed);
+    const host = form.elements.namedItem("host");
+    if (host instanceof HTMLInputElement) host.value = fields.host;
+  };
+  return (
+    <Sheet title="Add a login" action={{ label: "Save", ready: !busy }} onClose={onClose} onSubmit={submit}>
+      <Group help={`Saved to your ${vault} vault. Bots never see it, and each one asks you before using it.`}>
+        <Field label="Website" name="host" placeholder="github.com" required maxLength={2048} />
+        <Field label="Email or username" name="username" required maxLength={1024} />
+        <Field
+          label="Password"
+          name="password"
+          type={show ? "text" : "password"}
+          autoComplete="new-password"
+          required
+          maxLength={4096}
         />
+        <SwitchRow title="Show the password" on={show} onChange={setShow} />
+        <Field
+          label="Authenticator setup key (optional)"
+          name="authenticator"
+          type="password"
+          placeholder="From the site's 2FA page"
+          maxLength={2048}
+        />
+      </Group>
+      <Problem>{problem}</Problem>
+    </Sheet>
+  );
+}
+
+function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIns: SignInsView | null }) {
+  const { state } = useChitti();
+  const now = useNow(60_000);
+  const { off, problem, save } = useSave();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const signedIn = signIns?.sessions.find((s) => s.site === site)?.bots ?? [];
+  const passkeys = (signIns?.passkeys ?? []).filter((p) => p.site === site);
+  const run = async (act: () => Promise<string | null>) => {
+    setBusy(true);
+    setFailed(await act());
+    setBusy(false);
+  };
+  return (
+    <Frame
+      title={host}
+      parent={{ name: "passwords" }}
+      hero={
+        <ItemHead art={<Brand name={brandOf(host)} />} title={host}>
+          {login?.account ? <p>{login.account}</p> : null}
+        </ItemHead>
+      }
+    >
+      {login ? (
+        <Group label="Who may sign in with it" help="Asks you means a card the first time: No, Once or Always.">
+          {Object.values(state.bots).map((s) => (
+            <PickRow
+              key={s.bot.id}
+              bot={s}
+              title={botName(s.bot)}
+              name={`${botName(s.bot)} signs in to ${host}`}
+              options={RULE_CHOICES}
+              picked={loginRuleFor(state, s.bot.id, login.id)}
+              disabled={off}
+              onPick={(action) =>
+                save({
+                  type: "rule.set",
+                  app: `login:${login.id}`,
+                  group: "read",
+                  botId: s.bot.id,
+                  action: action as RuleAction,
+                })
+              }
+            />
+          ))}
+        </Group>
       ) : null}
-    </div>
+      {signedIn.length ? (
+        <Group label="Signed in now" help={`Signing out clears that bot's cookies for ${site}.`}>
+          {signedIn.map(({ botId, expiresAt }) => {
+            const s = state.bots[botId];
+            const name = s ? botName(s.bot) : botId;
+            return (
+              <Row
+                key={botId}
+                bot={s}
+                title={name}
+                sub={expiryLine(expiresAt, now)}
+                end={
+                  <button
+                    type="button"
+                    className="ksmall"
+                    disabled={busy}
+                    aria-label={`Sign ${name} out of ${site}`}
+                    onClick={() => run(() => signOutBot(botId, site))}
+                  >
+                    Sign out
+                  </button>
+                }
+              />
+            );
+          })}
+        </Group>
+      ) : null}
+      {passkeys.length ? (
+        <Group label="Passkeys Chitti made" help={`Removing one deletes Chitti's copy. Remove it on ${site} too.`}>
+          {passkeys.map(({ rpId, credentialId }) => (
+            <Row
+              key={credentialId}
+              icon={KeyRound}
+              title={rpId}
+              sub={credentialId.slice(0, 8)}
+              end={
+                <button
+                  type="button"
+                  className="ksmall"
+                  disabled={busy}
+                  aria-label={`Remove passkey ${credentialId.slice(0, 8)} for ${rpId}`}
+                  onClick={() => run(() => forgetPasskey(rpId, credentialId))}
+                >
+                  Remove
+                </button>
+              }
+            />
+          ))}
+        </Group>
+      ) : null}
+      <Problem>{failed ?? problem}</Problem>
+      <Group
+        help={
+          login
+            ? `The password is in your ${login.vault} vault. Chitti fills it in, and bots never see it. Change it there.`
+            : undefined
+        }
+      >
+        <SwitchRow
+          icon={Ban}
+          title="Never sign in here"
+          on={siteOff(state, site)}
+          disabled={off}
+          onChange={(on) =>
+            save({ type: "rule.set", app: siteApp(site), group: "read", action: on ? "never" : "allow" })
+          }
+        />
+      </Group>
+    </Frame>
   );
 }

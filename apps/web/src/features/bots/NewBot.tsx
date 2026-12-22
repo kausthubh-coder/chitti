@@ -43,8 +43,7 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
     const centre = reel.current.scrollLeft + reel.current.clientWidth / 2;
     const all = pages();
     const near = all.reduce(
-      (best, page, index) =>
-        Math.abs(middle(page) - centre) < Math.abs(middle(all[best]!) - centre) ? index : best,
+      (best, page, index) => (Math.abs(middle(page) - centre) < Math.abs(middle(all[best]!) - centre) ? index : best),
       0,
     );
     if (near === at) return;
@@ -88,13 +87,14 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
         </header>
         <div className="reel" ref={reel} onScroll={settle}>
           {ready.map((bot, index) => (
-            <section key={bot.id} className={index === at ? "on" : undefined} onClick={() => index !== at && show(index)}>
+            <section key={bot.id} className={index === at ? "on" : undefined}>
               <BlobFace {...bot.look} face={index === at ? "hello" : "resting"} size={188} playful={index === at} />
               <h2>{bot.id}</h2>
               <p>{bot.line}</p>
+              {index === at ? null : <Peek name={bot.id} onShow={() => show(index)} />}
             </section>
           ))}
-          <section className={own ? "own on" : "own"} onClick={() => !own && show(ready.length)}>
+          <section className={own ? "own on" : "own"}>
             <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={132} playful={own} />
             <input
               ref={field}
@@ -115,6 +115,7 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
             <div inert={!own}>
               <LookPicker look={look} onPick={setLook} />
             </div>
+            {own ? null : <Peek name="your own" onShow={() => show(ready.length)} />}
           </section>
         </div>
         <footer>
@@ -146,3 +147,7 @@ export function NewBot({ phone, first, onClose }: { phone: boolean; first: boole
     </>
   );
 }
+
+const Peek = ({ name, onShow }: { name: string; onShow: () => void }) => (
+  <button type="button" className="peek" tabIndex={-1} aria-label={`Show ${name}`} onClick={onShow} />
+);

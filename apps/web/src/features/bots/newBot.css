@@ -117,8 +117,12 @@
 .cx.desk .reel > section {
   flex-basis: 400px;
 }
-.cx.desk .reel > section:not(.on) {
-  cursor: pointer;
+.cx .reel > section {
+  position: relative;
+}
+.cx .reel .peek {
+  position: absolute;
+  inset: 0;
 }
 .cx.desk .newbot footer {
   width: 360px;

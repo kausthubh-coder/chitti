@@ -10,7 +10,7 @@ import { revealMessage } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { PAGES } from "../pages";
+import { PAGES } from "../settings/pages";
 
 const TYPING_PAUSE_MS = 120;
 const HITS_AT_FIRST = 3;

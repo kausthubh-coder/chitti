@@ -1,0 +1,93 @@
+.cx .plans {
+  display: grid;
+  gap: 14px;
+}
+.cx .plans + .kgroup {
+  margin-top: 24px;
+}
+.cx .plan.held {
+  z-index: 3;
+  box-shadow: var(--pop);
+}
+.cx .plan > .gr {
+  padding: 0;
+}
+.cx .planname {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 12px 11px 16px;
+  text-align: left;
+}
+.cx .planname:hover {
+  background: var(--hover);
+}
+.cx .plan .grip {
+  align-self: stretch;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink3);
+  cursor: grab;
+  touch-action: none;
+}
+.cx .plan .grip:active {
+  cursor: grabbing;
+}
+.cx .meter {
+  padding: 13px 16px 15px;
+}
+.cx .meter > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 400 15px / 21px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.cx .meter > div:first-child span {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.cx .meter .bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 9px;
+  border-radius: 5px;
+  background: var(--bubble);
+  overflow: hidden;
+}
+.cx .meter p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 11px;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink2);
+}
+.cx .meter p span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cx .meter p i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.cx .plansign {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.cx .plansign code {
+  font: 600 26px / 34px var(--font);
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+.cx .plansign .fieldrow {
+  border-radius: 16px;
+  background: var(--field);
+}

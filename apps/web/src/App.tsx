@@ -1,24 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BotDetails } from "./features/bots/BotDetails";
-import { NewBotSheet } from "./features/bots/NewBotSheet";
+import { BotProfile } from "./features/bots/BotProfile";
+import { NewBot } from "./features/bots/NewBot";
 import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
 import { ChatList } from "./features/chats/ChatList";
 import { FileView } from "./features/files/FileView";
-import { PAGES } from "./features/pages";
 import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
-import { SettingsPage } from "./features/settings/SettingsPage";
+import { isSettings, Settings } from "./features/settings/SettingsPage";
 import { ThreadView } from "./features/threads/ThreadView";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
 import { navigate, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { AvatarOnline } from "./ui/Avatar";
-import { Bubble } from "./ui/bubbles";
-import { LargePage } from "./ui/LargePage";
-import { Offline } from "./ui/Offline";
 
 export function App() {
   const route = useRoute();
@@ -70,44 +66,22 @@ function Main() {
     route.name === "bot" && route.thread ? (
       <ThreadView botId={route.botId} threadId={route.thread} phone={phone} />
     ) : null;
-  const page = PAGES.find((p) => p.name === route.name);
-  const away = botId !== null || route.name === "settings" || page !== undefined;
+  const first = hasState && !bots.length && route.name === "home";
+  const making = creating || first;
+  const away = botId !== null || isSettings(route);
 
   const main = botId ? (
-    <div className="chat-under" inert={thread !== null || (phone && info)}>
+    <div className="chat-under" inert={thread !== null || (phone && (info || making))}>
       <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={info} onInfo={toggleInfo} />
     </div>
-  ) : route.name === "settings" || page ? (
-    <div className={phone ? "pscreen" : "col"} key={route.name}>
-      {phone ? (
-        <>
-          <div className="sbar-space" />
-          <Offline />
-        </>
-      ) : null}
-      <LargePage
-        title={page?.label ?? "Settings"}
-        onBack={page ? () => navigate({ name: "settings" }) : phone ? () => navigate({ name: "home" }) : undefined}
-        backLabel={page ? "Back to Settings" : "Back to chats"}
-      >
-        {page ? <page.Page phone={phone} /> : <SettingsPage />}
-      </LargePage>
-    </div>
-  ) : phone ? null : (
-    <div className="col">
-      <div className="hello">
-        <b>Make your first bot</b>
-        <span>Each bot has its own chat, folder and memory, and gets chores done on your Mac.</span>
-        <Bubble type="button" className="btn pri" onClick={openNew}>
-          New bot
-        </Bubble>
-      </div>
-    </div>
-  );
+  ) : isSettings(route) ? (
+    <Settings route={route} phone={phone} />
+  ) : null;
+  const maker = making ? <NewBot phone={phone} first={first && !creating} onClose={closeNew} /> : null;
 
   return (
-    <div className={`cx ${phone ? "phone" : `desk${botId && info ? "" : " wide"}`}`}>
-      <div className="list-under" inert={phone && away}>
+    <div className={`cx ${phone ? "phone" : `desk${botId && info && !making ? "" : " wide"}`}`}>
+      <div className="list-under" inert={phone && (away || making)}>
         <ChatList
           route={route}
           phone={phone}
@@ -119,11 +93,13 @@ function Main() {
           }}
         />
       </div>
-      {main}
-      {botId && info ? <BotDetails key={`details-${botId}`} botId={botId} phone={phone} onClose={closeInfo} /> : null}
+      {making && !phone ? maker : main}
+      {botId && info && !(making && !phone) ? (
+        <BotProfile key={`profile-${botId}`} botId={botId} phone={phone} onClose={closeInfo} />
+      ) : null}
       {thread}
       {lesson}
-      {creating ? <NewBotSheet onClose={closeNew} /> : null}
+      {phone ? maker : null}
       <ScreenBoundary>
         <ScreenOverlay phone={phone} />
       </ScreenBoundary>

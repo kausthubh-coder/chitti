@@ -7,7 +7,7 @@ import { Bell, Calendar, ChevronDown, type LucideIcon, Mail, Pause, Play, Zap } 
 import { useEffect, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
-import { ActRow, Alert, Group, PickRow, Problem, Row, SwitchRow } from "../../ui/kit";
+import { ActRow, Alert, Group, PickRow, Problem, SwitchRow } from "../../ui/kit";
 import { WriteCard } from "../../ui/WriteCard";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -28,7 +28,13 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
   return (
     <>
       <WriteCard label="Name" text={routine.title} max={80} oneLine required onSave={(title) => update({ title })} />
-      <WriteCard label="What it does" text={routine.prompt} max={2000} required onSave={(prompt) => update({ prompt })} />
+      <WriteCard
+        label="What it does"
+        text={routine.prompt}
+        max={2000}
+        required
+        onSave={(prompt) => update({ prompt })}
+      />
       {timed ? (
         <When routine={routine} schedule={timed} off={off} onSave={(schedule) => update({ schedule })} />
       ) : (
@@ -41,7 +47,9 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
           />
         </Group>
       )}
-      {isWatch(routine.schedule) ? <Watch watch={routine.schedule} onSave={(schedule) => update({ schedule })} /> : null}
+      {isWatch(routine.schedule) ? (
+        <Watch watch={routine.schedule} onSave={(schedule) => update({ schedule })} />
+      ) : null}
       {routine.schedule.kind === "webhook" ? <Webhook routine={routine} /> : null}
       <Problem>{problem}</Problem>
       <LastRuns routine={routine} />
@@ -344,7 +352,9 @@ function LastRuns({ routine }: { routine: Routine }) {
               title={dayAndTime(run.startedAt, now)}
               sub={
                 <>
-                  {open === run.id ? steps.map(({ at, summary }) => <span key={`${at}${summary}`}>{summary}</span>) : null}
+                  {open === run.id
+                    ? steps.map(({ at, summary }) => <span key={`${at}${summary}`}>{summary}</span>)
+                    : null}
                   {bad ? null : <span className={open === run.id ? undefined : "clamp"}>{text}</span>}
                 </>
               }

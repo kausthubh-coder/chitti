@@ -87,10 +87,7 @@ export function BotProfile({ botId, phone, onClose }: { botId: string; phone: bo
       case "skills":
         return page(TITLES.skills, <AddSkill bot={bot} />);
       case "skill":
-        return page(
-          skillTitle(at.skill, bot.skillTitles),
-          <SkillPage bot={bot} name={at.skill} onGone={back} />,
-        );
+        return page(skillTitle(at.skill, bot.skillTitles), <SkillPage bot={bot} name={at.skill} onGone={back} />);
       case "thing":
         return page(at.title, <ThingPage bot={bot} thing={at.key} onGone={back} />);
       case "routine": {
@@ -233,9 +230,7 @@ function Body({
             );
           })
         ) : (
-          <p className="none">
-            Nothing on a schedule yet. Ask it, like "every Sunday, tell me what renews this week".
-          </p>
+          <p className="none">Nothing on a schedule yet. Ask it, like "every Sunday, tell me what renews this week".</p>
         )}
         <ActRow
           icon={Plus}

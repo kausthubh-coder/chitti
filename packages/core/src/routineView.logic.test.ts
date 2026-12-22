@@ -34,9 +34,20 @@ test("a routine says when it runs next, and that a paused one won't", () => {
 test("a failed run wins over the time of the last one", () => {
   expect(lastRun(emptyState(), routine, now)).toEqual({ text: "Last ran Friday, 4:00 PM", failed: false });
   const failedRuns = {
-    x: { kind: "routine" as const, id: "x", botId: "school", routineId: "r1", title: "", at: now, reason: "Duo timed out." },
+    x: {
+      kind: "routine" as const,
+      id: "x",
+      botId: "school",
+      routineId: "r1",
+      title: "",
+      at: now,
+      reason: "Duo timed out.",
+    },
   };
-  expect(lastRun({ ...emptyState(), failedRuns }, routine, now)).toEqual({ text: "Today: Duo timed out.", failed: true });
+  expect(lastRun({ ...emptyState(), failedRuns }, routine, now)).toEqual({
+    text: "Today: Duo timed out.",
+    failed: true,
+  });
   expect(lastRun(emptyState(), { ...routine, lastRunAt: null }, now)).toBeNull();
 });
 
