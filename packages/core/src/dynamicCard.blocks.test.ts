@@ -112,7 +112,7 @@ test("answers read back in words for history, the model and the answered card", 
 
 test("the notification names what the new fields ask", () => {
   const bot = {
-    bot: { id: "b", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "b", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
     items: [{ kind: "card", id: "c1", botId: "b", at: 10, card: trip, answer: null }],
     turn: null,
   };

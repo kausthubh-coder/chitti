@@ -77,7 +77,7 @@ async function pendingApproval() {
     harnesses: { codex: new FakeHarness("codex", 5) },
   });
   try {
-    assert(service.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", about: "", apps: [] }).ok);
+    assert(service.dispatch(crypto.randomUUID(), { type: "bot.create", id: "school", job: "", apps: [] }).ok);
     const chrome = await service.browsers.chromeFor("school");
     const tab = await chrome.open(`${fixtureUrl}/static`);
     await until(async () => (await chrome.textOf(tab)).includes("Continue"), "approval page");
@@ -126,7 +126,7 @@ try {
   });
   source.close();
   assert(await legacy.running());
-  for (const id of ["school", "research"]) command({ type: "bot.create", id, about: "Browser verification", apps: [] });
+  for (const id of ["school", "research"]) command({ type: "bot.create", id, job: "Browser verification", apps: [] });
   const [school, research] = await Promise.all([app.browsers.chromeFor("school"), app.browsers.chromeFor("research")]);
   assert.notEqual(school.endpoint, research.endpoint);
   assert.equal(school.profileDir, join(home, "browsers", "school"));

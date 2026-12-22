@@ -289,33 +289,6 @@
   display: none;
 }
 
-.cx .bot-profile .about {
-  display: block;
-  width: 100%;
-  padding: 10px 14px;
-  border-radius: 16px;
-  text-align: left;
-  font: var(--t-body);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink2);
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-}
-.cx .bot-profile button.about:hover {
-  background: var(--hover);
-}
-.cx .bot-profile .about.empty {
-  color: var(--ink3);
-}
-.cx .bot-profile textarea.in.about {
-  width: 100%;
-  min-height: 0;
-  resize: none;
-  field-sizing: content;
-  background: var(--bubble);
-  color: var(--ink);
-}
 .cx .pane h4 {
   min-height: 32px;
   margin-bottom: 4px;
@@ -379,17 +352,12 @@
 }
 
 .cx .offline {
-  position: absolute;
-  z-index: 30;
-  left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
-  padding: 8px 14px;
-  border-radius: 16px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font: var(--t-cap);
-  box-shadow: var(--pop);
+  grid-column: 1 / -1;
+  flex: none;
+  padding: 6px 16px;
+  text-align: center;
+  font: var(--t-meta);
+  color: var(--ink3);
 }
 
 .cx.phone .sbar-space {
@@ -795,6 +763,18 @@ html {
   font: var(--t-meta);
   color: var(--ink3);
   margin: 3px 4px 0;
+}
+.cx .receipt button {
+  margin-left: 10px;
+  padding: 6px 0;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.cx .receipt button:hover {
+  color: var(--ink);
+}
+.cx .receipt button:disabled {
+  opacity: 0.5;
 }
 .cx .mrow.reacted {
   margin-top: 14px;
@@ -1337,21 +1317,21 @@ html {
   font: var(--t-cap);
   color: var(--ink3);
 }
-.cx .pane textarea.instructions {
+.cx .pane textarea.job {
   width: 100%;
   min-height: 88px;
-  max-height: 360px;
+  max-height: 60dvh;
   resize: none;
   field-sizing: content;
   color: var(--ink);
 }
-.cx .pane .instructions ~ .acts {
+.cx .pane .job ~ .acts {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 10px;
 }
-.cx .pane .instructions ~ .meta {
+.cx .pane .job ~ .meta {
   margin-top: 8px;
 }
 .cx .sheet {

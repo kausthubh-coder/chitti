@@ -79,7 +79,7 @@ try {
   dispatch({
     type: "bot.create",
     id: botId,
-    about: "Helps with my CHEM 101 lab: supplies, schedules and notes.",
+    job: "Helps with my CHEM 101 lab: supplies, schedules and notes.",
     apps: [],
   });
   const longAgo = Date.now() - 40 * DAY;

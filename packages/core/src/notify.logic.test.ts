@@ -16,7 +16,7 @@ const bot = (id: string, color: Bot["color"], blob = 0): Bot => ({
   id,
   color,
   blob,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],
@@ -56,7 +56,7 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     text: "Review the payment in chat. research is still on it.",
     lines: [
       { botId: "infra", name: "infra", text: "Review the payment in chat." },
-      { botId: "research", name: "research", text: "thinking…" },
+      { botId: "research", name: "research", text: "Thinking it over…" },
     ],
     chip: "infra",
     faces: [
@@ -95,7 +95,7 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     since: "1003",
     path: "/b/infra",
     line_0: "infra\tReview the payment in chat.",
-    line_1: "research\tthinking…",
+    line_1: "research\tThinking it over…",
     face_0: "teal\t1\tneed",
     face_1: "purple\t1\twork",
     bot_id: "infra",
@@ -131,7 +131,7 @@ test("one bot at work shows what it is doing in the chat header's words; several
   ]);
   expect(activityFor(one)).toMatchObject({
     mood: "work",
-    title: "school is browsing…",
+    title: "school is working",
     text: "Finding Problem Set 4 on Moodle…",
     lines: [],
     chip: "school",
@@ -154,9 +154,9 @@ test("one bot at work shows what it is doing in the chat header's words; several
     since: 1003,
     path: "/",
     lines: [
-      { name: "inbox", text: "thinking…" },
-      { name: "research", text: "thinking…" },
-      { name: "school", text: "thinking…" },
+      { name: "inbox", text: "Thinking it over…" },
+      { name: "research", text: "Thinking it over…" },
+      { name: "school", text: "Thinking it over…" },
     ],
   });
   expect(activityFor(replay([{ type: "bot.created", bot: bot("errands", "green") }]))).toMatchObject({
@@ -472,7 +472,7 @@ test("when several bots need him the card counts them and shows the first one's 
       { name: "school", text: "I need your help with a browser step." },
       { name: "inbox", text: "Unsubscribe from which?" },
       { name: "infra", text: "Review the payment in chat." },
-      { name: "research", text: "thinking… Saved 4 picks so far" },
+      { name: "research", text: "Saved 4 picks so far…" },
     ],
     card: { botId: "school", itemId: "c3" },
   });
@@ -594,8 +594,8 @@ test("a bot waiting on another bot's answer stays on the phone as talking to it"
   expect(activityFor(s)).toMatchObject({
     active: true,
     mood: "work",
-    title: "errands is talking to school…",
-    text: "",
+    title: "errands is working",
+    text: "Talking to school…",
     chip: "errands",
   });
 });

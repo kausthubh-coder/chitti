@@ -417,25 +417,22 @@
 .cx .bp-hero .rename .err {
   color: var(--need);
 }
-.cx .bp-hero .about {
+.cx .bp-hero .bp-job {
   max-width: 34ch;
+  min-height: 32px;
   padding: 2px 8px;
   border-radius: 10px;
   font: 400 15px / 21px var(--font);
   color: var(--ink2);
   text-align: center;
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
-.cx .bp-hero button.about:hover {
+.cx .bp-hero .bp-job:hover {
   background: var(--hover);
 }
-.cx .bp-hero .about.empty {
+.cx .bp-hero .bp-job.empty {
   color: var(--ink3);
-}
-.cx .bp-hero textarea.about {
-  width: 100%;
-  max-width: none;
-  text-align: left;
 }
 .cx .bp-actions {
   display: grid;
@@ -466,7 +463,7 @@
   background: var(--me);
   color: var(--on-me);
 }
-.cx .bot-profile textarea.instructions {
+.cx .bot-profile textarea.job {
   background: var(--card);
   border-radius: 16px;
   box-shadow: none;
@@ -490,6 +487,7 @@
 }
 .cx .bot-profile .prrow .row {
   display: flex;
+  justify-content: flex-end;
   gap: 6px;
   flex: none;
 }

@@ -18,6 +18,7 @@ import { useChitti, useMedia } from "./lib/store";
 import { AvatarOnline } from "./ui/Avatar";
 import { Bubble } from "./ui/bubbles";
 import { LargePage } from "./ui/LargePage";
+import { Offline } from "./ui/Offline";
 
 export function App() {
   const route = useRoute();
@@ -78,7 +79,12 @@ function Main() {
     </div>
   ) : route.name === "settings" || page ? (
     <div className={phone ? "pscreen" : "col"} key={route.name}>
-      {phone ? <div className="sbar-space" /> : null}
+      {phone ? (
+        <>
+          <div className="sbar-space" />
+          <Offline />
+        </>
+      ) : null}
       <LargePage
         title={page?.label ?? "Settings"}
         onBack={page ? () => navigate({ name: "settings" }) : phone ? () => navigate({ name: "home" }) : undefined}
@@ -122,7 +128,6 @@ function Main() {
         <ScreenOverlay phone={phone} />
       </ScreenBoundary>
       <CallLayer phone={phone} />
-      {status === "offline" ? <div className="offline">Can't reach the Mac. Retrying…</div> : null}
     </div>
   );
 }

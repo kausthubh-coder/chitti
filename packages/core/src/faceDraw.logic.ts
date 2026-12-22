@@ -18,7 +18,6 @@ export function drawFace(
   lid: FaceValues["lid"],
   small: boolean,
 ): FaceDrawing {
-  "worklet";
   const n = (value: number) => Math.round(value * 100) / 100;
   const oval = (x: number, y: number, rx: number, ry: number) =>
     `M${n(x - rx)} ${n(y)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`;

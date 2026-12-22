@@ -111,7 +111,7 @@ function boot() {
     rmSync(home, { recursive: true, force: true });
   });
   const send = (command: Command) => app.dispatch(crypto.randomUUID(), command);
-  send({ type: "bot.create", id: botId, about: "Takes notes", apps: [] });
+  send({ type: "bot.create", id: botId, job: "Takes notes", apps: [] });
   async function call(name: string, args: unknown, request?: TurnRequest) {
     const tools = request?.tools ?? app.gateway.endpoint(botId);
     const response = await app.gateway.handle(
@@ -315,7 +315,7 @@ test("an unanswered join card closes when the meeting ends, and a late yes joins
   const ends_at = new Date(Date.now() + 200).toISOString();
   expect((await c.call("take_meeting_notes", { url, ends_at })).isError).toBe(false);
   const card = c.card()!;
-  expect(card.card).toMatchObject({ rows: expect.arrayContaining([["Ends", expect.any(String)]]) });
+  expect(structuredClone(card.card)).toMatchObject({ rows: expect.arrayContaining([["Ends", expect.any(String)]]) });
   await until(() => expect(c.app.log.state().cards[card.id]?.status).toBe("expired"));
   expect(c.send({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } }).ok).toBe(false);
   expect(c.app.log.waitingCalls()).toEqual([]);

@@ -20,6 +20,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { CallOverlay, ReserveReturnBar } from "../features/call/CallViews";
+import { useOutbox } from "../features/chat/outbox";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
@@ -36,6 +37,7 @@ function Shell() {
   const { server, joined } = useMacRoute();
   const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
+  useOutbox();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
   }, [c.bg]);

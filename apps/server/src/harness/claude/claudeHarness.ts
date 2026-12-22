@@ -29,7 +29,7 @@ import {
   resultFailure,
   TURN_FAILURES,
 } from "./claudeFailure.logic.ts";
-import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
+import { instructionFiles } from "./claudeIsolation.logic.ts";
 import { fromUsage, withTurnLimit } from "./claudeLimits.logic.ts";
 import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } from "./claudeLogin.ts";
 import { claudeSandbox, toolRefusal } from "./scriptSandbox.logic.ts";
@@ -235,7 +235,7 @@ export class ClaudeHarness implements Harness {
           settings: {
             autoCompactWindow: WORKING_WINDOW_TOKENS,
             claudeMdExcludes: [
-              ...parentInstructionFiles(request.cwd),
+              ...instructionFiles(request.cwd),
               ...(this.folder ? [join(this.folder, "CLAUDE.md"), join(this.folder, "rules", "**")] : []),
             ],
           },

@@ -8,7 +8,7 @@ const bot: Bot = {
   id: "school",
   color: "blue",
   blob: 0,
-  about: "Keeps school on track.",
+  job: "Keeps school on track.",
   task: "",
   apps: [],
   skills: [],

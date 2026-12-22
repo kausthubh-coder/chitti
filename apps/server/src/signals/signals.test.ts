@@ -24,7 +24,7 @@ const webAssign: Trigger = { kind: "gmail", account: "school", from: "*@ncsu.edu
 
 const bot = (id: string, apps: string[]): EventBody => ({
   type: "bot.created",
-  bot: { id, color: "green", blob: 0, about: "", task: "", apps, skills: [], createdAt: 0 },
+  bot: { id, color: "green", blob: 0, job: "", task: "", apps, skills: [], createdAt: 0 },
 });
 
 const routineAdded = (id: string, botId: string, schedule: Trigger): EventBody => ({
@@ -178,7 +178,7 @@ function app(batchMs = 5) {
     await chitti.close();
   });
   const send = (command: unknown) => chitti.dispatch(crypto.randomUUID(), command as never);
-  send({ type: "bot.create", id: "errands", about: "Small chores", apps: ["phone.notifications"] });
+  send({ type: "bot.create", id: "errands", job: "Small chores", apps: ["phone.notifications"] });
   send({
     type: "device.register",
     device: {
@@ -256,7 +256,7 @@ test("QuietMeansNoMessage: a signal turn the bot decides is nothing leaves no me
 test("the phone route refuses a phone without notifications on, and a bot can't watch what it can't use", async () => {
   const { send, post, chitti } = app();
   expect((await post([ride("k")], "someone-else-1")).status).toBe(409);
-  send({ type: "bot.create", id: "school", about: "Classes", apps: [] });
+  send({ type: "bot.create", id: "school", job: "Classes", apps: [] });
   expect(send({ type: "routine.add", botId: "school", title: "WA", prompt: "x", schedule: webAssign })).toMatchObject({
     ok: false,
     error: "This bot can't use gmail/school yet, so it can't watch it. Give it access first.",
@@ -422,7 +422,7 @@ test("an email that matches reaches the bot through Chitti with only sender, sub
     signalBatchMs: 5,
   });
   running.push(() => chitti.close());
-  chitti.dispatch("b", { type: "bot.create", id: "school", about: "Classes", apps: ["gmail/school"] });
+  chitti.dispatch("b", { type: "bot.create", id: "school", job: "Classes", apps: ["gmail/school"] });
   chitti.dispatch("r", {
     type: "routine.add",
     botId: "school",
@@ -600,7 +600,7 @@ test("RevokedNeverDelivers through any wait: access taken away while the bot fin
   });
   running.push(() => chitti.close());
   const send = (command: unknown) => chitti.dispatch(crypto.randomUUID(), command as never);
-  send({ type: "bot.create", id: "errands", about: "", apps: ["phone.notifications"] });
+  send({ type: "bot.create", id: "errands", job: "", apps: ["phone.notifications"] });
   send({ type: "routine.add", botId: "errands", title: "Rides", prompt: "Tell him.", schedule: uber });
   send({ type: "chat.send", botId: "errands", text: "hi" });
   for (let i = 0; i < 200 && !harnesses.claude.heard.includes("/compact"); i++) await Bun.sleep(10);

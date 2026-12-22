@@ -71,7 +71,7 @@ export function Bubble({ item, tail = false }: { item: Talk; tail?: boolean }) {
   );
 }
 
-function QuoteLine({
+export function QuoteLine({
   quote,
   by,
   present,
@@ -80,7 +80,7 @@ function QuoteLine({
   quote: Quote;
   by: string;
   present: boolean;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
   const { c } = useTheme();
   return (

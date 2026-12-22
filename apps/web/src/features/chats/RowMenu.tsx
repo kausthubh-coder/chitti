@@ -1,7 +1,9 @@
 import { botName, isPinned } from "@chitti/core/bots.logic";
+import { unreadMark } from "@chitti/core/chat.logic";
 import type { BotState } from "@chitti/core/protocol";
-import { Eye, EyeOff, Info, Pin, PinOff, Square } from "lucide-react";
+import { Eye, EyeOff, Info, MessageCircle, MessageSquareDot, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { Pane } from "../../ui/bubbles";
 import { setHidden, useHidden } from "./hidden";
@@ -13,12 +15,14 @@ export function RowMenu({
   s,
   at,
   working,
+  unread,
   onDetails,
   onClose,
 }: {
   s: BotState;
   at: MenuAt;
   working: boolean;
+  unread: boolean;
   onDetails: () => void;
   onClose: () => void;
 }) {
@@ -27,6 +31,7 @@ export function RowMenu({
   const { bot } = s;
   const name = botName(bot);
   const pinned = isPinned(bot);
+  const mark = unreadMark(s.items);
   const hidden = useHidden().includes(botKey(bot));
   const close = () => {
     at.from.focus({ preventScroll: true });
@@ -89,6 +94,21 @@ export function RowMenu({
           <p className="refusal" role="alert">
             {refusal}
           </p>
+        ) : null}
+        {unread || mark !== null ? (
+          <button
+            type="button"
+            role="menuitem"
+            className="mi"
+            onClick={() => {
+              if (unread) recordRead(bot, s.items.at(-1)?.at ?? 0);
+              else if (mark !== null) setReadAt(bot, mark);
+              close();
+            }}
+          >
+            {unread ? <MessageCircle className="i s" /> : <MessageSquareDot className="i s" />}
+            <span className="grow">{unread ? "Mark as read" : "Mark as unread"}</span>
+          </button>
         ) : null}
         <button
           type="button"

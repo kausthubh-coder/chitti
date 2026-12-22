@@ -129,6 +129,31 @@ export function receipt(s: BotState): Receipt | null {
   return null;
 }
 
+export const LATE_AFTER_MS = 1800;
+
+export type Unsent = {
+  id: string;
+  text: string;
+  paths: string[];
+  status: "sending" | "checking" | "unknown" | "missing" | "rejected";
+  error?: string;
+};
+
+export function unsentLine(message: Pick<Unsent, "status" | "error">, late: boolean): string | null {
+  switch (message.status) {
+    case "sending":
+      return late ? "Not delivered yet" : null;
+    case "checking":
+      return "Checking if it was delivered";
+    case "unknown":
+      return "Not sure this was delivered";
+    case "missing":
+      return "Not delivered";
+    case "rejected":
+      return message.error ? `Not delivered. ${message.error}` : "Not delivered";
+  }
+}
+
 export function timeLabel(at: number, now: number): string {
   const { day, time } = stampLabel(at, now);
   if (day === "Today") return time;
@@ -234,15 +259,27 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   return first ? first.id : null;
 }
 
-export const DOING: Record<Step["kind"], string> = {
-  browse: "browsing",
-  search: "searching",
-  command: "running a command",
-  edit: "writing",
-  tool: "working",
-  think: "thinking",
-  you: "working",
+export function unreadMark(items: readonly ChatItem[]): number | null {
+  const last = items.findLast(showsAsNew);
+  return last ? last.at - 1 : null;
+}
+
+export const DOING: Record<Exclude<Step["kind"], "think">, string> = {
+  browse: "Looking through a page",
+  search: "Looking things up",
+  command: "Running a command",
+  edit: "Editing a file",
+  tool: "Using one of its tools",
+  you: "Getting on with it",
 };
+
+const THINKING = ["Thinking it over", "Thinking it through", "Working it out"] as const;
+
+function thinkingLine(s: BotState): string {
+  const since = s.turn?.startedAt ?? 0;
+  const steps = s.items.reduce((n, i) => n + (i.kind === "steps" && i.at >= since ? i.steps.length : 0), 0);
+  return THINKING[steps % THINKING.length]!;
+}
 
 export function openHandoffs(s: BotState, role: NoteHandoff["role"]): string[] {
   const names = s.items.flatMap((i) =>
@@ -298,26 +335,26 @@ export function watchTileShows(s: BotState, item: ChatItem): boolean {
 
 export function activity(s: BotState, typing: boolean): string | null {
   if (s.meeting?.status === "live") return "In meeting";
-  if (s.bot.paused) return "paused";
+  if (s.bot.paused) return "Paused";
   if (!s.turn) {
     if (s.works?.length)
       return s.works.length === 1
         ? s.works[0]?.stopping
-          ? "stopping helper…"
+          ? "Stopping a helper…"
           : "1 helper working…"
         : `${s.works.length} helpers working…`;
     const asking = openHandoffs(s, "asked");
-    return asking.length ? `talking to ${andList(asking)}…` : null;
+    return asking.length ? `Talking to ${andList(asking)}…` : null;
   }
   const last = s.items.at(-1);
   if (last?.kind === "card" && last.answer === null && needsHim(last.card)) return null;
-  if (typing) return "typing…";
-  if (last?.kind === "card" && last.card.type === "watch" && !last.answer) return "browsing…";
+  if (typing) return "Typing…";
+  if (last?.kind === "card" && last.card.type === "watch" && !last.answer) return `${DOING.browse}…`;
   if (last?.kind === "steps" && last.open && last.at >= s.turn.startedAt) {
     const step = last.steps.at(-1);
-    if (step) return `${DOING[step.kind]}…`;
+    if (step && step.kind !== "think") return `${DOING[step.kind]}…`;
   }
-  return s.works?.length ? "working…" : "thinking…";
+  return s.works?.length ? "Working with a helper…" : `${thinkingLine(s)}…`;
 }
 
 export function routineLabel(item: Pick<ChatItemOf<"bot">, "routine" | "routines">): string {

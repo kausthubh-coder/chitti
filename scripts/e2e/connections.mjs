@@ -152,7 +152,7 @@ async function journeys() {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       commandId: crypto.randomUUID(),
-      command: { type: "bot.create", id: bot, about: "", apps: ["gmail/personal"] },
+      command: { type: "bot.create", id: bot, job: "", apps: ["gmail/personal"] },
     }),
   }).then((response) => response.json());
   assert.equal(created.ok, true);

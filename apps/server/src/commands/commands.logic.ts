@@ -16,11 +16,13 @@ import {
   DESKTOP,
   type EventBody,
   HUMAN,
+  JOB_MAX,
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
+import { startingJob } from "../bots/jobs.ts";
 import { scrubSpeech } from "../calls/calls.logic.ts";
 import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
@@ -42,6 +44,8 @@ export function watchRefusal(apps: readonly string[], trigger: Trigger): string 
   const needs = watchNeeds(apps, trigger);
   return needs ? `This bot can't use ${needs} yet, so it can't watch it. Give it access first.` : null;
 }
+
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function decide(
   state: AppState,
@@ -105,6 +109,11 @@ export function decide(
       ]);
       if (reserved.has(command.id) || (name && reserved.has(name.toLowerCase())))
         throw new Rejected("Choose a different bot name.");
+      const job = startingJob(command.job, command.template);
+      if (job.length > JOB_MAX)
+        throw new Rejected(
+          `With the ${command.template} template, that job is over ${JOB_MAX.toLocaleString("en-US")} characters by ${job.length - JOB_MAX}. Shorten it.`,
+        );
       const appearance = newBotAppearance(state);
       const events: EventBody[] = [
         {
@@ -116,7 +125,7 @@ export function decide(
             ...(command.accessory ? { accessory: command.accessory } : {}),
             ...(name && name !== command.id ? { name } : {}),
             ...(command.primary ? { primary: true } : {}),
-            about: command.about.trim(),
+            job,
             task: "",
             apps: command.apps,
             ...(command.screenAccess ? { screenAccess: command.screenAccess } : {}),
@@ -244,7 +253,7 @@ export function decide(
           type: "item.added",
           item: {
             kind: "user",
-            id: newId(),
+            id: UUID.test(commandId) ? commandId : newId(),
             botId: command.botId,
             at: now,
             text: s.call?.status === "live" ? scrubSpeech(command.text.trim()) : command.text.trim(),

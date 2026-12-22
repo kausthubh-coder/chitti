@@ -43,7 +43,7 @@ function rig(deliver: FcmSender["send"] = async () => "sent") {
       name: "Postie",
       color: "orange",
       blob: 2,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],

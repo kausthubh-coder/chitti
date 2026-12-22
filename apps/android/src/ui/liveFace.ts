@@ -1,10 +1,14 @@
 import type { AvatarFace } from "@chitti/core/avatar.logic";
 import { FacePlayer, FaceStage } from "@chitti/core/facePlayer.logic";
-import { FACE_SPRINGS, type FacePart, type FaceValues, poseOf } from "@chitti/core/facePoses";
+import { FACE_SPRINGS, type FacePart, type FaceValues, poseOf, RELAXED } from "@chitti/core/facePoses";
 import { useEffect, useRef, useState } from "react";
-import { makeMutable, type SharedValue, withSpring } from "react-native-reanimated";
+import type { ChittiFaceView } from "../../modules/chitti-face";
 
-export type LiveValues = { [Part in FacePart]: SharedValue<FaceValues[Part]> };
+const PARTS = Object.keys(RELAXED) as FacePart[];
+export const SPRINGS = PARTS.flatMap((part) =>
+  Object.keys(RELAXED[part]).flatMap(() => [FACE_SPRINGS[part].stiffness, FACE_SPRINGS[part].damping]),
+);
+const flat = (values: FaceValues) => PARTS.flatMap((part) => Object.values(values[part]));
 
 const stage = new FaceStage();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -24,51 +28,34 @@ export function stirFaces() {
   wake();
 }
 
-const same = (a: object, b: object) =>
-  a === b || Object.entries(a).every(([name, value]) => b[name as keyof typeof b] === value);
-
-function live(face: AvatarFace, size: number) {
-  const first = poseOf(face);
-  const values: LiveValues = {
-    eye: makeMutable(first.eye),
-    head: makeMutable(first.head),
-    lid: makeMutable(first.lid),
-    body: makeMutable(first.body),
-    hat: makeMutable(first.hat),
-  };
-  let target = first;
-  const aim = <Part extends FacePart>(part: Part, next: FaceValues, jump: boolean) => {
-    if (!jump && same(next[part], target[part])) return;
-    values[part].value = jump ? next[part] : withSpring(next[part], FACE_SPRINGS[part]);
-  };
-  const player = new FacePlayer(face, size, (next, jump) => {
-    for (const part of Object.keys(FACE_SPRINGS) as FacePart[]) aim(part, next, jump);
-    target = next;
-  });
-  return { player, values };
-}
-
 export function useLiveFace(face: AvatarFace, size: number, awake: boolean) {
-  const [{ player, values }] = useState(() => live(face, size));
-  const play = useRef((move: (player: FacePlayer) => void) => {
-    if (!player.awake) return;
-    move(player);
-    stirFaces();
-  }).current;
+  const view = useRef<ChittiFaceView>(null);
+  const [seen, setSeen] = useState(true);
+  const [first] = useState(() => flat(poseOf(face)));
+  const [player] = useState(
+    () => new FacePlayer(face, size, (target, jump) => void view.current?.aim(flat(target), jump).catch(() => {})),
+  );
+  const moves = awake && seen;
   useEffect(() => {
     stage.players.add(player);
-    return () => {
-      stage.players.delete(player);
-    };
+    return () => void stage.players.delete(player);
   }, [player]);
   useEffect(() => {
-    player.awake = awake;
+    player.awake = moves;
     wake();
-  }, [player, awake]);
+  }, [player, moves]);
   useEffect(() => {
     if (player.face === face) return;
-    player.show(face, !awake);
+    player.show(face, !moves);
     stirFaces();
-  }, [player, face, awake]);
-  return { values, play };
+  }, [player, face, moves]);
+  const [handlers] = useState(() => ({
+    play: (move: (player: FacePlayer) => void) => {
+      if (!player.awake) return;
+      move(player);
+      stirFaces();
+    },
+    onSeen: ({ nativeEvent }: { nativeEvent: { seen: boolean } }) => setSeen(nativeEvent.seen),
+  }));
+  return { view, first, ...handlers };
 }

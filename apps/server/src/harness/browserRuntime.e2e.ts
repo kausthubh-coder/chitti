@@ -29,7 +29,7 @@ const server = startHttp({
   chitti: app,
   whoIs: trustLocal,
 });
-assert(app.dispatch(crypto.randomUUID(), { type: "bot.create", id: "probe", about: "", apps: [] }).ok);
+assert(app.dispatch(crypto.randomUUID(), { type: "bot.create", id: "probe", job: "", apps: [] }).ok);
 
 const endpoint = { ...app.gateway.endpoint("probe", "worker"), url: `http://127.0.0.1:${server.port}/mcp` };
 const pinned = browserServer(codexHome.cuaRepl, join(browserUseFolder(home), "probe.sock"));

@@ -222,7 +222,7 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
   });
   log.append({
     type: "bot.created",
-    bot: { id: "infra", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "infra", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   const idle = async () => {
     for (let i = 0; i < 100 && runner.isRunning("infra"); i++) await Bun.sleep(5);
@@ -353,7 +353,7 @@ test.serial("a rejected Opus helper continues on the other login, and a stopped 
   const app = profileRunner();
   const reset = Math.floor(Date.now() / 1000) + 300;
   app.responses.push(quota(reset));
-  await app.runner.work("infra", { task: "Draft the notes", model: "opus" });
+  await app.runner.work("infra", { brief: "Draft the notes", helper: "opus" });
   await app.idle();
   expect(app.options.slice(0, 2).map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
   expect(app.prompts[1]).toStartWith("Draft the notes");
@@ -364,18 +364,18 @@ test.serial("a rejected Opus helper continues on the other login, and a stopped 
     app.runner.stopWork("infra");
     return quota(reset);
   };
-  await app.runner.work("infra", { task: "Draft the agenda", model: "opus" });
+  await app.runner.work("infra", { brief: "Draft the agenda", helper: "opus" });
   await app.idle();
   expect(app.options).toHaveLength(count + 1);
 });
 
 test.serial("a named helper picked up by another login gets its own earlier work handed over", async () => {
   const app = profileRunner();
-  await app.runner.work("infra", { task: "Draft the notes", worker: "opus" });
+  await app.runner.work("infra", { brief: "Draft the notes", helper: "opus" });
   await app.idle();
   const before = app.options.length;
   app.responses.push(quota(Math.floor(Date.now() / 1000) + 300));
-  await app.runner.work("infra", { task: "Add the new lab day", worker: "opus" });
+  await app.runner.work("infra", { brief: "Add the new lab day", helper: "opus" });
   await app.idle();
   expect(app.options.slice(before, before + 2).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
     [app.dirs[0], "fresh-session"],

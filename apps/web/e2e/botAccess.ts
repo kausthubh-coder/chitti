@@ -103,12 +103,14 @@ try {
       const open = (name: string) => button(name).click();
       const back = () => button("Back to school").click();
       if (width === 1440 && theme === "dark") {
-        await button(/^What it's for: .*Edit$/).click();
-        const about = pane.getByLabel("What it's for", { exact: true });
-        await about.fill("Follow my courses and ask before submitting work.");
-        await about.press("Enter");
-        await button(/^What it.s for: Follow my courses/).waitFor();
-        assert.equal(school().about, "Follow my courses and ask before submitting work.");
+        await button(/, edit its job$/).click();
+        await pane.getByRole("textbox", { name: "Job" }).fill("Follow my courses.\nAsk before submitting work.");
+        await button("Save job").click();
+        await pane.getByRole("status").filter({ hasText: "Saved" }).waitFor();
+        await shot("job");
+        await back();
+        await button(/^Follow my courses\..*edit its job$/).waitFor();
+        assert.equal(school().job, "Follow my courses.\nAsk before submitting work.");
       }
       await shot("details");
       await open("Access and plugins");
@@ -169,11 +171,11 @@ try {
           assert.equal(app.log.state().rules["school:login:school:read"], value.toLowerCase());
         }
         await back();
-        await open("Instructions");
-        await pane.getByRole("textbox", { name: "Instructions" }).fill("Check the course calendar first.");
-        await button("Save instructions").click();
+        await open("Job");
+        await pane.getByRole("textbox", { name: "Job" }).fill("Check the course calendar first.");
+        await button("Save job").click();
         await pane.getByRole("status").filter({ hasText: "Saved" }).waitFor();
-        assert.equal(school().instructions, "Check the course calendar first.");
+        assert.equal(school().job, "Check the course calendar first.");
         await back();
         await open("Skills");
         await pane.getByRole("button", { name: "Add skills", expanded: false }).click();
@@ -187,7 +189,7 @@ try {
         assert.deepEqual(app.log.state().plugins, before.plugins);
         assert.deepEqual(app.log.state().rules, { ...before.rules, "school:login:school:read": "never" });
         assert.deepEqual(app.log.state().bots.inbox!.bot, before.bots.inbox!.bot);
-        console.log("ok account scope, plugin, phone, login rules, instructions, skills and unchanged global settings");
+        console.log("ok account scope, plugin, phone, login rules, job, skills and unchanged global settings");
       }
       await context.close();
       console.log("ok", width, theme);

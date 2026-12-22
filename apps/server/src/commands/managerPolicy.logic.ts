@@ -86,10 +86,6 @@ const policies: {
 };
 
 export function commandPolicy<C extends Command>(command: C, state: AppState, botId: string): Policy {
-  const policy: (command: C, state: AppState, botId: string) => Policy = policies[command.type] as (
-    command: C,
-    state: AppState,
-    botId: string,
-  ) => Policy;
+  const policy = policies[command.type] as (command: C, state: AppState, botId: string) => Policy;
   return policy(command, state, botId);
 }

@@ -36,7 +36,7 @@ const server = startHttp({
   chitti,
   whoIs: trustLocal,
 });
-chitti.dispatch("create-school", { type: "bot.create", id: "school", about: "", apps: [] });
+chitti.dispatch("create-school", { type: "bot.create", id: "school", job: "", apps: [] });
 const { token } = chitti.gateway.endpoint("school");
 async function tool(name: string, args: unknown = {}) {
   const res = await chitti.gateway.handle(

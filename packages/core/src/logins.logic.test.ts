@@ -17,7 +17,7 @@ const bot = (id: string, name?: string): Bot => ({
   ...(name ? { name } : {}),
   color: "orange",
   blob: 0,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],

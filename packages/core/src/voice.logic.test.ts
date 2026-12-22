@@ -15,7 +15,7 @@ const bot: Bot = {
   id: "school",
   color: "blue",
   blob: 0,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],

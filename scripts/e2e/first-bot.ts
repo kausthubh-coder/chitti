@@ -110,7 +110,7 @@ await checkChat(
     await page.waitForURL(`${base}/b/groceries`);
     const groceries = log.state().bots.groceries!.bot;
     assert.equal(groceries.color, after);
-    assert.equal(groceries.about, "Groceries every week, and plan meals around them.");
+    assert.equal(groceries.job, "Groceries every week, and plan meals around them.");
     assert.deepEqual(groceries.apps, []);
     assert.deepEqual(groceries.screenAccess, { browser: true, mac: true, downloads: "ask" });
     assert.equal(groceries.template, undefined);

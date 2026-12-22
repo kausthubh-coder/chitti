@@ -73,7 +73,7 @@ test("a close prunes week-old outcomes on the event clock, keeping older cards t
   };
   log.append({
     type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: at },
+    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: at },
   });
   for (const id of ["old", "open", "later"])
     log.append({

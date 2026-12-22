@@ -32,7 +32,7 @@ function fixture() {
     rmSync(home, { recursive: true, force: true });
   });
   const send = (command: Command) => expect(app.dispatch(crypto.randomUUID(), command)).toMatchObject({ ok: true });
-  send({ type: "bot.create", id: "school", about: "", apps: [] });
+  send({ type: "bot.create", id: "school", job: "", apps: [] });
   send({
     type: "routine.add",
     botId: "school",

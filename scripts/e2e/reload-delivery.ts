@@ -16,7 +16,7 @@ declare global {
 
 await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) => {
   const botId = "travel";
-  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, about: "Plan a trip", apps: [] }).ok);
+  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, job: "Plan a trip", apps: [] }).ok);
   chitti.log.append({
     type: "item.added",
     item: { kind: "bot", id: "trains", botId, at: Date.now(), harness: null, text: "Take the coastal train." },
@@ -58,7 +58,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   }, key);
   const entry = page.getByLabel("Message travel", { exact: true });
   const send = page.getByRole("button", { name: "Send", exact: true });
-  const recovery = page.locator(".comp .recovery");
+  const recovery = page.locator(".chat .unsent");
   const ids = () => page.evaluate(() => window.deliveryTest.ids);
   const saved = () => page.evaluate((key) => sessionStorage.getItem(key), key);
   const mode = (mode: Window["deliveryTest"]["mode"]) =>
@@ -82,6 +82,8 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   assert.deepEqual(await page.evaluate(() => window.deliveryTest.stored), [true]);
   const accepted = (await ids())[0]!;
   assert.equal(chitti.log.receipt(accepted)?.ok, true);
+  await page.locator(`#m-${accepted}`).waitFor();
+  assert.equal(await recovery.count(), 0);
   const confirmed = page.waitForResponse((r) => r.url().endsWith(`/${accepted}/receipt`));
   await reload();
   assert.equal((await confirmed).status(), 200);
@@ -136,7 +138,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     window.open(location.href, "_blank");
   });
   const copied = await opened;
-  await copied.locator(".recovery").getByRole("button", { name: "Retry" }).waitFor({ timeout: 8500 });
+  await copied.locator(".unsent").getByRole("button", { name: "Resend" }).waitFor({ timeout: 8500 });
   assert.deepEqual(await copied.evaluate(() => window.deliveryTest.ids), []);
   assert.equal(messages("Reserve my seat").length, 0);
   await copied.close();
@@ -146,13 +148,13 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await recovery.getByRole("button", { name: "Check" }).waitFor();
   await entry.fill("New thought");
   await recovery.getByRole("button", { name: "Check" }).click();
-  await recovery.filter({ hasText: "Delivery unknown" }).waitFor();
+  await recovery.filter({ hasText: "Not sure this was delivered" }).waitFor();
   assert.deepEqual(await ids(), []);
   assert.equal(messages("Reserve my seat").length, 0);
   await shot("unknown");
   await page.unroute(receiptPath);
   await recovery.getByRole("button", { name: "Check" }).click();
-  const retry = recovery.getByRole("button", { name: "Retry" });
+  const retry = recovery.getByRole("button", { name: "Resend" });
   await retry.waitFor();
   assert.deepEqual(await ids(), []);
   await shot("retry");
@@ -176,8 +178,8 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await reload();
   await retry.waitFor();
   assert(chitti.dispatch(late, { type: "chat.send", botId, text: "Arrives late" }).ok);
-  await retry.click();
   await page.waitForFunction((key) => !sessionStorage.getItem(key), key);
+  assert.equal(await recovery.count(), 0);
   assert.equal(messages("Arrives late").length, 1);
   assert.deepEqual(await ids(), []);
 
@@ -189,7 +191,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     throw Error("That message is gone.");
   });
   await reload();
-  const review = recovery.getByRole("button", { name: "Review" });
+  const review = recovery.getByRole("button", { name: "Edit" });
   await review.waitFor();
   await entry.fill("A different message");
   await shot("rejected");

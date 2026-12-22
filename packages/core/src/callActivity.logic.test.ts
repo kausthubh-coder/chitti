@@ -9,7 +9,7 @@ const live = { botId, callId: "a" };
 const start: EventBody[] = [
   {
     type: "bot.created",
-    bot: { id: botId, color: "teal", blob: 1, about: "", task: "", apps: ["plugin.t3"], skills: [], createdAt: 0 },
+    bot: { id: botId, color: "teal", blob: 1, job: "", task: "", apps: ["plugin.t3"], skills: [], createdAt: 0 },
   },
   { type: "plugin.set", plugin: "t3", on: true },
   { type: "call.started", ...live, from: "you", reason: null },
@@ -58,7 +58,7 @@ test("worker states take no attribution from step text, briefs or legacy default
     { type: "work.started", botId, workId: "legacy", task: "Private prompt" },
   );
   expect(rows(state).map((r) => [r.title, r.subtitle])).toEqual([
-    ["Writing · Review changes", "Chitti worker · Opus 2"],
+    ["Editing a file · Review changes", "Chitti worker · Opus 2"],
     ["Working", "Chitti worker"],
   ]);
   expect(JSON.stringify(rows(state))).not.toContain("Private");

@@ -103,19 +103,17 @@ test("two sends keep independent receipts and a late one cannot clear new work",
   const a = draft.send(() => first.promise);
   draft.edit({ text: "second", reply, files: [file] });
   const b = draft.send(() => second.promise);
-  expect(draft.read().sending).toBe(2);
   draft.edit({ text: "next" });
   second.resolve(rejected);
   await b;
   expect(draft.read()).toMatchObject({
-    sending: 1,
     saved: [{ text: "second", reply, files: [file] }],
     current: { text: "next" },
     notice: rejected.error,
   });
   first.resolve(accepted);
   await a;
-  expect(draft.read()).toMatchObject({ sending: 0, waiting: 0, current: { text: "next" }, notice: rejected.error });
+  expect(draft.read()).toMatchObject({ current: { text: "next" }, notice: rejected.error });
 });
 
 test("uncertain delivery preserves quote and pending file for human review", async () => {
@@ -125,8 +123,6 @@ test("uncertain delivery preserves quote and pending file for human review", asy
     throw Error("offline");
   });
   expect(draft.read()).toMatchObject({
-    sending: 0,
-    waiting: 0,
     current: { text: "letter", reply, files: [file] },
     notice: "Delivery is uncertain. Check the chat before trying again.",
   });

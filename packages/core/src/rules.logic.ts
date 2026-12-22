@@ -1,3 +1,4 @@
+import { startedByHim } from "./origin.logic.ts";
 import type { ApprovalCard, AppState, RuleAction, RunOrigin, ToolGroup } from "./protocol.ts";
 
 const DELETE_WORDS = new Set([
@@ -154,7 +155,6 @@ export function ruleForOrigin(
   rule: RuleAction,
   action: ApprovalCard["action"] | "phone",
 ): RuleAction {
-  const unattended = origin.type === "routine" || origin.type === "signal" || origin.type === "handoff";
   const needsApproval = action === "pay" || action === "submit" || action === "send" || action === "phone";
-  return unattended && needsApproval && rule === "allow" ? "ask" : rule;
+  return !startedByHim(origin) && needsApproval && rule === "allow" ? "ask" : rule;
 }

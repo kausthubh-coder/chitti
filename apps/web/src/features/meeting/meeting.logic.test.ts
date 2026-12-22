@@ -3,7 +3,7 @@ import type { ApprovalCard, Bot, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { liveMeetingCode } from "./meeting.logic";
 
-const bot: Bot = { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 1 };
+const bot: Bot = { id: "inbox", color: "orange", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 1 };
 const meeting = { id: "9111e12e-eb4c-4623-a4ab-f985862946db", approvalId: "current", status: "live" as const, at: 20 };
 const join: ApprovalCard = {
   type: "approval",

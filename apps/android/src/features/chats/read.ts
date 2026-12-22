@@ -18,7 +18,10 @@ export function readAt(bot: Pick<Bot, "id" | "createdAt">) {
 }
 
 export function recordRead(bot: Pick<Bot, "id" | "createdAt">, at: number) {
-  if (readAt(bot) >= at) return;
+  if (readAt(bot) < at) setReadAt(bot, at);
+}
+
+export function setReadAt(bot: Pick<Bot, "id">, at: number) {
   times.set(bot.id, at);
   SecureStore.setItem(keyFor(bot.id), String(at));
   version += 1;

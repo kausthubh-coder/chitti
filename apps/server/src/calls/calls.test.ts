@@ -102,7 +102,7 @@ const callOf = (s: AppState, botId: string) =>
 
 async function withBot(port: number, botId = "school") {
   const c = await client(port);
-  c.send({ type: "bot.create", id: botId, about: "Keeps track of classes.", apps: [] });
+  c.send({ type: "bot.create", id: botId, job: "Keeps track of classes.", apps: [] });
   await c.until((s) => Boolean(s.bots[botId]));
   return c;
 }
@@ -244,15 +244,18 @@ test("the voice gets the bot's rules, memory, open work and past chat as backgro
   c.send({
     type: "bot.update",
     botId: "school",
-    patch: { voiceSettings: { voice: "ember", persona: "Dry and brief." }, instructions: "Never book Mondays." },
+    patch: {
+      voiceSettings: { voice: "ember", persona: "Dry and brief." },
+      job: "Keeps track of classes. Never book Mondays.",
+    },
   });
   await c.until((s) => s.bots.school!.bot.voiceSettings?.voice === "ember");
   await solAsks(port, chitti, "school", extensionEmail("Send the extension email?"));
   await calling(port, voice);
   const [{ prompt, voice: sound }] = voice.briefs as [(typeof voice.briefs)[number]];
   expect(sound).toBe("ember");
-  expect(prompt).toContain('You are "school", one of Kausthubh\'s bots in Chitti. Keeps track of classes.');
-  expect(prompt).toContain('His rules for this bot: "Never book Mondays."');
+  expect(prompt).toContain('You are "school", one of Kausthubh\'s bots in Chitti.');
+  expect(prompt).toContain('Your job, in his words: "Keeps track of classes. Never book Mondays."');
   expect(prompt).toContain('"Dry and brief."');
   expect(prompt).toContain("Waiting for him: Send the extension email?");
   expect(prompt).toMatch(/All of it is already dealt with[^\n]*\nHim: Is the lab report in\?\nYou: /);
@@ -312,7 +315,7 @@ test("a limit found while calling is remembered until it resets, so the next cal
   for (let call = 1; call <= 2; call++) {
     const { body } = await post(port, "/api/calls", { botId: "school" });
     c.send({ type: "call.end", botId: "school", callId: body.callId });
-    await c.until((s) => callOf(s, "school").status === "ended" && callOf(s, "school").id === body.callId);
+    await c.until((s) => callOf(s, "school")?.status === "ended" && callOf(s, "school").id === body.callId);
     expect([codex.briefs.length, spare.briefs.length]).toEqual([1, call]);
   }
   codex.failing = null;
@@ -845,7 +848,7 @@ test("the assistant stays quiet until he speaks, sends screen hints once, and a 
 test("a restart ends interrupted calls once and replays to the same state", async () => {
   const { port, home, chitti, voice } = boot();
   const c = await withBot(port);
-  c.send({ type: "bot.create", id: "inbox", about: "Mail", apps: [] });
+  c.send({ type: "bot.create", id: "inbox", job: "Mail", apps: [] });
   await c.until((s) => !!s.bots.inbox);
   const live = await calling(port, voice);
   await says(voice, live.phone, "Check the fall schedule.");

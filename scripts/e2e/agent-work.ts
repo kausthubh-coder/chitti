@@ -125,7 +125,7 @@ try {
   dispatch({
     type: "bot.create",
     id: botId,
-    about: "Compare train options and check the itinerary against my travel preferences.",
+    job: "Compare train options and check the itinerary against my travel preferences.",
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
@@ -139,7 +139,7 @@ try {
       source: "he said",
     },
   });
-  dispatch({ type: "bot.create", id: "other", about: "Other itineraries", apps: [] });
+  dispatch({ type: "bot.create", id: "other", job: "Other itineraries", apps: [] });
   app.log.append({
     type: "memory.learned",
     scope: "other",

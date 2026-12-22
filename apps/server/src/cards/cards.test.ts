@@ -180,7 +180,7 @@ const school = {
   id: "school",
   color: "blue" as const,
   blob: 0,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],

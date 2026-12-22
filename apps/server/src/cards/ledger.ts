@@ -1,5 +1,6 @@
 import { askKey, asksForTypedAnswer, supersededBy } from "@chitti/core/cards.logic";
 import { pickedText } from "@chitti/core/chat.logic";
+import { routineOf } from "@chitti/core/origin.logic";
 import {
   type AppState,
   type Card,
@@ -35,6 +36,7 @@ export function cardPosted(
   if ((card.type === "approval" || card.type === "phone-access") && !card.origin && origin) card = { ...card, origin };
   const supersedes = supersededBy(state, botId, card, waiter);
   const fromThread = origin ? askingThread(state, origin) : undefined;
+  const routineId = origin && routineOf(origin);
   return {
     type: "item.added",
     item: {
@@ -46,6 +48,7 @@ export function cardPosted(
       answer: null,
       waiter,
       ...(fromThread ? { fromThread } : {}),
+      ...(routineId ? { routineId } : {}),
       ...(waiter.kind === "tool" ? { waits: true } : {}),
       ...(supersedes.length ? { supersedes } : {}),
     },
@@ -80,6 +83,13 @@ export function postDecided(
 export function assignmentLabel(waiter: CardWaiter) {
   if (waiter.kind !== "message" || !waiter.worker || !waiter.workId) return "";
   return `[Assignment ${waiter.workId}, revision ${waiter.revision ?? 0}, worker ${waiter.worker}] `;
+}
+
+export function answerTo({ id, routineId }: CardState) {
+  return {
+    answerId: `card:${id}`,
+    ...(routineId ? { origin: { type: "card" as const, cardId: id, routineId } } : {}),
+  };
 }
 
 export function routeClose(card: CardState, close: CardClose) {
@@ -125,7 +135,7 @@ export function decideClose(state: AppState, itemId: string, details: Close, com
           text: route.text,
           itemId: null,
           images: [],
-          answerId: `card:${card.id}`,
+          ...answerTo(card),
         },
       ],
     });

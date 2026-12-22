@@ -10,6 +10,7 @@ import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Film } from "../../ui/bubbles";
 import { LargePage } from "../../ui/LargePage";
+import { Offline } from "../../ui/Offline";
 import { askForRequest } from "../chat/request";
 import { useHidden } from "./hidden";
 import { withoutHidden } from "./hidden.logic";
@@ -148,6 +149,7 @@ export function ChatList({
   return (
     <aside className={phone ? "pscreen chats" : "side chats"} aria-label="Chats">
       {phone ? <div className="sbar-space" /> : null}
+      <Offline />
       <LargePage title="Chats">
         {searching ? (
           <SearchResults query={query} bots={ordered} onDone={clear} />
@@ -269,6 +271,7 @@ export function ChatList({
           s={menuRow.state}
           at={menu}
           working={menuRow.status === "work"}
+          unread={unread.has(menuRow.id)}
           onDetails={() => onDetails(menuRow.id)}
           onClose={() => setMenu(null)}
         />

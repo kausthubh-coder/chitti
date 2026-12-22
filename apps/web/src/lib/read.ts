@@ -22,7 +22,10 @@ export function readAt(bot: Bot) {
 }
 
 export function recordRead(bot: Bot, at: number) {
-  if (readAt(bot) >= at) return;
+  if (readAt(bot) < at) setReadAt(bot, at);
+}
+
+export function setReadAt(bot: Bot, at: number) {
   try {
     localStorage.setItem(prefix + bot.id, String(at));
     temporary.delete(bot.id);

@@ -31,7 +31,7 @@ const browsers = createBrowsers({ home: dir, headless: true });
 const chrome = await browsers.chromeFor("errands");
 const log = openEventLog(join(dir, "events.sqlite"));
 const newId = () => crypto.randomUUID();
-log.append(...decide(log.state(), { type: "bot.create", id: "errands", about: "", apps: [] }, Date.now(), newId));
+log.append(...decide(log.state(), { type: "bot.create", id: "errands", job: "", apps: [] }, Date.now(), newId));
 const op = fakeOp([], ["agent"], [CARD, OTHER]);
 let beforeRead: (() => Promise<unknown>) | null = null;
 const { tools, choices } = loginTools({

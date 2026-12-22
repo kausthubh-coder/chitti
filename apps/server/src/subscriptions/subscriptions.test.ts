@@ -76,7 +76,7 @@ function start(home = mkdtempSync(join(tmpdir(), "chitti-logins-")), prepare: (l
 
 function twoLogins() {
   const app = start();
-  app.chitti.dispatch("bot", { type: "bot.create", id: "infra", about: "", apps: ["gmail/school"] });
+  app.chitti.dispatch("bot", { type: "bot.create", id: "infra", job: "", apps: ["gmail/school"] });
   app.logins["claude-2"] = new Login(twoClaudes[1]!);
   app.chitti.log.append({ type: "subscriptions.changed", subscriptions: twoClaudes });
   return app;

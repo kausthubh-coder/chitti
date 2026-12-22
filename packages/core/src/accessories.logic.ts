@@ -160,7 +160,6 @@ export function accessoryMarks(name: Accessory, blob: number, color: string, sma
 }
 
 export function accessoryPlace(follows: Follows, { head, lid, body, hat }: Omit<FaceValues, "eye">, small: boolean) {
-  "worklet";
   if (follows === "brow") {
     const up = 1 - Math.max(0, Math.min(1, lid.arc));
     return { x: head.fx * (1 - up * 0.5), y: head.fy + 0.4 - up * 8.2, r: up * (hat.hr - body.r) };

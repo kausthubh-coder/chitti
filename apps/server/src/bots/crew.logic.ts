@@ -1,7 +1,7 @@
 import type { HarnessName, Subscription } from "@chitti/core/protocol";
 import type { Limits, TurnFailure } from "../harness/harness.ts";
 import { lostSession } from "./session.logic.ts";
-import type { WorkerKind, WorkType } from "./workers.logic.ts";
+import { WORKER_HARNESS, type WorkerKind } from "./workers.logic.ts";
 
 export const BLOCKED_RETRY_MS = 15 * 60_000;
 export const UNCONFIRMED_TURN =
@@ -79,39 +79,51 @@ export function selectCrew(
   };
 }
 
-export function selectWorker(
+type Usage = Partial<Record<HarnessName, Limits | null>>;
+
+function roomier(
   workers: readonly WorkerKind[],
-  requested: WorkerKind | undefined,
-  workType: WorkType | undefined,
-  limits: Partial<Record<HarnessName, Limits | null>>,
+  first: HarnessName,
+  models: Record<HarnessName, WorkerKind>,
+  usage: Usage,
   now: number,
-  preference?: WorkerKind,
 ): WorkerKind | null {
-  const codex = workers.includes("sol");
-  const claude = workers.includes("opus");
-  if (!codex && !claude) return null;
-  if (!codex) return "opus";
-  const bounded = !workType || workType === "computer" || workType === "execution";
-  if (requested === "astra" || (requested === "sol" && bounded)) return requested;
-  if (requested === "opus") return claude ? "opus" : "astra";
-  if (!requested && preference && (preference !== "sol" || bounded) && (preference !== "opus" || claude)) {
-    const preferred = preference === "opus" ? "claude" : "codex";
-    const other = preferred === "claude" ? "codex" : "claude";
-    if (!claude || pressure(preferred) < 90 || pressure(preferred) <= pressure(other)) return preference;
-    if (workType !== "computer") return other === "claude" ? "opus" : bounded ? "sol" : "astra";
-  }
-  if (!workType || workType === "computer") return "sol";
-  if (!claude) return workType === "execution" ? "sol" : "astra";
-  function pressure(harness: HarnessName) {
-    return Math.max(
+  const ready: Record<HarnessName, boolean> = { codex: workers.includes("sol"), claude: workers.includes("opus") };
+  const second = first === "codex" ? "claude" : "codex";
+  if (!ready[first]) return ready[second] ? models[second] : null;
+  const used = (harness: HarnessName) =>
+    Math.max(
       0,
-      ...(limits[harness]?.windows ?? [])
-        .filter((w) => w.resetsAt === null || w.resetsAt > now)
-        .map((w) => w.usedPercent),
+      ...(usage[harness]?.windows ?? [])
+        .filter((window) => window.resetsAt === null || window.resetsAt > now)
+        .map((window) => window.usedPercent),
     );
-  }
-  const opus = pressure("claude");
-  const gpt = pressure("codex");
-  if (workType === "execution") return gpt >= 90 && opus < gpt ? "opus" : "sol";
-  return opus >= 90 && gpt < opus ? "astra" : "opus";
+  return ready[second] && used(first) >= 90 && used(second) < used(first) ? models[second] : models[first];
+}
+
+export function selectHelper(
+  workers: readonly WorkerKind[],
+  usage: Usage,
+  now: number,
+  preference: WorkerKind = "sol",
+): WorkerKind | null {
+  return roomier(
+    workers,
+    WORKER_HARNESS[preference],
+    { codex: preference === "astra" ? "astra" : "sol", claude: "opus" },
+    usage,
+    now,
+  );
+}
+
+export function selectCoder(
+  workers: readonly WorkerKind[],
+  usage: Usage,
+  now: number,
+  preference: "opus" | "astra" = "opus",
+): "opus" | "astra" | null {
+  return roomier(workers, WORKER_HARNESS[preference], { codex: "astra", claude: "opus" }, usage, now) as
+    | "opus"
+    | "astra"
+    | null;
 }

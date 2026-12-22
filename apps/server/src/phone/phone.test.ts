@@ -19,7 +19,7 @@ function setup({
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-phone-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps, skills: [], createdAt: 0 },
+    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps, skills: [], createdAt: 0 },
   });
   if (plugins)
     log.append({

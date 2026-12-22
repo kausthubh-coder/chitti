@@ -36,7 +36,6 @@ import {
   type TimingRoute,
   WebhookSetup,
 } from "@chitti/core/protocol";
-import { searchMessages } from "@chitti/core/search.logic";
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
@@ -69,6 +68,7 @@ const KRIYAN_CALLBACK = "/api/kriyan/callback";
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
+const PAST_ITEMS_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/past$/;
 const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
 const FILE_LINK_PREFIX = "/api/file-links/";
 const FILE_LINK_PATH = /^\/api\/file-links\/([A-Za-z0-9_-]{43})\/(.+)$/;
@@ -594,9 +594,14 @@ export function startHttp(opts: {
       return page ? Response.json(page, { headers: NO_STORE }) : new Response(null, { status: 404, headers: NO_STORE });
     }
     if (url.pathname === "/api/search" && req.method === "GET")
-      return Response.json(searchMessages(chitti.log.state(), (url.searchParams.get("q") ?? "").slice(0, 200)), {
-        headers: NO_STORE,
-      });
+      return Response.json(chitti.search.find((url.searchParams.get("q") ?? "").slice(0, 200)), { headers: NO_STORE });
+    const pastItems = PAST_ITEMS_PATH.exec(url.pathname);
+    if (pastItems && req.method === "GET") {
+      const items = chitti.search.around(pastItems[1]!, url.searchParams.get("item") ?? "");
+      return items
+        ? Response.json(items, { headers: NO_STORE })
+        : new Response(null, { status: 404, headers: NO_STORE });
+    }
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);

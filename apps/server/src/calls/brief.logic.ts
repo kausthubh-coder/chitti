@@ -90,9 +90,9 @@ export function voicePrompt(
       ? `You called him${call.reason ? ` about this: ${call.reason}` : ""}. Your opening line is given to you; don't add a greeting.`
       : "He called you. Your opening line is given to you; don't add a greeting.";
   return [
-    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti. ${scrubSpeech(bot.about)}`.trim(),
+    `You are "${botName(bot)}", one of Kausthubh's bots in Chitti.`,
     ...RULES,
-    ...(bot.instructions ? [`His rules for this bot: ${JSON.stringify(scrubSpeech(bot.instructions))}`] : []),
+    ...(bot.job ? [`Your job, in his words: ${JSON.stringify(scrubSpeech(bot.job))}`] : []),
     ...(persona ? [`How he wants you to sound, tone only: ${JSON.stringify(scrubSpeech(persona))}`] : []),
     ...(speed === "normal" ? [] : [`Talk ${speed} than you normally would.`]),
     ...(language === "auto"

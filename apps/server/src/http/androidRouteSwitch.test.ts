@@ -63,7 +63,7 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
     harnesses: { claude: new FakeHarness("claude", 5) },
   });
   onTestFinished(() => chitti.close());
-  expect(chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "inbox", about: "", apps: [] }).ok).toBe(true);
+  expect(chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "inbox", job: "", apps: [] }).ok).toBe(true);
   const devices = openDeviceStore(join(home, "devices.sqlite"), new URL(publicServer).hostname);
   onTestFinished(devices.close);
   const enrollment = devices.beginEnrollment(devices.issueCode().code);

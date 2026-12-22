@@ -1,6 +1,6 @@
 import { botSetup, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
 import { botName, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
-import { BotColor, type ConnectionsView } from "@chitti/core/protocol";
+import { BotColor, type ConnectionsView, JOB_MAX } from "@chitti/core/protocol";
 import { ChevronRight, Layers, MessagesSquare, Plug, Plus } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
@@ -97,7 +97,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
   const shape = draft.blob ?? appearance.blob;
   const primary = primaryBot(state);
   const conflict = !!(draft.primary && primary);
-  const { about, selected } = draft;
+  const { job, selected } = draft;
   const setup = botSetup(state, failed ? null : data, draft, loading);
   const { name, id, command } = setup;
   const [error, setError] = useState<string | null>(null);
@@ -215,7 +215,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
             />
             <p className={setup.error ? "err" : "meta"} id="np-name-note" role={setup.error ? "alert" : undefined}>
               {setup.error ??
-                (suggested ? "Named from what it's for. Type to change it." : "A short name you'll call it by.")}
+                (suggested ? "Named from its job. Type to change it." : "A short name you'll call it by.")}
             </p>
             <div className="np-look">
               <RadioRow
@@ -238,15 +238,15 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
           </div>
 
           <label className="sec">
-            <span className="np-cap">What it's for</span>
+            <span className="np-cap">Job</span>
             <textarea
               className="in ta np-job"
-              value={about}
-              onChange={(e) => change({ about: e.target.value })}
+              value={job}
+              onChange={(e) => change({ job: e.target.value })}
               onKeyDown={submitOnModEnter}
               placeholder="Track subscriptions and bills. Cancel anything I stop using, after asking."
-              maxLength={400}
-              rows={2}
+              maxLength={JOB_MAX}
+              rows={3}
             />
           </label>
 

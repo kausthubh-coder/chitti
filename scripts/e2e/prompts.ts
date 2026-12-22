@@ -4,7 +4,7 @@ import { checkChat } from "./chat-fixture.ts";
 
 await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   const botId = "travel";
-  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, about: "Make travel plans", apps: [] }).ok);
+  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, job: "Make travel plans", apps: [] }).ok);
   const guided = DynamicCard.parse({
     type: "dynamic",
     title: "Weekend by rail",

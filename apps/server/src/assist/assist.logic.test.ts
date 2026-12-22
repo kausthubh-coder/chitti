@@ -13,7 +13,7 @@ for (const [id, apps] of [
     type: "bot.created",
     at: 0,
     seq: state.seq + 1,
-    bot: { id, apps: [...apps], color: "blue", blob: 0, about: "", task: "", skills: [], createdAt: 0 },
+    bot: { id, apps: [...apps], color: "blue", blob: 0, job: "", task: "", skills: [], createdAt: 0 },
   });
 }
 

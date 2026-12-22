@@ -23,7 +23,7 @@ const app = createChitti({
   toolsBaseUrl: "http://127.0.0.1:1",
   harnesses: { claude: new CrashesBeforeAccepting("claude"), codex: new FakeHarness("codex") },
 });
-app.dispatch("create", { type: "bot.create", id: "school", about: "", apps: [] });
+app.dispatch("create", { type: "bot.create", id: "school", job: "", apps: [] });
 app.log.append({
   type: "item.added",
   item: {

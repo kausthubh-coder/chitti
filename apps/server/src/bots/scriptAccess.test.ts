@@ -54,7 +54,7 @@ function setup(manager: HarnessName = "claude") {
       name: "Jobs",
       color: "blue",
       blob: 0,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],
@@ -208,7 +208,7 @@ test("the bot hears what he allowed, and its instructions say what scripts may d
   expect(answerForModel(card, { type: "decline" })).toBe(
     `Kausthubh said no to "${card.title}". Don't do it; tell him briefly what you'll do instead.`,
   );
-  const bot = { id: "jobs", color: "blue" as const, blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };
+  const bot = { id: "jobs", color: "blue" as const, blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 };
   const closed = screenInstructions(bot);
   expect(closed).toContain(
     "Your scripts (Bash, node, python) write only in your own folder and have no internet unless he allows more. If a job needs a script to write in another folder or reach a site, the manager calls request_script_access once to ask him for that folder or the internet. A script can't start a browser of its own, such as Playwright's Chromium: the sandbox stops it. To turn an HTML file into a PDF, call make_pdf instead; for any other job that needs a script's own browser, say so.",

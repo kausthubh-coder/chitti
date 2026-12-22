@@ -51,8 +51,7 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
   afterConcurrentTest(close);
   const { log } = app;
   const send = (command: Command) => expect(app.dispatch(crypto.randomUUID(), command)).toMatchObject({ ok: true });
-  for (const id of ["school", "inbox"])
-    if (!log.state().bots[id]) send({ type: "bot.create", id, about: "", apps: [] });
+  for (const id of ["school", "inbox"]) if (!log.state().bots[id]) send({ type: "bot.create", id, job: "", apps: [] });
   const startTurn = (botId: string, turnId = `${botId}-turn`) =>
     log.append({ type: "turn.started", botId, harness: "claude", turnId });
   const endTurn = (botId: string, turnId = `${botId}-turn`) =>

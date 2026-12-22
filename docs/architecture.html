@@ -258,7 +258,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Connections reads account status from Composio. Chitti also uses the latest health records from its event log. Reconnect uses the same account name. Removing an account removes its individual bot grants through <code>bot.update</code> and clears its health record.</li>
 <li><code>node scripts/service.mjs status</code> checks what coding threads see at <code>/mcp/t3</code>. The authenticated tool list explains a missing <code>ask_cto</code> when the CTO plugin is off or no bot has the app.</li>
 <li>A command id runs once, even if a dropped connection sends it twice (the receipts table).</li>
-<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>search</code> reads them.</li>
+<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>search</code> reads them. Opening an older search result loads the 40 items on each side of it (<code>/api/bots/&lt;id&gt;/past</code>, <code>openAt</code> in <code>client.ts</code>).</li>
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
 <li><span class="if">LOGIN</span> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it. Only Tailscale's own proxy counts as you. The server checks that the connection comes from the root <code>tailscaled</code> process (<code>http/whoIs.ts</code>). A program on the Mac gets 403, even with a forged header. Dev trusts localhost only with <code>CHITTI_TRUST_LOCAL=1</code>, and production refuses to start with it.
 </li>
@@ -307,7 +307,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ol class="steps">
 <li>The app sends <code>chat.send</code>. <code>forModel()</code> tags your message <code>[msg 1a2b3c4d]</code> and adds any replies, reactions and images.</li>
-<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn, THEN it steers your message into that turn instead.</li>
+<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn in your chat, THEN it steers your message into that turn instead. IF it is running a routine, THEN the routine steps aside first (16).</li>
 <li>The runner builds the prompt: shared text, manager role, the bot’s short memory. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
@@ -329,13 +329,15 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <!-- 4 -->
 <h2 id="s4"><span class="n">4</span>Manager and workers</h2>
 <p class="what">Each bot has one conversation for voice and chat. Its manager does the work itself with the same Chrome, Mac controls, accounts, scripts and files a worker has. It hands independent parts to parallel workers and reports one result. Coding work in his projects goes to T3 Code threads.</p>
-<p>Under Models in bot details, choose a manager, reasoning effort and workers by task, or reset to server defaults. Both apps send <code>bot.update</code>. The shared schema validates each option. Bots cannot change these settings. The runner picks up changes on the next turn and restores missed conversation when switching sessions. Running workers keep their original assignments.</p>
+<p>Under Models in bot details, choose a manager, reasoning effort, a model for helpers and one for coding threads, or reset to server defaults. Both apps send <code>bot.update</code>. The shared schema validates each option. Bots cannot change these settings. The runner picks up changes on the next turn and restores missed conversation when switching sessions. Running workers keep their original assignments.</p>
 
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
 <ul class="rules">
-<li>The manager marks independent assignments with <code>independent=true</code>. They have no count limit. After three workers, a request without that flag gets a reminder to confirm independence.</li>
-<li>Sol handles Chrome, Mac apps and bounded steps. Opus or Astra handles design, engineering and judgment. For execution and reasoning tasks, Chitti favors the other provider when the usual one reaches 90% usage and the other has more room.</li>
-<li>Parallel workers share the bot's Chrome. Each uses its own tabs. The manager names shared accounts, forms and edits in <code>work.resources</code>. The runner checks for duplicate briefs and overlapping claims within the bot before dispatch. A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
+<li>The manager calls <code>work</code> with a brief, a short label and, to continue a job, the helper's name. There is no limit on how many helpers run.</li>
+<li>Chitti picks the model: Sol for helpers and Opus for coding threads, or your choice under Models. A job goes to the other provider when the usual one reaches 90% usage and the other has more room (<code>selectHelper</code>, <code>selectCoder</code> in <code>crew.logic.ts</code>).</li>
+<li>Parallel workers share the bot's Chrome. Each uses its own tabs. The runner refuses a second helper with the same brief.</li>
+<li>A helper holds each page whose full address is in its brief, each page it asks to submit on, and the Mac's apps from its first call there. Everyone else in the bot is refused until it finishes, and hears who has it (<code>claim</code> in <code>runner.ts</code>). The manager holds things the same way until its turn ends or it hands the job over.</li>
+<li> A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
 <li>Every thread survives a restart. <code>sol</code> and the Opus manager keep theirs in <code>session.started</code>. The Astra manager (<code>manager</code>) and every other worker name keep theirs in <code>thread.changed</code>. A thread the harness no longer has is cleared, and the next follow-up starts fresh with that worker's last assignment as background.</li>
@@ -345,7 +347,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s4-2"><span class="n">4.2</span>Talking while workers work</h3>
 <ol class="steps">
-<li>IF the manager is mid-turn, THEN your message steers into that turn.</li>
+<li>IF the manager is mid-turn in your chat, THEN your message steers into that turn. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
 <li>IF only workers run, THEN your message starts a new manager turn on the same session.</li>
 <li>To change a job, the manager calls <code>work</code> with the worker's name. The worker gets "Update from the manager: …".</li>
 <li>If a manager fails after taking a worker report mid-turn, its replacement receives the report.</li>
@@ -375,7 +377,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p>Web and Android report elapsed time for successful app opens and resumes, message receipts and streamed replies, browser frames, and approval card answers. The client times state application, receipts, and visible updates. The runner supplies queue, turn setup, and first text durations for the matching message. The browser stream acknowledges applied input so a frame already in transit cannot finish its wait.</p>
 <p>The existing app socket carries reports. Chitti takes the route from the authenticated connection and keeps only durations, client, route and arrival time with a random report ID in <code>usage.sqlite</code>. The Usage page shows the median, nearest-rank P90 and count for the last 24 hours and seven days. Warm resumes reuse the socket and request fresh state. They contribute to sync and apply counts, and the connection count tracks resumes that dialed a socket.</p>
 
-<h3 id="s4-4"><span class="n">4.4</span>One session per bot, kept forever</h3>
+<h3 id="s4-4"><span class="n">4.4</span>One chat session per bot, kept forever</h3>
 <div class="fig"><svg class="dia" viewBox="0 0 760 300" role="img" aria-labelledby="f-life">
 <title id="f-life">Session states: first turn creates a session; every later turn resumes it; compaction shrinks it in place; only a failed resume starts a new one with a recap</title>
 <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
@@ -417,31 +419,34 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s5"><span class="n">5</span>What a bot is told</h2>
 <p class="what">The manager owns the conversation. Workers get separate instructions for their assignments. Both start with the bot’s identity, access boundaries and short memory. A resumed session hears only what changed in its instructions or access.</p>
 <div class="fig"><svg class="dia" viewBox="0 0 760 330" role="img" aria-labelledby="f-layers">
-<title id="f-layers">Prompt layers: the shared prompt, role and memory are fixed at session start; AGENTS.md and the per-turn text arrive every turn</title>
+<title id="f-layers">Prompt layers: the shared prompt, role, job and memory are fixed at session start; this turn's message arrives every turn</title>
 <rect x="10" y="10" width="520" height="50" rx="12" class="bx"/><text x="26" y="32" font-weight="600" font-size="14">1. Shared prompt</text><text x="26" y="50" class="m" font-size="12">who it is, its folder, Chrome vs Mac apps, the chitti tools, no secrets in chat</text>
 <rect x="10" y="70" width="520" height="50" rx="12" class="bx"/><text x="26" y="92" font-weight="600" font-size="14">2. Role: manager or worker</text><text x="26" y="110" class="m" font-size="12">coordinate assignments or return evidence for a single task</text>
-<rect x="10" y="130" width="520" height="50" rx="12" class="bx"/><text x="26" y="152" font-weight="600" font-size="14">3. Memory</text><text x="26" y="170" class="m" font-size="12">short dated facts: up to 1,500 tokens for the bot, 300 shared</text>
-<rect x="10" y="200" width="520" height="50" rx="12" class="op"/><text x="26" y="222" font-weight="600" font-size="14">4. AGENTS.md in the bot folder</text><text x="26" y="240" class="m" font-size="12">template (school, study, research) or purpose, then your instructions</text>
+<rect x="10" y="130" width="520" height="50" rx="12" class="bx"/><text x="26" y="152" font-weight="600" font-size="14">3. Job</text><text x="26" y="170" class="m" font-size="12">one text: what this bot does, how, and when to ask you</text>
+<rect x="10" y="190" width="520" height="50" rx="12" class="bx"/><text x="26" y="212" font-weight="600" font-size="14">4. Memory</text><text x="26" y="230" class="m" font-size="12">short dated facts: up to 1,500 tokens for the bot, 300 shared</text>
 <rect x="10" y="260" width="520" height="56" rx="12" class="op"/><text x="26" y="282" font-weight="600" font-size="14">5. This turn's message</text><text x="26" y="300" class="m" font-size="12">his words, the time, files, what he replied to, and anything live</text>
-<path d="M548 12V180" class="ln"/><text x="560" y="88" font-size="14" font-weight="600">fixed when the</text><text x="560" y="106" font-size="14" font-weight="600">session starts</text>
-<path d="M548 202V316" class="lo"/><text x="560" y="252" font-size="14" font-weight="600" class="to">read every turn</text>
+<path d="M548 12V240" class="ln"/><text x="560" y="118" font-size="14" font-weight="600">fixed when the</text><text x="560" y="136" font-size="14" font-weight="600">session starts</text>
+<path d="M548 262V316" class="lo"/><text x="560" y="293" font-size="14" font-weight="600" class="to">read every turn</text>
 </svg></div>
 <ul class="rules">
 <li>The manager answers in one voice, starting with the result. It works in Chrome, Mac apps and accounts itself, and hands only independent parts to workers. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
-<li>Chitti generates <code>AGENTS.md</code> from the bot’s role, then "Your instructions from Kausthubh", then "Your own notes". A bot can't add to its own <code>AGENTS.md</code>. Text it wrote there before moved to <code>notes/</code>, where <code>search</code> finds it. The old file goes to <code>notes/instruction-history/</code>.</li>
+<li>A bot's job is one text (<code>bot.job</code>, up to 8,000 characters). You edit it under Job in the profile, or tell the bot in chat and it rewrites it with <code>manage_chitti</code>. A card shows you the new text, and nothing changes until you approve it.</li>
+<li>A template (school, study, research) is a starting text in <code>bots/templates/&lt;name&gt;/job.md</code>. Chitti copies it into the job when it makes the bot. Later edits to the template don't touch bots you have.</li>
+<li>Nothing in the bot's folder counts as instructions. Neither model loads an <code>AGENTS.md</code> or <code>CLAUDE.md</code> from it.</li>
+<li><span class="if">IF</span> a bot is from before 21 December 2026, <span class="if">THEN</span> <code>moveOldBots</code> joins its purpose, template text and instructions into its job at startup, once, and moves its <code>AGENTS.md</code> to <code>notes/instruction-history/</code>.</li>
 <li>Every bot gets six built-in skills on every turn: <code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>. An edited copy is rewritten.</li>
 <li>A template can bring its own skills. The school bot gets <code>coursework</code>, with one reference file per course.</li>
 <li>Chitti installs allowed plugin skills and links the library skills picked in the bot's settings. It keeps bot-written skill folders and links to local skills, moves them aside when a managed name conflicts, and removes stale links from the old vendor bundles.</li>
 <li>Before adding a shared skill on the web, review its text filenames. The server checks the list and file metadata again when you confirm. The bot gets a link to the whole live folder, including files omitted from the preview and future edits. Adding a skill neither runs it nor changes its app permissions.</li>
 <li>Adding or removing a skill from this view changes just that entry. A display name belongs to one bot. The server rejects a rename if another tab changed the same name first. Search accepts the chosen display name or the original command. Only the original command runs the skill.</li>
 <li>Start a chat message with <code>/skill-name</code> or <code>$skill-name</code> to ask the manager to read and follow an installed skill. The web composer lists these skills when you type <code>/</code>. Unknown names go through as ordinary chat.</li>
-<li>Each message carries your words, the local date, time and zone, any files with readable paths, and the message you replied to. Chitti adds only live things: a card you answered, a screen you handed back, instructions you changed and one line on what other bots are doing.</li>
+<li>Each message carries your words, the local date, time and zone, any files with readable paths, and the message you replied to. Chitti adds only live things: a card you answered, a screen you handed back, a job you changed and one line on what other bots are doing.</li>
 <li>The everyday Chitti tools load with the session and stay under 8,000 tokens (<code>loadedTools.behavior.test.ts</code>). The rest wait behind the model's tool search.</li>
-<li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's own files and skills.</li>
+<li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's skills.</li>
 <li><code>botAccess.logic.ts</code> combines bot assignments, shared rules and connection health. Account, plugin and phone changes use <code>bot.update</code>. Login changes use <code>rule.set</code> for that bot. Removing one account from a broad grant keeps the remaining connected accounts explicitly assigned. The preview names affected watches and approvals. Existing Chrome sessions stay signed in. Chitti checks account grants after lookup and before sending a request. A timed-out write leaves a warning in its receipt so a retry does not submit twice. Concurrent 1Password listings share a request and stale vault processes terminate after 20 seconds.</li>
 </ul>
 <div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>changedInstructions</code>), never only in the system prompt.</div>
-<p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (what changed since the last turn).</p>
+<p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/jobs.ts</code>, <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (what changed since the last turn).</p>
 
 <!-- 6 -->
 <h2 id="s6"><span class="n">6</span>The chat</h2>
@@ -704,7 +709,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>service.mjs deploy</code> waits up to 30 minutes for no bot to be mid-turn. <code>--now</code> skips the wait.</li>
 <li>On start, the server ends open turns and worker jobs as interrupted.</li>
 <li>It closes hand-off and login cards, and calls left ringing or live.</li>
-<li>Chitti records interrupted routines as skipped. A bot cut off during a routine gets the restart note and continues its chat if you wrote during the turn and your message is no longer queued. Cut-off turns outside routines get the note and a message to check where things stand and carry on. Stopped turns stay stopped.</li>
+<li>Chitti records interrupted routines as skipped. A bot cut off while it answered you gets the restart note and continues your chat, also when a routine had stepped aside for that answer. Cut-off turns outside routines get the note and a message to check where things stand and carry on. Stopped turns stay stopped.</li>
 <li>Each bot with messages waiting starts on them.</li>
 <li>Then it follows up open handoffs, but only for asked bots that are still idle. A bot it just started gets its follow-up when that turn ends.</li>
 </ol>
@@ -1160,9 +1165,14 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>Both apps work like Messages. The first screen is the chat list, newest activity first, with your pinned bots (up to three) as big faces on top.</li>
 <li>A blue dot means a chat is unread. A red dot means an error. A small hand means the bot needs you.</li>
+<li>Hold or right-click a chat to mark it as unread. Each device keeps its own read marks.</li>
+<li>A message you send while the Mac is out of reach shows as a normal bubble with "Not delivered yet" under it. It goes out when the Mac is back.</li>
+<li><b>Start over</b> in a bot's profile stops its work and starts a new conversation. The messages and its memory stay.</li>
 <li>"3 waiting for you" above the list opens the first one.</li>
-<li>Settings, Search and New bot sit in one bar under the list. Search looks through bots, messages and settings pages.</li>
+<li>Settings, Search and New bot sit in one bar under the list. Search looks through bots, messages, cards, calls, bots' files and settings pages, best match first, grouped by chat.</li>
+<li>The server keeps the search index in memory (<code>search/chatSearch.ts</code>). It builds it from the log at start, adds each new event, and rereads a bot's files when its turn ends.</li>
 <li>Tap a bot's face in its chat to open its profile: access and plugins, instructions, routines, skills, voice and calls, advanced.</li>
+<li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
 <li>Settings holds accounts, plugins, Passwords, Approvals, Subscriptions, Devices, theme and Bubble glass.</li>
 <li>Solid is the default look. Bubble glass (Beta) is one switch per device: calm at rest, alive when touched. Web uses the bubli kit; Android uses its own shader.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
@@ -1196,6 +1206,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The phone buzzes once for a card still open and under a minute old. A card that closed while you were away never buzzes.</li>
 <li>The socket and scripts are compressed. A reload on a slow link went from 2.37 s to 0.96 s (#73's measurement).</li>
 <li>A routine runs on a schedule, watches email or notifications, or accepts webhooks (13.1). The scheduler checks every 30 s. If the Mac was off, a missed routine runs once when it's back.</li>
+<li>Each run gets its own model session. It starts with the bot's job, its memory and what that routine told you before, never the chat. The last message of the run is posted in the chat with the routine's name.</li>
+<li>Your tap on a card a run posted, a helper's report, another bot's answer and a phone result go back to that run's session. So does a message you type right after its question.</li>
+<li>IF you write in the chat during a run, THEN the bot stops the run's model call, answers you in the chat's session and then resumes the run in its own. IF you have taken over its screen, THEN the run waits until you give it back.</li>
+<li>The chat's session hears what routines posted, with the cards they asked, at the start of its next turn.</li>
+<li><code>state.threads["routine:&lt;id&gt;"]</code> holds the session of the latest run. The next run clears it. Deleting the routine removes it.</li>
 <li>The school bot keeps classes in kriyan as one weekly series per class, and changes one meeting when MyPack shows a change.</li>
 <li>The web app ships with the server. Android updates itself. A release PR carries both when the format changes.</li>
 </ul>
@@ -1275,7 +1290,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
 <tr><td>Memory size and refusals</td><td><code>memory/botMemory.logic.ts</code></td></tr>
-<tr><td>Search over chat, files and old facts</td><td><code>search/search.logic.ts</code></td></tr>
+<tr><td>What matches a search, and in what order</td><td><code>packages/core/src/search.logic.ts</code></td></tr>
+<tr><td>What the search box covers</td><td><code>search/chatSearch.logic.ts</code>, <code>search/chatSearch.ts</code></td></tr>
+<tr><td>The bots' <code>search</code> tool: chat, files and old facts</td><td><code>search/search.logic.ts</code></td></tr>
 <tr><td>How the phone and laptop sign in to Chitti</td><td><code>apps/server/src/config.ts</code>, <code>http/whoIs.ts</code>, <code>http/server.ts</code>. See <a href="#access-login">Cloudflare Access login</a>.</td></tr>
 <tr><td>Sign-in matching and permissions</td><td><code>logins/hosts.logic.ts</code>, <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>Phone actions</td><td><code>PHONE_PLUGINS</code> in <code>packages/core/src/phone.logic.ts</code>, <code>PhoneActions.kt</code></td></tr>

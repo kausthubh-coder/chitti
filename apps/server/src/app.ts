@@ -2,12 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { needsHim } from "@chitti/core/chat.logic";
+import { isTalk, needsHim } from "@chitti/core/chat.logic";
+import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
   browserResource,
   CHAT_ORIGIN,
   type Command,
+  DESKTOP,
   type EventBody,
   HUMAN,
   type Live,
@@ -24,6 +26,7 @@ import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./ap
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
+import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
@@ -87,6 +90,7 @@ import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
 import { screenPrompts } from "./screen/screenPrompts.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
+import { openChatSearch } from "./search/chatSearch.ts";
 import { searchTool } from "./search/searchTool.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -96,7 +100,7 @@ import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Routes } from "./t3/t3Routes.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
-import { toolOrigin } from "./tools/runContext.ts";
+import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -146,6 +150,7 @@ export const RESUME_AFTER_RESTART =
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
+  moveOldBots(options.home, log);
   const routineHistory = openRoutineHistory(log);
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();
@@ -155,16 +160,7 @@ export function createChitti(options: AppOptions) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
     if (turn) {
-      if (
-        !turn.stopped &&
-        (!routineHistory.interruptedBots.has(s.bot.id) ||
-          s.items.some(
-            (item) =>
-              item.kind === "user" &&
-              item.at >= turn.startedAt &&
-              !s.queue?.some((message) => message.itemId === item.id),
-          ))
-      )
+      if (!turn.stopped && (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN)))
         cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
       log.append({
         type: "turn.ended",
@@ -269,6 +265,7 @@ export function createChitti(options: AppOptions) {
       const chrome = await browsers.peek(botId);
       return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, address) : null;
     },
+    claim: (botId, page) => runner.claim(botId, toolRun.getStore()?.worker, page),
   });
   const prompts = screenPrompts(log, approvals, options.hostName ?? "This Mac");
   const screenTools = createScreenTools(
@@ -282,6 +279,7 @@ export function createChitti(options: AppOptions) {
     },
     dialogs,
     browserUse?.socketFor,
+    (botId) => runner.claim(botId, toolRun.getStore()?.worker, DESKTOP),
   );
   for (const [resource, lease] of Object.entries(log.state().leases))
     if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
@@ -443,7 +441,7 @@ export function createChitti(options: AppOptions) {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
   const t3 = options.t3
-    ? createT3(options.t3, { log, tell: tellBot, report: options.report, engineeringModel: runner.engineeringModel })
+    ? createT3(options.t3, { log, tell: tellBot, report: options.report, codingModel: runner.codingModel })
     : null;
   const deliverToThread = async (threadId: string, text: string) => {
     if (!t3) throw new Error("T3 Code isn't set up on this Mac");
@@ -475,6 +473,7 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
+  const search = openChatSearch(log, (botId) => botFolder(options.home, botId), options.report);
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
@@ -597,7 +596,7 @@ export function createChitti(options: AppOptions) {
       dispatch(randomUUID(), { type: "screen.give", botId: null, heldMs, epoch, cancel: true }),
   });
 
-  log.subscribe((event) => {
+  log.subscribe((event, before) => {
     if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
@@ -623,6 +622,8 @@ export function createChitti(options: AppOptions) {
       browsers.setBusy(event.botId, false);
       closeWatchCards(log, event.botId, event.turnId);
     }
+    if (event.type === "takeover.ended")
+      for (const botId of before.takeOvers[event.resource]?.botIds ?? []) runner.deliverInbox(botId);
     if (event.type === "takeover.started")
       for (const botId of event.botIds) if (event.resource === browserResource(botId)) meetings.stop(botId);
     if (event.type === "card.closed") {
@@ -728,6 +729,10 @@ export function createChitti(options: AppOptions) {
       const bot = next.bots[command.botId]!;
       const itemId = added.item.id;
       const typed = command.text.trim();
+      const closedIds = events.flatMap((event) => (event.type === "card.closed" ? [event.itemId] : []));
+      const lastSaid = state.bots[command.botId]?.items.findLast((item) => item.kind === "card" || isTalk(item));
+      const repliesTo = closedIds.find((id) => id === lastSaid?.id);
+      const routineId = repliesTo && state.cards[repliesTo]?.routineId;
       const closed = events.flatMap((event) => {
         if (event.type !== "card.closed") return [];
         const card = state.cards[event.itemId];
@@ -745,7 +750,7 @@ export function createChitti(options: AppOptions) {
               join(botFolder(options.home, command.botId), path),
             ),
             answerId: `typed:${itemId}`,
-            origin: { type: "card", cardId: events.find((event) => event.type === "card.closed")!.itemId },
+            origin: { type: "card", cardId: repliesTo ?? closedIds[0]!, ...(routineId ? { routineId } : {}) },
           },
         ],
       };
@@ -897,6 +902,7 @@ export function createChitti(options: AppOptions) {
         cdp.close();
       }
     },
+    search,
     files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
@@ -942,6 +948,7 @@ export function createChitti(options: AppOptions) {
       await stopAccountSignIns(connectionServices);
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
+      search.close();
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();
