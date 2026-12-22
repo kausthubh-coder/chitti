@@ -124,12 +124,13 @@ export function cardTools(deps: {
       if (active.has(key)) return "A saved card for this site is already waiting. Use its card.";
       const refusal = deps.refusal(botId, host);
       if (refusal) return refusal === STILL_UNANSWERED ? refusal : DECLINED;
-      const permit = deps.leases.holdScreen(browserResource(botId), botId, signal);
       active.add(key);
-      let action: Awaited<ReturnType<Leases["holdBrowser"]>> | undefined;
+      const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
+        active.delete(key);
+        throw error;
+      });
       let cdp: Cdp | null = null;
       try {
-        action = await deps.leases.holdBrowser(botId, permit.signal);
         const chrome = await deps.chromeFor(botId);
         const pages = (await chrome.pages()).filter((page) => exactHost(hostOf(page.url) ?? "", host));
         const target =
@@ -158,11 +159,9 @@ export function cardTools(deps: {
         const saved = (await deps.vault.list(true)).filter((item) => item.category === "CREDIT_CARD");
         if (!saved.length) return `failed: there is no saved card in the vaults bots can use. ${HE_ENTERS_IT}`;
         const frames = framesOf(seen);
-        action.close();
         const card = await askForCard(botId, host, frames, saved, target.id, reason, signal);
         if (card === "waiting") return UNANSWERED;
         if (!card) return DECLINED;
-        action = await deps.leases.holdBrowser(botId, permit.signal);
         const found = await locate();
         if (!found || framesOf(found).join() !== frames.join()) return await changed();
         const result = await deps.vault.fillCard(card, (values) => fillCardFields(cdp!, found, values));
@@ -187,7 +186,6 @@ export function cardTools(deps: {
         return "failed: Chitti couldn't confirm the card fields. Look at the page before trying again.";
       } finally {
         cdp?.close();
-        action?.close();
         active.delete(key);
         permit.close();
       }
