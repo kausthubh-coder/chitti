@@ -10,6 +10,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { OnSheet, useTheme } from "../lib/theme";
 import { Round, T } from "./kit";
 
+export const SHEET_SLIDE_MS = 260;
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
 
@@ -27,7 +28,7 @@ export function Sheet({ title, action, onClose = () => router.back(), tall, chil
   const { height } = useWindowDimensions();
   const drag = useSharedValue(height);
   useEffect(() => {
-    drag.value = withTiming(0, { duration: 260 });
+    drag.value = withTiming(0, { duration: SHEET_SLIDE_MS });
   }, [drag]);
   const pull = Gesture.Pan()
     .activeOffsetY(8)

@@ -134,7 +134,7 @@ export function McpSheet({
         />
       </Group>
       {withKey ? (
-        <Group label="Key" help="Kept in the Mac's keychain. Your bots never see it.">
+        <Group label="Key" help="Kept encrypted on your Mac. Your bots never see it.">
           <Field label="Header" value={header} onChangeText={setHeader} maxLength={100} editable={!waiting} />
           <Field
             label="Value"

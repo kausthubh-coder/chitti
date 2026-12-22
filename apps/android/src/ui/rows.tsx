@@ -2,7 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import type { Bot, BotState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Check, ChevronRight, ChevronsUpDown, type LucideIcon } from "lucide-react-native";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, type TextInputProps, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
@@ -10,7 +10,7 @@ import { FONTS, TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
 import { SwitchMark, T, useFloat, usePill, usePress } from "./kit";
-import { ModalSheet } from "./Sheet";
+import { ModalSheet, SHEET_SLIDE_MS } from "./Sheet";
 
 const SquishPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -365,15 +365,26 @@ export function DoneChip({ children }: { children: string }) {
   );
 }
 
-export function Field({ label, style, ...input }: { label: string } & TextInputProps) {
+export function Field({ label, style, autoFocus, ...input }: { label: string } & TextInputProps) {
   const { c } = useTheme();
+  const box = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const slidIn = setTimeout(() => box.current?.focus(), SHEET_SLIDE_MS + 60);
+    return () => clearTimeout(slidIn);
+  }, [autoFocus]);
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}>
+    <Pressable
+      accessible={false}
+      onPress={() => box.current?.focus()}
+      style={{ paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}
+    >
       <Line />
       <T v="cap" color={c.ink3}>
         {label}
       </T>
       <TextInput
+        ref={box}
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect={false}
@@ -384,7 +395,7 @@ export function Field({ label, style, ...input }: { label: string } & TextInputP
         {...input}
         style={[TYPE.body, { color: c.ink, minHeight: 36, paddingVertical: 4, paddingHorizontal: 0 }, style]}
       />
-    </View>
+    </Pressable>
   );
 }
 
