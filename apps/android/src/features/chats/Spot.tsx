@@ -14,7 +14,7 @@ import { confirmWithFingerprint, useAnswer } from "../chat/Cards";
 
 const TAP_GUARD_MS = 600;
 const TITLE_LINES = 2;
-const FACTS_LINES = 3;
+const FACTS_LINES = 5;
 const CHOICES_HEIGHT = 100;
 
 function Clipped({ text, lines, size, line, color, bold, onSpill }: ClippedProps) {

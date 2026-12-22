@@ -134,7 +134,7 @@
   font: 650 18px / 23px var(--font);
 }
 .cx .spot .facts {
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 5;
   margin-top: 3px;
   font: 400 14px / 19px var(--font);
   color: var(--ink2);
