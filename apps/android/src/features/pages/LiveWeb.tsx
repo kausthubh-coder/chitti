@@ -5,6 +5,7 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { fetchChitti, getServer } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 
+const DRAW_SMALL = `document.documentElement?.style.setProperty("zoom", "0.5");true;`;
 const OPENABLE = /^(?:https?|mailto|tel):/i;
 
 async function pageLink(pageId: string): Promise<string> {
@@ -44,18 +45,15 @@ export function PagePreview({ pageId }: { pageId: string }) {
   const web = useRef<WebView>(null);
   useEffect(() => web.current?.injectJavaScript(tellPage({ theme })), [theme]);
   return (
-    <View
-      pointerEvents="none"
-      importantForAccessibility="no-hide-descendants"
-      style={{ width: "200%", height: "200%", transform: [{ scale: 0.5 }], transformOrigin: "top left" }}
-    >
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ flex: 1 }}>
       {url ? (
         <WebView
           ref={web}
           source={{ uri: url }}
           originWhitelist={["*"]}
           onShouldStartLoadWithRequest={(request) => request.url === url}
-          onLoadEnd={() => web.current?.injectJavaScript(tellPage({ theme }))}
+          injectedJavaScriptBeforeContentLoaded={DRAW_SMALL}
+          onLoadEnd={() => web.current?.injectJavaScript(`${DRAW_SMALL}${tellPage({ theme })}`)}
           showsVerticalScrollIndicator={false}
           style={{ flex: 1, backgroundColor: c.bg }}
         />

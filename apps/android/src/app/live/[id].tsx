@@ -137,26 +137,28 @@ function Doing({ s }: { s: BotState }) {
   const [since] = useState(Date.now);
   const line = doingSince(s, since);
   return line ? (
-    <View
-      accessibilityLiveRegion="polite"
-      style={[
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          maxWidth: "100%",
-          paddingVertical: 5,
-          paddingLeft: 6,
-          paddingRight: 14,
-          borderRadius: 18,
-        },
-        pill,
-      ]}
-    >
-      <Avatar bot={s.bot} face={avatarFace(s)} size={24} />
-      <T v="cap" color={c.ink2} lines={1} style={{ flexShrink: 1 }}>
-        {line}
-      </T>
+    <View pointerEvents="none" style={{ width: "100%", alignItems: "flex-start" }}>
+      <View
+        accessibilityLiveRegion="polite"
+        style={[
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            maxWidth: "100%",
+            paddingVertical: 5,
+            paddingLeft: 6,
+            paddingRight: 14,
+            borderRadius: 18,
+          },
+          pill,
+        ]}
+      >
+        <Avatar bot={s.bot} face={avatarFace(s)} size={24} />
+        <T v="cap" color={c.ink2} lines={1} style={{ flexShrink: 1 }}>
+          {line}
+        </T>
+      </View>
     </View>
   ) : null;
 }
