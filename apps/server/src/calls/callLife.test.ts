@@ -153,6 +153,22 @@ test("a voice that is refused for a moment is tried again, and what he said mean
   expect(callOf(chitti.log.state(), "school").status).toBe("live");
 }, 10_000);
 
+test("a voice that dies in the middle of a result leaves the whole result to the next one", async () => {
+  const codex = new FakeVoice();
+  const eleven = new FakeVoice("elevenlabs", "ElevenLabs");
+  const { port } = boot([codex, eleven]);
+  const c = await withBot(port);
+  const { phone } = await calling(port, codex);
+  codex.soundMs = 4_000;
+  await says(codex, phone, "When is PS4 due?");
+  codex.emit({ type: "handoff", request: "Find when PS4 is due." });
+  await c.until(replied);
+  await until(() => codex.said.length === 2 && phone.state() === "speaking", "the result");
+  codex.dies();
+  await until(() => eleven.said.length === 2, "the result from the next voice");
+  expect(eleven.said).toEqual(["Sorry, I dropped for a second. I'm back.", codex.said[1]!]);
+});
+
 test("a voice that keeps refusing is tried four times, not forever, and the call says why it ended", async () => {
   const { port, voice, chitti } = boot();
   await withBot(port);

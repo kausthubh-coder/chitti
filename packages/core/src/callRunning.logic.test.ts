@@ -20,6 +20,12 @@ test("the opened row is one line for who does what and one for why the first voi
     "Codex is at its limit until Dec 26",
   ]);
   expect(runningLines({ ...running, skipped: [], model: null }, now)).toEqual(["ElevenLabs speaks"]);
+  const honest = { ...running, thinks: "Claude", answeredMs: 1_240, skipped: [] };
+  expect(runningLines(honest, now)).toEqual([
+    "Claude talks, with ElevenLabs' voice, Opus does the work",
+    "Picked up in 1.2 s, last answer in 0.6 s",
+  ]);
+  expect(runningLines({ ...honest, firstSoundMs: null }, now)[1]).toBe("Picked up in 1.2 s");
 });
 
 test("Settings says for each voice whether it's ready, and what it costs", () => {

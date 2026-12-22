@@ -328,6 +328,7 @@ function take(s: Step, input: CallInput) {
       const line = voiceOf(s);
       if (!line) return;
       silence(s, line);
+      if (line.mouth.at === "asked" && isReply(line.mouth.owed)) c.talk.owed.unshift(line.mouth.owed);
       line.mouth = { at: "hushed" };
       return;
     }
@@ -540,7 +541,7 @@ function silence(s: Step, line: Extract<Line, { at: "open" }>) {
 
 function askAgain({ c, w }: Step, line: Extract<Line, { at: "open" }>) {
   const { cue } = c.talk;
-  const unsaid = line.mouth.at === "asked" ? line.mouth.owed : null;
+  const unsaid = line.mouth.at === "asked" || line.mouth.at === "sounding" ? line.mouth.owed : null;
   if (cue) c.talk.owed.unshift(owe({ cardId: cue.cardId }, w.now));
   else if (unsaid && ("cardId" in unsaid.what || isReply(unsaid))) c.talk.owed.unshift(unsaid);
   c.talk.cue = null;
