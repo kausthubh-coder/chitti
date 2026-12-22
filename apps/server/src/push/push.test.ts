@@ -601,7 +601,7 @@ test("the live card sends the latest step once per debounce window and skips unc
   jest.advanceTimersByTime(2499);
   expect(activity()).toEqual([]);
   jest.advanceTimersByTime(1);
-  const delivered = [["school is browsing…", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"]];
+  const delivered = [["school is working", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"]];
   expect(activity()).toEqual(delivered);
   log.append({ type: "bot.updated", botId: "school", patch: { task: "" } });
   jest.advanceTimersByTime(2500);
