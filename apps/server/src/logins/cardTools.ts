@@ -34,7 +34,7 @@ export function cardTools(deps: {
   vault: Vault;
   log: EventLog;
   cards: Cards;
-  refusal: (botId: string, host: string) => string | undefined;
+  refusal: (botId: string, host: string) => string | null;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();

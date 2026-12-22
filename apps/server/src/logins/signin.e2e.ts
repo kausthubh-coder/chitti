@@ -24,15 +24,25 @@ const newId = () => crypto.randomUUID();
 for (const id of ["school", "inbox"])
   log.append(...decide(log.state(), { type: "bot.create", id, about: "", apps: [] }, Date.now(), newId));
 const op = fakeOp([{ id: "test-login", title: "Test site", url: site.url, username: email, password, totp }]);
+const cards = createCards(log, newId, 60_000);
 const { tools } = loginTools({
   leases: createLeases(log),
   chromeFor: async () => chrome,
   vault: onePassword(fakeToken(), op.command),
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
-  cards: createCards(log, newId, 60_000),
+  cards,
 });
 const signIn = tools[0]!;
+const needYouTool = cards.tools.find((tool) => tool.name === "need_you")!;
+const needYou = (reason: string) =>
+  needYouTool.run(
+    needYouTool.input.parse({ reason, site: new URL(site.url).hostname, why: "Download the syllabus." }),
+    {
+      botId: "school",
+      signal: new AbortController().signal,
+    },
+  );
 log.append({ type: "rule.set", app: "login:test-login", group: "read", botId: "school", action: "allow" });
 
 let failed = 0;
@@ -86,7 +96,7 @@ async function frameText() {
     cdp.close();
   }
 }
-type Input = { fields?: Record<string, string>; askHim?: string; reason?: string };
+type Input = { fields?: Record<string, string>; reason?: string };
 const run = (botId: string, host: string, input: Input = {}) =>
   signIn.run(
     { site: host, reason: "Open the course page.", ...input },
@@ -208,36 +218,21 @@ try {
 
   await go(embed("campus.localhost", onHost("fake.localhost", "/login")));
   const typedBefore = site.seen.length;
-  const wrongSite = signInOn("school", "campus.localhost");
-  const wrongCard = await openCard("school");
+  const wrongSite = await signInOn("school", "campus.localhost");
   check(
-    wrongCard.card.type === "blocked" && site.seen.length === typedBefore,
+    wrongSite.startsWith("No saved login for fake.localhost.") && site.seen.length === typedBefore,
     "a frame from a site with no saved login gets nothing typed, even inside a page that has one",
   );
-  command({ type: "card.answer", botId: "school", itemId: wrongCard.id, answer: { type: "dismissed" } });
-  await wrongSite;
-  log.append({
-    type: "item.added",
-    item: { kind: "user", id: newId(), botId: "school", at: Date.now(), text: "Keep going" },
-  });
 
   await go(`${site.url}/captcha/login`);
   const robot = await signInOn("school", host, 2);
   console.log("captcha page:", robot);
   check(robot.includes("not a robot"), "the bot reads that the page wants a captcha");
-  const captcha = run("school", host, {
-    reason: "Download the syllabus.",
-    askHim: "The site wants you to tick its captcha.",
-  });
+  const captcha = needYou("The site wants you to tick its captcha. Take over and sign in.");
   const blocked = await openCard("school");
-  console.log("captcha card:", JSON.stringify(blocked.card));
   check(
-    blocked.card.type === "blocked" &&
-      blocked.card.signIn &&
-      blocked.card.target === host &&
-      blocked.card.reason.startsWith("The site wants you to tick its captcha.") &&
-      blocked.card.goal === "Download the syllabus.",
-    "captcha: one Sign in needed card with the host, the goal and why",
+    blocked.card.type === "blocked" && blocked.card.target === host && blocked.card.goal === "Download the syllabus.",
+    "captcha: one need_you card with the host and the goal",
   );
   check(
     site.seen.includes("/captcha/login/password password=ok human=no"),
@@ -256,38 +251,18 @@ try {
   await Bun.sleep(800);
   const lease = log.state().leases["browser:school"];
   command({ type: "screen.give", botId: "school", epoch: lease?.epoch, heldMs: 4000, cancel: false });
-  check(
-    (await captcha) === "Kausthubh signed in himself. Look at the page and continue on the same tab.",
-    "the waiting call hears he signed in himself and continues on the same tab",
-  );
+  check((await captcha).startsWith("Kausthubh took over for 4 seconds"), "the waiting call hears that he took over");
   check((await pageText()).text.includes("Welcome"), "after his takeover the tab shows Welcome");
 
   await go(`${site.url}/sms/login`);
   const texted = await signInOn("school", host, 2);
   check(texted.includes("texted a code to •••-4282"), "the bot reads where the code went");
-  const sms = run("school", host, { askHim: "The site sent a code to •••-4282." });
-  const codeCard = await openCard("school");
-  console.log("sms card:", JSON.stringify(codeCard.card));
-  check(
-    codeCard.card.type === "blocked" && codeCard.card.reason.includes("sent a code to •••-4282"),
-    "a code sent elsewhere goes on the card with where it went",
-  );
-  command({ type: "card.answer", botId: "school", itemId: codeCard.id, answer: { type: "dismissed" } });
-  const dismissed = await sms;
-  console.log("sms dismissed:", dismissed);
-  check(dismissed.includes("closed the sign-in card"), "Not now tells the bot he closed the card");
-
   await go(`http://localhost:${site.port}/login`);
-  const unsaved = signInOn("school", "localhost");
-  const noLogin = await openCard("school");
-  console.log("no saved login card:", JSON.stringify(noLogin.card));
+  const unsaved = await signInOn("school", "localhost");
   check(
-    noLogin.card.type === "blocked" &&
-      noLogin.card.reason === "Take over and sign in to localhost, then give the tab back.",
-    "no saved login for the site: the card asks him to take over, with nothing filled",
+    unsaved.startsWith("No saved login for localhost. Call need_you"),
+    "no saved login for the site: nothing is filled and the bot hears to call need_you",
   );
-  command({ type: "card.answer", botId: "school", itemId: noLogin.id, answer: { type: "dismissed" } });
-  await unsaved;
 
   await go(`${site.url}/login`);
   const asking = signInOn("inbox", host);

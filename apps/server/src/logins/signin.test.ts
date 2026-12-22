@@ -25,7 +25,6 @@ type Input = {
   site?: string;
   tabId?: string;
   reason?: string;
-  askHim?: string;
   fields?: Partial<Record<Field | "submit", string>>;
 };
 const TYPES = { username: "text", password: "password", code: "text" };
@@ -41,6 +40,7 @@ const DONE = "Chitti filled the saved login for student and the sign-in form is 
 const NEXT = "Chitti filled the saved login for student. This is on the page now.";
 const SIGNED_IN = "No sign-in fields on account.cengage.com, so this tab looks signed in.";
 const DECLINED = "Login permission declined.";
+const HE_SIGNS_IN = "Call need_you so he can take over and sign in on this tab himself.";
 
 function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token") {
   const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
@@ -218,11 +218,8 @@ test("a login is never typed into a field on a site it isn't saved for", async (
   const f = setup([SAVED]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["username", "password"], host: "account-cengage.com" }]);
-  const waiting = f.fill();
-  const card = await f.waitCard();
-  expect(card.card).toMatchObject({ type: "blocked", signIn: true });
-  f.answer("school", card.id, { type: "dismissed" });
-  await waiting;
+  expect(await f.fill()).toBe(`No saved login for account-cengage.com. ${HE_SIGNS_IN}`);
+  expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
   expect(f.reveals()).toBe(0);
 });
@@ -258,49 +255,11 @@ test("an authenticator step types the saved item's current code without a card",
   expect([before, totpNow(SAVED.totp!)]).toContain(f.typed[1]!.code!);
 });
 
-test("no saved login for the site shows one Sign in needed card; Give back tells the bot he signed in", async () => {
+test("no saved login for the site sends the bot to need_you", async () => {
   const f = setup([{ ...SAVED, url: "https://cengage.example.com" }]);
-  const waiting = f.fill("school", { reason: "Download the Atlas guide." });
-  const card = await f.waitCard();
-  expect(card.card).toEqual({
-    type: "blocked",
-    signIn: true,
-    reason: "Take over and sign in to account.cengage.com, then give the tab back.",
-    goal: "Download the Atlas guide.",
-    screen: "tab",
-    target: "account.cengage.com",
-  });
-  expect(card.waiter).toMatchObject({ kind: "tool", tool: "sign_in" });
-  f.log.commit(crypto.randomUUID(), (s) =>
-    decide(s, { type: "screen.take", botId: "school", itemId: card.id, screen: "tab" }, 3, () => crypto.randomUUID()),
-  );
-  const epoch = f.log.state().leases["browser:school"]!.epoch;
-  f.log.commit(crypto.randomUUID(), (s) =>
-    decide(s, { type: "screen.give", botId: "school", epoch, heldMs: 5000, cancel: false }, 4, () =>
-      crypto.randomUUID(),
-    ),
-  );
-  expect(await waiting).toBe("Kausthubh signed in himself. Look at the page and continue on the same tab.");
+  expect(await f.fill()).toBe(`No saved login for account.cengage.com. ${HE_SIGNS_IN}`);
+  expect(f.card()).toBeUndefined();
   expect(f.reveals()).toBe(0);
-});
-
-test("the bot asks him when only he can finish, and the card says why", async () => {
-  const f = setup([SAVED]);
-  f.allow("school", "allow");
-  f.setSteps([{ fields: ["password"] }, { fields: ["code"], text: "We texted a code to •••-4282." }]);
-  expect(await f.fill()).toContain("We texted a code to •••-4282.");
-  const waiting = f.run("school", { askHim: "The site texted a code to your phone ending 4282." });
-  const card = await f.waitCard();
-  expect(card.card).toMatchObject({
-    type: "blocked",
-    signIn: true,
-    reason:
-      "The site texted a code to your phone ending 4282. Take over and sign in to account.cengage.com, then give the tab back.",
-  });
-  expect(f.typed).toHaveLength(1);
-  expect(f.op.calls.some((c) => c.includes("--otp"))).toBe(false);
-  f.answer("school", card.id, { type: "handled", how: "approved-elsewhere", heldMs: 0 });
-  expect(await waiting).toBe("Kausthubh signed in himself. Look at the page and continue on the same tab.");
 });
 
 test("a button that stays off is reported with what is on the page", async () => {
@@ -312,24 +271,21 @@ test("a button that stays off is reported with what is on the page", async () =>
   expect(result).toContain("I'm not a robot");
 });
 
-test("an authenticator page with no saved TOTP goes to the card", async () => {
+test("an authenticator page with no saved TOTP is his to finish", async () => {
   const f = setup([{ ...SAVED, totp: undefined }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["code"] }]);
-  const waiting = f.fill();
-  const card = await f.waitCard();
-  expect(card.card).toMatchObject({ type: "blocked", signIn: true });
-  f.answer("school", card.id, { type: "dismissed" });
-  await waiting;
+  expect(await f.fill()).toBe(`The saved login has no authenticator code. ${HE_SIGNS_IN}`);
+  expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
 });
 
-test("closing the card stops retries until he writes again", async () => {
-  const f = setup();
+test("saying no to a login stops retries until he writes again", async () => {
+  const f = setup([SAVED]);
   const first = f.fill();
   const card = await f.waitCard();
-  f.answer("school", card.id, { type: "dismissed" });
-  expect(await first).toStartWith("He closed the sign-in card.");
+  f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await first).toBe(DECLINED);
   f.say("inbox", "Try again");
   expect(await f.run("school", { site: "https://ACCOUNT.cengage.com/login", reason: "Other goal" })).toBe(DECLINED);
   expect(Object.keys(f.log.state().cards)).toEqual([card.id]);
@@ -337,12 +293,12 @@ test("closing the card stops retries until he writes again", async () => {
   const retry = f.fill();
   const fresh = await f.waitCard();
   expect(fresh.id).not.toBe(card.id);
-  f.answer("school", fresh.id, { type: "dismissed" });
+  f.answer("school", fresh.id, { type: "login-permission", decision: "no" });
   await retry;
 });
 
-test("an unanswered sign-in card is not a refusal and does not prompt again immediately", async () => {
-  const f = setup();
+test("an unanswered login card is not a refusal and does not prompt again immediately", async () => {
+  const f = setup([SAVED]);
   expect(await f.fill()).toBe(UNANSWERED);
   expect(await f.fill()).toBe(STILL_UNANSWERED);
   expect(Object.keys(f.log.state().cards)).toHaveLength(1);
@@ -453,17 +409,11 @@ test("two logins he always allows still need his pick", async () => {
   expect(await waiting).toBe(DECLINED);
 });
 
-test("without 1Password he gets the take over card, and no login is asked for", async () => {
+test("without 1Password the bot hears why and that he has to sign in, and no login is asked for", async () => {
   const f = setup([SAVED], null);
   f.allow("school", "allow");
-  expect(await f.fill()).toBe(UNANSWERED);
-  expect(Object.values(f.log.state().cards).map(({ card }) => card)).toMatchObject([
-    {
-      type: "blocked",
-      signIn: true,
-      reason: "1Password isn't connected. Take over and sign in to account.cengage.com, then give the tab back.",
-    },
-  ]);
+  expect(await f.fill()).toBe(`1Password isn't connected. ${HE_SIGNS_IN}`);
+  expect(f.card()).toBeUndefined();
   expect(f.op.calls).toEqual([]);
 });
 
@@ -513,17 +463,12 @@ test("taking over while a login card is open closes it and types nothing", async
   expect(f.typed).toEqual([]);
 });
 
-test("a saved login with no password goes to him as a take over card that says so", async () => {
+test("a saved login with no password is his to finish", async () => {
   const f = setup([{ ...SAVED, password: "" }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["password"] }]);
-  expect(await f.fill()).toBe(UNANSWERED);
-  expect(Object.values(f.log.state().cards).map(({ card }) => card)).toMatchObject([
-    {
-      type: "blocked",
-      reason: "The saved login has no password. Take over and sign in to account.cengage.com, then give the tab back.",
-    },
-  ]);
+  expect(await f.fill()).toBe(`The saved login has no password. ${HE_SIGNS_IN}`);
+  expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
 });
 

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Bot } from "@chitti/core/protocol";
+import type { Bot, Card, EventBody } from "@chitti/core/protocol";
 import { openEventLog } from "./eventLog.ts";
 
 const bot: Bot = {
@@ -65,4 +65,52 @@ test("events a listener appends are delivered after the event that caused them",
   log.append({ type: "bot.created", bot });
   expect(order).toEqual(["1:bot.created", "2:item.added"]);
   expect(log.state().seq).toBe(2);
+});
+
+test("sign-in cards from before need_you replay as hand-off cards, open or answered", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  const stored = (event: unknown) => log.append(event as EventBody);
+  const card = (id: string, card: unknown) =>
+    stored({
+      type: "item.added",
+      item: {
+        kind: "card",
+        id,
+        botId: "school",
+        at: 5,
+        card,
+        answer: null,
+        waiter: { kind: "tool", tool: "sign_in", turnId: "t1" },
+      },
+    });
+  log.append({ type: "bot.created", bot });
+  card("password", { type: "login", host: "moodle.test", site: "Moodle", reason: "Download the syllabus." });
+  card("code", { type: "login-code", host: "moodle.test", site: "Moodle", sentTo: "your phone" });
+  card("captcha", { type: "blocked", signIn: true, reason: "Tick the box.", screen: "tab", target: "moodle.test" });
+  stored({
+    type: "card.closed",
+    botId: "school",
+    itemId: "password",
+    at: 6,
+    close: { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "secret", saved: true } },
+  });
+  log.close();
+
+  const { cards } = openEventLog(path).state();
+  const handOff = { type: "blocked", screen: "tab", target: "moodle.test" };
+  const waiter = { kind: "tool", tool: "need_you", turnId: "t1" };
+  expect(cards.password).toMatchObject({
+    status: "answered",
+    waiter,
+    close: { answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 } },
+  });
+  expect(cards.password?.card).toEqual({
+    ...handOff,
+    reason: "Sign in to Moodle.",
+    goal: "Download the syllabus.",
+  } as Card);
+  expect(cards.code).toMatchObject({ status: "open", waiter });
+  expect(cards.code?.card).toEqual({ ...handOff, reason: "Sign in to Moodle." } as Card);
+  expect(cards.captcha?.card).toEqual({ ...handOff, reason: "Tick the box." } as Card);
 });

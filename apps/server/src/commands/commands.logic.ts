@@ -342,15 +342,13 @@ export function decide(
         } else if (a.choice) throw new Rejected("That choice does not belong to this card.");
       }
       const valid =
-        c.type === "login" || c.type === "login-code" || c.type === "login-phone"
-          ? a.type === "dismissed"
-          : c.type === "login-permission"
-            ? a.type === "login-permission" || a.type === "dismissed"
-            : c.type === "phone-access"
-              ? a.type === "access" || a.type === "dismissed"
-              : c.type === "dynamic"
-                ? (hasFields(c) && a.type === "values") || (needsHim(c) && a.type === "dismissed")
-                : a.type !== "secret" && a.type !== "login-permission" && a.type !== "access" && a.type !== "values";
+        c.type === "login-permission"
+          ? a.type === "login-permission" || a.type === "dismissed"
+          : c.type === "phone-access"
+            ? a.type === "access" || a.type === "dismissed"
+            : c.type === "dynamic"
+              ? (hasFields(c) && a.type === "values") || (needsHim(c) && a.type === "dismissed")
+              : a.type !== "login-permission" && a.type !== "access" && a.type !== "values";
       if (!valid) throw new Rejected("That answer does not belong to this card.");
       if (c.type === "dynamic" && a.type === "values") {
         const problem = answerProblem(c, a.values);

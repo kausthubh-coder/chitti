@@ -7,7 +7,8 @@ import { summarize } from "@chitti/core/state.logic";
 import { createApprovals } from "../approvals/approvals.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
-import { createCards, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { createCards, STILL_CLOSED, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
+import { closeCard } from "./ledger.ts";
 
 const pay = (confirm: string): Card => ({
   type: "approval",
@@ -337,6 +338,32 @@ test("taking over the bot's screen after a timed-out card lets the bot ask again
   await Bun.sleep(5);
   expect(posted("jobs").map((card) => card.status)).toEqual(["expired", "open"]);
   expect(await again).toBe(UNANSWERED);
+});
+
+test("after he closes a card, the bot can't ask for that page again until he writes, even after a restart", async () => {
+  const { log, call, posted } = needYouFixture(60_000);
+  const captcha = { reason: "Finish the captcha.", site: "jobs.example.com" };
+  const first = call("jobs", captcha);
+  await Bun.sleep(5);
+  const [card] = posted("jobs");
+  closeCard(log, card!.id, {
+    status: "answered",
+    why: "answer",
+    by: "you",
+    via: "web",
+    answer: { type: "dismissed" },
+  });
+  expect(await first).toStartWith("Kausthubh closed the card without doing the step.");
+  const restarted = createCards(log, () => crypto.randomUUID()).tools.find((tool) => tool.name === "need_you")!;
+  const signal = new AbortController().signal;
+  expect(await restarted.run(restarted.input.parse(captcha), { botId: "jobs", signal })).toBe(STILL_CLOSED);
+  log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "jobs", at: Date.now(), text: "Again" } });
+  const stop = new AbortController();
+  const again = call("jobs", captcha, stop.signal);
+  await Bun.sleep(5);
+  expect(posted("jobs").map(({ status }) => status)).toEqual(["answered", "open"]);
+  stop.abort();
+  await again;
 });
 
 test("the hold on a timed-out page lasts only for its window", async () => {

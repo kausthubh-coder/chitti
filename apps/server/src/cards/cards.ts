@@ -1,6 +1,13 @@
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
-import { type ApprovalCard, type Card, type CardAnswer, type CardWaiter, DynamicCard } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type Card,
+  type CardAnswer,
+  type CardState,
+  type CardWaiter,
+  DynamicCard,
+} from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog, WaitingCall } from "../events/eventLog.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
@@ -42,6 +49,9 @@ export const UNANSWERED =
 export const STILL_UNANSWERED =
   "He didn't get to your last card for this page, and he hasn't written or acted since it closed, so Chitti didn't show another. Stop here and tell him in one short line what you needed; he can ask you to try again.";
 
+export const STILL_CLOSED =
+  "He closed your last card for this page and hasn't written since, so Chitti didn't show another. Stop here and tell him in one short line what you needed.";
+
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
@@ -55,7 +65,7 @@ export function createCards(
   const waiters = new Map<string, (answer: CardAnswer | null) => void>();
   const approvalControllers = new Map<string, AbortController>();
   const blockedWaits = new Map<string, Promise<string>>();
-  const unansweredBlocked = new Map<string, Map<string, number>>();
+  const tookOver = new Map<string, number>();
 
   function stopApprovals(botId: string) {
     const controller = approvalControllers.get(botId);
@@ -66,10 +76,7 @@ export function createCards(
   log.subscribe((event) => {
     if (event.type === "card.closed")
       waiters.get(event.itemId)?.(event.close.status === "answered" ? (event.close.answer ?? null) : null);
-    if (event.type === "item.added" && event.item.kind === "user") unansweredBlocked.delete(event.item.botId);
-    if (event.type === "card.closed" && event.close.by === "you") unansweredBlocked.delete(event.botId);
-    if (event.type === "takeover.started") for (const botId of event.botIds) unansweredBlocked.delete(botId);
-    if (event.type === "bot.deleted") unansweredBlocked.delete(event.botId);
+    if (event.type === "takeover.started") for (const botId of event.botIds) tookOver.set(botId, event.seq);
     if (
       event.type === "turn.stopped" ||
       (event.type === "turn.ended" && event.status === "interrupted") ||
@@ -78,7 +85,29 @@ export function createCards(
       stopApprovals(event.botId);
   });
 
-  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null, key: string) {
+  function refusal(botId: string, asksTheSame: (card: CardState) => boolean): "closed" | "unanswered" | null {
+    const state = log.state();
+    const last = Object.values(state.cards).findLast((card) => card.botId === botId && asksTheSame(card));
+    const closedSeq = last?.closedSeq;
+    if (!last?.close || !closedSeq) return null;
+    const { answer, why } = last.close;
+    const closed =
+      answer?.type === "dismissed" ||
+      (answer?.type === "login-permission" && answer.decision === "no") ||
+      why === "take-over-closed";
+    if (!closed && !(why === "timeout" && last.closedAt && Date.now() - last.closedAt < repeatMs)) return null;
+    const wrote = state.bots[botId]?.items.findLast(
+      (item) => item.kind === "user" && !item.privateToChat && !item.spoken,
+    );
+    if (wrote && (log.itemSeq(botId, wrote.id) ?? 0) > closedSeq) return null;
+    if (closed) return "closed";
+    const answered = Object.values(state.cards).some(
+      (card) => card.botId === botId && card.close?.by === "you" && (card.closedSeq ?? 0) > closedSeq,
+    );
+    return answered || (tookOver.get(botId) ?? 0) > closedSeq ? null : "unanswered";
+  }
+
+  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null) {
     let wentBack = false;
     const watched: Until | null = until
       ? async () => {
@@ -87,16 +116,7 @@ export function createCards(
           return now;
         }
       : null;
-    const id = newId();
-    const answer = await ask(botId, card, signal, watched, id);
-    const { close } = log.state().cards[id] ?? {};
-    if (close?.status === "expired" && close.why === "timeout") {
-      const forBot = unansweredBlocked.get(botId) ?? new Map<string, number>();
-      const now = Date.now();
-      for (const [target, at] of forBot) if (now - at >= repeatMs) forBot.delete(target);
-      forBot.set(key, now);
-      unansweredBlocked.set(botId, forBot);
-    }
+    const answer = await ask(botId, card, signal, watched);
     if (wentBack) return WENT_BACK;
     if (!answer) return UNANSWERED;
     return answerForModel(card, answer);
@@ -270,7 +290,7 @@ export function createCards(
     name: "need_you",
     loaded: true,
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and says he's done. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he didn't get to your last card for the same page, Chitti waits up to 30 minutes before showing another unless he writes or acts.",
+      "The one way to hand Kausthubh a step only he can do on the Mac: a Duo or SMS check, a captcha, a passkey, a sign-in or card form Chitti can't fill. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and gives the screen back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he closed your last card for the same page, Chitti shows no other until he writes. If he didn't get to it, Chitti waits up to 30 minutes unless he writes or acts.",
     input: z.object({
       why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
@@ -290,11 +310,18 @@ export function createCards(
         ),
     }),
     async run({ why, reason, where, site, link, until_left }, ctx) {
-      const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || reason.trim();
-      const key = JSON.stringify([ctx.botId, where, target, link?.url, until_left?.trim().toLowerCase()]);
-      const timedOutAt = unansweredBlocked.get(ctx.botId)?.get(key);
-      if (timedOutAt !== undefined && Date.now() - timedOutAt < repeatMs) return STILL_UNANSWERED;
-      unansweredBlocked.get(ctx.botId)?.delete(key);
+      const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || null;
+      const key = JSON.stringify([ctx.botId, where, target ?? reason.trim(), link?.url]);
+      const refused = refusal(
+        ctx.botId,
+        ({ card }) =>
+          card.type === "blocked" &&
+          card.screen === where &&
+          card.target === target &&
+          card.link?.url === link?.url &&
+          (target !== null || card.reason === reason),
+      );
+      if (refused) return refused === "closed" ? STILL_CLOSED : STILL_UNANSWERED;
       const open = blockedWaits.get(key);
       if (open)
         return new Promise<string>((resolve, reject) => {
@@ -312,12 +339,11 @@ export function createCards(
             reason,
             ...(why ? { goal: why } : {}),
             screen: where,
-            target: site,
+            target,
             ...(link ? { link } : {}),
           },
           ctx.signal,
           until,
-          key,
         );
       })();
       blockedWaits.set(key, waiting);
@@ -331,6 +357,7 @@ export function createCards(
 
   return {
     ask,
+    refusal,
     show,
     assignment,
     askApproval(

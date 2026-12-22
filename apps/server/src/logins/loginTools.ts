@@ -1,8 +1,8 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type CardState, type LoginChoices } from "@chitti/core/protocol";
+import { browserResource, type Card, type LoginChoices } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
-import { CARD_REPEAT_MS, CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
+import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -18,43 +18,9 @@ import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
-const SIGNED_IN_HIMSELF = "Kausthubh signed in himself. Look at the page and continue on the same tab.";
-const DISMISSED = "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
+const HE_SIGNS_IN = "Call need_you so he can take over and sign in on this tab himself.";
 
 class LoginRevoked extends Error {}
-
-function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
-  return Object.values(state.cards).findLast(
-    (item) =>
-      item.botId === botId &&
-      !("saved" in item.card) &&
-      ((item.card.type === "blocked" && item.card.signIn && item.card.target === host) ||
-        ("host" in item.card && item.card.host === host && item.card.type.startsWith("login"))),
-  );
-}
-
-function savedCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
-  return Object.values(state.cards).findLast(
-    (item) => item.botId === botId && "saved" in item.card && item.card.host === host,
-  );
-}
-
-function previousRefusal(log: EventLog, botId: string, last: CardState | undefined) {
-  const state = log.state();
-  if (!last?.close || !last.closedSeq) return;
-  const { answer, why } = last.close;
-  const declined =
-    answer?.type === "dismissed" ||
-    answer?.type === "decline" ||
-    (answer?.type === "login-permission" && answer.decision === "no") ||
-    why === "take-over-closed";
-  if (!declined && !(why === "timeout" && last.closedAt && Date.now() - last.closedAt < CARD_REPEAT_MS)) return;
-  const message = state.bots[botId]?.items.findLast(
-    (item) => item.kind === "user" && !item.privateToChat && !item.spoken,
-  );
-  if (message && (log.itemSeq(botId, message.id) ?? 0) > last.closedSeq) return;
-  return declined ? DECLINED : STILL_UNANSWERED;
-}
 
 async function readWhenLoaded(tab: SignInPage) {
   let page = await tab.read();
@@ -182,32 +148,12 @@ export function loginTools(deps: {
     return selected;
   }
 
-  async function handOver(
-    botId: string,
-    host: string,
-    reason: string | undefined,
-    why: string | undefined,
-    signal: AbortSignal,
-  ) {
-    const id = crypto.randomUUID();
-    const step = `Take over and sign in to ${host}, then give the tab back.`;
-    const answer = await deps.cards.ask(
+  function refused(botId: string, host: string, savedCard: boolean) {
+    const answer = deps.cards.refusal(
       botId,
-      {
-        type: "blocked",
-        signIn: true,
-        reason: why ? `${why} ${step}` : step,
-        ...(reason ? { goal: reason } : {}),
-        screen: "tab",
-        target: host,
-      },
-      signal,
-      null,
-      id,
+      ({ card }) => card.type === "login-permission" && card.host === host && Boolean(card.saved) === savedCard,
     );
-    if (answer?.type === "handled") return SIGNED_IN_HIMSELF;
-    if (answer?.type === "dismissed") return DISMISSED;
-    return UNANSWERED;
+    return answer && (answer === "closed" ? DECLINED : STILL_UNANSWERED);
   }
 
   const used = (botId: string, host: string) =>
@@ -227,7 +173,7 @@ export function loginTools(deps: {
     name: "sign_in",
     loaded: true,
     description:
-      "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call it with askHim: he gets one Sign in needed card, takes over the tab and signs in himself. Never ask for a password or code in chat.",
+      "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call need_you. Never ask for a password or code in chat.",
     input: z.object({
       site: z
         .string()
@@ -256,24 +202,15 @@ export function loginTools(deps: {
         .refine((fields) => fields.username || fields.password || fields.code, "Name at least one field.")
         .optional()
         .describe("Refs from the last sign_in result"),
-      askHim: z
-        .string()
-        .trim()
-        .min(1)
-        .max(200)
-        .optional()
-        .describe(
-          "Why only he can finish, in one plain sentence for his card, e.g. 'The site texted a code to your phone ending 4282.'",
-        ),
     }),
-    async run({ site, reason, fields, askHim }, { botId, signal }) {
+    async run({ site, reason, fields }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
         return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
       const key = `${botId}:${host}`;
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
-      const refusal = previousRefusal(deps.log, botId, signInCardFor(deps.log.state(), botId, host));
+      const refusal = refused(botId, host, false);
       if (refusal) return refusal;
       active.add(key);
       const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
@@ -286,10 +223,6 @@ export function loginTools(deps: {
       let login: LoginItem | null = null;
       let loginHost = host;
       let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
-      const release = () => {
-        cdp?.close();
-        permit.close();
-      };
       try {
         chrome = await deps.chromeFor(botId);
         const text = site.trim();
@@ -307,14 +240,10 @@ export function loginTools(deps: {
         stage = "page";
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
-        if (askHim) {
-          release();
-          return await handOver(botId, host, reason, askHim, signal);
-        }
         const tab = await signInPage(cdp, permit.signal);
         const page = await readWhenLoaded(tab);
         if (!hasFields(page))
-          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first. If only he can finish, call sign_in with askHim.`;
+          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first. If only he can finish, call need_you.`;
         if (!fields) return controlLines(page, host);
         const names = (["username", "password", "code"] as const).filter((name) => fields[name]);
         const locate = async () => {
@@ -341,10 +270,7 @@ export function loginTools(deps: {
         const saved = exact.length ? exact : matching;
         const items = saved.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) !== "never");
         if (saved.length && !items.length) return DECLINED;
-        if (!items.length) {
-          release();
-          return await handOver(botId, host, reason, undefined, signal);
-        }
+        if (!items.length) return `No saved login for ${loginHost}. ${HE_SIGNS_IN}`;
         const allowed = items.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) === "allow");
         const signInKey = `${botId}:${siteOf(loginHost)}`;
         const kept = picks.get(signInKey);
@@ -367,8 +293,7 @@ export function loginTools(deps: {
         if (result === "changed") return await changed();
         if (result === "no-code") {
           picks.delete(signInKey);
-          release();
-          return await handOver(botId, host, reason, "The saved login has no authenticator code.", signal);
+          return `The saved login has no authenticator code. ${HE_SIGNS_IN}`;
         }
         used(botId, loginHost);
         const who = `the saved login${login.account ? ` for ${login.account}` : ""}`;
@@ -379,9 +304,9 @@ export function loginTools(deps: {
         permit.check();
         if (!hasFields(after)) {
           picks.delete(signInKey);
-          return `Chitti filled ${who} and the sign-in form is gone. Look at the page: continue if you're signed in; if only he can finish, call sign_in with askHim.`;
+          return `Chitti filled ${who} and the sign-in form is gone. Look at the page: continue if you're signed in; if only he can finish, call need_you.`;
         }
-        return `Chitti filled ${who}. This is on the page now. Name the next fields. If it rejected the login or needs something only he can do, call sign_in with askHim instead of filling it again.\n${controlLines(after, host)}`;
+        return `Chitti filled ${who}. This is on the page now. Name the next fields. If it rejected the login or needs something only he can do, call need_you instead of filling it again.\n${controlLines(after, host)}`;
       } catch (error) {
         if (error instanceof LoginRevoked) return DECLINED;
         if (error instanceof ScreenUnavailable) throw error;
@@ -390,10 +315,7 @@ export function loginTools(deps: {
           deps.report?.(
             `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof VaultProblem ? error.reason : "failed"}`,
           );
-        if (error instanceof VaultProblem && !permit.signal.aborted) {
-          release();
-          return await handOver(botId, host, reason, error.message, signal);
-        }
+        if (error instanceof VaultProblem && !permit.signal.aborted) return `${error.message} ${HE_SIGNS_IN}`;
         return (
           "failed: " +
           {
@@ -414,7 +336,7 @@ export function loginTools(deps: {
 
   const savedCards = cardTools({
     ...deps,
-    refusal: (botId, host) => previousRefusal(deps.log, botId, savedCardFor(deps.log.state(), botId, host)),
+    refusal: (botId, host) => refused(botId, host, true),
   });
 
   return {
