@@ -203,7 +203,7 @@ Full field-by-field notes with offsets: `C:\Users\kaust\.t3\reference\grok-bot\u
 | Shape | Panel beside the chat, with tabs: Details, Routines, Library, Computer, Meetings, Settings | A contact page: big face, name, one line about it, four buttons (Call, Screen, Search, Activity), then six rows [seen] | Chitti. It reads as a contact. |
 | On Android | Same tabs in a sheet [web] | Call and Screen only. No Search or Activity. [seen] | Web version of Chitti |
 | A new bot's empty panel | One line for everything: "As {name} works, tasks, pages, files, and apps show up here" | Each page has its own empty state. "Instructions" is a blank box, "Skills" explains itself. [seen] | Grok |
-| Faces | 25 shapes, 11 colours, or a picture it draws or you upload | 3 shapes, 7 colours, and eyes with real moods [seen] | Chitti for character. More shapes would help once there are more than about eight bots. |
+| Faces | 25 shapes and 11 colours on the desktop, 13 shapes in the phone's store picture, or a picture it draws or you upload | 3 shapes, 7 colours, and eyes with real moods [seen] | Chitti for character. More shapes would help once there are more than about eight bots. |
 | Notifications for one bot | On or off per bot. "Get notified when this Bot finishes or is waiting for you" | I found no way to mute one bot | Grok |
 | Check-ins | "Send me an update": Daily, Weekly or Off, as an ordinary routine. Off in the build. | None | Grok's idea, if Chitti's bots start checking in by themselves |
 | Start over | "Reset this conversation? The conversation history starts over. The Bot's memory, files, routines, and settings are kept." | Being built | Copy the sentence's shape: it says what goes and what stays. |
@@ -237,7 +237,7 @@ Full field-by-field notes with offsets: `C:\Users\kaust\.t3\reference\grok-bot\u
 | Files | A library per bot: Today, This week, Older. Filters by type. Strong viewers for PDF, sheets, code and Word. | Files show as cards in the chat and open in a viewer. No list of everything a bot made. | Grok. "Where's that PDF?" has no answer in Chitti except scrolling. |
 | Commenting on a file | Click or drag on a page, type, and it goes to the bot with the place attached. Off in the build. | "Point and chat" from the + menu picks part of a window [seen] | Equal in idea |
 | Background work | A Tasks page and a one-line peek above the composer. Off in the build. | Activity: who is working, what needs him, reports, Stop for each | Chitti |
-| Group chats | Closing. The build carries 1 January 2027 as the date, and says every bot reads each message. | None. Bots hand work to each other, shown as a line in the chat. | Chitti. Don't build group chats. |
+| Group chats | Closing. People report theirs became read-only on November 30. [web] [forum](https://forum.cursor.com/t/179593) The build carries 1 January 2027 as the date, and warns that every bot reads each message. | None. Bots hand work to each other, shown as a line in the chat. | Chitti. Don't build group chats. |
 | Teach a task | In the + menu: a red frame around the bot's computer while you do the job once. "{name} is watching and learning". | None | Grok. Chitti already has Take over, so half of it exists. |
 
 ## Notifications
@@ -284,7 +284,7 @@ Offsets for every line: `C:\Users\kaust\.t3\reference\grok-bot\ui\notes\cards-co
 | Look | White card, 24 px corners, a hairline and a soft shadow. A small icon and the source at the top ("Terminal", "Mail", the app's name). Buttons at the bottom right. | Grey card in the bubble colour, 18 px corners, 14 px padding, buttons at the bottom left. White panels inside. [seen] | Equal. Chitti's sits in the chat like a message. |
 | After you answer | The card folds to one line: icon, source, result ("Terminal · Allowed once"). A click opens the whole card again. | The card disappears. A small centred line stays ("You approved $12.20"), or his choice becomes his bubble ("A. Medium Daily Digest"). [seen] | Grok, for approvals: he can check what he agreed to, in place. Chitti, for questions: a bubble reads like a reply. |
 | The answer didn't arrive | "Your answer didn't go through. Check your connection and try again." The buttons come back. | An error line under the card | Equal |
-| Too late | "Expired. No answer in time, so {bot} didn't do this", and still offers "Always allow next time" | An expired approval is marked | Grok, for the second half |
+| Too late | "Expired. No answer in time, so {bot} didn't do this", and still offers "Always allow next time". In a chat a card waits with no limit; from a routine it expires after 30 minutes. [web] [docs](https://docs.grok.com/grok-bot/approvals-security-and-privacy) | An expired approval is marked | Grok, for the second half |
 | Did it happen? | Every failure says so: "nothing was sent", "Nothing was charged", "May have been sent. Check Messages before sending it again." | The server tells the **bot** when it can't confirm an action (`execution.ts`). The card itself only says "You approved $12.20". He learns the result if the bot writes it. [seen, code] | Grok. It matters most for bots that act for him. |
 
 ### Approvals
@@ -446,4 +446,4 @@ How each item was compared. "Code" means Grok's shipped 1.14.0 package. **I neve
 - **Real timing on screen:** Grok's numbers come from code, not from a recording.
 - **Grok on a phone:** unread rows, a real notification, the Pay card, the attach menu, search, library, settings and the offline message. Nothing public shows them.
 - **Chitti's live screen, real push and Android gestures:** they need the Mac. Android pictures come from the design thread, taken at `21582a00` or just before.
-- **Chitti `main` after `25970f9f`:** #285 changed the approval and Take over cards after I compared them.
+- **Chitti `main` after `25970f9f`:** #285 changed the approval and Take over cards after my screenshots. I checked the card gaps again in its code (`9ed22b4c`) and they still hold, but I didn't run it.
