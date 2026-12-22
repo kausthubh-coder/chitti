@@ -26,7 +26,7 @@ import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
-import { Clipboard, Linking, Pressable, useWindowDimensions, View } from "react-native";
+import { Clipboard, Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, useApiResult, useChitti } from "../../lib/store";
@@ -555,6 +555,26 @@ function FullText({ children }: { children: ReactNode }) {
   return <View style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: c.line }}>{children}</View>;
 }
 
+function WholeShot({ path }: { path: string }) {
+  const { c } = useTheme();
+  const [shape, setShape] = useState(16 / 9);
+  return (
+    <ScrollView
+      nestedScrollEnabled
+      style={{ maxHeight: 340, borderRadius: 14, backgroundColor: c.sunken }}
+      accessibilityLabel="What becomes public"
+    >
+      <ChittiImage
+        path={path}
+        resizeMode="cover"
+        accessibilityLabel="The page as anyone with the link will see it"
+        onLoad={({ nativeEvent: { source } }) => setShape(source.width / source.height)}
+        style={{ width: "100%", aspectRatio: shape }}
+      />
+    </ScrollView>
+  );
+}
+
 export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
   const { c } = useTheme();
   const { about } = card;
@@ -563,7 +583,9 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
   return (
     <>
       {card.goal ? <Quiet>{card.goal}</Quiet> : null}
-      {card.shot ? (
+      {card.shot && card.wholeShot ? (
+        <WholeShot path={card.shot} />
+      ) : card.shot ? (
         <Pressable
           disabled={!onShot}
           onPress={onShot}

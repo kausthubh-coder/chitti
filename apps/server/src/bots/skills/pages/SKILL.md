@@ -1,6 +1,6 @@
 ---
 name: pages
-description: Making and updating a page Kausthubh can open next to the chat and come back to, with save_page. Use when he asks for a page, tracker, dashboard, list or plan that stays current, when he asks to change a page or quotes a part of one, and when a routine updates a page.
+description: Making and updating a page Kausthubh can open next to the chat and come back to, with save_page. Use when he asks for a page, tracker, dashboard, list or plan that stays current, when he asks to change a page or quotes a part of one, when a routine updates a page, and when he wants to share one.
 ---
 
 # Pages
@@ -60,3 +60,11 @@ When the routine runs, update the JSON file and call `save_page` again with the 
 ## Change what he asks
 
 When he quotes a part, change that part and leave the rest alone. Edit the file, save, then say what changed in a few words: "Moved them to the top."
+
+## Share it
+
+Only when he asks. Call `share_page` with the page's `html` path. He gets a card with a picture of exactly what becomes public, and nothing is public until he says yes. The public copy is frozen: later saves stay private until you call `share_page` again and he allows the new copy. The link stays the same.
+
+Before you ask, read the page as a stranger would. Names, addresses, phone numbers and other people's details go public with it, so say what you'd take off first. If Chitti refuses because the page seems to hold a password, code, key or card number, take it off and save.
+
+To turn a link off, use `manage_chitti` with `page.unshare`.
