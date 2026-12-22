@@ -1,7 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { openAsks } from "@chitti/core/chatRows.logic";
-import type { AppState } from "@chitti/core/protocol";
+import { waitingBots } from "@chitti/core/chatRows.logic";
 import { ChevronRight, Inbox } from "lucide-react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
@@ -12,18 +11,9 @@ import { ListCard, OpenCard } from "../chat/Card";
 import "../chat/chat.css";
 import "./pages.css";
 
-const newest = ({ asks }: { asks: ReturnType<typeof openAsks> }) => asks.at(-1)?.cards.at(-1)?.postedSeq ?? 0;
-
-function waiting(state: AppState) {
-  return Object.values(state.bots)
-    .map((s) => ({ s, asks: openAsks(state, s.bot.id) }))
-    .filter(({ asks }) => asks.length)
-    .sort((a, b) => newest(b) - newest(a));
-}
-
 export function NeedsYouRow({ current }: { current: boolean }) {
   const { state } = useChitti();
-  const count = waiting(state).reduce((sum, { asks }) => sum + asks.length, 0);
+  const count = waitingBots(state).reduce((sum, { asks }) => sum + asks.length, 0);
   if (!count && !current) return null;
   return (
     <button
@@ -41,7 +31,7 @@ export function NeedsYouRow({ current }: { current: boolean }) {
 
 export function NeedsYou({ phone }: { phone: boolean }) {
   const { state } = useChitti();
-  const bots = waiting(state);
+  const bots = waitingBots(state);
   return (
     <div className={phone ? "pscreen kpage" : "col"}>
       {phone ? (

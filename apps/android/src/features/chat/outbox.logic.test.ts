@@ -78,3 +78,30 @@ test("a message written for one Mac waits for that Mac and never goes to another
   await settle();
   expect(sent).toEqual([{ id: "m1", text: "For home" }]);
 });
+
+test("a message about a page's part keeps the part while it waits, and sends it", async () => {
+  const sent: unknown[] = [];
+  let saved: string | null = null;
+  let online = false;
+  const open = () =>
+    createOutbox({
+      saved,
+      save: (rows) => {
+        saved = rows;
+      },
+      newId: () => "m1",
+      mac: () => "home",
+      send: async (id, command) => {
+        if (!online) return null;
+        sent.push(command);
+        return { commandId: id, ok: true };
+      },
+    });
+  const part = { pageId: "jobs", name: "Applications", text: "Bosch" };
+  open().send({ ...message("Sort these by date"), part });
+  await settle();
+  online = true;
+  open().retry();
+  await settle();
+  expect(sent).toEqual([{ type: "chat.send", botId: "errands", text: "Sort these by date", part }]);
+});

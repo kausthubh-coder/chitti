@@ -1,5 +1,5 @@
 import type { Unsent } from "@chitti/core/chat.logic";
-import { type Command, Quote, type Receipt } from "@chitti/core/protocol";
+import { type Command, PagePart, Quote, type Receipt } from "@chitti/core/protocol";
 import { z } from "zod";
 
 const Unanswered = z.object({
@@ -9,19 +9,21 @@ const Unanswered = z.object({
   text: z.string(),
   paths: z.array(z.string()),
   replyTo: Quote.nullable(),
+  part: PagePart.optional(),
   status: z.enum(["sending", "rejected"]),
   error: z.string().optional(),
 }) satisfies z.ZodType<Unsent>;
 export type Unanswered = z.infer<typeof Unanswered>;
-export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo">;
+export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo" | "part">;
 type ChatSend = Extract<Command, { type: "chat.send" }>;
 
-const command = ({ botId, text, paths, replyTo }: Outgoing): ChatSend => ({
+const command = ({ botId, text, paths, replyTo, part }: Outgoing): ChatSend => ({
   type: "chat.send",
   botId,
   text,
   ...(paths.length ? { attachments: paths.map((path) => ({ path })) } : {}),
   ...(replyTo ? { replyTo: replyTo.id } : {}),
+  ...(part ? { part } : {}),
 });
 
 function restored(saved: string | null): Unanswered[] {
@@ -54,13 +56,14 @@ export function createOutbox(phone: {
     if (receipt.ok) remove(row.id);
     else change(rows.map((r) => (r.id === row.id ? { ...r, status: "rejected", error: receipt.error } : r)));
   }
-  const fresh = ({ botId, text, paths, replyTo }: Outgoing): Unanswered => ({
+  const fresh = ({ botId, text, paths, replyTo, part }: Outgoing): Unanswered => ({
     id: phone.newId(),
     mac: phone.mac(),
     botId,
     text,
     paths,
     replyTo,
+    ...(part ? { part } : {}),
     status: "sending",
   });
   return {

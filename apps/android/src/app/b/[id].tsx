@@ -29,6 +29,7 @@ import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { DidPanel, HandoffNote, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
+import { PageCard } from "../../features/pages/PageCard";
 import { RuleRows } from "../../features/rules/RuleRows";
 import { RuleSheet } from "../../features/rules/RuleSheet";
 import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
@@ -129,6 +130,8 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
       return item.card.type === "dynamic" ? <ResultCard item={item} card={item.card} /> : null;
     case "call":
       return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
+    case "page":
+      return <PageCard item={item} />;
   }
 });
 
