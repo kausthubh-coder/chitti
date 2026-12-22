@@ -4,12 +4,16 @@ import { textChange } from "@chitti/core/browserViewer.logic";
 import { type BotState, type BrowserInput, browserResource, HUMAN, type PageDialog } from "@chitti/core/protocol";
 import {
   addressOf,
+  boxPoint,
+  centerPointer,
   DIALOG_CHOICES,
   FIT,
   fitSize,
+  movePointer,
   type Point,
   pagePoint,
   panBy,
+  pasteParts,
   type Size,
   swipePage,
   toggleZoom,
@@ -20,10 +24,35 @@ import {
 } from "@chitti/core/screen.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ArrowLeft, ChevronDown, ChevronLeft, Maximize2, Minimize2, X } from "lucide-react-native";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ClipboardPaste,
+  Crosshair,
+  Ellipsis,
+  Keyboard as KeyboardIcon,
+  type LucideIcon,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
+  X,
+} from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BackHandler, Image, Keyboard, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  BackHandler,
+  Clipboard,
+  Image,
+  Keyboard,
+  Modal,
+  Pressable,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   interpolate,
@@ -48,10 +77,13 @@ import { useScreenPip } from "./useScreenPip";
 const STAGE = "#000";
 const VEIL = "rgba(28,26,24,0.78)";
 const PIP_WIDTH = 176;
+export const TILE_SPACE = PIP_WIDTH / 1.6 + 12;
 const TILE_RADIUS = 14;
 const HEAD = 62;
 const ADDRESS = 52;
 const AGAIN_MS = 4000;
+const ARROW_TIP = 4;
+const HOVER_EVERY_MS = 60;
 const EASE = Easing.bezier(0.32, 0.72, 0, 1);
 const DARK = { choice: "dark" as const, setChoice: () => {} };
 
@@ -158,14 +190,36 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     }, [view.full]),
   );
 
+  const [nothingCopied, setNothingCopied] = useState(false);
+  useEffect(() => {
+    if (!nothingCopied) return;
+    const timer = setTimeout(() => setNothingCopied(false), AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [nothingCopied]);
   const top = insets.top + 8;
   const stageTop = top + HEAD + (isDriving && !pending ? ADDRESS : 0);
   const need = viewerNeed(s);
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const url = tab?.url ?? stream.frame?.url ?? "";
   const title = pending ? "Connecting" : isDriving ? "You have the screen" : name;
-  const sub = isDriving ? `${name} is waiting` : again ? "has the screen again" : host(url) || "Chrome on the Mac mini";
+  const sub = isDriving
+    ? nothingCopied
+      ? "Nothing copied on this phone"
+      : `${name} is waiting`
+    : again
+      ? "has the screen again"
+      : host(url) || "Chrome on the Mac mini";
   const [tabsOpen, setTabsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [trackpad, setTrackpad] = useState(false);
+  const keyboard = useKeyboardState();
+  const typing = isDriving && view.full && keyboard.isVisible;
+  const paste = async () => {
+    setMenuOpen(false);
+    const parts = pasteParts(await Clipboard.getString());
+    setNothingCopied(!parts.length);
+    for (const text of parts) stream.input({ type: "text", text });
+  };
   const frameWidth = stream.frame?.width ?? 0;
   const frameHeight = stream.frame?.height ?? 0;
   useEffect(() => {
@@ -183,6 +237,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     if (!inPip) return;
     if (latestJpeg.current) void ChittiNotifications?.drawScreenPip(latestJpeg.current);
     setTabsOpen(false);
+    setMenuOpen(false);
     screens.show(true);
   }, [inPip]);
 
@@ -209,11 +264,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
         message={stream.message}
         full={view.full}
         driving={stream.ready}
-        inset={view.full ? { top: stageTop, bottom: footHeight } : { top: 0, bottom: 0 }}
+        trackpad={trackpad && isDriving}
+        inset={
+          view.full ? { top: stageTop, bottom: footHeight + (typing ? keyboard.height : 0) } : { top: 0, bottom: 0 }
+        }
         onInput={stream.input}
         name={name}
       >
-        {(zoomed, toggleSize) => (
+        {({ zoomed, toggleSize, recenter }) => (
           <Animated.View style={[{ ...absolute }, chromeStyle]} pointerEvents={view.full ? "box-none" : "none"}>
             <View
               style={{
@@ -250,14 +308,59 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   </View>
                 ) : null}
               </Pressable>
-              <Fab flat label={zoomed ? "Show all of it" : "Zoom in"} onPress={toggleSize}>
-                {zoomed ? (
-                  <Minimize2 size={20} color={c.ink} strokeWidth={1.75} />
-                ) : (
-                  <Maximize2 size={20} color={c.ink} strokeWidth={1.75} />
-                )}
-              </Fab>
+              {isDriving && !pending ? (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Fab
+                    flat
+                    label={typing ? "Hide the keyboard" : "Show the keyboard"}
+                    onPress={() => (typing ? Keyboard.dismiss() : keys.current?.focus())}
+                  >
+                    <KeyboardIcon size={20} color={c.ink} strokeWidth={1.75} />
+                  </Fab>
+                  <Fab flat label="More controls" onPress={() => setMenuOpen(true)}>
+                    <Ellipsis size={20} color={c.ink} strokeWidth={1.75} />
+                  </Fab>
+                </View>
+              ) : (
+                <Fab flat label={zoomed ? "Show all of it" : "Zoom in"} onPress={toggleSize}>
+                  {zoomed ? (
+                    <Minimize2 size={20} color={c.ink} strokeWidth={1.75} />
+                  ) : (
+                    <Maximize2 size={20} color={c.ink} strokeWidth={1.75} />
+                  )}
+                </Fab>
+              )}
             </View>
+            <Sheet open={menuOpen && isDriving} label="More controls" onClose={() => setMenuOpen(false)}>
+              <MenuRow
+                Icon={MousePointer2}
+                label="Trackpad mode"
+                on={trackpad}
+                onPress={() => {
+                  setTrackpad(!trackpad);
+                  setMenuOpen(false);
+                }}
+              />
+              <MenuRow Icon={ClipboardPaste} label="Paste" onPress={() => void paste()} />
+              {trackpad ? (
+                <MenuRow
+                  Icon={Crosshair}
+                  label="Recenter pointer"
+                  onPress={() => {
+                    recenter();
+                    setMenuOpen(false);
+                  }}
+                />
+              ) : null}
+              <MenuRow
+                Icon={zoomed ? Minimize2 : Maximize2}
+                label={zoomed ? "Show all of it" : "Zoom in"}
+                onPress={() => {
+                  toggleSize();
+                  setMenuOpen(false);
+                }}
+              />
+            </Sheet>
             {isDriving && !pending ? (
               <View
                 style={{
@@ -295,22 +398,24 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 position: "absolute",
                 left: 0,
                 right: 0,
-                bottom: 0,
+                bottom: typing ? keyboard.height : 0,
                 gap: 10,
                 paddingTop: 16,
                 paddingHorizontal: 16,
-                paddingBottom: insets.bottom + 18,
+                paddingBottom: typing ? 10 : insets.bottom + 18,
               }}
             >
-              <View
-                accessibilityLiveRegion="polite"
-                style={{ flexDirection: "row", alignItems: "center", gap: 9, minHeight: 40 }}
-              >
-                <Avatar bot={bot} face={avatarFace(s)} size={24} />
-                <T color={c.ink2} style={{ flex: 1, fontSize: 15, lineHeight: 20 }}>
-                  {view.error ?? need ?? viewerLine(s, isDriving).replace(/…$/, "")}
-                </T>
-              </View>
+              {typing ? null : (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={{ flexDirection: "row", alignItems: "center", gap: 9, minHeight: 40 }}
+                >
+                  <Avatar bot={bot} face={avatarFace(s)} size={24} />
+                  <T color={c.ink2} style={{ flex: 1, fontSize: 15, lineHeight: 20 }}>
+                    {view.error ?? need ?? viewerLine(s, isDriving).replace(/…$/, "")}
+                  </T>
+                </View>
+              )}
               {isDriving ? (
                 <>
                   <View accessibilityRole="toolbar" accessibilityLabel="Keys" style={{ flexDirection: "row", gap: 6 }}>
@@ -323,12 +428,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                       />
                     ))}
                   </View>
-                  <Buttons
-                    no="I'm stuck"
-                    yes="Hand back"
-                    onNo={() => void screens.give(false, bot.id, "stuck", view.control)}
-                    onYes={() => void screens.give(false, bot.id, undefined, view.control)}
-                  />
+                  {typing ? null : (
+                    <Buttons
+                      no="I'm stuck"
+                      yes="Hand back"
+                      onNo={() => void screens.give(false, bot.id, "stuck", view.control)}
+                      onYes={() => void screens.give(false, bot.id, undefined, view.control)}
+                    />
+                  )}
                 </>
               ) : (
                 <CardButton
@@ -420,21 +527,17 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           <X size={16} color={c.ink} strokeWidth={2} />
         </Pressable>
       </Animated.View>
-      <Modal visible={tabsOpen} transparent animationType="fade" onRequestClose={() => setTabsOpen(false)}>
-        <ThemeChoiceContext.Provider value={DARK}>
-          <TabSheet
-            tabs={stream.tabs}
-            current={stream.frame?.targetId}
-            driving={isDriving}
-            name={name}
-            onPick={(id) => {
-              if (isDriving) stream.input({ type: "tab", targetId: id });
-              setTabsOpen(false);
-            }}
-            onClose={() => setTabsOpen(false)}
-          />
-        </ThemeChoiceContext.Provider>
-      </Modal>
+      <Sheet open={tabsOpen} label={`${name}'s tabs`} onClose={() => setTabsOpen(false)}>
+        <Tabs
+          tabs={stream.tabs}
+          current={stream.frame?.targetId}
+          driving={isDriving}
+          onPick={(id) => {
+            if (isDriving) stream.input({ type: "tab", targetId: id });
+            setTabsOpen(false);
+          }}
+        />
+      </Sheet>
     </Animated.View>
   );
 }
@@ -511,68 +614,118 @@ function DialogCard({
   );
 }
 
-function TabSheet({
-  tabs,
-  current,
-  driving,
-  name,
-  onPick,
+function Sheet({
+  open,
+  label,
   onClose,
+  children,
 }: {
-  tabs: { id: string; url: string; title: string }[];
-  current: string | undefined;
-  driving: boolean;
-  name: string;
-  onPick: (id: string) => void;
+  open: boolean;
+  label: string;
   onClose: () => void;
+  children: ReactNode;
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }} onPress={onClose}>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable
-        accessibilityLabel={`${name}'s tabs`}
-        style={{
-          margin: 8,
-          marginBottom: insets.bottom + 8,
-          padding: 8,
-          borderRadius: 26,
-          backgroundColor: c.bubble,
-          gap: 2,
-        }}
+        style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}
+        onPress={onClose}
+        accessibilityLabel="Close"
       >
-        {tabs.map((t) => (
-          <Pressable
-            key={t.id}
-            onPress={() => onPick(t.id)}
-            disabled={!driving && t.id !== current}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: t.id === current }}
-            style={{
-              minHeight: 52,
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-              borderRadius: 18,
-              justifyContent: "center",
-              backgroundColor: t.id === current ? c.select : undefined,
-              opacity: !driving && t.id !== current ? 0.6 : 1,
-            }}
-          >
-            <T v="label" lines={1} style={{ fontSize: 15 }}>
-              {t.title || host(t.url)}
-            </T>
-            <T v="meta" color={c.ink3} lines={1}>
-              {host(t.url)}
-            </T>
-          </Pressable>
-        ))}
-        {driving ? null : (
-          <T v="meta" color={c.ink3} style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
-            Take over to switch tabs.
-          </T>
-        )}
+        <Pressable
+          accessible={false}
+          accessibilityLabel={label}
+          style={{
+            margin: 8,
+            marginBottom: insets.bottom + 8,
+            padding: 8,
+            borderRadius: 26,
+            backgroundColor: c.bubble,
+            gap: 2,
+          }}
+        >
+          {children}
+        </Pressable>
       </Pressable>
+    </Modal>
+  );
+}
+
+function MenuRow({ Icon, label, on, onPress }: { Icon: LucideIcon; label: string; on?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={() => {
+        feel.toggle();
+        onPress();
+      }}
+      accessibilityRole={on === undefined ? "button" : "switch"}
+      accessibilityState={on === undefined ? undefined : { checked: on }}
+      accessibilityLabel={label}
+      style={({ pressed }) => ({
+        minHeight: 52,
+        paddingHorizontal: 14,
+        borderRadius: 18,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        backgroundColor: pressed ? c.select : undefined,
+      })}
+    >
+      <Icon size={20} color={c.ink} strokeWidth={1.75} />
+      <T style={{ flex: 1, fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>{label}</T>
+      {on ? <Check size={20} color={c.ink} strokeWidth={2} /> : null}
     </Pressable>
+  );
+}
+
+function Tabs({
+  tabs,
+  current,
+  driving,
+  onPick,
+}: {
+  tabs: { id: string; url: string; title: string }[];
+  current: string | undefined;
+  driving: boolean;
+  onPick: (id: string) => void;
+}) {
+  const { c } = useTheme();
+  return (
+    <>
+      {tabs.map((t) => (
+        <Pressable
+          key={t.id}
+          onPress={() => onPick(t.id)}
+          disabled={!driving && t.id !== current}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: t.id === current }}
+          style={{
+            minHeight: 52,
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 18,
+            justifyContent: "center",
+            backgroundColor: t.id === current ? c.select : undefined,
+            opacity: !driving && t.id !== current ? 0.6 : 1,
+          }}
+        >
+          <T v="label" lines={1} style={{ fontSize: 15 }}>
+            {t.title || host(t.url)}
+          </T>
+          <T v="meta" color={c.ink3} lines={1}>
+            {host(t.url)}
+          </T>
+        </Pressable>
+      ))}
+      {driving ? null : (
+        <T v="meta" color={c.ink3} style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+          Take over to switch tabs.
+        </T>
+      )}
+    </>
   );
 }
 
@@ -581,6 +734,7 @@ function Stage({
   message,
   full,
   driving,
+  trackpad,
   inset,
   onInput,
   name,
@@ -590,10 +744,11 @@ function Stage({
   message: string;
   full: boolean;
   driving: boolean;
+  trackpad: boolean;
   inset: { top: number; bottom: number };
   onInput: ReturnType<typeof useBrowserStream>["input"];
   name: string;
-  children: (zoomed: boolean, toggleSize: () => void) => ReactNode;
+  children: (view: { zoomed: boolean; toggleSize: () => void; recenter: () => void }) => ReactNode;
 }) {
   const { c } = useTheme();
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
@@ -623,6 +778,36 @@ function Stage({
   useLayoutEffect(() => {
     if (!full) apply(FIT);
   }, [full, apply]);
+  const pointer = useRef<Point>({ x: 0.5, y: 0.5 });
+  const arrowX = useSharedValue(0);
+  const arrowY = useSharedValue(0);
+  const drawArrow = () => {
+    const at = boxPoint(pointer.current, zoom.current, page, box);
+    arrowX.value = at.x;
+    arrowY.value = at.y;
+  };
+  useLayoutEffect(drawArrow);
+  const arrowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: arrowX.value - ARROW_TIP }, { translateY: arrowY.value - ARROW_TIP }],
+  }));
+  const hovered = useRef(0);
+  const pointAt = (at: Point) => {
+    pointer.current = at;
+    drawArrow();
+    if (Date.now() - hovered.current < HOVER_EVERY_MS) return;
+    hovered.current = Date.now();
+    onInput({ type: "hover", ...at });
+  };
+  const recenter = () => {
+    hovered.current = 0;
+    pointAt(centerPointer(zoom.current, page, box));
+  };
+  const swipe = (dx: number, dy: number, at: Point | null) => {
+    const current = zoom.current;
+    const { next, deltaX, deltaY } = swipePage(current, { x: dx, y: dy }, page, box);
+    if (next.x !== current.x || next.y !== current.y) apply(next);
+    if (driving && at && (deltaX || deltaY)) onInput({ type: "scroll", ...at, deltaX, deltaY });
+  };
   const pageStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: full ? x.value : 0 },
@@ -641,7 +826,8 @@ function Stage({
       const s = start.current;
       if (!s) return;
       const scaled = zoomAt(s.zoom, s.zoom.scale * e.scale, s.focal, page, box);
-      apply(panBy(scaled, e.focalX - s.focal.x, e.focalY - s.focal.y, page, box));
+      apply(trackpad ? scaled : panBy(scaled, e.focalX - s.focal.x, e.focalY - s.focal.y, page, box));
+      drawArrow();
     })
     .onFinalize(() => {
       start.current = null;
@@ -660,11 +846,25 @@ function Stage({
       const dx = e.translationX - lastPan.current.x;
       const dy = e.translationY - lastPan.current.y;
       lastPan.current = { x: e.translationX, y: e.translationY };
-      const current = zoom.current;
-      const { next, deltaX, deltaY } = swipePage(current, { x: dx, y: dy }, page, box);
-      if (next.x !== current.x || next.y !== current.y) apply(next);
-      if (driving && anchor.current && (deltaX || deltaY))
-        onInput({ type: "scroll", ...anchor.current, deltaX, deltaY });
+      if (!trackpad) return swipe(dx, dy, anchor.current);
+      const moved = movePointer(pointer.current, { x: dx, y: dy }, zoom.current, page, box);
+      if (moved.zoom !== zoom.current) apply(moved.zoom);
+      pointAt(moved.pointer);
+    })
+    .onEnd(() => {
+      if (trackpad) onInput({ type: "hover", ...pointer.current });
+    });
+  const twoFingers = Gesture.Pan()
+    .runOnJS(true)
+    .enabled(full && trackpad)
+    .minPointers(2)
+    .onStart(() => {
+      lastPan.current = { x: 0, y: 0 };
+    })
+    .onUpdate((e) => {
+      swipe(e.translationX - lastPan.current.x, e.translationY - lastPan.current.y, pointer.current);
+      lastPan.current = { x: e.translationX, y: e.translationY };
+      drawArrow();
     });
   const doubleTap = Gesture.Tap()
     .runOnJS(true)
@@ -680,10 +880,10 @@ function Stage({
     .enabled(full && driving)
     .onEnd((e, success) => {
       if (!success) return;
-      const at = pagePoint({ x: e.x, y: e.y }, zoom.current, page, box);
+      const at = trackpad ? pointer.current : pagePoint({ x: e.x, y: e.y }, zoom.current, page, box);
       if (at) onInput({ type: "click", ...at });
     });
-  const gestures = Gesture.Simultaneous(pinch, pan, Gesture.Exclusive(doubleTap, tap));
+  const gestures = Gesture.Simultaneous(pinch, pan, twoFingers, Gesture.Exclusive(doubleTap, tap));
 
   const toggleSize = () => apply(toggleZoom(zoom.current, { x: box.width / 2, y: box.height / 2 }, page, box), true);
 
@@ -694,7 +894,13 @@ function Stage({
           collapsable={false}
           onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
           style={{ position: "absolute", left: 0, right: 0, top: inset.top, bottom: inset.bottom }}
-          accessibilityLabel={driving ? `${name}'s page, tap to drive` : `${name}'s page`}
+          accessibilityLabel={
+            trackpad
+              ? `${name}'s page, slide to move the pointer and tap to click`
+              : driving
+                ? `${name}'s page, tap to drive`
+                : `${name}'s page`
+          }
         >
           {frame && (!full || fit.width > 0) ? (
             <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
@@ -730,9 +936,14 @@ function Stage({
               </T>
             </View>
           )}
+          {trackpad && full && fit.width > 0 ? (
+            <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0, top: 0 }, arrowStyle]}>
+              <MousePointer2 size={26} color="#000" fill="#fff" strokeWidth={1.5} />
+            </Animated.View>
+          ) : null}
         </View>
       </GestureDetector>
-      {children(zoomed > 1, toggleSize)}
+      {children({ zoomed: zoomed > 1, toggleSize, recenter })}
     </>
   );
 }
