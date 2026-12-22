@@ -318,3 +318,27 @@ export function reviewSharedSkill(library: string | null, name: string): SkillRe
     return null;
   }
 }
+
+const RECENT_FILES = 40;
+const FILES_LOOKED_AT = 5_000;
+const WRITTEN_BY_CHITTI = ["CLAUDE.md", "AGENTS.md"];
+
+export function recentFiles(folder: string): string[] {
+  const found: { file: string; at: number }[] = [];
+  let looked = 0;
+  const visit = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (++looked > FILES_LOOKED_AT) return;
+      if (entry.name.startsWith(".") || entry.isSymbolicLink() || entry.name === "node_modules") continue;
+      const path = join(dir, entry.name);
+      if (dir === folder && WRITTEN_BY_CHITTI.includes(entry.name)) continue;
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile()) found.push({ file: relative(folder, path), at: lstatSync(path).mtimeMs });
+    }
+  };
+  visit(folder);
+  return found
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RECENT_FILES)
+    .map(({ file, at }) => `${file} (${new Date(at).toISOString().slice(0, 16)}Z)`);
+}

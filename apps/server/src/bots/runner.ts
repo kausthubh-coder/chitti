@@ -4,6 +4,7 @@ import {
   APPS,
   type Bot,
   CHAT_ORIGIN,
+  type ChatItem,
   DESKTOP,
   type EventBody,
   type HarnessName,
@@ -41,13 +42,15 @@ import {
   UNCONFIRMED_TURN,
   type UnavailableUntil,
 } from "./crew.logic.ts";
-import { botFolder, ensureBotFolder, installedSkillInvocation } from "./folders.ts";
-import { assignmentContext, handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
+import { handoff, type Tab } from "./handoff.logic.ts";
+import { managerInstructions, workerInstructions } from "./instructions.logic.ts";
 import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
   catchUp,
   IDLE_COMPACT_MIN_TOKENS,
   IDLE_COMPACT_MS,
+  jobOpen,
   lostSession,
   type Seen,
   seenNow,
@@ -73,6 +76,7 @@ export type RunnerDeps = {
   tools: (botId: string, role: ToolRole, worker?: string) => ToolServer;
   browser?: (botId: string) => Promise<{ socket: string } | null>;
   browserHost?: (botId: string) => Promise<string | null>;
+  tabs?: (botId: string) => Promise<Tab[]>;
   home: string;
   sharedSkills: string | null;
   newId: () => string;
@@ -506,6 +510,36 @@ export function createRunner(deps: RunnerDeps) {
     return harness === "codex"
       ? (log.state().bots[botId]?.threads?.[MANAGER_THREAD] ?? null)
       : (log.state().bots[botId]?.sessions.claude?.session ?? null);
+  }
+
+  async function recap(
+    botId: string,
+    items: readonly ChatItem[],
+    into: HarnessName,
+    from: { harness: HarnessName; session: string | null },
+    since?: number,
+  ): Promise<string> {
+    const [steps, tabs] = await Promise.all([
+      from.session
+        ? harnesses[from.harness]!.history(from.session).catch((error: unknown) => {
+            deps.report?.(`${botId}: couldn't read the earlier ${from.harness} session: ${error}`);
+            return [];
+          })
+        : [],
+      deps.tabs?.(botId).catch((error: unknown) => {
+        deps.report?.(`${botId}: couldn't list the open tabs: ${error}`);
+        return [];
+      }) ?? [],
+    ]);
+    return handoff({
+      items,
+      steps,
+      tabs,
+      files: recentFiles(botFolder(deps.home, botId)),
+      unconfirmed: interruptedScreenRuns(log, botId),
+      since,
+      windowTokens: log.state().bots[botId]?.sessions[into]?.windowTokens,
+    });
   }
 
   function drain(botId: string) {
@@ -1144,16 +1178,27 @@ export function createRunner(deps: RunnerDeps) {
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
-    const assignments = assignmentContext(stateAtStart, botId);
-    const instructions =
-      managerInstructions(currentBot, cwd, computer) +
-      memoryBlock(stateAtStart, botId) +
-      (session ? "" : handoff(earlier)) +
-      (session && harness === "codex" ? "" : assignments);
+    const standing = managerInstructions(currentBot, cwd, computer);
+    const instructions = standing + memoryBlock(stateAtStart, botId);
     const now = seenNow(stateAtStart, botId);
-    const note = session
-      ? catchUp(stateAtStart, botId, seen.get(session)) + (s.harness && s.harness !== harness ? handoff(earlier) : "")
-      : "";
+    const lastSeen = session ? seen.get(session) : undefined;
+    const elsewhere = s.harness && s.harness !== harness ? s.harness : null;
+    const from = elsewhere ?? s.harness;
+    const recapped =
+      session && !elsewhere
+        ? ""
+        : from
+          ? await recap(botId, earlier, harness, { harness: from, session: managerSession(botId, from) }, lastSeen?.at)
+          : handoff({ items: earlier });
+    if (closed) return;
+    const note =
+      recapped +
+      (session
+        ? (lastSeen
+            ? ""
+            : `\n\nYour standing instructions as they read now. They replace the ones this chat started with.\n${standing}`) +
+          catchUp(stateAtStart, botId, lastSeen)
+        : now.assignments);
 
     manager.seen = now;
     const harnessAt = performance.now();
@@ -1162,7 +1207,6 @@ export function createRunner(deps: RunnerDeps) {
         session,
         cwd,
         instructions,
-        ...(session && harness === "codex" && assignments ? { workContext: assignments } : {}),
         text:
           text +
           taskMemory(log.state(), botId, request) +
@@ -1175,7 +1219,11 @@ export function createRunner(deps: RunnerDeps) {
             ? "\nThe previous attempt may have started this request. Check chat_history and the current state before continuing. Do not repeat actions that already succeeded."
             : ""),
         effort: s.bot.models?.effort,
-        ...(harness === "codex" ? { model: "gpt-6-astra" } : session ? { profileHandoff: () => handoff(earlier) } : {}),
+        ...(harness === "codex"
+          ? { model: "gpt-6-astra" }
+          : session
+            ? { profileHandoff: () => recap(botId, earlier, harness, { harness, session }) }
+            : {}),
         images,
         ...(answerId ? { answerId } : {}),
         tools: deps.tools(botId, "manager"),
@@ -1399,9 +1447,11 @@ export function createRunner(deps: RunnerDeps) {
     const session = s?.sessions.claude;
     if (!s || s.bot.paused || !claude || !session || busy.has(botId) || paused.has(botId) || compacting.has(botId))
       return;
+    if (jobOpen(log.state(), botId)) return;
     if (session.usedTokens < IDLE_COMPACT_MIN_TOKENS || crew(botId).manager !== "opus") return;
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
+    const compactedAt = seenNow(log.state(), botId);
     const done = claude
       .run(
         {
@@ -1420,11 +1470,12 @@ export function createRunner(deps: RunnerDeps) {
           if (event.type === "limits") recordLimits(event.limits);
         },
       )
-      .then((result) =>
+      .then((result) => {
+        if (result.status === "completed") seen.set(session.session, { ...compactedAt, assignments: "" });
         deps.report?.(
           `${botId}: compacted idle Opus session at ${session.usedTokens} tokens before its cache expired: ${result.status}${result.error ? ` (${result.error})` : ""}`,
-        ),
-      )
+        );
+      })
       .catch((error) => deps.report?.(`${botId}: idle compaction crashed: ${error}`))
       .finally(() => compacting.delete(botId));
     compacting.set(botId, { controller, done });
@@ -1746,7 +1797,7 @@ export function createRunner(deps: RunnerDeps) {
       : await harnesses[harness]!.run(
           {
             session: worker.session,
-            ...(worker.kind === "opus" && !followUp ? { profileHandoff: () => "" } : {}),
+            ...(worker.kind === "opus" && !followUp ? { profileHandoff: async () => "" } : {}),
             ...(worker.kind === "astra" ? { model: "gpt-6-astra" } : {}),
             cwd,
             instructions,

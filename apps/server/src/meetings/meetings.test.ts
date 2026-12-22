@@ -79,6 +79,7 @@ function boot() {
       return { session: "notes", status: "completed", error: null };
     },
     steer: async () => false,
+    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };
