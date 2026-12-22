@@ -81,6 +81,7 @@ export function WriteCard({
             returnKeyType={oneLine ? "done" : undefined}
             placeholder={empty}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
             accessibilityLabel={label}
             style={[
               TYPE.body,

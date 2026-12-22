@@ -474,6 +474,7 @@ function Control({
             accessibilityLabel={field.label}
             placeholder={field.type === "text_input" ? field.placeholder : undefined}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
             style={[
               TYPE.body,
               {

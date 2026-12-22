@@ -112,6 +112,7 @@ export function ListBar({
             onSubmitEditing={onSubmit}
             placeholder={scope ? "" : "Search"}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
             accessibilityLabel="Search bots and messages"
             autoCorrect={false}
             autoCapitalize="none"

@@ -125,7 +125,7 @@ export function NewBot({ first = false }: { first?: boolean }) {
           page(
             bot.id,
             <>
-              <BlobFace {...bot.look} face={index === at ? "hello" : "resting"} size={188} playful={index === at} />
+              <BlobFace {...bot.look} face={index === at ? "hello" : "resting"} size={188} />
               <T
                 style={{
                   marginTop: 26,
@@ -147,7 +147,7 @@ export function NewBot({ first = false }: { first?: boolean }) {
         {page(
           "own",
           <>
-            <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={132} playful={own} />
+            <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={132} />
             <NameField
               input={field}
               placeholder="Name your bot"

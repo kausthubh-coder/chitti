@@ -467,6 +467,7 @@ function AddressField({ url, onGo }: { url: string; onGo: (url: string) => void 
       returnKeyType="go"
       placeholder="Search or type an address"
       placeholderTextColor={c.ink3}
+      cursorColor={c.ink}
       accessibilityLabel="Address"
       style={{ flex: 1, height: 36, padding: 0, fontSize: 14, color: c.ink }}
     />

@@ -669,6 +669,7 @@ export function AssistantSheet({
               accessibilityLabel={`Message ${name}`}
               placeholder={`Message ${name}`}
               placeholderTextColor={c.ink3}
+              cursorColor={c.ink}
               style={[styles.barText, textColor, { padding: 0 }]}
               value={draft}
               onChangeText={setDraft}

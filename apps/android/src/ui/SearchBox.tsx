@@ -37,6 +37,7 @@ export function SearchBox({
         onChangeText={onQuery}
         placeholder={placeholder}
         placeholderTextColor={c.ink3}
+        cursorColor={c.ink}
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}

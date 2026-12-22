@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Field, Group, Help, Note, Problem, Row, Small } from "../../ui/rows";
 import { SearchBox } from "../../ui/SearchBox";
 import { ModalSheet } from "../../ui/Sheet";
-import { WhoMayUse } from "./AccountsPage";
 import { addAccount } from "./connectionsApi";
 import { PageAgain, SIGN_IN_NOTICE, useSignIn } from "./SignIn";
+import { WhoMayUse } from "./WhoMayUse";
 
 const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
 

@@ -1,10 +1,10 @@
 import { router } from "expo-router";
 import { Check, X } from "lucide-react-native";
-import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { type ReactNode, useEffect } from "react";
+import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import Animated, { FadeIn, SlideInDown, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { useTheme } from "../lib/theme";
@@ -23,7 +23,11 @@ type SheetProps = {
 export function Sheet({ title, action, onClose = () => router.back(), children }: SheetProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
-  const drag = useSharedValue(0);
+  const { height } = useWindowDimensions();
+  const drag = useSharedValue(height);
+  useEffect(() => {
+    drag.value = withTiming(0, { duration: 260 });
+  }, [drag]);
   const pull = Gesture.Pan()
     .activeOffsetY(8)
     .failOffsetX([-12, 12])
@@ -45,64 +49,63 @@ export function Sheet({ title, action, onClose = () => router.back(), children }
           accessibilityLabel="Close"
         />
       </Animated.View>
-      <Animated.View entering={SlideInDown.duration(260)} style={{ maxHeight: "92%", flexShrink: 1 }}>
-        <Animated.View
-          accessibilityViewIsModal
-          style={[
-            {
-              flexShrink: 1,
-              backgroundColor: dark ? c.field : c.bg,
-              borderTopLeftRadius: 30,
-              borderTopRightRadius: 30,
-              overflow: "hidden",
-            },
-            follow,
-          ]}
-        >
-          <GestureDetector gesture={pull}>
-            {title ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  paddingHorizontal: 16,
-                  paddingTop: 14,
-                  paddingBottom: 12,
-                }}
-              >
-                <Round label="Close" onPress={onClose}>
-                  <X size={21} color={c.ink} strokeWidth={2} />
+      <Animated.View
+        accessibilityViewIsModal
+        style={[
+          {
+            maxHeight: "92%",
+            flexShrink: 1,
+            backgroundColor: dark ? c.field : c.bg,
+            borderTopLeftRadius: 30,
+            borderTopRightRadius: 30,
+            overflow: "hidden",
+          },
+          follow,
+        ]}
+      >
+        <GestureDetector gesture={pull}>
+          {title ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 16,
+                paddingTop: 14,
+                paddingBottom: 12,
+              }}
+            >
+              <Round label="Close" onPress={onClose}>
+                <X size={21} color={c.ink} strokeWidth={2} />
+              </Round>
+              <View accessibilityRole="header" style={{ flex: 1 }}>
+                <T v="sub" lines={2} style={{ textAlign: "center" }}>
+                  {title}
+                </T>
+              </View>
+              {action ? (
+                <Round label={action.label} onPress={action.run} done disabled={!action.ready}>
+                  <Check size={21} color={action.ready ? c.onMe : c.ink3} strokeWidth={2.25} />
                 </Round>
-                <View accessibilityRole="header" style={{ flex: 1 }}>
-                  <T v="sub" lines={2} style={{ textAlign: "center" }}>
-                    {title}
-                  </T>
-                </View>
-                {action ? (
-                  <Round label={action.label} onPress={action.run} done disabled={!action.ready}>
-                    <Check size={21} color={action.ready ? c.onMe : c.ink3} strokeWidth={2.25} />
-                  </Round>
-                ) : (
-                  <View style={{ width: 44 }} />
-                )}
-              </View>
-            ) : (
-              <View
-                style={{ alignItems: "center", paddingTop: 10, paddingBottom: 14 }}
-                accessibilityLabel="Drag down to close"
-              >
-                <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.line2 }} />
-              </View>
-            )}
-          </GestureDetector>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
-          >
-            {children}
-          </ScrollView>
-        </Animated.View>
+              ) : (
+                <View style={{ width: 44 }} />
+              )}
+            </View>
+          ) : (
+            <View
+              style={{ alignItems: "center", paddingTop: 10, paddingBottom: 14 }}
+              accessibilityLabel="Drag down to close"
+            >
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.line2 }} />
+            </View>
+          )}
+        </GestureDetector>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
+        >
+          {children}
+        </ScrollView>
       </Animated.View>
     </KeyboardAvoidingView>
   );

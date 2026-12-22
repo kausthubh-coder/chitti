@@ -256,6 +256,7 @@ export function Composer({
             onChangeText={update}
             placeholder={`Message ${name}`}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
             multiline
             accessibilityLabel={`Message ${name}`}
             style={[

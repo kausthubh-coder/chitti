@@ -80,7 +80,7 @@ function Hero({ s }: { s: BotState }) {
     },
   ];
   return (
-    <View style={{ alignItems: "center" }}>
+    <View style={{ alignItems: "center", paddingTop: 22 }}>
       <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={116} playful />
       <View accessibilityRole="header" style={{ marginTop: 14 }}>
         <T style={{ fontFamily: FONTS.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.66, textAlign: "center" }}>
@@ -174,7 +174,7 @@ function Body({ s }: { s: BotState }) {
             uses.length ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                 {uses.slice(0, 3).map((app) => (
-                  <Brand key={app} name={app} size={24} />
+                  <Brand key={app} name={app} size={24} alone />
                 ))}
                 {uses.length > 3 ? <T color={c.ink3} style={{ fontSize: 15 }}>{`+${uses.length - 3}`}</T> : null}
               </View>

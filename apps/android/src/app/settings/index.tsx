@@ -2,7 +2,7 @@ import { accountRows } from "@chitti/core/connections.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
 import { releasePage, updateView } from "@chitti/core/update.logic";
 import Constants from "expo-constants";
-import { AudioLines, Bell, SunMoon } from "lucide-react-native";
+import { AudioLines, Bell, LockKeyhole, SunMoon } from "lucide-react-native";
 import { type ReactNode, useContext, useState } from "react";
 import { Linking, View } from "react-native";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
@@ -89,6 +89,7 @@ export default function Settings() {
           onChange={(on) => save({ type: "notifications.set", on })}
         />
         <OpenRow
+          icon={LockKeyhole}
           title="Live status on the lock screen"
           sub="What bots are doing while you're away"
           onOpen={() => ChittiNotifications?.openLiveUpdateSettings()}

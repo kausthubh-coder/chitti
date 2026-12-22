@@ -10,44 +10,16 @@ import { router } from "expo-router";
 import { Plus } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { useChitti } from "../../lib/store";
-import { useSave } from "../../lib/useSave";
 import { Alert } from "../../ui/Alert";
 import { Brand } from "../../ui/Brand";
 import { Page } from "../../ui/Page";
-import { ActRow, Faces, Group, ItemHead, Note, OpenRow, Problem, Row, SwitchRow } from "../../ui/rows";
+import { ActRow, Faces, Group, ItemHead, Note, OpenRow, Row } from "../../ui/rows";
 import { openSettings } from "../settings/pages";
 import { AddAccount } from "./AddAccount";
 import { checkAccount, connectKriyan, removeAccount, useConnectionsView } from "./connectionsApi";
 import { SharedRules } from "./Rules";
 import { BrokenAccount, SignInRow } from "./SignIn";
-
-export function WhoMayUse({ item, view }: { item: string; view: ConnectionsView | null }) {
-  const { state } = useChitti();
-  const { off, problem, save } = useSave();
-  const { may, change } = accessTo(state, view, item);
-  const bots = Object.values(state.bots);
-  return (
-    <>
-      <Group label="Who may use it" help={pluginOfApp(item) ? "Any other bot shows you a card first." : undefined}>
-        {bots.length ? (
-          bots.map((s) => (
-            <SwitchRow
-              key={s.bot.id}
-              bot={s}
-              title={botName(s.bot)}
-              on={may(s.bot)}
-              disabled={off}
-              onChange={(on) => save(change(s.bot, on))}
-            />
-          ))
-        ) : (
-          <Note>No bots yet.</Note>
-        )}
-      </Group>
-      <Problem>{problem}</Problem>
-    </>
-  );
-}
+import { WhoMayUse } from "./WhoMayUse";
 
 export function AccountsPage({ item }: { item?: string }) {
   const view = useConnectionsView();

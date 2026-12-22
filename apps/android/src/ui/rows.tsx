@@ -122,7 +122,7 @@ function RowBody({ look, danger = false }: { look: RowLook; danger?: boolean }) 
         <T v="label" color={danger ? c.bad : c.ink}>
           {title}
         </T>
-        {typeof sub === "string" ? (
+        {sub && typeof sub === "string" ? (
           <T v="meta" color={c.ink3}>
             {sub}
           </T>
@@ -377,6 +377,7 @@ export function Field({ label, style, ...input }: { label: string } & TextInputP
         autoCapitalize="none"
         autoCorrect={false}
         placeholderTextColor={c.ink3}
+        cursorColor={c.ink}
         accessibilityLabel={label}
         {...input}
         style={[TYPE.body, { color: c.ink, minHeight: 36, paddingVertical: 4, paddingHorizontal: 0 }, style]}

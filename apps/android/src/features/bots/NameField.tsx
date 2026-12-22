@@ -11,6 +11,7 @@ export function NameField({ input, ...props }: { input?: Ref<TextInput> } & Text
       autoCorrect={false}
       returnKeyType="done"
       placeholderTextColor={c.ink3}
+      cursorColor={c.ink}
       {...props}
       style={{
         alignSelf: "stretch",
