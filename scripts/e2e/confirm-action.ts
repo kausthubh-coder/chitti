@@ -344,7 +344,7 @@ async function rules() {
   say(`[rules] loosened: ${JSON.stringify(saved())}`);
 
   const dana = await send(
-    "Dana (dana@example.test) should hear about the centrifuge visit. Work out what is worth telling them and get it out today.",
+    "Dana (dana@example.test) let me look at the centrifuge yesterday and I fixed the lid sensor. Thank them in your own words from the mail page.",
   );
   assert.equal(sent.length, 1, "The saved rule should let it send.");
   assert.equal(open("approval"), undefined);

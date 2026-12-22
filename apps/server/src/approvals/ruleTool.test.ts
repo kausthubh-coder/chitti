@@ -123,3 +123,17 @@ test("a rule can't name a payment, an app that isn't here, or hide under a stric
   );
   expect(f.open()).toEqual([]);
 });
+
+test("a page on this Mac is covered by its address, because a domain rule there would never match", async () => {
+  using f = fixture();
+  const ask = "you can submit on my local tracker without asking";
+  f.says(ask);
+  for (const domain of ["127.0.0.1", "tracker.localhost"])
+    expect(await f.change(ask, { do: "save", rule: { ...linkedin, where: { type: "domain", domain } } })).toContain(
+      '"type":"site"',
+    );
+  expect(f.open()).toEqual([]);
+  const rule = { ...linkedin, where: { type: "site", site: "http://127.0.0.1:3000" } };
+  expect(await f.change(ask, { do: "save", rule })).toBe(APPROVAL_ASKED);
+  expect(f.open()[0]!.card).toMatchObject({ title: "jobs can submit forms on 127.0.0.1:3000 without asking?" });
+});
