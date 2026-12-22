@@ -204,3 +204,17 @@ test("removing a page or its bot removes the refresh and the stored copy", async
   expect(t.pages()).toEqual([]);
   expect(await gone(join(t.home, "pages", second))).toBe(true);
 });
+
+test("a message about a part keeps his words apart from the page's, and a page that isn't the bot's is refused", async () => {
+  const t = start();
+  t.write("pages/jobs.html", "<p>one</p>");
+  await t.save({ title: "Jobs", html: "pages/jobs.html" });
+  const part = { pageId: t.pages()[0]!.id, name: "Applications", text: "Bosch" };
+  expect(t.command({ type: "chat.send", botId: "career", text: "Sort these", part })).toMatchObject({ ok: true });
+  expect(t.app.log.state().bots.career!.items.find((item) => item.kind === "user")).toMatchObject({
+    text: "Sort these",
+    part: { ...part, title: "Jobs", file: "pages/jobs.html" },
+  });
+  t.command({ type: "bot.create", id: "other", job: "Else.", apps: [] });
+  expect(t.command({ type: "chat.send", botId: "other", text: "Sort these", part })).toMatchObject({ ok: false });
+});

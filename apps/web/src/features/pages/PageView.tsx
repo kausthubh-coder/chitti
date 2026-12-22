@@ -150,18 +150,18 @@ function PageMenu({ page, onGone }: { page: LivePageState; onGone: () => void })
       if (!(event.target instanceof Node) || !menu.current?.contains(event.target)) setOpen(false);
     };
     const inPage = () => setOpen(false);
-    const escape = (event: KeyboardEvent) => {
+    const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
       setOpen(false);
     };
     document.addEventListener("pointerdown", away);
     addEventListener("blur", inPage);
-    document.addEventListener("keydown", escape, true);
+    document.addEventListener("keydown", closeOnEscape, true);
     return () => {
       document.removeEventListener("pointerdown", away);
       removeEventListener("blur", inPage);
-      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("keydown", closeOnEscape, true);
     };
   }, [open]);
   return (

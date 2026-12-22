@@ -70,6 +70,9 @@
   min-height: 0;
   background: var(--bg);
 }
+.cx.phone .liveview {
+  z-index: 6;
+}
 .cx.desk .liveview {
   border-left: 1px solid var(--line);
 }
@@ -177,6 +180,9 @@
     flex-direction: column;
     min-width: 0;
   }
+}
+.cx.phone .needs {
+  padding-inline: 4px;
 }
 .cx .needswho {
   align-self: flex-start;

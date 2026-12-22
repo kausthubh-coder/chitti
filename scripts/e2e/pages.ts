@@ -101,6 +101,16 @@ await checkChat("pages", async ({ chitti, page, home, base, shot, touch }) => {
   await page.waitForTimeout(300);
   await shot("4-redrawn");
 
+  await live.getByText("Applied").last().waitFor();
+  assert(
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".livebar button")].every((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    ),
+    "Nothing covers the page's own buttons.",
+  );
   if (touch) await page.getByRole("button", { name: "Back to the chat" }).click();
   else await page.getByRole("button", { name: "Close the page" }).click();
   await page.waitForURL(`${base}/b/research`);
