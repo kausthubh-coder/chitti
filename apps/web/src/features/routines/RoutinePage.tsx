@@ -7,7 +7,7 @@ import { Bell, Calendar, ChevronDown, type LucideIcon, Mail, Pause, Play, Zap } 
 import { useEffect, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
-import { ActRow, Alert, Group, PickRow, Problem, SwitchRow } from "../../ui/kit";
+import { ActRow, Alert, Group, PickRow, Problem, Row } from "../../ui/kit";
 import { WriteCard } from "../../ui/WriteCard";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

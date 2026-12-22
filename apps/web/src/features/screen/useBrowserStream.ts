@@ -32,7 +32,7 @@ export function useBrowserStream(
   const [frame, setFrame] = useState<Frame | null>(null);
   const [tabs, setTabs] = useState<Extract<BrowserMessage, { type: "tabs" }>["tabs"]>([]);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
-  const [message, setMessage] = useState("Connecting to the browser…");
+  const [message, setMessage] = useState("Connecting");
   useLayoutEffect(() => {
     if (!enabled) return;
     let visible = false;
@@ -49,7 +49,7 @@ export function useBrowserStream(
       setFrame(null);
       setTabs([]);
       setDialog(null);
-      setMessage("Connecting to the browser…");
+      setMessage("Connecting");
     };
     const update = () => {
       if (stopped || !visible || document.visibilityState !== "visible") {
@@ -103,7 +103,7 @@ export function useBrowserStream(
       ws.onclose = () => {
         if (socket.current !== ws) return;
         disconnect();
-        setMessage("Reconnecting to the browser…");
+        setMessage("Reconnecting");
         retry = setTimeout(() => {
           retry = null;
           update();

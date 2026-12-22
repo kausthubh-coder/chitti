@@ -1,6 +1,7 @@
 import { type BrowserHold, type BrowserOutcome, browserHold, reopenedHold } from "@chitti/core/browserViewer.logic";
 import { randomId } from "@chitti/core/client";
 import { browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
+import { screenHolder } from "@chitti/core/today.logic";
 import { useSyncExternalStore } from "react";
 import { client } from "../../lib/store";
 
@@ -55,6 +56,10 @@ export function watch(
     control:
       screen === "tab" ? reopenedHold(client.getSnapshot().state, botId, randomId(), current?.control) : undefined,
   });
+}
+
+export function seeScreen(botId: string) {
+  watch(botId, screenHolder(client.getSnapshot().state, botId, "desktop")?.kind === "bot" ? "desktop" : "tab");
 }
 
 export async function takeOver(

@@ -1,6 +1,5 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import type { BrowserHold } from "@chitti/core/browserViewer.logic";
 import { type BotState, BrowserInput, HUMAN, type PageDialog } from "@chitti/core/protocol";
 import {
   addressOf,
@@ -15,21 +14,11 @@ import {
   type Zoom,
 } from "@chitti/core/screen.logic";
 import type RFB from "@novnc/novnc";
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  ClipboardPaste,
-  CornerDownLeft,
-  Hand,
-  Keyboard,
-  MessageCircle,
-  X,
-} from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronLeft, Maximize2, Minimize2, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Bubble } from "../../ui/bubbles";
+import { Buttons } from "../chat/Card";
 import { MacScreen } from "./MacScreen";
 import {
   closeScreen,
@@ -46,18 +35,9 @@ import { useBox, useViewerZoom } from "./useViewerZoom";
 import "./viewer.css";
 
 const ESCAPE = 0xff1b;
-
-function useClock(since: number | undefined) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!since) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [since]);
-  if (!since) return "";
-  const s = Math.max(0, Math.round((now - since) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
+const TAB = 0xff09;
+const RETURN = 0xff0d;
+const BACKSPACE = 0xff08;
 
 function host(url: string | undefined) {
   if (!url) return "";
@@ -69,425 +49,244 @@ function host(url: string | undefined) {
   }
 }
 
+type ScreenProps = { view: NonNullable<ScreenView>; s: BotState; phone: boolean; standalone: boolean };
+
 export function ScreenOverlay({ phone, standalone = false }: { phone: boolean; standalone?: boolean }) {
   const view = useScreenView();
   const { state } = useChitti();
-  if (!view) return null;
-  const s = state.bots[view.botId];
+  const s = view && state.bots[view.botId];
   if (!s) return null;
-  return <Viewer key={`${view.botId}:${view.screen}`} view={view} s={s} phone={phone} standalone={standalone} />;
+  const Screen = view.screen === "tab" ? BrowserScreen : DesktopScreen;
+  return <Screen key={`${view.botId}:${view.screen}`} view={view} s={s} phone={phone} standalone={standalone} />;
 }
 
-function Viewer({
+function useHolding({ view, s, phone, standalone }: ScreenProps) {
+  const { state } = useChitti();
+  const resource = screenResource(s.bot.id, view.screen);
+  const mine = state.leases[resource]?.holder === HUMAN;
+  const takeover = state.takeOvers[resource];
+  const driving = mine && (view.screen === "desktop" || (!!takeover && view.control?.takeoverSeq === takeover.seq));
+  return { driving, mine, full: view.full || standalone || !phone };
+}
+
+type Tab = { id: string; url: string; title: string };
+
+function Shell({
   view,
   s,
   phone,
   standalone,
-}: {
-  view: NonNullable<ScreenView>;
-  s: BotState;
-  phone: boolean;
-  standalone: boolean;
+  sub,
+  pending = false,
+  ratio,
+  tabs = [],
+  tab,
+  onTab,
+  zoomed,
+  onZoom,
+  address,
+  keys,
+  children,
+}: ScreenProps & {
+  sub: string;
+  pending?: boolean;
+  ratio?: number;
+  tabs?: Tab[];
+  tab?: string;
+  onTab?: (id: string) => void;
+  zoomed: boolean;
+  onZoom: () => void;
+  address?: ReactNode;
+  keys: [string, () => void][];
+  children: ReactNode;
 }) {
-  const { state } = useChitti();
-  const bot = s.bot;
-  const name = botName(bot);
-  const resource = screenResource(bot.id, view.screen);
-  const lease = state.leases[resource];
-  const takeover = state.takeOvers[resource];
-  const driving =
-    lease?.holder === HUMAN &&
-    (view.screen === "desktop" || (!!takeover && view.control?.takeoverSeq === takeover.seq));
-  const [readyClaim, setReadyClaim] = useState<string>();
-  const pending = driving && view.screen === "tab" && readyClaim !== view.control?.claimId;
-  const since = driving ? state.takeOvers[resource]?.since : undefined;
-  const held = useClock(since);
-  const full = view.full || standalone;
-  const [note, setNote] = useState<string | null>(null);
+  const { driving, mine, full } = useHolding({ view, s, phone, standalone });
+  const [wide, setWide] = useState(false);
+  const [tabsOpen, setTabsOpen] = useState(false);
+  const [again, setAgain] = useState(false);
   const wasDriving = useRef(driving);
   useEffect(() => {
-    if (wasDriving.current && !driving && lease?.holder !== HUMAN) setNote(`${name} has it again`);
-    if (!wasDriving.current && driving) setNote(null);
+    if (wasDriving.current !== driving) setAgain(!driving && !mine);
     wasDriving.current = driving;
-  }, [driving, name, lease?.holder]);
+  }, [driving, mine]);
   useEffect(() => {
-    if (!note) return;
-    const t = setTimeout(() => setNote(null), 4000);
-    return () => clearTimeout(t);
-  }, [note]);
-  const shown = view.error ?? note;
-  const [ratio, setRatio] = useState(16 / 10);
-
+    if (!again) return;
+    const timer = setTimeout(() => setAgain(false), 4000);
+    return () => clearTimeout(timer);
+  }, [again]);
   useEffect(() => {
-    if (!full) return;
+    if (!full || driving) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !driving) {
-        e.preventDefault();
-        if (standalone) closeScreen();
-        else minimize();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest("textarea,input,dialog")) return;
+      e.preventDefault();
+      if (phone && !standalone) minimize();
+      else closeScreen();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [full, driving, standalone]);
-
-  const line = viewerLine(s, driving);
+  }, [full, driving, phone, standalone]);
+  const name = botName(s.bot);
   const what = view.screen === "tab" ? `${name}'s browser` : "The Mac";
-  const title = pending
-    ? "Connecting to the browser…"
-    : driving
-      ? view.screen === "tab"
-        ? `You have ${name}'s browser`
-        : "You have the Mac"
-      : what;
-
-  const hint = phone
-    ? "Pinch to zoom · Take over to tap and type"
-    : "Pinch or ⌘ scroll to zoom · Take over to click and type";
-
+  const face = <Avatar bot={s.bot} face={avatarFace(s)} size={24} dot={false} />;
+  const title = (
+    <>
+      <b>{pending ? "Connecting" : driving ? "You have the screen" : name}</b>
+      <small className="ell">{driving ? `${name} is waiting` : again ? "has the screen again" : sub}</small>
+    </>
+  );
+  const need = viewerNeed(s);
+  const Size = (phone ? zoomed : wide) ? Minimize2 : Maximize2;
+  const size = (
+    <button
+      type="button"
+      className="rb"
+      onClick={phone ? onZoom : () => setWide(!wide)}
+      aria-label={phone ? (zoomed ? "Show all of it" : "Zoom in") : wide ? "Show the chat" : "Fill the window"}
+    >
+      <Size className="i" />
+    </button>
+  );
+  if (!full)
+    return (
+      <div
+        className={`viewer pip${driving ? " driving" : ""}`}
+        data-theme="dark"
+        style={{ "--ratio": ratio } as CSSProperties}
+        role="dialog"
+        aria-label={`${what}, minimized`}
+      >
+        {children}
+        <button type="button" className="vpip-open" onClick={expand} aria-label={`Open ${what} full screen`} />
+        <button type="button" className="rb vpip-x" onClick={closeScreen} aria-label={`Close ${what}`}>
+          <X className="i s" />
+        </button>
+      </div>
+    );
   return (
     <div
-      className={`viewer${full ? "" : " pip"}${pending ? " connecting" : driving ? " driving" : ""}${phone ? " onphone" : ""}`}
+      className={`viewer${pending ? " connecting" : driving ? " driving" : ""}${wide ? " wide" : ""}`}
       data-theme="dark"
-      style={{ "--ratio": ratio } as React.CSSProperties}
       role="dialog"
-      aria-modal={full}
-      aria-label={full ? title : `${what}, minimized`}
+      aria-modal={phone}
+      aria-label={driving ? "You have the screen" : what}
     >
-      {view.screen === "tab" ? (
-        <BrowserStage
-          view={view}
-          s={s}
-          driving={driving && !pending}
-          onReady={setReadyClaim}
-          full={full}
-          phone={phone}
-          hold={driving ? view.control : undefined}
-          onRatio={setRatio}
-        >
-          {(stream) => (
-            <Chrome
-              s={s}
-              view={view}
-              phone={phone}
-              standalone={standalone}
-              driving={driving}
-              title={title}
-              line={driving ? `${line} · ${held}` : line}
-              address={{
-                title: stream.title,
-                url: stream.url,
-                tabs: stream.tabs,
-                tab: stream.targetId,
-                onTab: (targetId) => stream.input({ type: "tab", targetId }),
-                onBack: () => stream.input({ type: "back" }),
-                onGo: (typed) => stream.input({ type: "goto", url: addressOf(typed) }),
-              }}
-              zoom={stream.zoomControl}
-              keys={stream.keys}
-              hint={hint}
-            />
-          )}
-        </BrowserStage>
-      ) : (
-        <DesktopStage driving={driving} full={full}>
-          {(keys, zoomControl) => (
-            <Chrome
-              s={s}
-              view={view}
-              phone={phone}
-              standalone={standalone}
-              driving={driving}
-              title={title}
-              line={driving ? `${line} · ${held}` : line}
-              keys={keys}
-              zoom={zoomControl}
-              hint={hint}
-            />
-          )}
-        </DesktopStage>
-      )}
-      {full && shown ? (
-        <output className="vnote" aria-live="polite">
-          {shown}
-        </output>
-      ) : null}
-      {full ? null : (
-        <>
-          <button type="button" className="vpip-open" onClick={expand} aria-label={`Open ${what} full screen`} />
-          <span className="vpip-tag">
-            {driving ? <i className="rec" /> : <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />}
-            {driving ? "You have it" : name}
-          </span>
-          <button type="button" className="vpip-x press" onClick={closeScreen} aria-label={`Close ${what}`}>
-            <X className="i s" />
+      <header className="cvh">
+        {phone ? (
+          <button
+            type="button"
+            className="rb"
+            onClick={standalone ? closeScreen : minimize}
+            aria-label={standalone ? "Close" : "Back to the chat"}
+          >
+            <ChevronLeft className="i" />
           </button>
-        </>
-      )}
-    </div>
-  );
-}
-
-type Keys = { onKeys?: () => void; onEsc: () => void; onEnter?: () => void; onPaste?: () => void };
-
-function Chrome({
-  s,
-  view,
-  phone,
-  standalone,
-  driving,
-  title,
-  line,
-  address,
-  zoom,
-  keys,
-  hint,
-}: {
-  s: BotState;
-  view: NonNullable<ScreenView>;
-  phone: boolean;
-  standalone: boolean;
-  driving: boolean;
-  title: string;
-  line: string;
-  address?: {
-    title: string;
-    url: string;
-    tabs: { id: string; url: string; title: string }[];
-    tab: string | undefined;
-    onTab: (id: string) => void;
-    onBack: () => void;
-    onGo: (typed: string) => void;
-  };
-  zoom?: React.ReactNode;
-  keys: Keys;
-  hint: string;
-}) {
-  const name = botName(s.bot);
-  const need = viewerNeed(s);
-  const [tabsOpen, setTabsOpen] = useState(false);
-  const leave = standalone ? closeScreen : minimize;
-  return (
-    <>
-      <div className="vtop">
-        <Bubble
-          type="button"
-          className="fab press"
-          onClick={leave}
-          aria-label={standalone ? "Close" : "Minimize to chat"}
-          title={standalone ? "Close" : "Minimize (Esc)"}
-        >
-          {standalone ? <X className="i" /> : <ChevronDown className="i" />}
-        </Bubble>
-        <div className="vwho">
-          {driving ? (
-            <span className="rec" aria-hidden />
-          ) : (
-            <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} />
-          )}
-          <div>
-            <b>{title}</b>
-            <span>{line}</span>
-          </div>
-        </div>
-        <span className="grow" />
-        {address && address.tabs.length > 1 ? (
-          <div className="vtabs">
-            <Bubble
-              type="button"
-              className="btn vpill press"
-              aria-expanded={tabsOpen}
-              aria-haspopup="menu"
-              onClick={() => setTabsOpen((v) => !v)}
-            >
-              <span className="count tnum">{address.tabs.length}</span>
-              Tabs
-            </Bubble>
+        ) : (
+          size
+        )}
+        {tabs.length > 1 ? (
+          <div className="vtitle">
+            <button type="button" aria-haspopup="menu" aria-expanded={tabsOpen} onClick={() => setTabsOpen(!tabsOpen)}>
+              {title}
+            </button>
+            <span>
+              {tabs.length} tabs
+              <ChevronDown className="i s" aria-hidden />
+            </span>
             {tabsOpen ? (
-              <div className="vmenu" role="menu" aria-label={`${name}'s tabs`}>
-                {address.tabs.map((t) => (
+              <div className="cmenu" role="menu" aria-label={`${name}'s tabs`}>
+                {tabs.map((t) => (
                   <button
                     key={t.id}
                     type="button"
+                    className="mi"
                     role="menuitemradio"
-                    aria-checked={t.id === address.tab}
-                    disabled={!driving && t.id !== address.tab}
+                    aria-checked={t.id === tab}
+                    disabled={!driving && t.id !== tab}
                     onClick={() => {
-                      if (driving) address.onTab(t.id);
+                      if (driving) onTab?.(t.id);
                       setTabsOpen(false);
                     }}
                   >
-                    <b>{t.title || host(t.url)}</b>
-                    <span>{host(t.url)}</span>
+                    <span className="ell">{t.title || host(t.url)}</span>
                   </button>
                 ))}
                 {driving ? null : <p>Take over to switch tabs.</p>}
               </div>
             ) : null}
           </div>
-        ) : null}
-        {standalone || phone ? null : (
-          <Bubble type="button" className="fab press" onClick={closeScreen} aria-label="Close" title="Close">
-            <X className="i" />
-          </Bubble>
+        ) : (
+          <div className="vtitle">{title}</div>
         )}
-      </div>
-      {address ? (
-        <div className="vaddr">
-          {driving ? (
-            <button type="button" className="vback press" aria-label="Go back a page" onClick={address.onBack}>
-              <ArrowLeft className="i s" />
-            </button>
-          ) : null}
-          {driving ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const field = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
-                if (!field.value.trim()) return;
-                address.onGo(field.value);
-                field.blur();
-              }}
-            >
-              <input
-                key={address.url}
-                name="address"
-                aria-label="Address"
-                defaultValue={address.url === "about:blank" ? "" : address.url}
-                placeholder="Search or type an address"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="go"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </form>
-          ) : (
-            <>
-              <b>{address.title || "Browser"}</b>
-              <span>{host(address.url) || "Waiting for a page"}</span>
-            </>
-          )}
-        </div>
-      ) : null}
-      {zoom}
-      {need ? <p className="vneed">{need}</p> : null}
-      <div className="vbottom">
+        {phone ? (
+          size
+        ) : (
+          <button type="button" className="rb" onClick={closeScreen} aria-label="Close">
+            <X className="i" />
+          </button>
+        )}
+      </header>
+      {driving && !pending ? address : null}
+      {children}
+      <footer className="vfoot">
+        <p className="live" role="status">
+          {face}
+          <span className={driving || need || view.error ? "" : "shimmer"}>
+            {view.error ?? need ?? viewerLine(s, driving).replace(/…$/, "")}
+          </span>
+        </p>
         {driving ? (
           <>
-            <div className="vkeys" role="toolbar" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
-              {keys.onKeys ? (
-                <Bubble type="button" className="btn press" onClick={keys.onKeys} aria-label="Keyboard">
-                  <Keyboard className="i s" />
-                  {phone ? null : "Type"}
-                </Bubble>
-              ) : null}
-              <Bubble type="button" className="btn press" onClick={keys.onEsc}>
-                Esc
-              </Bubble>
-              {keys.onEnter ? (
-                <Bubble type="button" className="btn press" onClick={keys.onEnter} aria-label="Enter">
-                  <CornerDownLeft className="i s" />
-                  {phone ? null : "Enter"}
-                </Bubble>
-              ) : null}
-              {keys.onPaste ? (
-                <Bubble type="button" className="btn press" onClick={keys.onPaste} aria-label="Paste">
-                  <ClipboardPaste className="i s" />
-                  {phone ? null : "Paste"}
-                </Bubble>
-              ) : null}
+            <div className="keys" role="toolbar" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
+              {keys.map(([label, press]) => (
+                <button key={label} type="button" onClick={press}>
+                  {label}
+                </button>
+              ))}
             </div>
-            <Bubble
-              type="button"
-              className="btn pri vmain press"
-              aria-label={`I'm done, give it back to ${name}`}
-              onClick={() => giveBack(false, view)}
-            >
-              <Check className="i s" />
-              I'm done
-            </Bubble>
-            {address ? (
-              <Bubble type="button" className="btn vstuck press" onClick={() => giveBack(false, view, "stuck")}>
-                I'm stuck
-              </Bubble>
-            ) : null}
+            <Buttons
+              no={view.screen === "tab" ? "I'm stuck" : undefined}
+              yes="Hand back"
+              onNo={() => giveBack(false, view, "stuck")}
+              onYes={() => giveBack(false, view)}
+            />
           </>
         ) : (
-          <>
-            {need ? null : <p className="vhint">{hint}</p>}
-            <div className="vrow">
-              {standalone ? null : (
-                <Bubble type="button" className="fab press" onClick={minimize} aria-label="Back to the chat">
-                  <MessageCircle className="i" />
-                </Bubble>
-              )}
-              <Bubble
-                type="button"
-                className="btn pri vmain press"
-                onClick={() => takeOver(s.bot.id, view.itemId, view.screen)}
-              >
-                <Hand className="i s" />
-                Take over
-              </Bubble>
-            </div>
-          </>
+          <div className="cbtns one">
+            <button type="button" className="cbtn" onClick={() => takeOver(s.bot.id, view.itemId, view.screen)}>
+              Take over
+            </button>
+          </div>
         )}
-      </div>
-    </>
+      </footer>
+    </div>
   );
 }
 
-type StreamChrome = {
-  title: string;
-  url: string;
-  targetId: string | undefined;
-  tabs: { id: string; url: string; title: string }[];
-  input: (event: BrowserInput) => void;
-  zoomControl: React.ReactNode;
-  keys: Keys;
-};
-
-function BrowserStage({
-  view,
-  s,
-  driving,
-  full,
-  phone,
-  hold,
-  onReady,
-  onRatio,
-  children,
-}: {
-  view: NonNullable<ScreenView>;
-  s: BotState;
-  driving: boolean;
-  full: boolean;
-  phone: boolean;
-  hold: BrowserHold | undefined;
-  onReady: (claimId?: string) => void;
-  onRatio: (ratio: number) => void;
-  children: (stream: StreamChrome) => React.ReactNode;
-}) {
+function BrowserScreen(props: ScreenProps) {
+  const { view, s, phone } = props;
+  const { driving: holding, full } = useHolding(props);
+  const [readyClaim, setReadyClaim] = useState<string>();
+  const pending = holding && readyClaim !== view.control?.claimId;
+  const driving = holding && !pending;
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
   const keys = useRef<HTMLTextAreaElement>(null);
   const touching = useRef(phone);
-  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, onReady, (open) => {
+  const hold = holding ? view.control : undefined;
+  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, setReadyClaim, (open) => {
     if (!touching.current) return;
     if (open) keys.current?.focus({ preventScroll: true });
     else keys.current?.blur();
   });
-  const page: Size = stream.frame
-    ? { width: stream.frame.width, height: stream.frame.height }
-    : { width: 0, height: 0 };
+  const kept = useRef(stream.frame);
+  if (stream.frame) kept.current = stream.frame;
+  const frame = kept.current;
+  const page: Size = { width: frame?.width ?? 0, height: frame?.height ?? 0 };
   const fit = fitSize(page, box);
-  useEffect(() => {
-    if (page.width && page.height) onRatio(page.width / page.height);
-  }, [page.width, page.height, onRatio]);
 
-  const { shownZoom, zoomControl, pointerEvents } = useViewerZoom({
+  const { shownZoom, zoomed, toggle, pointerEvents } = useViewerZoom({
     stageRef,
     page,
     box,
@@ -495,6 +294,7 @@ function BrowserStage({
     setZoom,
     full,
     driving,
+    phone,
     gestureKey: stream.frame?.viewId,
     onHover: (point: Point) => {
       const p = pagePoint(point, zoom, page, box);
@@ -507,15 +307,58 @@ function BrowserStage({
       if (!touching.current) keys.current?.focus({ preventScroll: true });
     },
     onScroll: (p, dx, dy) => {
-      if (!p) return;
       const clamp = (d: number) => Math.max(-3000, Math.min(3000, Math.round(d)));
       stream.input({ type: "scroll", ...p, deltaX: clamp(dx), deltaY: clamp(dy) });
     },
   });
 
-  const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
+  const tab = stream.tabs.find((t) => t.id === frame?.targetId);
+  const url = tab?.url ?? frame?.url ?? "";
   return (
-    <>
+    <Shell
+      {...props}
+      pending={pending}
+      ratio={page.height ? page.width / page.height : undefined}
+      sub={host(url) || "Chrome on the Mac mini"}
+      tabs={stream.tabs}
+      tab={frame?.targetId}
+      onTab={(targetId) => stream.input({ type: "tab", targetId })}
+      zoomed={zoomed}
+      onZoom={toggle}
+      address={
+        <form
+          className="vaddr"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const field = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
+            if (!field.value.trim()) return;
+            stream.input({ type: "goto", url: addressOf(field.value) });
+            field.blur();
+          }}
+        >
+          <button type="button" aria-label="Go back a page" onClick={() => stream.input({ type: "back" })}>
+            <ArrowLeft className="i s" />
+          </button>
+          <input
+            key={url}
+            name="address"
+            aria-label="Address"
+            defaultValue={url === "about:blank" ? "" : url}
+            placeholder="Search or type an address"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </form>
+      }
+      keys={[
+        ["Esc", () => stream.input({ type: "key", key: "Escape" })],
+        ["Tab", () => stream.input({ type: "key", key: "Tab" })],
+        ["Enter", () => stream.input({ type: "key", key: "Enter" })],
+      ]}
+    >
       <div
         className="vstage"
         ref={(el) => {
@@ -524,9 +367,9 @@ function BrowserStage({
         }}
         {...pointerEvents}
       >
-        {stream.frame && fit.width ? (
+        {frame && fit.width ? (
           <div
-            className={`vpage${shownZoom.scale > 1 ? " zoomed" : ""}`}
+            className={`vpage${shownZoom.scale > 1 ? " zoomed" : ""}${stream.frame ? "" : " off"}`}
             style={{
               width: fit.width,
               height: fit.height,
@@ -537,63 +380,49 @@ function BrowserStage({
               ref={stream.image}
               onLoad={stream.frameLoaded}
               onError={stream.frameFailed}
-              src={`data:image/jpeg;base64,${stream.frame.data}`}
-              alt={`${botName(s.bot)}'s browser: ${stream.frame.title || stream.frame.url}`}
+              src={`data:image/jpeg;base64,${frame.data}`}
+              alt={`${botName(s.bot)}'s browser: ${frame.title || frame.url}`}
               draggable={false}
             />
-            <span className="live">
-              <i />
-              Live
-            </span>
           </div>
-        ) : (
-          <p className="vwait">{stream.dialog ? null : stream.message}</p>
+        ) : null}
+        {stream.frame || stream.dialog ? null : (
+          <p className="vwait">
+            <i />
+            {stream.message}
+          </p>
         )}
         {stream.dialog && full ? (
-          <DialogCard key={stream.dialog.id} dialog={stream.dialog} driving={hold !== undefined} input={stream.input} />
+          <DialogCard key={stream.dialog.id} dialog={stream.dialog} driving={holding} input={stream.input} />
         ) : null}
-      </div>
-      {full
-        ? children({
-            title: tab?.title || stream.frame?.title || "",
-            url: tab?.url ?? stream.frame?.url ?? "",
-            targetId: stream.frame?.targetId,
-            tabs: stream.tabs,
-            input: stream.input,
-            zoomControl,
-            keys: {
-              onEsc: () => stream.input({ type: "key", key: "Escape" }),
-              onEnter: () => stream.input({ type: "key", key: "Enter" }),
-            },
-          })
-        : null}
-      <textarea
-        ref={keys}
-        className="keytrap"
-        aria-label="Type in the browser"
-        autoCapitalize="off"
-        autoCorrect="off"
-        disabled={!driving || !full}
-        onInput={(e) => {
-          const el = e.currentTarget;
-          if ((e.nativeEvent as InputEvent).isComposing) return;
-          if (el.value) stream.input({ type: "text", text: el.value });
-          el.value = "";
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        <textarea
+          ref={keys}
+          className="keytrap"
+          aria-label="Type in the browser"
+          autoCapitalize="off"
+          autoCorrect="off"
+          disabled={!driving || !full}
+          onInput={(e) => {
+            const el = e.currentTarget;
+            if ((e.nativeEvent as InputEvent).isComposing) return;
+            if (el.value) stream.input({ type: "text", text: el.value });
+            el.value = "";
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+              e.preventDefault();
+              stream.input({ type: "selectAll" });
+              return;
+            }
+            const key = BrowserInput.safeParse({ type: "key", key: e.key });
+            if (!key.success) return;
             e.preventDefault();
-            stream.input({ type: "selectAll" });
-            return;
-          }
-          const key = BrowserInput.safeParse({ type: "key", key: e.key });
-          if (!key.success) return;
-          e.preventDefault();
-          stream.input(key.data);
-        }}
-      />
-    </>
+            stream.input(key.data);
+          }}
+        />
+      </div>
+    </Shell>
   );
 }
 
@@ -612,7 +441,7 @@ function DialogCard({
     input({ type: "dialog", id: dialog.id, accept, ...(dialog.kind === "prompt" ? { text } : {}) });
   return (
     <form
-      className="vdialog"
+      className="acard vdialog"
       aria-label={choices.title}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
@@ -621,50 +450,37 @@ function DialogCard({
         answer(true);
       }}
     >
-      <b>{choices.title}</b>
-      {dialog.message ? <p>{dialog.message}</p> : null}
+      <p className="ct">{choices.title}</p>
+      {dialog.message ? <p className="cd">{dialog.message}</p> : null}
       {dialog.kind === "prompt" ? (
-        <input
-          aria-label="Your answer"
-          value={text}
-          disabled={!driving}
-          onChange={(event) => setText(event.target.value)}
-        />
+        <div className="cfield">
+          <input
+            className="in"
+            aria-label="Your answer"
+            value={text}
+            disabled={!driving}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
       ) : null}
       {driving ? (
-        <div className="acts">
-          {choices.dismiss ? (
-            <Bubble type="button" className="btn press" onClick={() => answer(false)}>
-              {choices.dismiss}
-            </Bubble>
-          ) : null}
-          <Bubble type="submit" className="btn pri press">
-            {choices.accept}
-          </Bubble>
-        </div>
+        <Buttons no={choices.dismiss} yes={choices.accept} onNo={() => answer(false)} onYes={() => answer(true)} />
       ) : (
-        <span>Take over to answer it.</span>
+        <p className="cwho">Take over to answer it.</p>
       )}
     </form>
   );
 }
 
-function DesktopStage({
-  driving,
-  full,
-  children,
-}: {
-  driving: boolean;
-  full: boolean;
-  children: (keys: Keys, zoomControl: React.ReactNode) => React.ReactNode;
-}) {
+function DesktopScreen(props: ScreenProps) {
+  const { driving, full } = useHolding(props);
   const rfb = useRef<RFB | null>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [page, setPage] = useState<Size>({ width: 0, height: 0 });
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const { shownZoom, zoomControl, pointerEvents } = useViewerZoom({
+  const { shownZoom, zoomed, toggle, pointerEvents } = useViewerZoom({
     stageRef,
     page,
     box,
@@ -672,47 +488,52 @@ function DesktopStage({
     setZoom,
     full,
     driving,
+    phone: props.phone,
   });
 
   return (
-    <>
+    <Shell
+      {...props}
+      sub="The Mac mini's desktop"
+      zoomed={zoomed}
+      onZoom={toggle}
+      keys={[
+        ["Type", () => keys.current?.focus()],
+        ["Esc", () => rfb.current?.sendKey(ESCAPE, "Escape")],
+        ["Tab", () => rfb.current?.sendKey(TAB, "Tab")],
+        ["Enter", () => rfb.current?.sendKey(RETURN, "Enter")],
+        [
+          "Paste",
+          async () => {
+            const text = await navigator.clipboard.readText().catch(() => "");
+            if (text) rfb.current?.clipboardPasteFrom(text);
+          },
+        ],
+      ]}
+    >
       <div className="vstage" {...pointerEvents}>
         <MacScreen control={driving && full} handle={rfb} viewport={stageRef} onSize={setPage} zoom={shownZoom} />
+        <textarea
+          ref={keys}
+          className="keytrap"
+          aria-label="Type on the Mac"
+          autoCapitalize="off"
+          autoCorrect="off"
+          disabled={!driving || !full}
+          onInput={(e) => {
+            const el = e.currentTarget;
+            for (const ch of el.value) rfb.current?.sendKey(ch.codePointAt(0)!, null);
+            el.value = "";
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Backspace") rfb.current?.sendKey(BACKSPACE, "Backspace");
+            if (e.key === "Enter") {
+              e.preventDefault();
+              rfb.current?.sendKey(RETURN, "Enter");
+            }
+          }}
+        />
       </div>
-      {full
-        ? children(
-            {
-              onKeys: () => keys.current?.focus(),
-              onEsc: () => rfb.current?.sendKey(ESCAPE, "Escape"),
-              onEnter: () => rfb.current?.sendKey(0xff0d, "Enter"),
-              onPaste: async () => {
-                const text = await navigator.clipboard.readText().catch(() => "");
-                if (text) rfb.current?.clipboardPasteFrom(text);
-              },
-            },
-            zoomControl,
-          )
-        : null}
-      <textarea
-        ref={keys}
-        className="keytrap"
-        aria-label="Type on the Mac"
-        autoCapitalize="off"
-        autoCorrect="off"
-        disabled={!driving || !full}
-        onInput={(e) => {
-          const el = e.currentTarget;
-          for (const ch of el.value) rfb.current?.sendKey(ch.codePointAt(0)!, null);
-          el.value = "";
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Backspace") rfb.current?.sendKey(0xff08, "Backspace");
-          if (e.key === "Enter") {
-            e.preventDefault();
-            rfb.current?.sendKey(0xff0d, "Enter");
-          }
-        }}
-      />
-    </>
+    </Shell>
   );
 }

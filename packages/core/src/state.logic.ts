@@ -437,6 +437,14 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
       return withCardClose(next, card, event, close);
     }
+    case "card.login": {
+      const card = state.cards[event.itemId];
+      if (card?.botId !== event.botId || card.card.type !== "login-permission") return next;
+      return {
+        ...next,
+        cards: { ...state.cards, [card.id]: { ...card, card: { ...card.card, itemId: event.login } } },
+      };
+    }
     case "card.reminded": {
       const card = state.cards[event.itemId];
       if (!card || card.botId !== event.botId || card.remindedAt !== undefined) return next;
@@ -742,11 +750,15 @@ function withCardDisplay(state: AppState, card: CardState, close: CardClose): Ap
   const bot = state.bots[card.botId];
   if (!bot) return state;
   const answer = displayedAnswer(close);
+  const { status, why, by, commandId } = close;
+  const closed = card.closedAt === null ? undefined : { at: card.closedAt, status, why, by, commandId };
   return {
     ...state,
     bots: {
       ...state.bots,
-      [card.botId]: mapItem(bot, card.id, (item) => (item.kind === "card" ? { ...item, answer } : item)),
+      [card.botId]: mapItem(bot, card.id, (item) =>
+        item.kind === "card" ? { ...item, answer, ...(closed ? { closed } : {}) } : item,
+      ),
     },
   };
 }
@@ -793,7 +805,7 @@ function withCardClose(state: AppState, card: CardState, event: ChittiEvent, clo
   for (const saved of Object.values(cards)) {
     if (saved.closedAt !== null && saved.closedAt <= cutoff) delete cards[saved.id];
   }
-  return withCardDisplay({ ...state, cards }, card, close);
+  return withCardDisplay({ ...state, cards }, { ...card, closedAt: event.at }, close);
 }
 
 function callResult(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended" | "work.ended" }>) {

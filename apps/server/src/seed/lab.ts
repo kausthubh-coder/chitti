@@ -238,10 +238,9 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
         action: "pay",
         origin: { type: "routine", routineId: "seed-renewals", title: "Renewals" },
         title: "Pay $12.20 to renew kausthubh.dev?",
-        rows: [
-          ["For", "kausthubh.dev, 1 year"],
-          ["Card", "Visa ending 4242"],
-        ],
+        site: "https://dash.cloudflare.com",
+        payment: { amount: "$12.20", card: "Visa ending 4242" },
+        rows: [["For", "kausthubh.dev, 1 year"]],
         confirm: "Pay $12.20",
         decline: "Not now",
       },

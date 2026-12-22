@@ -113,7 +113,10 @@ export function MacScreen({
         }}
       />
       {phase !== "connected" ? (
-        <div className="screenmsg">{phase === "connecting" ? "Connecting to the Mac…" : message}</div>
+        <p className="vwait">
+          {phase === "connecting" ? <i /> : null}
+          {phase === "connecting" ? "Connecting" : message}
+        </p>
       ) : null}
     </div>
   );

@@ -1,7 +1,7 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
 import { callVoiceLabel, transcript } from "@chitti/core/call.logic";
+import { openRequests } from "@chitti/core/chat.logic";
 import type { BotState } from "@chitti/core/protocol";
-import { openCard } from "@chitti/core/state.logic";
 import { MessageCircle, Mic, MicOff, Settings, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -15,7 +15,7 @@ import {
 } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
-import { Card } from "../chat/Cards";
+import { OpenCard } from "../chat/Card";
 import { CallSettings } from "./CallSettings";
 import { CallBars, CallFace } from "./CallSound";
 import { type CallPanel, calls } from "./callSession";
@@ -69,11 +69,12 @@ function useDragged() {
 
 function useWords(s: BotState, call: Call | null) {
   const session = useCallSession();
-  const card = openCard(s);
+  const { state } = useChitti();
+  const card = openRequests(state.cards, s.bot.id).at(-1);
   return {
     lines: call ? transcript(call.lines, session.captions) : [],
     doing: session.notice ?? (session.voice === "thinking" ? session.activity : null),
-    pending: card && call && card.at >= call.at ? card : null,
+    pending: card && call && (card.postedAt ?? 0) >= call.at ? card : null,
   };
 }
 
@@ -93,7 +94,7 @@ function Transcript({ s, lines, doing, pending }: { s: BotState } & ReturnType<t
         </p>
       ))}
       {doing ? <p className="calldoing">{doing}</p> : null}
-      {pending ? <Card item={pending} working={false} /> : null}
+      {pending ? <OpenCard card={pending} /> : null}
       <div ref={end} />
     </section>
   );
