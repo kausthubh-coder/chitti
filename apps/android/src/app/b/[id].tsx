@@ -1,37 +1,17 @@
-import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { callOver } from "@chitti/core/call.logic";
-import {
-  activity,
-  firstUnread,
-  handoffLine,
-  isTalk,
-  openRequests,
-  placeItems,
-  receipt,
-  stepsLine,
-  type Talk,
-  watchTileShows,
-} from "@chitti/core/chat.logic";
-import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
+import { firstUnread, handoffLine, isTalk, openRequests, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
+import type { Live, NoteHandoff } from "@chitti/core/protocol";
 import { PAST_GAP } from "@chitti/core/sync.logic";
-import { screenHolder } from "@chitti/core/today.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor } from "lucide-react-native";
-import { memo, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react-native";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
+import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
@@ -40,100 +20,45 @@ import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
 import { onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
-import { ApprovalGroupCard, useGroupOutcome } from "../../features/chat/ApprovalGroup";
-import { Card } from "../../features/chat/Cards";
+import { ListCard, OpenCard, SettledCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
+import { Quiet } from "../../features/chat/cardParts";
+import { ResultCard } from "../../features/chat/DynamicCard";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { useUnsent } from "../../features/chat/outbox";
 import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
+import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
-import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
+import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
-import { AskedBy, ThreadCard } from "../../features/threads/ThreadCard";
+import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
-import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
+import { FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
 import { BlurTarget } from "../../ui/Glass";
-import { Fab, IconButton, T } from "../../ui/kit";
+import { Fab, IconButton, T, useFloat } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
 
-function Dot({ delay }: { delay: number }) {
-  const { c } = useTheme();
-  const o = useSharedValue(0.35);
-  useEffect(() => {
-    o.value = withDelay(
-      delay,
-      withRepeat(withSequence(withTiming(1, { duration: 420 }), withTiming(0.35, { duration: 420 })), -1),
-    );
-  }, [delay, o]);
-  const style = useAnimatedStyle(() => ({ opacity: o.value }));
-  return <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink3 }, style]} />;
-}
-
-function Typing({ name }: { name: string }) {
+function Centered({ children, strong, color }: { children: ReactNode; strong?: string; color?: string }) {
   const { c } = useTheme();
   return (
-    <View
-      accessibilityLabel={`${name} is typing`}
-      style={{ alignSelf: "flex-start", marginLeft: 4, marginTop: 2, marginBottom: 10 }}
+    <T
+      v="meta"
+      color={color ?? c.ink3}
+      style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6, paddingHorizontal: 12 }}
     >
-      <View
-        style={{
-          position: "absolute",
-          left: -2,
-          bottom: -2,
-          width: 13,
-          height: 13,
-          borderRadius: 7,
-          backgroundColor: c.bubble,
-        }}
-      />
-      <View
-        style={{
-          position: "absolute",
-          left: -8,
-          bottom: -9,
-          width: 7,
-          height: 7,
-          borderRadius: 4,
-          backgroundColor: c.bubble,
-        }}
-      />
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 5,
-          paddingHorizontal: 13,
-          paddingVertical: 14,
-          borderRadius: 18,
-          backgroundColor: c.bubble,
-        }}
-      >
-        <Dot delay={0} />
-        <Dot delay={200} />
-        <Dot delay={400} />
-      </View>
-    </View>
+      {strong ? <T v="meta" color={c.ink3} style={{ fontFamily: FONTS.semibold }}>{`${strong} `}</T> : null}
+      {children}
+    </T>
   );
-}
-
-function Pulse({ on, children }: { on: boolean; children: ReactNode }) {
-  const o = useSharedValue(1);
-  useEffect(() => {
-    o.value = on
-      ? withRepeat(withSequence(withTiming(0.45, { duration: 700 }), withTiming(1, { duration: 700 })), -1)
-      : 1;
-  }, [on, o]);
-  const style = useAnimatedStyle(() => ({ opacity: o.value }));
-  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
@@ -143,149 +68,64 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const other = state.bots[handoff.with]?.bot;
   const name = other ? botName(other) : handoff.name;
   const record = state.handoffs[handoff.id];
-  const line = handoffLine(handoff, name);
-  const asker = handoff.role === "asked" ? null : name;
+  const { lead, tail, wait } = handoffLine(handoff, name);
   return (
-    <View style={{ alignSelf: "center", alignItems: "center", maxWidth: "100%", paddingHorizontal: 16 }}>
+    <>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={[line.lead, name, line.tail].filter(Boolean).join(" ")}
+        accessibilityLabel={[lead, name, tail].filter(Boolean).join(" ")}
+        hitSlop={8}
         onPress={() => {
           feel.toggle();
           setOpen(!open);
         }}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 8 }}
+        style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 30 }}
       >
-        {line.lead ? (
-          <Pulse on={line.live}>
-            <T v="meta" color={c.ink3}>
-              {line.lead}
-            </T>
-          </Pulse>
-        ) : null}
-        {other ? (
-          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} />
-        ) : record?.thread ? (
-          <Code2 size={16} color={c.ink2} />
-        ) : null}
-        <T v="meta" color={c.ink2} style={{ fontWeight: "600" }}>
-          {name}
-        </T>
-        {line.tail ? (
-          <T v="meta" color={c.ink3}>
-            {line.tail}
+        <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
+          {lead ? `${lead} ` : ""}
+          <T v="meta" color={c.ink2} style={{ fontFamily: FONTS.semibold }}>
+            {name}
           </T>
-        ) : null}
-        <ChevronDown size={14} color={c.ink3} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+          {tail ? ` ${tail}` : ""}
+        </T>
+        <Turn open={open} />
       </Pressable>
       {open && record ? (
         <View
-          style={{
-            alignSelf: "stretch",
-            marginBottom: 6,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            borderRadius: 16,
-            backgroundColor: c.bubble,
-            gap: 8,
-          }}
+          style={{ gap: 10, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 20, backgroundColor: c.card }}
         >
-          <View>
-            <T v="meta" color={c.ink3}>
-              {asker ? `${asker} asked` : "Asked"}
-            </T>
-            <T v="meta">{record.task}</T>
-          </View>
+          <Markdown text={record.task} color={c.ink} botId={record.from} />
+          <View style={{ height: 1, backgroundColor: c.line }} />
           {record.answer ? (
-            <View>
-              <T v="meta" color={c.ink3}>
-                {asker ? "Answer" : `${name} answered`}
-              </T>
-              <T v="meta">{record.answer}</T>
-            </View>
+            <Markdown text={record.answer} color={c.ink} botId={record.to} />
           ) : (
-            <T v="meta" color={c.ink3}>
-              {line.wait}
-            </T>
+            <Quiet small>{wait}</Quiet>
           )}
           {other ? (
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.navigate(`/b/${handoff.with}`)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44 }}
-            >
-              <T v="meta" style={{ fontWeight: "600" }}>
-                Open {name}
-              </T>
-              <ChevronRight size={14} color={c.ink} />
-            </Pressable>
+            <SmallButton raised label={`Open ${name}`} onPress={() => router.navigate(`/b/${handoff.with}`)} />
           ) : null}
         </View>
       ) : null}
-    </View>
+    </>
   );
 }
 
-function ThreadAskFor({ botId, title }: { botId: string; title: string }) {
-  const { state } = useChitti();
-  const bot = state.bots[botId]?.bot;
-  return <AskedBy title={title} botName={bot ? botName(bot) : botId} />;
-}
-
-const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
+const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
   const { c } = useTheme();
-  const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
-      return (
-        <View
-          style={{
-            alignSelf: "center",
-            maxWidth: "100%",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingVertical: 6,
-            paddingHorizontal: 16,
-          }}
-        >
-          <T v="meta" color={c.ink3} style={{ flexShrink: 1, textAlign: "center" }}>
-            {item.text}
-          </T>
-        </View>
-      );
-    case "steps": {
-      const yours = item.steps.filter((step) => step.kind === "you");
-      return yours.length ? (
-        <T
-          v="meta"
-          color={c.ink3}
-          style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6, paddingHorizontal: 12 }}
-        >
-          {stepsLine(yours)}
-        </T>
-      ) : null;
-    }
+      return <Centered>{item.text}</Centered>;
+    case "steps":
+      return <Centered>{stepsLine(item.steps.filter((step) => step.kind === "you"))}</Centered>;
     case "error":
-      return (
-        <View style={[bubble, { alignSelf: "flex-start", backgroundColor: `${c.need}1a` }]}>
-          <T color={c.need} style={{ fontSize: 15 }}>
-            {item.text}
-          </T>
-        </View>
-      );
+      return <Centered color={c.need}>{item.text}</Centered>;
     case "card":
-      return item.fromThread && !item.answer ? (
-        <View style={{ gap: 4 }}>
-          <ThreadAskFor botId={item.botId} title={item.fromThread.title} />
-          <Card item={item} working={working} />
-        </View>
-      ) : (
-        <Card item={item} working={working} />
-      );
+      if (item.card.type === "webhook-secret")
+        return <WebhookCard id={item.id} url={item.card.url} claimed={Boolean(item.answer)} />;
+      return item.card.type === "dynamic" ? <ResultCard item={item} card={item.card} /> : null;
     case "call":
       return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }
@@ -294,10 +134,12 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
 const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
 const FADE = 28;
-const WAITING_ROW = 44;
 const LANDING_MS = 3000;
-const SCROLL_REST_MS = 150;
-const HEAD_HEIGHT = 86;
+const HEAD_HEIGHT = 74;
+
+const idsIn = (row: ChatRow) =>
+  row.type === "settled" ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
+const atOf = (row: ChatRow) => (row.type === "settled" ? row.items[0]!.at : "item" in row ? row.item.at : 0);
 
 function BotGround({ color, background }: { color: string; background: string }) {
   return (
@@ -327,9 +169,9 @@ function StreamedReply({ live, width }: { live: Live; width: number }) {
       {...visibility}
       style={{
         alignSelf: "flex-start",
-        maxWidth: Math.min(width * 0.72, 280),
-        paddingHorizontal: 12,
-        paddingVertical: 7,
+        maxWidth: Math.min(width * 0.78, 320),
+        paddingHorizontal: 14,
+        paddingVertical: 8,
         borderRadius: 18,
         backgroundColor: c.bubble,
       }}
@@ -339,41 +181,38 @@ function StreamedReply({ live, width }: { live: Live; width: number }) {
   );
 }
 
+function StreamedReplies({ botId, width }: { botId: string; width: number }) {
+  const live = useLive();
+  return Object.values(live)
+    .filter((l) => l.botId === botId)
+    .map((l) => <StreamedReply key={l.itemId} live={l} width={width} />);
+}
+
 export default function Chat() {
   const { id, item: noticeItem } = useLocalSearchParams<{ id: string; item?: string }>();
   const { c } = useTheme();
   const screen = useWindowDimensions();
-  const { state, live } = useChitti();
-  const groupOutcome = useGroupOutcome(id);
+  const { state } = useChitti();
+  const streaming = useStreaming(id);
   const outgoing = useUnsent(id);
   const call = useCall();
   const inCall = onCall(call) && call.botId === id;
-  const [groupView, setGroupView] = useState(() => ({
-    cards: state.cards,
-    botId: id,
-    groups: chatApprovalGroups(state, id, []),
-  }));
-  if (groupView.cards !== state.cards || groupView.botId !== id)
-    setGroupView({ cards: state.cards, botId: id, groups: chatApprovalGroups(state, id, groupView.groups) });
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const viewer = useScreenView();
   const seeThrough = useBubbles();
+  const float = useFloat();
   const scroll = useRef<ScrollView>(null);
   const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
   const measuredHeight = useRef(0);
   const grew = useRef(false);
   const openedNotice = useRef<string | undefined>(undefined);
-  const content = useRef<View>(null) as RefObject<View>;
-  const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const positions = useRef(new Map<string, number>());
-  const cardSpots = useRef(new Map<string, { y: number; height: number }>());
   const viewport = useRef({ y: 0, height: 0 });
   const timesPull = useSharedValue(0);
   const others = useOrderedBots(state).filter((b) => b.status === "need" && b.id !== id).length;
   const [headHeight, setHeadHeight] = useState(HEAD_HEIGHT);
-  const [offscreen, setOffscreen] = useState<{ ids: string[]; above: boolean }>({ ids: [], above: true });
   const [away, setAway] = useState(false);
   const [following, setFollowing] = useState(true);
   const [composerHeight, setComposerHeight] = useState(96);
@@ -387,6 +226,7 @@ export default function Chat() {
     if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
   }, [keyboard.isVisible]);
   const s = state.bots[id];
+  const { rows, working } = useMemo(() => (s ? chatRows(s, now) : { rows: [], working: [] }), [s, now]);
   const botId = s?.bot.id;
   useFocusEffect(
     useCallback(() => {
@@ -415,11 +255,11 @@ export default function Chat() {
     scroll.current?.scrollToEnd({ animated: true });
   }, [lastId, lastMine, lastOutgoing]);
   const showOriginal = (itemId: string) => {
-    const y = positions.current.get(itemId) ?? cardSpots.current.get(itemId)?.y;
+    const y = positions.current.get(itemId);
     if (y === undefined) {
-      const index = s?.items.findIndex((i) => i.id === itemId) ?? -1;
-      if (index < 0 || !s || index >= s.items.length - shown) return;
-      setShown(s.items.length - index + 5);
+      const index = rows.findIndex((row) => idsIn(row).includes(itemId));
+      if (index < 0 || index >= rows.length - shown) return;
+      setShown(rows.length - index + 5);
       setTimeout(() => showOriginal(itemId), 250);
       return;
     }
@@ -430,24 +270,16 @@ export default function Chat() {
   };
   const latestShowOriginal = useRef(showOriginal);
   latestShowOriginal.current = showOriginal;
-  const latestFindWaiting = useRef<() => void>(() => {});
-  useEffect(() => () => clearTimeout(rest.current), []);
   const latestLand = useRef<(itemId: string, y: number) => void>(() => {});
   const landUntil = useRef(Number.POSITIVE_INFINITY);
   const partial = s?.partial === true;
   useEffect(() => {
     if (!noticeItem) return;
     landUntil.current = partial ? Number.POSITIVE_INFINITY : Date.now() + LANDING_MS;
-    const y = cardSpots.current.get(noticeItem)?.y ?? positions.current.get(noticeItem);
+    const y = positions.current.get(noticeItem);
     if (y !== undefined) latestLand.current(noticeItem, y);
   }, [noticeItem, partial]);
   useUnskipped(openRequests(state.cards, id)[0]?.id);
-  const requestKey = s ? openRequests(state.cards, id).length : 0;
-  useEffect(() => {
-    void requestKey;
-    const frame = requestAnimationFrame(() => latestFindWaiting.current());
-    return () => cancelAnimationFrame(frame);
-  }, [requestKey]);
   const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
   useFocusEffect(
@@ -465,40 +297,19 @@ export default function Chat() {
         </Pressable>
       </View>
     );
-  const face = avatarFace(s);
-  const requests = openRequests(state.cards, id).map((card) => card.id);
-  const findWaiting = () => {
-    const { y, height } = viewport.current;
-    if (!height) return;
-    const away = requests.flatMap((cardId) => {
-      const spot = cardSpots.current.get(cardId);
-      if (!spot) return s.items.some((i) => i.id === cardId) ? [{ cardId, above: true }] : [];
-      const above = spot.y + spot.height <= y + headerSolid + 16;
-      return above || spot.y >= y + height - footerSolid - 40 ? [{ cardId, above }] : [];
-    });
-    const next = { ids: away.map(({ cardId }) => cardId), above: away[0]?.above ?? true };
-    setOffscreen((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
-  };
-  latestFindWaiting.current = findWaiting;
-  const findWaitingAtRest = () => {
-    clearTimeout(rest.current);
-    rest.current = setTimeout(() => {
-      content.current?.measureInWindow((_x, top) => {
-        viewport.current.y = -top;
-        latestFindWaiting.current();
-      });
-    }, SCROLL_REST_MS);
-  };
+  const name = botName(s.bot);
   const ids = new Set(s.items.map((i) => i.id));
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
-  const out: ReactNode[] = [];
-  const placed = placeItems(s.items, now);
   const sent = receipt(s);
-  const noticeIndex = noticeItem ? s.items.findIndex(({ id }) => id === noticeItem) : -1;
-  const latestPage = s.items.length - shown;
-  const gapIndex = s.items.findIndex(({ id }) => id === PAST_GAP);
-  const from = gapIndex < 0 ? Math.max(0, Math.min(latestPage, noticeIndex < 0 ? Infinity : noticeIndex - 5)) : 0;
+  const asks = openAsks(state, id);
+  const noticeRow = noticeItem ? rows.findIndex((row) => idsIn(row).includes(noticeItem)) : -1;
+  const latestPage = rows.length - shown;
+  const gapRow = rows.findIndex((row) => row.id === PAST_GAP);
+  const from = gapRow < 0 ? Math.max(0, Math.min(latestPage, noticeRow < 0 ? Infinity : noticeRow - 5)) : 0;
+  const newest = rows.findLast((row) => row.type === "settled");
+  const unreadAt = s.items.find((item) => item.id === unread)?.at;
+  const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const land = (itemId: string, y: number) => {
     if (itemId !== noticeItem || Date.now() > landUntil.current) return;
     stuck.current = false;
@@ -508,139 +319,56 @@ export default function Chat() {
       if (openedNotice.current !== noticeItem) setFlash(itemId);
       openedNotice.current = noticeItem;
     });
-    findWaitingAtRest();
   };
   latestLand.current = land;
-  const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
-  for (const group of groupView.groups)
-    for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
-  for (const [index, item] of s.items.entries()) {
-    if (index < from || (gapIndex >= 0 && index > gapIndex && index < latestPage)) continue;
-    if ((isTalk(item) && item.spoken) || (item.kind === "call" && !item.assistant && !callOver(item))) continue;
-    const place = placed[index]!;
-    if (place.stamp)
-      out.push(
-        <T
-          key={`d-${item.id}`}
-          v="msgMeta"
-          color={c.ink3}
-          style={{ alignSelf: "center", paddingTop: 10, paddingBottom: 4 }}
-        >
-          <T v="msgMeta" color={c.ink3} style={{ fontFamily: MSG_FONTS.semibold }}>
-            {place.stamp.day}
-          </T>{" "}
-          {place.stamp.time}
-        </T>,
-      );
-    if (item.id === unread)
-      out.push(
-        <View key="new" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, marginBottom: 4 }}>
-          <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />
-          <T v="cap" color={c.ink3}>
-            New
-          </T>
-          <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />
-        </View>,
-      );
-    const inGroup = grouped.get(item.id);
-    if (inGroup) {
-      if (inGroup.anchor)
-        out.push(
-          <View
-            key={`group:${inGroup.group.key}:${inGroup.group.part}`}
-            onLayout={({ nativeEvent: { layout } }) => {
-              const spot = { y: layout.y, height: layout.height / 2 };
-              for (const card of inGroup.group.cards) cardSpots.current.set(card.id, spot);
-            }}
-          >
-            <ApprovalGroupCard
-              group={inGroup.group}
-              botName={botName(s.bot)}
-              onReview={() =>
-                setGroupView((current) => ({
-                  ...current,
-                  groups: current.groups.map((group) =>
-                    group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
-                  ),
-                }))
-              }
-            />
-          </View>,
+  const place = (key: string, itemIds: string[], child: ReactNode) => (
+    <View
+      key={key}
+      onLayout={({ nativeEvent: { layout } }) => {
+        for (const itemId of itemIds) {
+          positions.current.set(itemId, layout.y);
+          land(itemId, layout.y);
+        }
+      }}
+    >
+      {child}
+    </View>
+  );
+  const show = (row: ChatRow, index: number) => {
+    switch (row.type) {
+      case "stamp":
+        return (
+          <Centered key={row.id} strong={row.stamp.day}>
+            {row.stamp.time}
+          </Centered>
         );
-      continue;
-    }
-    out.push(
-      isTalk(item) ? (
-        <View
-          key={item.id}
-          onLayout={(e) => {
-            const { y } = e.nativeEvent.layout;
-            positions.current.set(item.id, y);
-            land(item.id, y);
-          }}
-        >
+      case "worked":
+        return <Worked key={row.id} steps={row.steps} ms={row.ms} />;
+      case "settled":
+        return place(row.id, idsIn(row), <SettledCard items={row.items} newest={row === newest} />);
+      case "item":
+        return place(row.id, idsIn(row), <QuietItem item={row.item} />);
+      case "talk":
+        return place(
+          row.id,
+          idsIn(row),
           <Message
-            item={item}
-            quotePresent={item.replyTo ? ids.has(item.replyTo.id) : true}
-            flash={flash === item.id}
-            hidden={held?.id === item.id}
-            first={place.first}
-            last={place.last}
-            receipt={sent?.id === item.id ? sent.label : null}
+            item={row.item}
+            quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
+            follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
+            flash={flash === row.id}
+            hidden={held?.id === row.id}
+            first={row.first}
+            receipt={sent?.id === row.id ? sent.label : null}
             onReply={setReplyTo}
             onHold={hold}
             onQuote={quote}
-          />
-        </View>
-      ) : item.kind === "card" || item.kind === "call" ? (
-        <View
-          key={item.id}
-          onLayout={({ nativeEvent: { layout } }) => {
-            cardSpots.current.set(item.id, layout);
-            land(item.id, layout.y);
-          }}
-        >
-          <Item item={item} working={watchTileShows(s, item)} />
-        </View>
-      ) : (
-        <Item key={item.id} item={item} working={watchTileShows(s, item)} />
-      ),
-    );
-  }
-  if (groupOutcome?.ids.some((cardId) => state.cards[cardId]?.status === "open"))
-    out.push(
-      <T
-        key="group-outcome"
-        v="meta"
-        color={c.ink3}
-        style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6, paddingHorizontal: 12 }}
-      >
-        {groupOutcome.text}
-      </T>,
-    );
-  const streaming = Object.values(live).filter((l) => l.botId === id);
-  for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
-  const unsent = outgoing.filter((row) => !ids.has(row.id));
-  for (const row of unsent) out.push(<UnsentMessage key={row.id} row={row} last={row === unsent.at(-1)} />);
-  const doing = activity(s, streaming.length > 0);
-  const firstReply = !streaming.length && firstReplyState(s);
-  if (firstReply)
-    out.push(
-      <View key="first-reply" accessibilityLiveRegion="polite">
-        <T v="msgMeta" color={c.ink3} style={{ textAlign: "center", paddingVertical: 6 }}>
-          {firstReply}
-        </T>
-      </View>,
-    );
-  else if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
-  const status = doing ?? s.bot.task;
-  const onScreen = (["tab", "desktop"] as const).some((where) => {
-    const holder = screenHolder(state, id, where);
-    return holder?.kind === "bot" || holder?.kind === "you";
-  });
-  const waitingRow = offscreen.ids.length > 0;
-  const meetSpace = s.meeting ? MEET_STRIP_HEIGHT + 10 : 0;
-  const headerSolid = insets.top + headHeight + meetSpace + (waitingRow ? WAITING_ROW : 0);
+          />,
+        );
+    }
+  };
+  const firstReply = s.turn || streaming ? null : firstReplyState(s);
+  const headerSolid = insets.top + headHeight;
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
   const edgeOptics = {
@@ -666,7 +394,6 @@ export default function Chat() {
             {seeThrough ? <BotGround color={c[s.bot.color]} background={c.bg} /> : null}
             <ScrollView
               ref={scroll}
-              innerViewRef={content}
               onLayout={(e) => {
                 viewport.current.height = e.nativeEvent.layout.height;
               }}
@@ -686,8 +413,6 @@ export default function Chat() {
                 checkTimingVisibility();
                 const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
                 viewport.current = { y: contentOffset.y, height: layoutMeasurement.height };
-                findWaiting();
-                findWaitingAtRest();
                 const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
                 if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {
                   prepending.current = true;
@@ -706,15 +431,36 @@ export default function Chat() {
               scrollEventThrottle={64}
               maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               contentContainerStyle={{
-                paddingTop: insets.top + headHeight + 18 + meetSpace + (requests.length ? WAITING_ROW : 0),
+                paddingTop: insets.top + headHeight + 18,
                 paddingBottom: composerHeight + keyboard.height + FADE,
-                paddingHorizontal: 14,
+                paddingHorizontal: 16,
                 gap: 6,
               }}
               keyboardShouldPersistTaps="handled"
             >
               <BlurTarget value={null}>
-                <TimesPull value={timesPull}>{out}</TimesPull>
+                <TimesPull value={timesPull}>
+                  {rows.flatMap((row, index) =>
+                    index < from || (gapRow >= 0 && index > gapRow && index < latestPage)
+                      ? []
+                      : [row === newRow ? <Centered key="new">New</Centered> : null, show(row, index)],
+                  )}
+                  <StreamedReplies botId={id} width={screen.width} />
+                  {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
+                  {asks.map(({ id: askId, key, cards }) =>
+                    place(
+                      askId,
+                      cards.map((card) => card.id),
+                      key ? <ListCard ask={{ id: askId, key, cards }} /> : <OpenCard card={cards[0]!} />,
+                    ),
+                  )}
+                  {firstReply ? (
+                    <View accessibilityLiveRegion="polite">
+                      <Centered>{firstReply}</Centered>
+                    </View>
+                  ) : null}
+                  {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming} />}
+                </TimesPull>
               </BlurTarget>
             </ScrollView>
           </BlurTargetView>
@@ -726,7 +472,7 @@ export default function Chat() {
               right: 0,
               height: headerHeight,
               paddingTop: insets.top + 4,
-              paddingHorizontal: 4,
+              paddingHorizontal: 12,
               flexDirection: "row",
               alignItems: "flex-start",
             }}
@@ -741,108 +487,65 @@ export default function Chat() {
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
             />
             <View style={{ flex: 1, flexDirection: "row" }}>
-              <IconButton
-                label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
-                onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-              >
-                <ChevronLeft size={27} color={c.ink} strokeWidth={2} />
-                {others ? (
-                  <View
-                    style={{
-                      minWidth: 22,
-                      minHeight: 22,
-                      marginRight: 6,
-                      paddingHorizontal: 6,
-                      borderRadius: 16,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: c.me,
-                    }}
-                  >
-                    <T v="cap" color={c.onMe} style={{ fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 16 }}>
+              <View style={[{ borderRadius: 22, backgroundColor: c.field }, float]}>
+                <IconButton
+                  size={44}
+                  label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
+                  onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+                >
+                  <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
+                  {others ? (
+                    <T v="cap" style={{ fontFamily: FONTS.semibold, fontSize: 15, paddingRight: 14 }}>
                       {others}
                     </T>
-                  </View>
-                ) : null}
-              </IconButton>
+                  ) : null}
+                </IconButton>
+              </View>
             </View>
             <Pressable
               onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
               onLayout={(e) => setHeadHeight(Math.round(e.nativeEvent.layout.height) + 4)}
               accessibilityRole="button"
-              accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
-              style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
+              accessibilityLabel={`${name}: details`}
+              style={({ pressed }) => ({ alignItems: "center", maxWidth: "52%", opacity: pressed ? 0.6 : 1 })}
             >
-              <Avatar bot={s.bot} face={face} size={46} />
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3, paddingLeft: 12 }}>
+              <Avatar bot={s.bot} face={avatarFace(s)} size={44} />
+              <View
+                style={[
+                  {
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 1,
+                    marginTop: -4,
+                    paddingVertical: 3,
+                    paddingLeft: 12,
+                    paddingRight: 8,
+                    borderRadius: 14,
+                    backgroundColor: c.field,
+                  },
+                  float,
+                ]}
+              >
                 <T
-                  v="label"
+                  v="cap"
                   lines={1}
-                  style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 18, flexShrink: 1 }}
+                  style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, flexShrink: 1 }}
                 >
-                  {botName(s.bot)}
+                  {name}
                 </T>
-                <ChevronRight size={12} color={c.ink3} strokeWidth={2.5} />
+                <ChevronRight size={14} color={c.ink3} strokeWidth={1.75} />
               </View>
-              {status ? (
-                <T v="meta" color={c.ink3} lines={1} style={{ fontSize: 12, lineHeight: 16 }}>
-                  {status}
-                </T>
-              ) : null}
               {inCall ? null : <Offline />}
             </Pressable>
             <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
-              {onScreen ? (
-                <IconButton label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
-                  <Monitor size={22} color={c.ink} strokeWidth={1.75} />
+              <View style={[{ flexDirection: "row", borderRadius: 22, backgroundColor: c.field }, float]}>
+                <CallButton s={s} />
+                <IconButton size={44} label={`See ${name}'s screen`} onPress={() => screens.watch(id)}>
+                  <Monitor size={20} color={c.ink} strokeWidth={1.75} />
                 </IconButton>
-              ) : null}
-              <CallButton s={s} />
+              </View>
             </View>
           </View>
-          {waitingRow ? (
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: headerSolid - WAITING_ROW,
-                height: WAITING_ROW,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Pressable
-                onPress={() => {
-                  feel.toggle();
-                  if (offscreen.ids[0]) showOriginal(offscreen.ids[0]);
-                }}
-                hitSlop={6}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 5,
-                  minHeight: 32,
-                  paddingLeft: 14,
-                  paddingRight: 10,
-                  borderRadius: 16,
-                  backgroundColor: pressed ? c.select : c.bubble,
-                })}
-              >
-                <T v="cap" style={{ fontFamily: FONTS.semibold }}>
-                  {offscreen.ids.length} waiting for you
-                </T>
-                {offscreen.above ? (
-                  <ArrowUp size={14} color={c.ink3} strokeWidth={2.25} />
-                ) : (
-                  <ArrowDown size={14} color={c.ink3} strokeWidth={2.25} />
-                )}
-              </Pressable>
-            </View>
-          ) : null}
-          {s.meeting ? <MeetingStrip s={s} top={insets.top + headHeight + 4} /> : null}
           <GlassBackdrop
             target={blurTarget}
             {...edgeOptics}
@@ -873,8 +576,7 @@ export default function Chat() {
           ) : null}
           <Composer
             botId={id}
-            name={botName(s.bot)}
-            working={Boolean(s.turn || s.queue?.length || s.meeting)}
+            name={name}
             onHeight={setComposerHeight}
             replying={replying}
             onCancelReply={() => setReplyTo(null)}

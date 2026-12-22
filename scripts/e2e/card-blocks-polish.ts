@@ -120,7 +120,6 @@ const options = [
 const trip = DynamicCard.parse({
   type: "dynamic",
   title: "Pick the new flight, the hotel nights and dinner",
-  presentation: "steps",
   submit: "Send picks",
   blocks: [
     { type: "text", text: "TAP moved your flight. Here are the options that still fit the $500 cap." },
