@@ -16,7 +16,8 @@ import androidx.core.graphics.drawable.IconCompat
 
 object ChittiRing {
   const val CHANNEL_CALLS = "chitti-calls"
-  const val CHANNEL_ONGOING = "chitti-ongoing-call"
+  const val CHANNEL_ONGOING = "chitti-on-a-call"
+  private const val OLD_CHANNEL_ONGOING = "chitti-ongoing-call"
   const val CHANNEL_MISSED = "chitti-missed-calls"
   private const val TAG = "chitti-call"
   private const val MISSED_TAG = "chitti-missed-call"
@@ -26,6 +27,7 @@ object ChittiRing {
   fun channels(context: Context) {
     if (Build.VERSION.SDK_INT < 26) return
     val manager = context.getSystemService(NotificationManager::class.java)
+    manager.deleteNotificationChannel(OLD_CHANNEL_ONGOING)
     manager.createNotificationChannel(
       NotificationChannel(CHANNEL_CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
         description = "A bot is calling you"
@@ -41,8 +43,11 @@ object ChittiRing {
       }
     )
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ONGOING, "Ongoing call", NotificationManager.IMPORTANCE_LOW).apply {
-        description = "The call you're on"
+      NotificationChannel(CHANNEL_ONGOING, "Ongoing call", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "The call you're on, also on the lock screen"
+        setSound(null, null)
+        enableVibration(false)
+        lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         setShowBadge(false)
       }
     )

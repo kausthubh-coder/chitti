@@ -12,6 +12,8 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -33,17 +35,17 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 object ChittiCalls {
-  enum class Focus { SESSION, EXTERNAL }
-
   data class State(
     val phase: String,
     val botId: String?,
     val callId: String?,
     val muted: Boolean,
-    val speaker: Boolean,
     val error: String?,
+    val noVoice: Boolean = false,
     val assistant: Boolean = false,
-    val resumeRequired: Boolean = false,
+    val held: Boolean = false,
+    val sound: String? = null,
+    val liveSince: Long? = null,
     val generation: Int = 0,
     val ongoing: Boolean = false,
     val reconnecting: Boolean = false,
@@ -60,10 +62,11 @@ object ChittiCalls {
         "botId" to botId,
         "callId" to callId,
         "muted" to muted,
-        "speaker" to speaker,
         "error" to error,
+        "noVoice" to noVoice,
         "assistant" to assistant,
-        "resumeRequired" to resumeRequired,
+        "held" to held,
+        "sound" to sound,
         "generation" to generation,
         "ongoing" to ongoing,
         "reconnecting" to reconnecting,
@@ -76,12 +79,13 @@ object ChittiCalls {
       )
   }
 
-  private val IDLE = State("idle", null, null, false, false, null)
+  private val IDLE = State("idle", null, null, false, null)
 
   @Volatile var state: State = IDLE
     private set
 
   @Volatile var listener: ((State) -> Unit)? = null
+  @Volatile internal var notification: ((State) -> Unit)? = null
 
   @Volatile internal var levelListener: ((VoiceMeter.Sample) -> Unit)? = null
   @Volatile private var meter = VoiceMeter()
@@ -94,9 +98,7 @@ object ChittiCalls {
   private var answered = false
   private var timeout: Runnable? = null
   private var serviceTimeout: Runnable? = null
-  private var interrupted = false
-  private var focus = Focus.SESSION
-  private var resume: (() -> Unit)? = null
+  private var telecom: ChittiTelecom? = null
   private val generation get() = lifetime.generation
   private val audioLock = Any()
   @Volatile private var following: AudioDeviceCallback? = null
@@ -106,6 +108,7 @@ object ChittiCalls {
   internal const val TIMING = "ChittiVoice"
   private const val RATE = CallPlayout.RATE
   private const val FRAME = CallPlayout.FRAME
+  private const val START_MS = 10_000L
   private const val NOTICE_MS = 8_000L
   private const val TELL_PLAYED_MS = 50L
   private val lines by lazy { OkHttpClient.Builder().followRedirects(false).pingInterval(10, TimeUnit.SECONDS).build() }
@@ -123,17 +126,18 @@ object ChittiCalls {
 
   private fun measure(level: Double, input: Boolean) {
     val current = state
-    if (!current.assistant || current.ongoing || current.phase != "live" || (input && current.muted)) return
+    if (levelListener == null || !ChittiNotifications.appInForeground() || current.phase != "live" || (input && current.muted)) return
     val now = SystemClock.elapsedRealtime()
     val sample = if (input) meter.update(now, you = level) else meter.update(now, bot = level)
     if (sample != null && current === state) levelListener?.invoke(sample)
   }
 
   private fun set(next: State) {
-    if (focus == Focus.SESSION && !state.assistant && !interrupted && !state.reconnecting && next.phase == "live") ChittiTones.changed(state.phase, next.phase)
+    if (!state.assistant && !state.held && !state.reconnecting && next.phase == "live") ChittiTones.changed(state.phase, next.phase)
     if (next.phase != state.phase) Log.i(TAG, "call ${next.callId ?: "-"} with ${next.botId ?: "-"}: ${state.phase} -> ${next.phase}${next.error?.let { " ($it)" } ?: ""}")
     state = next
     runCatching { listener?.invoke(next) }
+    notification?.invoke(next)
   }
 
   @Synchronized
@@ -144,9 +148,8 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun start(context: Context, botId: String, assistant: JSONObject? = null, focus: Focus = Focus.SESSION): Int? {
+  internal fun start(context: Context, botId: String, assistant: JSONObject? = null): Int? {
     if (lifetime.active) return null
-    this.focus = focus
     startedAt = SystemClock.elapsedRealtime()
     connect(context.applicationContext, botId, null, assistant)
     return generation.takeIf { lifetime.active }
@@ -155,15 +158,14 @@ object ChittiCalls {
   @Synchronized
   internal fun keepTalking(context: Context, mine: Int): Boolean {
     if (!lifetime.keepTalking(mine)) return false
-    startService(context.applicationContext, mine, state.botId!!)
+    startService(context.applicationContext, mine)
     return lifetime.active
   }
 
   @Synchronized
-  fun answer(context: Context, botId: String, callId: String, focus: Focus = Focus.SESSION) {
+  fun answer(context: Context, botId: String, callId: String) {
     if (lifetime.active && state.callId == callId) return
     if (lifetime.active) end(context, generation)
-    this.focus = focus
     ChittiRing.cancel(context, callId)
     connect(context.applicationContext, botId, callId)
   }
@@ -181,9 +183,36 @@ object ChittiCalls {
   }
 
   @Synchronized
-  fun setMuted(mine: Int, muted: Boolean) {
-    if (mine != generation || !lifetime.active) return
+  internal fun setMuted(mine: Int, muted: Boolean) {
+    if (mine != generation || !lifetime.active || state.muted == muted) return
     set(state.copy(muted = muted))
+  }
+
+  fun mute(context: Context, mine: Int, muted: Boolean) {
+    setMuted(mine, muted)
+    val audio = context.getSystemService(AudioManager::class.java) ?: return
+    if (!muted && audio.isMicrophoneMute) audio.isMicrophoneMute = false
+  }
+
+  @Synchronized
+  internal fun sound(mine: Int, sound: String) = update(mine) { it.copy(sound = sound) }
+
+  @Synchronized
+  fun useSound(mine: Int, id: String) {
+    if (mine == generation) telecom?.use(id)
+  }
+
+  @Synchronized
+  internal fun hold(mine: Int, held: Boolean) {
+    if (mine != generation || !lifetime.active || state.held == held) return
+    set(state.copy(held = held))
+    link?.hold(held)
+    if (held) ChittiTones.stop()
+  }
+
+  @Synchronized
+  fun resume(mine: Int) {
+    if (mine == generation && state.held) telecom?.resume()
   }
 
   @Synchronized
@@ -191,26 +220,19 @@ object ChittiCalls {
     if (mine == generation) link?.hush()
   }
 
-  @Synchronized
-  fun setSpeaker(context: Context, mine: Int, speaker: Boolean) {
-    if (mine != generation || !lifetime.active) return
-    set(state.copy(speaker = speaker))
-    synchronized(audioLock) { if (following != null) route(context.applicationContext, speaker) }
-  }
-
   @Suppress("DEPRECATION")
-  private fun route(context: Context, speaker: Boolean) {
+  private fun route(context: Context) {
     val audio = context.getSystemService(AudioManager::class.java) ?: return
     if (Build.VERSION.SDK_INT >= 31) {
       val available = audio.availableCommunicationDevices
-      val wanted = ChittiCallRoute.pick(available.map { it.type }, speaker)
+      val wanted = ChittiCallRoute.pick(available.map { it.type })
       val device = available.firstOrNull { it.type == wanted }
       if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
-      Log.i(TAG, "audio to ${device?.let { "${it.productName} (type ${it.type})" } ?: "Android's default"}, speaker $speaker, available ${available.map { it.type }}")
+      Log.i(TAG, "audio to ${device?.let { "${it.productName} (type ${it.type})" } ?: "Android's default"}, available ${available.map { it.type }}")
     } else {
       val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-      val wanted = ChittiCallRoute.pick(outputs, speaker)
-      audio.isSpeakerphoneOn = speaker
+      val wanted = ChittiCallRoute.pick(outputs)
+      audio.isSpeakerphoneOn = false
       if (wanted == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
         if (!scoRequested) audio.startBluetoothSco()
         scoRequested = true
@@ -218,7 +240,7 @@ object ChittiCalls {
       } else {
         stopSco(audio)
       }
-      Log.i(TAG, "audio to type ${wanted ?: "default"}, speaker $speaker, outputs $outputs")
+      Log.i(TAG, "audio to type ${wanted ?: "default"}, outputs $outputs")
     }
   }
 
@@ -236,11 +258,22 @@ object ChittiCalls {
       override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = changed()
       override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = changed()
       private fun changed() {
-        synchronized(audioLock) { if (following === this) route(context, state.speaker) }
+        synchronized(audioLock) { if (following === this) route(context) }
       }
     }
     following = callback
     audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+  }
+
+  private fun leaveSheetSound(context: Context) {
+    synchronized(audioLock) {
+      val callback = following ?: return
+      following = null
+      val audio = context.getSystemService(AudioManager::class.java) ?: return
+      runCatching { audio.unregisterAudioDeviceCallback(callback) }
+      runCatching { if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else stopSco(audio) }
+      runCatching { audio.mode = AudioManager.MODE_NORMAL }
+    }
   }
 
   private fun connect(
@@ -259,19 +292,19 @@ object ChittiCalls {
       openLink(context, mine, botId, callId, assistant)
       return
     }
-    startService(context, mine, botId)
+    startService(context, mine)
   }
 
-  private fun startService(context: Context, mine: Int, botId: String) {
+  private fun startService(context: Context, mine: Int) {
     try {
       serviceTimeout = Runnable {
         synchronized(this) {
           if (lifetime.awaitingService(mine)) fail(context, mine, "Android couldn't start call audio.")
         }
-      }.also { main.postDelayed(it, 5_000) }
+      }.also { main.postDelayed(it, START_MS) }
       ContextCompat.startForegroundService(
         context,
-        Intent(context, ChittiCallService::class.java).putExtra("bot_id", botId).putExtra(ChittiCallService.GENERATION, mine),
+        Intent(context, ChittiCallService::class.java).putExtra(ChittiCallService.GENERATION, mine),
       )
     } catch (_: Exception) {
       fail(context, mine, "Android couldn't start call audio. Open Chitti and try again.")
@@ -282,46 +315,30 @@ object ChittiCalls {
   internal fun awaitingService(mine: Int) = lifetime.awaitingService(mine)
 
   @Synchronized
-  internal fun ownsFocus(mine: Int) = awaitingService(mine) && focus == Focus.SESSION
+  internal fun serviceStarted(context: Context, mine: Int) {
+    if (!lifetime.awaitingService(mine)) return
+    val app = context.applicationContext
+    val bot = state.botId!!
+    telecom = ChittiTelecom(app, mine).also { call ->
+      call.begin(if (state.assistant) "Assistant · $bot" else bot, state.callId != null && !state.assistant) { telecomReady(app, mine) }
+    }
+  }
 
   @Synchronized
-  internal fun serviceReady(context: Context, mine: Int, callbacks: Handler, request: (() -> Boolean)?) {
+  private fun telecomReady(context: Context, mine: Int) {
     val attach = lifetime.serviceReady(mine) ?: return
     serviceTimeout?.let { main.removeCallbacks(it) }
     serviceTimeout = null
-    if (request != null) {
-      resume = {
-        callbacks.post {
-          synchronized(this) {
-            if (mine == generation && state.resumeRequired && runCatching { request() }.getOrDefault(false)) {
-              set(state.copy(resumeRequired = false))
-              interrupt(context, mine, false, callbacks)
-            }
-          }
-        }
-      }
-      if (!interrupted && !state.assistant) ChittiTones.changed("idle", state.phase)
-    }
     when (attach) {
-      CallLifetime.Attach.OPEN_LINK -> openLink(context, mine, state.botId!!, state.callId, null)
-      CallLifetime.Attach.KEEP_LINK -> set(state.copy(ongoing = true))
+      CallLifetime.Attach.OPEN_LINK -> {
+        ChittiTones.changed("idle", state.phase)
+        openLink(context, mine, state.botId!!, state.callId, null)
+      }
+      CallLifetime.Attach.KEEP_LINK -> {
+        leaveSheetSound(context)
+        set(state.copy(ongoing = true))
+      }
     }
-  }
-
-  @Synchronized
-  fun resumeAudio(mine: Int) {
-    if (mine == generation && state.resumeRequired) resume?.invoke()
-  }
-
-  @Synchronized
-  internal fun interrupt(context: Context, mine: Int, paused: Boolean, callbacks: Handler, permanent: Boolean = false) {
-    if (mine != generation || state.resumeRequired) return
-    if (permanent) set(state.copy(resumeRequired = true))
-    if (paused == interrupted) return
-    interrupted = paused
-    link?.pause(paused)
-    if (paused) ChittiTones.stop()
-    else if (!awaitingService(mine) && !state.assistant) ChittiTones.changed("idle", state.phase)
   }
 
   private fun scheduleDeadline(context: Context, mine: Int) {
@@ -337,10 +354,10 @@ object ChittiCalls {
     setup.execute {
       if (mine != generation) return@execute
       try {
-        synchronized(audioLock) {
+        if (assistant != null) synchronized(audioLock) {
           if (mine != generation) return@execute
           context.getSystemService(AudioManager::class.java)?.mode = AudioManager.MODE_IN_COMMUNICATION
-          route(context, state.speaker)
+          route(context)
           follow(context)
         }
         val path = if (callId == null) "/api/calls" else "/api/calls/$callId/answer"
@@ -351,7 +368,10 @@ object ChittiCalls {
         val reply = post(context, path, body)
         timing("mac answered")
         Log.i(TAG, "call setup for $botId answered: ${reply?.optBoolean("ok")} ${reply?.optString("error") ?: ""}")
-        if (reply == null || !reply.optBoolean("ok")) throw IllegalStateException(reply?.optString("error")?.takeIf { it.isNotBlank() } ?: "Can't reach the Mac.")
+        if (reply == null || !reply.optBoolean("ok")) {
+          val why = reply?.optString("error")?.takeIf { it.isNotBlank() } ?: "Can't reach the Mac."
+          return@execute fail(context, mine, why, reply?.optBoolean("noVoice") ?: false)
+        }
         val started = reply.getString("callId")
         synchronized(this) {
           if (mine != generation) {
@@ -364,8 +384,8 @@ object ChittiCalls {
           timeout = null
           val opened = Link(context, mine, started)
           link = opened
-          opened.pause(interrupted)
-          set(state.copy(phase = "live", callId = started, reconnecting = false))
+          opened.hold(state.held)
+          set(state.copy(phase = "live", callId = started, reconnecting = false, liveSince = System.currentTimeMillis()))
           opened.start()
         }
       } catch (error: Exception) {
@@ -375,8 +395,8 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun fail(context: Context, mine: Int, message: String, focusLost: Boolean = false) {
-    finish(context.applicationContext, mine, message, focusLost = focusLost)
+  internal fun fail(context: Context, mine: Int, message: String, noVoice: Boolean = false) {
+    finish(context.applicationContext, mine, message, noVoice = noVoice)
   }
 
   private fun notifyEnded(context: Context, botId: String, callId: String) {
@@ -390,13 +410,13 @@ object ChittiCalls {
     error: String? = null,
     sheetOnly: Boolean = false,
     remote: Boolean = false,
-    focusLost: Boolean = false,
+    noVoice: Boolean = false,
   ) {
     val stopService = lifetime.usesService
     if (!lifetime.finish(mine, sheetOnly)) return
     val current = state
     val callId = current.callId.takeIf { answered && !remote }
-    if (focus == Focus.SESSION && !current.assistant && resume != null && !interrupted && !focusLost)
+    if (!current.assistant && telecom != null && !current.held)
       ChittiTones.changed(current.phase, "idle")
     else ChittiTones.stop()
     timeout?.let { main.removeCallbacks(it) }
@@ -404,24 +424,16 @@ object ChittiCalls {
     serviceTimeout?.let { main.removeCallbacks(it) }
     serviceTimeout = null
     answered = false
-    interrupted = false
-    resume = null
     meter = VoiceMeter()
     link?.close()
     link = null
+    telecom?.end()
+    telecom = null
     if (stopService) context.stopService(Intent(context, ChittiCallService::class.java))
-    synchronized(audioLock) {
-      val callback = following
-      following = null
-      if (callback != null) context.getSystemService(AudioManager::class.java)?.let {
-        runCatching { it.unregisterAudioDeviceCallback(callback) }
-        runCatching { if (Build.VERSION.SDK_INT >= 31) it.clearCommunicationDevice() else stopSco(it) }
-        runCatching { it.mode = AudioManager.MODE_NORMAL }
-      }
-    }
+    leaveSheetSound(context)
     set(
       if (error == null) IDLE else IDLE.copy(
-        phase = "error", botId = current.botId, error = error, assistant = current.assistant,
+        phase = "error", botId = current.botId, error = error, noVoice = noVoice, assistant = current.assistant,
         ongoing = current.ongoing, generation = mine,
       ),
     )
@@ -431,6 +443,22 @@ object ChittiCalls {
   private class Link(val context: Context, val mine: Int, val callId: String) {
     @Volatile private var closed = false
     @Volatile private var paused = false
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
+    private val moved = object : ConnectivityManager.NetworkCallback() {
+      private var now: Network? = null
+
+      override fun onAvailable(network: Network) {
+        if (now != null && now != network) again("another network")
+        now = network
+      }
+
+      override fun onLost(network: Network) = again("network lost")
+
+      private fun again(why: String) {
+        Log.i(TAG, "call line moves: $why")
+        socket?.cancel()
+      }
+    }
     @Volatile private var flushing = false
     @Volatile private var line: Line? = null
     @Volatile private var socket: WebSocket? = null
@@ -441,17 +469,24 @@ object ChittiCalls {
 
     fun start() {
       joins.execute { join(null) }
+      networks.registerDefaultNetworkCallback(moved)
       Thread(::listen, "chitti-call-mic").start()
       Thread(::play, "chitti-call-voice").start()
     }
 
-    fun pause(value: Boolean) {
-      paused = value
+    fun hold(on: Boolean) {
+      paused = on
+      tellHold(socket)
+    }
+
+    private fun tellHold(socket: WebSocket?) {
+      socket?.send(JSONObject().put("type", "hold").put("on", paused).toString())
     }
 
     fun close() {
       closed = true
       joins.shutdownNow()
+      runCatching { networks.unregisterNetworkCallback(moved) }
       main.removeCallbacks(clearNotice)
       socket?.close(1000, null)
       Log.i(TAG, "call sound: ${playout.gaps} gaps, ${playout.dropped} frames dropped")
@@ -483,6 +518,7 @@ object ChittiCalls {
 
     private inner class Line(val renewable: String?) : WebSocketListener() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
+        tellHold(webSocket)
         synchronized(ChittiCalls) {
           if (closed || mine != generation || !dropped) return
           dropped = false
@@ -552,7 +588,7 @@ object ChittiCalls {
         }
         "ended" -> {
           closed = true
-          main.post { finish(context.applicationContext, mine, text("error"), remote = true) }
+          main.post { finish(context.applicationContext, mine, text("error"), remote = true, noVoice = event.optBoolean("noVoice")) }
         }
       }
     }
@@ -577,9 +613,15 @@ object ChittiCalls {
         val frame = ShortArray(FRAME)
         val bytes = ByteBuffer.allocate(FRAME * 2).order(ByteOrder.LITTLE_ENDIAN)
         while (!closed) {
+          if (paused) {
+            recorder.stop()
+            while (paused && !closed) Thread.sleep(50)
+            if (closed) break
+            recorder.startRecording()
+          }
           val read = recorder.read(frame, 0, FRAME)
           if (read < 0) throw IllegalStateException("read $read")
-          if (paused || state.muted) frame.fill(0)
+          if (state.muted) frame.fill(0)
           measure(VoiceLevel.of(frame, read), true)
           bytes.clear()
           bytes.asShortBuffer().put(frame, 0, read)

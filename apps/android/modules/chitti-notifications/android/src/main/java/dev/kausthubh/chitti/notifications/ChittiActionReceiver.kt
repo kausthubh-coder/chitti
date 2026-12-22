@@ -11,6 +11,7 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_ANSWER = "dev.kausthubh.chitti.ANSWER"
     const val ACTION_DECLINE_CALL = "dev.kausthubh.chitti.DECLINE_CALL"
     const val ACTION_HANG_UP = "dev.kausthubh.chitti.HANG_UP"
+    const val ACTION_MUTE = "dev.kausthubh.chitti.MUTE"
     const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
     const val REPLY_KEY = "reply"
     const val ACTION_CARD_DISMISSED = "dev.kausthubh.chitti.CARD_DISMISSED"
@@ -20,6 +21,14 @@ class ChittiActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == ACTION_HANG_UP) {
       ChittiCalls.end(context.applicationContext, intent.getIntExtra(ChittiCallService.GENERATION, -1))
+      return
+    }
+    if (intent.action == ACTION_MUTE) {
+      ChittiCalls.mute(
+        context.applicationContext,
+        intent.getIntExtra(ChittiCallService.GENERATION, -1),
+        intent.getBooleanExtra(ChittiCallService.MUTED, false),
+      )
       return
     }
     if (intent.action == ACTION_DECLINE_CALL) {

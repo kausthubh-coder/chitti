@@ -99,6 +99,7 @@ export function setChatOnScreen(botId: string | null) {
 export const getClient = () => client;
 export const getServer = () => server ?? "";
 export const serverChosen = () => server !== null;
+export const currentMac = () => (routeFor(server) ? "home" : getServer());
 
 export const needsDeviceLogin = () => connectRequired;
 export const needsCodeFor = (base: string) => needsEnrolment(base);
@@ -307,7 +308,13 @@ export function finishJoining() {
   publishRoute();
 }
 
-NetInfo.addEventListener(() => void refreshRoute());
+let network: string | null = null;
+NetInfo.addEventListener(({ isConnected, type }) => {
+  const moved = isConnected && network !== null && type !== network;
+  if (isConnected) network = type;
+  if (moved && server && !connectRequired) client.changeConnection(connectionFor(server));
+  void refreshRoute();
+});
 setInterval(() => visible() && void refreshRoute(), 15_000);
 void refreshRoute();
 

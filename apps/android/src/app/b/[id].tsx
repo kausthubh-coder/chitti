@@ -20,7 +20,7 @@ import { PAST_GAP } from "@chitti/core/sync.logic";
 import { screenHolder } from "@chitti/core/today.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react-native";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor } from "lucide-react-native";
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -36,16 +36,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { GlassBackdrop } from "../../../modules/chitti-glass";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
-import {
-  CallFull,
-  CallItem,
-  CallSaying,
-  CallStrip,
-  STRIP_HEIGHT,
-  STRIP_TOP,
-  useCallHere,
-} from "../../features/call/CallViews";
-import { calls, onCall, useCall } from "../../features/call/callStore";
+import { CallButton } from "../../features/call/CallButton";
+import { CallItem } from "../../features/call/CallItem";
+import { onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
 import { ApprovalGroupCard, useGroupOutcome } from "../../features/chat/ApprovalGroup";
 import { Card } from "../../features/chat/Cards";
@@ -353,6 +346,8 @@ export default function Chat() {
   const { state, live } = useChitti();
   const groupOutcome = useGroupOutcome(id);
   const outgoing = useUnsent(id);
+  const call = useCall();
+  const inCall = onCall(call) && call.botId === id;
   const [groupView, setGroupView] = useState(() => ({
     cards: state.cards,
     botId: id,
@@ -362,11 +357,7 @@ export default function Chat() {
     setGroupView({ cards: state.cards, botId: id, groups: chatApprovalGroups(state, id, groupView.groups) });
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
-  const call = useCall();
-  const here = useCallHere(id);
   const viewer = useScreenView();
-  const inCall = here === "full" || here === "chat";
-  const barSpace = here === "elsewhere" ? 52 : 0;
   const seeThrough = useBubbles();
   const scroll = useRef<ScrollView>(null);
   const blurTarget = useRef<View>(null);
@@ -645,17 +636,14 @@ export default function Chat() {
       </View>,
     );
   else if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
-  if (inCall) out.push(<CallSaying key="saying" s={s} width={screen.width} />);
   const status = doing ?? s.bot.task;
   const onScreen = (["tab", "desktop"] as const).some((where) => {
     const holder = screenHolder(state, id, where);
     return holder?.kind === "bot" || holder?.kind === "you";
   });
-  const waitingRow = !inCall && offscreen.ids.length > 0;
-  const nameBlock = barSpace + headHeight;
-  const meetSpace = s.meeting && !inCall ? MEET_STRIP_HEIGHT + 10 : 0;
-  const headerSolid =
-    insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : nameBlock + meetSpace + (waitingRow ? WAITING_ROW : 0));
+  const waitingRow = offscreen.ids.length > 0;
+  const meetSpace = s.meeting ? MEET_STRIP_HEIGHT + 10 : 0;
+  const headerSolid = insets.top + headHeight + meetSpace + (waitingRow ? WAITING_ROW : 0);
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
   const edgeOptics = {
@@ -721,11 +709,7 @@ export default function Chat() {
               scrollEventThrottle={64}
               maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               contentContainerStyle={{
-                paddingTop:
-                  insets.top +
-                  (inCall
-                    ? STRIP_TOP + STRIP_HEIGHT + 12
-                    : nameBlock + 18 + meetSpace + (requests.length ? WAITING_ROW : 0)),
+                paddingTop: insets.top + headHeight + 18 + meetSpace + (requests.length ? WAITING_ROW : 0),
                 paddingBottom: composerHeight + keyboard.height + FADE,
                 paddingHorizontal: 14,
                 gap: 6,
@@ -744,7 +728,7 @@ export default function Chat() {
               left: 0,
               right: 0,
               height: headerHeight,
-              paddingTop: insets.top + 4 + barSpace,
+              paddingTop: insets.top + 4,
               paddingHorizontal: 4,
               flexDirection: "row",
               alignItems: "flex-start",
@@ -756,7 +740,7 @@ export default function Chat() {
               blur={OVERLAY.blur}
               tint={argb(c.bg, seeThrough ? OVERLAY.tint : 1)}
               edge="top"
-              edgeSolid={(inCall ? insets.top + STRIP_TOP : headerSolid) / headerHeight}
+              edgeSolid={headerSolid / headerHeight}
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
             />
             <View style={{ flex: 1, flexDirection: "row" }}>
@@ -792,8 +776,8 @@ export default function Chat() {
               accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
               style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
             >
-              {inCall ? null : <Avatar bot={s.bot} face={face} size={46} dot={false} />}
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: inCall ? 10 : 3, paddingLeft: 12 }}>
+              <Avatar bot={s.bot} face={face} size={46} dot={false} />
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3, paddingLeft: 12 }}>
                 <T
                   v="label"
                   lines={1}
@@ -803,7 +787,7 @@ export default function Chat() {
                 </T>
                 <ChevronRight size={12} color={c.ink3} strokeWidth={2.5} />
               </View>
-              {status && !inCall ? (
+              {status ? (
                 <T v="meta" color={c.ink3} lines={1} style={{ fontSize: 12, lineHeight: 16 }}>
                   {status}
                 </T>
@@ -816,11 +800,7 @@ export default function Chat() {
                   <Monitor size={22} color={c.ink} strokeWidth={1.75} />
                 </IconButton>
               ) : null}
-              {onCall(call) ? null : (
-                <IconButton label={`Call ${botName(s.bot)}`} onPress={() => calls.start(s.bot)}>
-                  <Phone size={22} color={c.ink} strokeWidth={1.75} />
-                </IconButton>
-              )}
+              <CallButton s={s} />
             </View>
           </View>
           {waitingRow ? (
@@ -865,11 +845,7 @@ export default function Chat() {
               </Pressable>
             </View>
           ) : null}
-          {inCall ? (
-            <CallStrip s={s} top={insets.top + STRIP_TOP} />
-          ) : s.meeting ? (
-            <MeetingStrip s={s} top={insets.top + nameBlock + 4} />
-          ) : null}
+          {s.meeting ? <MeetingStrip s={s} top={insets.top + headHeight + 4} /> : null}
           <GlassBackdrop
             target={blurTarget}
             {...edgeOptics}
@@ -916,7 +892,6 @@ export default function Chat() {
           ) : null}
         </View>
       </BlurTarget>
-      {here === "full" ? <CallFull s={s} stripTop={insets.top + STRIP_TOP} /> : null}
       {viewer?.botId === id ? (
         <ScreenViewer s={s} view={viewer} composerTop={screen.height - composerHeight - keyboard.height} />
       ) : null}
