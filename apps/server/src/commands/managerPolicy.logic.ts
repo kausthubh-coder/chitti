@@ -59,6 +59,7 @@ const policies: {
       : "approval",
   "card.answer": () => ({ refuse: "Only Kausthubh can answer his cards." }),
   "card.answerGroup": () => ({ refuse: "Only Kausthubh can answer his cards." }),
+  "card.editing": () => ({ refuse: "Only Kausthubh can edit an email on his card." }),
   "card.always": () => ({ refuse: "Only Kausthubh can always allow something." }),
   "run.dismiss": () => ({ refuse: "Only Kausthubh can dismiss a failed run." }),
   "work.stop": () => ({

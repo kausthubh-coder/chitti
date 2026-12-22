@@ -1,7 +1,9 @@
 import { pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
+import { emailWords } from "@chitti/core/emailEdit.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
 import { askedGrant, scriptsCan } from "@chitti/core/screenAccess.logic";
+import { sensitiveText } from "../memory/safeText.logic.ts";
 
 export function answerForModel(card: Card, answer: CardAnswer, audience: "manager" | "voice" = "manager"): string {
   if (answer.type === "option" && card.type === "question") {
@@ -39,6 +41,8 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return `Kausthubh allowed it: your scripts can now ${scriptsCan(askedGrant(card.scriptAccess))}. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.`;
   if (answer.type === "approve" && card.type === "approval" && answer.written?.length)
     return `Kausthubh allowed${asked} once, with his own wording. First put exactly this in the form:\n${(card.written ?? []).map(({ question }, at) => `- ${question}: ${answer.written![at]}`).join("\n")}\nThen do it now yourself, without asking again, and check the result on screen.`;
+  if (answer.type === "approve" && answer.email)
+    return `Kausthubh allowed${asked} once, after changing the email. Make the open email exactly this first:\n${emailWords(answer.email)}\n\nThen send it now yourself, without asking again, and check the result on screen. Use his wording from now on.`;
   if (answer.type === "approve" && card.type === "approval" && card.site)
     return `Kausthubh allowed${asked}${answer.always ? " and saved a rule, so he won't be asked for this again" : " once"}. Do it now yourself, then check the result on screen.`;
   if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
@@ -53,6 +57,14 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return `Kausthubh took over for ${seconds} seconds${answer.outcome === "finished" ? " and finished the step" : ""}. Look at the screen, don't repeat what he did, and continue the task. ${asked ? `He did not approve${asked}.` : "This isn't an approval to pay, send or submit."}`;
   }
   return "Kausthubh dismissed this.";
+}
+
+export function hisEmail(answer: CardAnswer | undefined): string {
+  if (answer?.type !== "approve" || !answer.email) return "";
+  const words = emailWords(answer.email);
+  return sensitiveText(words)
+    ? " He changed the email first. His version isn't shown to you because it looks private. "
+    : ` He changed the email first. This is his version, so use it and not your old wording:\n${words}\n\n`;
 }
 
 export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {

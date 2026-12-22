@@ -3,7 +3,7 @@ import type { ApprovalCard, Rule, RuleSays } from "@chitti/core/protocol";
 import { type Act, decide, ruleSentence } from "@chitti/core/rules.logic";
 import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { createHisRequests, type HisRequest, requestSpent } from "./hisRequest.ts";
+import { createHisRequests, type HisRequest, isEditing, requestSpent } from "./hisRequest.ts";
 import { judgeConditions } from "./judge.ts";
 import type { AskQuick } from "./quick.ts";
 
@@ -57,7 +57,7 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
         { ...card, allowedBy },
         { kind: "none" },
         { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
-        (state) => !request || !requestSpent(state, botId, request, card),
+        (state) => !request || !(requestSpent(state, botId, request, card) || isEditing(state, botId, card)),
       );
       if (!posted.ok) return null;
       if (rule) log.append({ type: "rule.used", ruleId: rule.id });

@@ -15,7 +15,12 @@ function personKey(entry: string): string {
 export function targetOf({ action, about, rows, site, scope }: ApprovalCard): Target {
   const email = about?.kind === "email" ? about.email : null;
   const listed = rows.filter(([label]) => RECIPIENT.test(label.trim())).flatMap(([, value]) => value.split(/[,;]/));
-  const people = [...(email ? [...email.to, ...email.cc, ...(email.bcc ?? [])] : []), ...listed]
+  const before = about?.kind === "email" ? about.before : undefined;
+  const people = [
+    ...(email ? [...email.to, ...email.cc, ...(email.bcc ?? [])] : []),
+    ...(before ? [...before.to, ...before.cc] : []),
+    ...listed,
+  ]
     .filter((entry) => entry.trim())
     .map(personKey);
   const host = site ? (URL.parse(site)?.hostname.replace(/^www\./, "") ?? site) : null;

@@ -3,11 +3,13 @@ import { nameOf as botNameOf } from "@chitti/core/bots.logic";
 import { appKeyOf, appName } from "@chitti/core/brands";
 import { inWords, plainLabel } from "@chitti/core/cardFacts.logic";
 import { accountLabel } from "@chitti/core/connections.logic";
+import { emailAbout } from "@chitti/core/emailEdit.logic";
 import { mcpIdOf } from "@chitti/core/mcp.logic";
 import {
   type AccountHealth,
   type ApprovalCard,
   CHAT_ORIGIN,
+  type EmailEdit,
   type RunOrigin,
   type ToolUse,
 } from "@chitti/core/protocol";
@@ -23,7 +25,16 @@ import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { requestAccountAccess } from "./accountAccess.ts";
 import { type Accounts, type CallResult, type Connection, callerMistake } from "./accounts.ts";
 import { botConnections, parseToolAddress, type ToolAddress, toolkitFor, usedToolkits } from "./apps.logic.ts";
-import { emailAttachments, emailFromRaw, gmailSendOf, rawOfDraft } from "./email.logic.ts";
+import {
+  draftHolds,
+  draftUpdate,
+  editableIn,
+  editedSend,
+  emailAttachments,
+  emailFromRaw,
+  gmailSendOf,
+  savedDraftOf,
+} from "./email.logic.ts";
 import { accountProblem, mergeHealth } from "./health.logic.ts";
 import { recordHealth } from "./health.ts";
 import { mcpToolKinds, toolKinds } from "./toolKinds.logic.ts";
@@ -57,6 +68,10 @@ function argumentRows(args: Record<string, unknown>): [string, string][] {
 }
 
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
+
+const EDIT_NOT_BUILT = "Chitti couldn't put his changes into this email, so nothing was sent.";
+const EDIT_NOT_SAVED =
+  "Gmail didn't keep the draft exactly as Kausthubh changed it, so nothing was sent. Check the draft in Gmail before you ask him again.";
 
 export function gatewayTools(
   log: EventLog,
@@ -357,7 +372,10 @@ export function gatewayTools(
     }
     checkAccess();
     const identity = connected?.identityLabel ?? null;
-    const raw = savedDraft ? await rawOf(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal) : null;
+    const saved = savedDraft
+      ? await readDraft(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal)
+      : null;
+    const raw = saved?.raw ?? null;
     checkAccess();
     if (savedDraft && approvalSignal.aborted) {
       recordOutcome("declined");
@@ -396,7 +414,11 @@ export function gatewayTools(
                 : []),
               ...(attachments.length ? [["Attachments", attachments.join(", ")] as [string, string]] : []),
             ],
-            about: { kind: "email", email: { ...email, from: email.from ?? identity ?? `${app}/${account}` } },
+            about: {
+              kind: "email",
+              email: { ...email, from: email.from ?? identity ?? `${app}/${account}` },
+              editable: editableIn(address.method),
+            },
             scope,
             confirm: "Send",
             decline: "Don't",
@@ -415,6 +437,7 @@ export function gatewayTools(
             decline: "Don't",
           };
     };
+    let sentArgs = args;
     let wentAhead: string | null = null;
     let ruling: Ruling = { says: first.says, again: () => permissions.now(act).says };
     if (connected) {
@@ -455,6 +478,39 @@ export function gatewayTools(
         throw error;
       }
       outcome = "approved";
+      const answer = approvalId ? log.state().cards[approvalId]?.close?.answer : undefined;
+      const edit = answer?.type === "approve" ? answer.email : undefined;
+      if (edit) {
+        try {
+          sentArgs = await withHisEdit(edit);
+        } catch (error) {
+          recordOutcome("failed");
+          throw error;
+        }
+      }
+    }
+
+    async function withHisEdit(edit: EmailEdit): Promise<Record<string, unknown>> {
+      const shown = emailAbout(approvalCard())?.email;
+      if (!shown) throw new Error(EDIT_NOT_BUILT);
+      if (!savedDraft || !saved) {
+        const built = editedSend(address.method, args, shown, edit);
+        if (!built) throw new Error(EDIT_NOT_BUILT);
+        return built;
+      }
+      const { draftId } = savedDraft;
+      const update = draftUpdate({ draftId, mailbox, ...saved }, shown, edit);
+      const path = `${app}/${account}/GMAIL_UPDATE_DRAFT`;
+      const updated = await accountCall(
+        address,
+        botId,
+        (dispatch) => accounts!.call(path, update, dispatch, checkAccount),
+        false,
+        approvalSignal,
+      );
+      const now = updated.isError ? null : await readDraft(address, botId, draftId, mailbox, connected, approvalSignal);
+      if (!now || !draftHolds(saved.raw, now.raw, shown, edit)) throw new Error(EDIT_NOT_SAVED);
+      return args;
     }
 
     async function finish(result: CallResult): Promise<string> {
@@ -502,7 +558,7 @@ export function gatewayTools(
         await accountCall(
           address,
           botId,
-          (dispatch) => accounts!.call(address.path, args, dispatch, checkAccount),
+          (dispatch) => accounts!.call(address.path, sentArgs, dispatch, checkAccount),
           true,
           approvalSignal,
         ),
@@ -520,7 +576,7 @@ export function gatewayTools(
     }
   }
 
-  async function rawOf(
+  async function readDraft(
     address: ToolAddress,
     botId: string,
     draftId: string,
@@ -543,7 +599,7 @@ export function gatewayTools(
       false,
       signal,
     ).catch(() => null);
-    return result && !result.isError ? rawOfDraft(result.structuredResult ?? result.text) : null;
+    return result && !result.isError ? savedDraftOf(result.structuredResult ?? result.text) : null;
   }
 
   async function connectedAccount(address: ToolAddress) {

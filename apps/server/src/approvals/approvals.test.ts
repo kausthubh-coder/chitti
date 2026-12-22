@@ -272,3 +272,23 @@ test("a payment can't be always allowed, and a file outside the bot's folder is 
     "Give the page's http(s) address or the Mac app's bundle ID as site.",
   );
 });
+
+test("an email the bot sends in the browser goes back with his version, word for word, and never with a password in it", async () => {
+  using f = fixture();
+  const email = { to: ["ana@acme.test"], subject: "Hello", body: "Old words" };
+  await f.confirm({ action: "send", title: "Email Ana?", site: "https://mail.example.com", email });
+  const { id } = f.open()[0]!;
+  const edit = { to: ["ben@acme.test"], cc: [], subject: "Hello Ben", body: "New words" };
+  const send = (body: string) =>
+    f.run({
+      type: "card.answer",
+      botId: "jobs",
+      itemId: id,
+      answer: { type: "approve", email: { ...edit, body } },
+    });
+  expect(() => send("my password is hunter22")).toThrow("The bot types this one");
+  send("New words");
+  expect(f.heard()).toBe(
+    'Kausthubh allowed "Email Ana?" once, after changing the email. Make the open email exactly this first:\nTo: ben@acme.test\nSubject: Hello Ben\n\nNew words\n\nThen send it now yourself, without asking again, and check the result on screen. Use his wording from now on.',
+  );
+});

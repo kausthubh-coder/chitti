@@ -3,6 +3,7 @@ import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
+import { cardAsSent } from "./emailEdit.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
 import { refreshEnded, refreshStarted, saved, shared, withoutBot, withoutRoutine } from "./livePages.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
@@ -487,6 +488,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         },
       };
     }
+    case "card.editing": {
+      const card = state.cards[event.itemId];
+      if (card?.botId !== event.botId || card.status !== "open") return next;
+      const { editing: _, ...rest } = card;
+      return { ...next, cards: { ...state.cards, [card.id]: event.on ? { ...rest, editing: true } : rest } };
+    }
     case "card.login": {
       const card = state.cards[event.itemId];
       if (card?.botId !== event.botId || card.card.type !== "login-permission") return next;
@@ -809,7 +816,9 @@ function withCardDisplay(state: AppState, card: CardState, close: CardClose): Ap
     bots: {
       ...state.bots,
       [card.botId]: mapItem(bot, card.id, (item) =>
-        item.kind === "card" ? { ...item, answer, ...(closed ? { closed } : {}) } : item,
+        item.kind === "card"
+          ? { ...item, card: cardAsSent(item.card, close.answer), answer, ...(closed ? { closed } : {}) }
+          : item,
       ),
     },
   };
@@ -849,9 +858,17 @@ function endReviews(
 
 function withCardClose(state: AppState, card: CardState, event: ChittiEvent, close: CardClose): AppState {
   if (card.status !== "open") return state;
+  const { editing: _, ...asked } = card;
   const cards = {
     ...state.cards,
-    [card.id]: { ...card, status: close.status, closedSeq: event.seq, closedAt: event.at, close },
+    [card.id]: {
+      ...asked,
+      card: cardAsSent(card.card, close.answer),
+      status: close.status,
+      closedSeq: event.seq,
+      closedAt: event.at,
+      close,
+    },
   };
   const cutoff = event.at - CLOSED_CARD_RETENTION_MS;
   for (const saved of Object.values(cards)) {
