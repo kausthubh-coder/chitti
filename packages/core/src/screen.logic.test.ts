@@ -15,6 +15,7 @@ import {
   viewerLine,
   viewerNeed,
   zoomAt,
+  zoomOn,
 } from "./screen.logic.ts";
 
 const page = { width: 1280, height: 800 };
@@ -55,6 +56,39 @@ test("zoom stays between fit and 4x, and panning stops at the page's edges", () 
   const zoomed = { scale: 2, x: 0, y: 0 };
   expect(panBy(zoomed, 1000, 1000, page, phone)).toEqual({ scale: 2, x: 200, y: 0 });
   expect(panBy({ scale: 4, x: 0, y: 0 }, -1000, -1000, page, phone)).toEqual({ scale: 4, x: -600, y: -100 });
+});
+
+const stage = { width: 390, height: 500 };
+const wide = { width: 1440, height: 900 };
+const shownAt = (spot: { x: number; y: number; width: number; height: number }) => {
+  const zoom = zoomOn(spot, wide, stage);
+  const from = boxPoint({ x: spot.x, y: spot.y }, zoom, wide, stage);
+  const to = boxPoint({ x: spot.x + spot.width, y: spot.y + spot.height }, zoom, wide, stage);
+  return { zoom, from, to };
+};
+
+test("a phone opens on the control it needs: readable, whole, with some page around it", () => {
+  for (const [x, y] of [
+    [0.45, 0.5],
+    [0, 0],
+    [0.9, 0.95],
+    [0.9, 0],
+    [0, 0.95],
+  ] as const) {
+    const { zoom, from, to } = shownAt({ x, y, width: 0.1, height: 0.04 });
+    expect((fitSize(wide, stage).width * zoom.scale) / wide.width).toBeCloseTo(0.75);
+    expect(from.x).toBeGreaterThanOrEqual(0);
+    expect(from.y).toBeGreaterThanOrEqual(0);
+    expect(to.x).toBeLessThanOrEqual(stage.width + 1e-6);
+    expect(to.y).toBeLessThanOrEqual(stage.height + 1e-6);
+    expect(to.x - from.x).toBeLessThan(stage.width / 2);
+  }
+});
+
+test("a control wider than the phone opens at its left end, and a page that's already readable isn't zoomed", () => {
+  const { from } = shownAt({ x: 0.25, y: 0.3, width: 0.5, height: 0.04 });
+  expect(from.x).toBeCloseTo(24);
+  expect(zoomOn({ x: 0.4, y: 0.5, width: 0.1, height: 0.05 }, wide, { width: 1440, height: 900 })).toEqual(FIT);
 });
 
 test("swipes scroll by the page distance left after panning each axis", () => {

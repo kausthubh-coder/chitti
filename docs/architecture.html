@@ -526,6 +526,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each approval records an expiry and a digest of the action. Chitti keeps the exact call in SQLite (<code>waiting_calls</code>), outside the event log. After your yes, <code>cards/approvedCalls.ts</code> runs the same tool again. The tool compares the digest and claims the card once before it acts. Retrying an account request with the same request ID returns its saved result. If the provider never confirmed the outcome, Chitti asks the bot to check before retrying.</li>
 <li>Chitti rereads a Gmail draft after approval and sends the verified MIME content. A change to any recipient, body or attachment requires fresh approval.</li>
 <li>Right before it pays, submits, sends, posts or deletes, the bot calls <code>confirm_action</code> (<code>approvals/approvals.ts</code>) with the action, the site and the values that matter.</li>
+<li>IF the bot wrote an open-ended answer on a form, THEN it lists the question and its full text under <code>written</code>. The card marks it "Written by" the bot, and you can change it there. The bot gets your wording back and puts it in the form.</li>
+<li>IF a rule would let that form go without a card, THEN <code>confirm_action</code> says so, and the bot asks you about the answer in the chat first.</li>
 <li><code>approvals/shots.ts</code> takes a picture of the tab on that site. The card shows it from <code>/api/cards/&lt;id&gt;/shot</code>.</li>
 <li>A card has one yes and one no, named for the action ("Send", "Not now"). The answer reaches the bot as a message, and the bot does the action itself.</li>
 <li>Several sends for one account are one card with a list. Each item shows its full text and has a switch. The yes covers exactly the items switched on. An item that arrives after you opened the chat starts switched off, and payments never join.</li>
@@ -665,6 +667,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Tap a blocked card's live screen, or the screen button in the chat. The full-screen viewer opens and you watch.</li>
 <li>Pinch, double-tap or Fit / 2× zooms the picture on your side. The bot's browser doesn't change.</li>
 <li>Tap Take over, in the viewer or on the card. The card's button opens the viewer already in control.</li>
+<li>On a phone the viewer opens on the whole page. WHEN the bot named the field or button it's stuck on (<code>control</code> in <code>need_you</code>), it opens with that in view at a size you can read. <code>screen/controlSpot.ts</code> finds it on the page. IF it finds none, or more than one, THEN you see the whole page.</li>
 <li>Chitti gives you the lease. The bot's turn, its workers and its chat keep running.</li>
 <li>The bot's next screen call waits. A call you cut off returns to the same turn with a note that part of it may have happened.</li>
 <li>Your taps, keys and typed addresses go to the bot's Chrome over CDP. A page's own dialog shows in the viewer, and you answer it there.</li>

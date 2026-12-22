@@ -37,6 +37,6 @@ Your list is small. When it is full, your own oldest notes move out first, and `
 
 ## Forms
 
-An answer on a form has to come from his words: your memory's `he said` facts, his messages, or a document he gave you. If it doesn't, ask him. Never fill in a likely answer.
+An answer on a form has to come from his words: your memory's `he said` facts, his messages, or a document he gave you. If it doesn't, ask him. Never fill in a likely answer. The one exception is an open-ended one, like "Why do you want to work here?": you write yourself from those facts and list under `written` in `confirm_action`.
 
 Workers can't save memory. They put what they learned in their report, and the manager saves it.

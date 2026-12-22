@@ -58,7 +58,7 @@ export async function takeOverInViewer(opts: {
     await page.screenshot({ path: `${opts.shot}-end.png` });
     await page
       .locator(".viewer")
-      .getByRole("button", { name: /^(I'm done, give it back|Give back)/ })
+      .getByRole("button", { name: /^(Hand back|I'm done, give it back|Give back)/ })
       .click();
     await until("handing back", async () => !opts.taken());
     return Date.now() - started;

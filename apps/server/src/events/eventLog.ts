@@ -19,7 +19,11 @@ export type EventLog = ReturnType<typeof openEventLog>;
 export type WaitingCall = ToolCall & { caller: string; use?: Pick<ToolUse, "app" | "tool">; quiet?: true };
 
 type Row = { seq: number; at: number; payload: string };
-type ApprovalRow = Omit<ApprovalRecord, "card" | "together"> & { card: string; together: number | null };
+type ApprovalRow = Omit<ApprovalRecord, "card" | "together" | "written"> & {
+  card: string;
+  together: number | null;
+  written: string | null;
+};
 const WEEK = 7 * 24 * 60 * 60_000;
 
 export function openEventLog(path: string, now: () => number = Date.now) {
@@ -155,7 +159,8 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       CASE COALESCE(json_extract(closed.payload, '$.close.answer.type'), json_extract(closed.payload, '$.answer.type'))
         WHEN 'approve' THEN 'approved' ELSE 'denied' END AS result,
       COALESCE(json_extract(closed.payload, '$.close.via'), 'web') AS via,
-      json_extract(closed.payload, '$.close.together') AS together
+      json_extract(closed.payload, '$.close.together') AS together,
+      json_extract(closed.payload, '$.close.answer.written') AS written
     FROM events AS closed
     JOIN events AS created ON created.seq = (
       SELECT MAX(seq) FROM events
@@ -296,10 +301,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
     approvals(before: number | undefined, limit: number): ApprovalHistory {
       const rows = approvalHistory.all(before ?? state.seq + 1, limit + 1);
-      const records = rows.slice(0, limit).map(({ card, together, ...record }) => ({
+      const records = rows.slice(0, limit).map(({ card, together, written, ...record }) => ({
         ...record,
         card: JSON.parse(card) as ApprovalCard,
         ...(together === null ? {} : { together }),
+        ...(written === null ? {} : { written: JSON.parse(written) as string[] }),
       }));
       return {
         records,

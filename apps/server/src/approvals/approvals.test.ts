@@ -12,7 +12,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { createApprovals } from "./approvals.ts";
 import { testPermissions } from "./testPermissions.ts";
 
-function fixture(total: string | null = null) {
+function fixture(total: string | null = null, small: unknown = null) {
   const home = mkdtempSync(join(tmpdir(), "chitti-approvals-"));
   const log = openEventLog(join(home, "events.sqlite"));
   log.append({
@@ -24,7 +24,7 @@ function fixture(total: string | null = null) {
   const cards = createCards(log, () => crypto.randomUUID());
   const shots: string[] = [];
   const approvals = createApprovals({
-    permissions: testPermissions(log),
+    permissions: testPermissions(log, async () => small),
     log,
     cards,
     newId: () => crypto.randomUUID(),
@@ -42,7 +42,7 @@ function fixture(total: string | null = null) {
     });
   const open = () => Object.values(log.state().cards).filter((card) => card.status === "open");
   const run = (command: Command) => log.append(...decide(log.state(), command, Date.now(), () => crypto.randomUUID()));
-  const answer = (answer: { type: "approve"; always?: true } | { type: "decline" }) => {
+  const answer = (answer: { type: "approve"; always?: true; written?: string[] } | { type: "decline" }) => {
     const card = open()[0]!;
     run({ type: "card.answer", botId: "jobs", itemId: card.id, answer });
     return card;
@@ -203,6 +203,55 @@ test("a pay card carries the amount and card, and the page's total when it diffe
   await expect(shown(null, { ...pay, payment: undefined })).rejects.toThrow(
     "Give payment with the exact amount and the card",
   );
+});
+
+const why = {
+  question: "Why do you want to work with lab instruments?",
+  text: "I repaired spectrometers for two years and want to keep doing it.",
+};
+
+test("an answer the bot wrote shows in full on the card, and his own wording goes back to the bot and into the history", async () => {
+  using f = fixture();
+  expect(await f.confirm({ ...submit, written: [why] })).toBe(APPROVAL_ASKED);
+  expect(() => f.answer({ type: "approve", written: ["one", "two"] })).toThrow("does not belong to this card");
+  const card = f.answer({ type: "approve", written: ["I like fixing things."] });
+  expect(card.card.type === "approval" && card.card.written).toEqual([why]);
+  expect(f.heard()).toBe(
+    'Kausthubh allowed "Submit your application to Acme?" once, with his own wording. First put exactly this in the form:\n- Why do you want to work with lab instruments?: I like fixing things.\nThen do it now yourself, without asking again, and check the result on screen.',
+  );
+  expect(f.log.approvals(undefined, 10).records[0]).toMatchObject({
+    card: { written: [why] },
+    written: ["I like fixing things."],
+  });
+  await f.confirm(submit);
+  expect(() => f.answer({ type: "approve", written: ["Hi"] })).toThrow("does not belong to this card");
+});
+
+test("a rule can't send an answer he hasn't seen: the bot asks him first, then the same submission goes through", async () => {
+  using f = fixture();
+  await f.confirm(submit);
+  f.answer({ type: "approve", always: true });
+  const cards = Object.keys(f.log.state().cards).length;
+  expect(await f.confirm({ ...submit, written: [why] })).toBe(
+    'Not yet: his rule lets this go without a card, so he wouldn\'t see what you wrote for "Why do you want to work with lab instruments?". Ask him with ask_question first, with your text as an option. Then call this again without written, using his answer.',
+  );
+  expect(Object.keys(f.log.state().cards)).toHaveLength(cards);
+  expect(await f.confirm(submit)).toStartWith("His rule allows this.");
+});
+
+test("when he asked for the submission himself, only an answer the bot wrote still gets a card", async () => {
+  const said = "Apply to Acme for me and submit it";
+  const yes = { why: "", message: 1, quote: said, told: "yes", who: "yes", says: "yes" };
+  const ask = async (more: object) => {
+    using f = fixture(null, { ...yes, nothing_more: "yes", where: "yes", not_done: "yes" });
+    f.log.append({
+      type: "item.added",
+      item: { kind: "user", id: "m1", botId: "jobs", at: Date.now(), text: said },
+    });
+    return await f.confirm({ ...submit, ...more });
+  };
+  expect(await ask({})).toStartWith("He asked for exactly this");
+  expect(await ask({ written: [why] })).toBe(APPROVAL_ASKED);
 });
 
 test("a payment can't be always allowed, and a file outside the bot's folder is refused", async () => {

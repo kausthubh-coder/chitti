@@ -23,6 +23,7 @@ function fixture() {
   let open = 0;
   let max = 0;
   let duringCapture: (() => void) | null = null;
+  let spot: object | null = null;
   const captures: object[] = [];
   const listeners = new Map<string, ((event: object) => void)[]>();
   const emit = (event: string, params: object) => {
@@ -43,6 +44,7 @@ function fixture() {
           if (method === "Page.getLayoutMetrics")
             return { cssVisualViewport: { clientWidth: 800, clientHeight: 600, pageX: 0, pageY: 0 } };
           if (method === "Page.getFrameTree") return { frameTree: { frame: { id } } };
+          if (method === "Runtime.evaluate") return { result: { value: spot } };
           if (method === "Page.captureScreenshot") {
             captures.push(params);
             const data = screenshot;
@@ -115,6 +117,40 @@ function fixture() {
         });
       };
     },
+    needs(control: string, at: object | null) {
+      spot = at;
+      const card = {
+        type: "blocked" as const,
+        reason: "Enter the code",
+        screen: "tab" as const,
+        target: null,
+        control,
+      };
+      log.append(
+        {
+          type: "bot.created",
+          bot: { id: "school", color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+        },
+        {
+          type: "item.added",
+          item: {
+            kind: "card",
+            id: "c1",
+            botId: "school",
+            at: Date.now(),
+            card,
+            answer: null,
+            waiter: { kind: "none" },
+          },
+        },
+      );
+    },
+    moveDuringNextCapture(to: object | null) {
+      duringCapture = () => {
+        duringCapture = null;
+        spot = to;
+      };
+    },
     navigate: () => emit("Page.frameNavigated", { frame: {} }),
     focusText: (inText: boolean) => emit("Runtime.bindingCalled", { payload: String(inText) }),
     max: () => max,
@@ -165,6 +201,57 @@ test("a page that paints while its first picture is taken still shows the new pa
   await until(() => viewer.frames.length > 1);
   await Bun.sleep(20);
   expect(viewer.latest().data).toBe("new page");
+});
+
+const code = { x: 0.4, y: 0.9, width: 0.2, height: 0.05 };
+
+test("the first picture he gets says where the control the bot needs is, and later pages don't move his view", async () => {
+  using f = fixture();
+  f.needs("Code", code);
+  const viewer = f.watch();
+  await until(() => !!viewer.latest());
+  expect(viewer.latest().focus).toBeUndefined();
+  viewer.input(f.take());
+  await until(() => !!viewer.latest().viewId);
+  expect(viewer.latest().focus).toEqual(code);
+  const seen = viewer.frames.length;
+  f.navigate();
+  await until(() => viewer.frames.length > seen);
+  expect(viewer.latest().focus).toBeUndefined();
+});
+
+test("a phone that reconnects before he does anything is told again, and after he does something it isn't", async () => {
+  using f = fixture();
+  f.needs("Code", code);
+  const hold = f.take();
+  const dropped = f.watch();
+  dropped.input(hold);
+  await until(() => !!dropped.latest()?.viewId);
+  dropped.close();
+  const again = f.watch();
+  again.input(hold);
+  await until(() => !!again.latest()?.viewId);
+  expect(again.latest().focus).toEqual(code);
+  again.input({ type: "key", key: "Tab", viewId: again.latest().viewId, targetId: again.latest().targetId });
+  again.close();
+  const later = f.watch();
+  later.input(hold);
+  await until(() => !!later.latest()?.viewId);
+  expect(later.latest().focus).toBeUndefined();
+});
+
+test.each([
+  ["moved", { ...code, y: 0.2 }],
+  ["gone", null],
+])("a control that is %s when the picture arrives shows the whole page", async (_, now) => {
+  using f = fixture();
+  f.needs("Code", code);
+  const viewer = f.watch();
+  await until(() => !!viewer.latest());
+  f.moveDuringNextCapture(now);
+  viewer.input(f.take());
+  await until(() => !!viewer.latest().viewId);
+  expect(viewer.latest().focus).toBeUndefined();
 });
 
 test("a delayed hold and click cannot reclaim a new takeover with the same lease epoch", async () => {

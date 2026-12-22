@@ -350,6 +350,12 @@ export const PaymentFacts = z.object({
 });
 export type PaymentFacts = z.infer<typeof PaymentFacts>;
 
+export const WrittenAnswer = z.object({
+  question: z.string().trim().min(1).max(300),
+  text: z.string().trim().min(1).max(4000),
+});
+export type WrittenAnswer = z.infer<typeof WrittenAnswer>;
+
 export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
@@ -361,6 +367,7 @@ export const ApprovalCard = z.object({
   rows: z.array(z.tuple([z.string(), z.string()])),
   payment: PaymentFacts.optional(),
   preview: z.string().max(12000).optional(),
+  written: z.array(WrittenAnswer).max(20).optional(),
   file: z.object({ name: z.string().max(300), size: z.number().int().nonnegative() }).optional(),
   shot: z
     .string()
@@ -392,6 +399,7 @@ export const BlockedCard = z.object({
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
+  control: z.string().max(200).optional(),
   link: z.object({ label: z.string().max(40), url: z.string().url() }).optional(),
 });
 export type BlockedCard = z.infer<typeof BlockedCard>;
@@ -752,7 +760,12 @@ export const CardAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("access"), decision: z.enum(["no", "once", "always"]) }).strict(),
   z.object({ type: z.literal("option"), key: z.string() }),
   z.object({ type: z.literal("values"), values: CardValues }),
-  z.object({ type: z.literal("approve"), always: z.literal(true).optional(), rule: RuleDraft.optional() }),
+  z.object({
+    type: z.literal("approve"),
+    always: z.literal(true).optional(),
+    rule: RuleDraft.optional(),
+    written: z.array(WrittenAnswer.shape.text).optional(),
+  }),
   z.object({ type: z.literal("decline") }),
   z.object({
     type: z.literal("handled"),
@@ -825,6 +838,7 @@ export const ApprovalRecord = z.object({
   itemId: z.string(),
   botId: z.string(),
   card: ApprovalCard,
+  written: z.array(z.string()).optional(),
   askedAt: z.number(),
   decidedAt: z.number(),
   result: z.enum(["approved", "denied"]),
@@ -2550,10 +2564,14 @@ export const PageDialog = z.object({
 });
 export type PageDialog = z.infer<typeof PageDialog>;
 
+export const PageSpot = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
+export type PageSpot = z.infer<typeof PageSpot>;
+
 export const BrowserMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("dialog"), dialog: PageDialog.nullable() }),
   z.object({
     type: z.literal("frame"),
+    focus: PageSpot.optional(),
     acknowledge: z.literal(true).optional(),
     viewId: z.uuid().optional(),
     data: z.string(),
