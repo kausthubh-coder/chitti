@@ -50,9 +50,11 @@ const REST = 44;
 const CALL_ROW = 64;
 const BESIDE = 74;
 const PAD = 12;
+const LIFT = "0 12px 40px rgba(0,0,0,0.18)";
+const DARK_LIFT = `inset 0 0 0 1px rgba(255,255,255,0.07), ${LIFT}`;
 const GROW = { duration: 500, easing: Easing.bezier(0.23, 1, 0.32, 1) };
 
-const ROOM = CALL_ROW + PAD;
+export const CALL_ROOM = CALL_ROW + PAD;
 
 const soundIcons = { speaker: Volume2, earpiece: Volume1, bluetooth: Bluetooth, headset: Headphones };
 
@@ -403,9 +405,9 @@ function useBack(back: (() => void) | null) {
 
 export function CallRoom({ open, gap }: { open: boolean; gap: number }) {
   const still = useReducedMotion();
-  const room = useSharedValue(open ? ROOM : 0);
+  const room = useSharedValue(open ? CALL_ROOM : 0);
   useEffect(() => {
-    const to = open ? ROOM : 0;
+    const to = open ? CALL_ROOM : 0;
     room.value = still ? to : withTiming(to, GROW);
   }, [open, still, room]);
   const style = useAnimatedStyle(() => ({ height: room.value }));
@@ -413,7 +415,7 @@ export function CallRoom({ open, gap }: { open: boolean; gap: number }) {
 }
 
 export function CallCapsule({ s, onInfo }: { s: BotState; onInfo: () => void }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const pill = usePill();
   const insets = useSafeAreaInsets();
   const screen = useWindowDimensions();
@@ -444,7 +446,7 @@ export function CallCapsule({ s, onInfo }: { s: BotState; onInfo: () => void }) 
           style={[
             pill,
             { overflow: "hidden", borderRadius: talking || asking ? 30 : REST / 2 },
-            talking || asking ? { backgroundColor: c.field, boxShadow: "0 12px 40px rgba(0,0,0,0.18)" } : null,
+            talking || asking ? { backgroundColor: c.field, boxShadow: dark ? DARK_LIFT : LIFT } : null,
             shape,
           ]}
         >

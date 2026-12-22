@@ -13,7 +13,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
-import { CallCapsule, CallRoom } from "../../features/call/CallCapsule";
+import { CALL_ROOM, CallCapsule, CallRoom } from "../../features/call/CallCapsule";
 import { CallItem } from "../../features/call/CallItem";
 import { calls, onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
@@ -448,7 +448,7 @@ export default function Chat() {
             top: 0,
             left: 0,
             right: 0,
-            height: headerHeight,
+            height: headerHeight + (inCall ? CALL_ROOM : 0),
             paddingTop: insets.top + 4,
             paddingHorizontal: 12,
             flexDirection: "row",
