@@ -7,7 +7,7 @@
 \* signals.returned re-plans; the startup plan), runManager in apps/server/src/bots/runner.ts (it opens the browser,
 \* asks text() and only then starts the turn; a failed try puts the signals back and the retry asks again after its
 \* own waits), apps/server/src/signals/gmail.ts, and the signal.matched, signals.ran, signals.returned,
-\* routine.updated, bot.updated, rule.set and turn.ended cases in packages/core/src/state.logic.ts.
+\* routine.updated, bot.updated, rule.saved and turn.ended cases in packages/core/src/state.logic.ts.
 \* "old" is an email already in the inbox when watching starts, "mail" a new email, "ride" a phone notification.
 \* The emails match routine "wa", "ride" matches "rides" and "cars". After he edits "rides" to watch another app the
 \* ride matches only "cars". "chat" matches none. Time(s) orders each source; with one seen slot, storing the email
@@ -311,7 +311,7 @@ YouTakeAccess ==
        allowed, leak, readNever, checkedNever, seenSeq, horizon, paused, tookOver,
        handed, assoc, edited, missed, stale, inflight, inCapped, failedOnce, label, wrongLabel, consumedPaused, wrote, aside, resumed, extra, cutOnce, cutTook, unanswered, runTook>>
 
-\* He sets the read rule for Gmail or Notifications to Ask or Never (rule.set).
+\* He sets the read rule for Gmail or Notifications to Asks or Never (rule.saved).
 YouStopReading ==
   /\ \E src \in allowed: allowed' = allowed \ {src} /\ Close(src)
   /\ UNCHANGED <<inbox, marked, before, old, kept, told, runs, turn, posted, ended, timer,
