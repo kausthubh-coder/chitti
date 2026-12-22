@@ -1,4 +1,4 @@
-import type { SearchHit } from "./protocol.ts";
+import type { ChatHits, SearchHit } from "./protocol.ts";
 
 export type Searchable = { at: number; text: string; name?: string };
 
@@ -12,11 +12,13 @@ const TYPOS_BELOW = 5;
 const PHRASES_CHECKED = 50;
 const DEAD_KEPT = 2_000;
 
-const COMMON = new Set(
-  "a an and are as at be by did do does for from had has have he his how i in is it its me my of on or our she so that the their them then there they this to us was we were what whats when where which who why will with you your about last week month yesterday today earlier before ago".split(
+const TIMES = new Set("last week month yesterday today earlier before ago".split(" "));
+const COMMON = new Set([
+  ..."a an and are as at be by did do does for from had has have he his how i in is it its me my of on or our she so that the their them then there they this to us was we were what whats when where which who why will with you your about".split(
     " ",
   ),
-);
+  ...TIMES,
+]);
 
 const GROUPS = new Map(
   [
@@ -78,7 +80,7 @@ function wantedIn(query: string, unfinished: boolean): Wanted[] {
 
 function commonPhrase(query: string): RegExp | null {
   const words = wordsIn(query);
-  if (words.length < 2 || words.some((word) => !COMMON.has(word))) return null;
+  if (words.some((word) => !COMMON.has(word)) || (words.length < 2 && !TIMES.has(words[0] ?? ""))) return null;
   const apart = words.map((word) => [...word].join("['’]?")).join("[^\\p{L}\\p{N}]+");
   return new RegExp(`(?<![\\p{L}\\p{N}])${apart}(?![\\p{L}\\p{N}])`, "giu");
 }
@@ -171,7 +173,7 @@ export function searchIndex<T extends Searchable>() {
     if (docs.length - live > Math.max(DEAD_KEPT, live)) forgetDead();
   }
 
-  function score(wanted: readonly Wanted[], anyWord: boolean, typos: boolean) {
+  function score(wanted: readonly Wanted[], anyWord: boolean, typos: boolean, only: (doc: T) => boolean) {
     const scores = new Float64Array(docs.length);
     const matched = new Uint8Array(docs.length);
     const average = totalLength / live || 1;
@@ -197,11 +199,14 @@ export function searchIndex<T extends Searchable>() {
       }
     }
     return docs.flatMap((entry, id) =>
-      entry && matched[id]! >= (anyWord ? 1 : wanted.length) ? [{ entry, score: scores[id]! }] : [],
+      entry && matched[id]! >= (anyWord ? 1 : wanted.length) && only(entry.doc) ? [{ entry, score: scores[id]! }] : [],
     );
   }
 
-  function find(query: string, { limit, anyWord = false }: { limit: number; anyWord?: boolean }): T[] {
+  function find(
+    query: string,
+    { limit, anyWord = false, only = () => true }: { limit: number; anyWord?: boolean; only?: (doc: T) => boolean },
+  ): T[] {
     const typed = wordsIn(query);
     const wanted = wantedIn(query, !anyWord);
     const best = (a: Scored, b: Scored) =>
@@ -210,7 +215,9 @@ export function searchIndex<T extends Searchable>() {
     const common = commonPhrase(query);
     if (common)
       return docs
-        .flatMap((entry) => (entry && entry.doc.text.search(common) >= 0 ? [{ entry, score: 0 }] : []))
+        .flatMap((entry) =>
+          entry && only(entry.doc) && entry.doc.text.search(common) >= 0 ? [{ entry, score: 0 }] : [],
+        )
         .sort(best)
         .slice(0, limit)
         .map(({ entry }) => entry.doc);
@@ -218,14 +225,16 @@ export function searchIndex<T extends Searchable>() {
       const start = typed.at(-1);
       if (!start) return [];
       return docs
-        .flatMap((entry) => (entry?.names.some((name) => name.startsWith(start)) ? [{ entry, score: 0 }] : []))
+        .flatMap((entry) =>
+          entry?.names.some((name) => name.startsWith(start)) && only(entry.doc) ? [{ entry, score: 0 }] : [],
+        )
         .sort(best)
         .slice(0, limit)
         .map(({ entry }) => entry.doc);
     }
     const phrase = typed.join(" ");
     const ranked = (typos: boolean) => {
-      const found = score(wanted, anyWord, typos).sort(best);
+      const found = score(wanted, anyWord, typos, only).sort(best);
       if (typed.length > 1)
         for (const hit of found.slice(0, PHRASES_CHECKED))
           if (wordsIn(hit.entry.doc.text).join(" ").includes(phrase)) hit.score *= 1.5;
@@ -242,6 +251,20 @@ export function searchIndex<T extends Searchable>() {
   return { put, find };
 }
 
+const ASKED = new Set("ask asked asks chat said say says talk tell told".split(" "));
+
+export function namedChat(query: string, bots: readonly { id: string; name: string }[]) {
+  const words = wordsIn(query);
+  for (const { id, name } of bots) {
+    const called = wordsIn(name);
+    const at = words.findIndex((_, start) => called.every((word, i) => words[start + i] === word));
+    if (!called.length || at < 0) continue;
+    const rest = words.filter((word, i) => (i < at || i >= at + called.length) && !ASKED.has(word));
+    if (rest.some((word) => !COMMON.has(word))) return { botId: id, query: rest.join(" ") };
+  }
+  return null;
+}
+
 export type Named = { key: string; label: string; words: string };
 
 export function findNamed<T extends Named>(entries: readonly T[], query: string, limit = 8): T[] {
@@ -249,6 +272,34 @@ export function findNamed<T extends Named>(entries: readonly T[], query: string,
   for (const [place, entry] of entries.entries())
     index.put(entry.key, [{ at: -place, name: entry.label, text: entry.words, entry }]);
   return index.find(query, { limit }).map(({ entry }) => entry);
+}
+
+export const HIT_KINDS: Record<SearchHit["kind"], string> = {
+  message: "Messages",
+  card: "Questions",
+  file: "Files",
+  call: "Calls",
+};
+
+export function kindsFound(chats: readonly ChatHits[]): [SearchHit["kind"], number][] {
+  const count = (kind: SearchHit["kind"]) =>
+    chats.reduce((sum, { hits }) => sum + hits.filter((hit) => hit.kind === kind).length, 0);
+  return (Object.keys(HIT_KINDS) as SearchHit["kind"][])
+    .map((kind): [SearchHit["kind"], number] => [kind, count(kind)])
+    .filter(([, found]) => found > 0);
+}
+
+export function bestAndRest(chats: readonly ChatHits[], kind: SearchHit["kind"] | null) {
+  const [first] = chats;
+  if (kind || !first?.hits[0])
+    return {
+      best: null,
+      groups: chats
+        .map(({ botId, hits }) => ({ botId, hits: hits.filter((hit) => !kind || hit.kind === kind) }))
+        .filter(({ hits }) => hits.length),
+    };
+  const rest = [{ ...first, hits: first.hits.slice(1) }, ...chats.slice(1)];
+  return { best: { botId: first.botId, hit: first.hits[0] }, groups: rest.filter(({ hits }) => hits.length) };
 }
 
 export function hitLead(hit: SearchHit): string {

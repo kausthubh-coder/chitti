@@ -1,212 +1,265 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, jobLine } from "@chitti/core/bots.logic";
+import { botName, chatList, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { type Bot, type ChatHits, SearchResults as Found, type SearchHit } from "@chitti/core/protocol";
-import { findNamed, hitLead, type Named } from "@chitti/core/search.logic";
-import { Settings } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
-import type { useOrderedBots } from "../../lib/bots";
+import { type ChatHits, SearchResults as Found, type SearchHit } from "@chitti/core/protocol";
+import { bestAndRest, findNamed, HIT_KINDS, hitLead, kindsFound, type Named } from "@chitti/core/search.logic";
+import type { BotRow } from "@chitti/core/state.logic";
+import { CircleHelp, Clock, FileText, type LucideIcon, MessageCircle, Phone, Settings } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { revealMessage } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
-import { client, useChitti, useNow } from "../../lib/store";
+import { client, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
+import { draftFor } from "../chat/drafts";
 import { PAGES } from "../pages";
+import { rememberSearch, useSearches } from "./saved";
 
 const TYPING_PAUSE_MS = 120;
 const HITS_AT_FIRST = 3;
+const FACES = 8;
+const KIND_ICONS: Record<SearchHit["kind"], LucideIcon> = {
+  message: MessageCircle,
+  card: CircleHelp,
+  file: FileText,
+  call: Phone,
+};
 
-function useMessageMatches(query: string) {
-  const [found, setFound] = useState<{ query: string; matches: ChatHits[]; failed: boolean } | null>(null);
+function useMessageMatches(query: string, scope: string | null) {
   const text = query.trimStart();
+  const asked = new URLSearchParams({ q: text, ...(scope ? { bot: scope } : {}) }).toString();
+  const [found, setFound] = useState<{ asked: string; matches: ChatHits[]; failed: boolean } | null>(null);
   const short = text.trim().length < 2;
   useEffect(() => {
     if (short) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: controller.signal })
+      fetch(`/api/search?${asked}`, { signal: controller.signal })
         .then(async (response) => {
           if (!response.ok) throw new Error("search failed");
-          setFound({ query: text, matches: Found.parse(await response.json()), failed: false });
+          setFound({ asked, matches: Found.parse(await response.json()), failed: false });
         })
         .catch(() => {
-          if (!controller.signal.aborted) setFound({ query: text, matches: [], failed: true });
+          if (!controller.signal.aborted) setFound({ asked, matches: [], failed: true });
         });
     }, TYPING_PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text, short]);
+  }, [asked, short]);
   if (short) return { matches: [], failed: false, pending: false };
   return {
     matches: found?.matches ?? [],
-    failed: found?.query === text && found.failed,
-    pending: found?.query !== text,
+    failed: found?.asked === asked && found.failed,
+    pending: found?.asked !== asked,
   };
 }
 
-type Result = Named & { meta: string; icon: ReactNode; run: () => void };
+const Words = ({ hit }: { hit: SearchHit }) =>
+  hit.parts.map((part, at) => (part.hit ? <mark key={at}>{part.text}</mark> : part.text));
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Faces({ title, bots, onPick }: { title: string; bots: BotRow[]; onPick: (row: BotRow) => void }) {
+  const { spot, pins, rest } = chatList(bots);
   return (
-    <section className="found" aria-label={title}>
+    <section aria-label={title}>
       <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function openHit(botId: string, hit: SearchHit) {
-  if (hit.kind === "file") return navigate({ name: "bot", botId, page: hit.path });
-  revealMessage(botId, hit.itemId);
-  navigate({ name: "bot", botId });
-}
-
-function ChatHitRows({ bot, hits, now }: { bot: Bot; hits: SearchHit[]; now: number }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? hits : hits.slice(0, HITS_AT_FIRST);
-  return (
-    <Fragment>
-      {shown.map((hit, index) => {
-        const time = <time>{timeLabel(hit.at, now)}</time>;
-        const words = (
-          <span className="snip">
-            {hitLead(hit)}
-            {hit.parts.map((part, at) => (part.hit ? <mark key={at}>{part.text}</mark> : part.text))}
-          </span>
-        );
-        return (
-          <button
-            key={hit.kind === "file" ? hit.path : hit.itemId}
-            type="button"
-            className="hit"
-            onClick={() => openHit(bot.id, hit)}
-          >
-            {index ? <i className="same" /> : <Avatar bot={bot} face="resting" size={40} dot={false} />}
-            <span className="grow">
-              {index ? null : (
-                <span className="hitline">
-                  <b>{botName(bot)}</b>
-                  {time}
-                </span>
-              )}
-              {words}
-            </span>
-            {index ? time : null}
+      <div className="people">
+        {[...(spot ? [spot] : []), ...pins, ...rest].slice(0, FACES).map((b) => (
+          <button key={b.id} type="button" className="person" onClick={() => onPick(b)}>
+            <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={56} />
+            <span className="ell">{botName(b.state.bot)}</span>
           </button>
-        );
-      })}
-      {hits.length > shown.length ? (
-        <button type="button" className="hit" onClick={() => setAll(true)}>
-          <i className="same" />
-          <span className="snip">
-            {hits.length - shown.length} more in {botName(bot)}
-          </span>
-        </button>
-      ) : null}
-    </Fragment>
+        ))}
+      </div>
+    </section>
   );
 }
 
 export function SearchResults({
   query,
+  scope,
   bots,
+  onQuery,
+  onScope,
   onDone,
 }: {
   query: string;
-  bots: ReturnType<typeof useOrderedBots>;
+  scope: string | null;
+  bots: BotRow[];
+  onQuery: (query: string) => void;
+  onScope: (botId: string | null) => void;
   onDone: () => void;
 }) {
-  const { state } = useChitti();
   const now = useNow();
-  const { matches, failed, pending } = useMessageMatches(query);
-  const chats: Result[] = bots.map((b) => ({
+  const recent = useSearches();
+  const { matches, failed, pending } = useMessageMatches(query, scope);
+  const [picked, setPicked] = useState<SearchHit["kind"] | null>(null);
+  const [wide, setWide] = useState<string | null>(null);
+  const text = query.trim();
+  if (!text)
+    return (
+      <div className="results">
+        {scope ? null : <Faces title="Look in one chat" bots={bots} onPick={(b) => onScope(b.id)} />}
+        {recent.length ? (
+          <section aria-label="Recent searches">
+            <h2>Recent</h2>
+            {recent.map((words) => (
+              <button key={words} type="button" className="hit again" onClick={() => onQuery(words)}>
+                <Clock className="i s" />
+                <span className="ell">{words}</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
+      </div>
+    );
+
+  const bot = (id: string) => bots.find((b) => b.id === id)?.state.bot;
+  const kinds = kindsFound(matches);
+  const kind = picked && kinds.some(([found]) => found === picked) ? picked : null;
+  const { best, groups } = bestAndRest(matches, kind);
+  const chats: (Named & { row: BotRow })[] = bots.map((b) => ({
     key: b.id,
     label: botName(b.state.bot),
-    meta: b.line,
-    words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
-    icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={40} dot={false} />,
-    run: () => navigate({ name: "bot", botId: b.id }),
+    words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)}`,
+    row: b,
   }));
-  const places: Result[] = [
+  const places = [
     {
-      name: "settings",
+      name: "settings" as const,
       label: "Settings",
       words: "plugins accounts phone theme appearance dashboard t3",
       icon: Settings,
-    } as const,
+    },
     ...PAGES,
-  ].map((page) => ({
-    key: page.name,
-    label: page.label,
-    meta: "",
-    words: page.words,
-    icon: <page.icon className="i" />,
-    run: () => navigate({ name: page.name }),
-  }));
-  const foundChats = findNamed(chats, query);
-  const foundPlaces = findNamed(places, query);
-  const text = query.trim();
-  const named = bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
+  ].map((page) => ({ ...page, key: page.name }));
+  const foundChats = scope || kind ? [] : findNamed(chats, query);
+  const foundPlaces = scope || kind ? [] : findNamed(places, query);
+  const named = scope ? undefined : bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
   const empty = !foundChats.length && !foundPlaces.length && !matches.length && !pending;
+  const open = (botId: string, hit: SearchHit) => {
+    rememberSearch(text);
+    if (hit.kind === "file") return navigate({ name: "bot", botId, page: hit.path });
+    revealMessage(botId, hit.itemId);
+    navigate({ name: "bot", botId });
+  };
+  const askInstead = ({ id, state }: BotRow) => {
+    const draft = draftFor(state.bot);
+    draft.edit({ text: [draft.read().current.text, text].filter(Boolean).join("\n") });
+    onDone();
+    navigate({ name: "bot", botId: id });
+  };
+  const bestBot = best && bot(best.botId);
+  const row = (key: string, icon: ReactNode, title: string, line: string, run: () => void) => (
+    <button key={key} type="button" className="hit named" onClick={run}>
+      {icon}
+      <span className="grow">
+        <b className="ell">{title}</b>
+        <span className="ell">{line}</span>
+      </span>
+    </button>
+  );
   return (
     <div className="results">
-      {foundChats.length ? (
-        <Section title="Chats">
-          {foundChats.map((result) => (
-            <button key={result.key} type="button" className="hit" onClick={result.run}>
-              {result.icon}
-              <span className="grow">
-                <b>{result.label}</b>
-                <span className="ell">{result.meta}</span>
-              </span>
-            </button>
-          ))}
-        </Section>
+      {kinds.length > 1 ? (
+        <div className="chips">
+          {[["All", null, null] as const, ...kinds.map(([k, count]) => [HIT_KINDS[k], k, count] as const)].map(
+            ([label, value, count]) => (
+              <button key={label} type="button" aria-pressed={kind === value} onClick={() => setPicked(value)}>
+                {label} {count === null ? null : <i>{count}</i>}
+              </button>
+            ),
+          )}
+        </div>
       ) : null}
-      {matches.length ? (
-        <Section title="Messages">
-          {matches.map(({ botId, hits }) => {
-            const bot = state.bots[botId]?.bot;
-            return bot ? <ChatHitRows key={`${botId} ${query}`} bot={bot} hits={hits} now={now} /> : null;
-          })}
-        </Section>
-      ) : null}
-      {foundPlaces.length ? (
-        <Section title="Settings">
-          {foundPlaces.map((result) => (
-            <button key={result.key} type="button" className="hit place" onClick={result.run}>
-              {result.icon}
-              <b className="grow">{result.label}</b>
-            </button>
-          ))}
-        </Section>
-      ) : null}
-      {named ? (
-        <button
-          type="button"
-          className="hit"
-          onClick={() => {
-            onDone();
-            client.send({ type: "chat.send", botId: named.id, text: text.slice(named.id.length + 1) });
-            navigate({ name: "bot", botId: named.id });
-          }}
-        >
-          <Avatar bot={named.state.bot} face="resting" size={40} dot={false} />
+      {foundChats.map(({ row: b, label }) =>
+        row(b.id, <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} />, label, b.line, () =>
+          navigate({ name: "bot", botId: b.id }),
+        ),
+      )}
+      {best && bestBot ? (
+        <button type="button" className="hit best" onClick={() => open(best.botId, best.hit)}>
+          <Avatar bot={bestBot} face="resting" size={44} />
           <span className="grow">
-            <b>Send to {botName(named.state.bot)}</b>
-            <span className="ell">{text.slice(named.id.length + 1)}</span>
+            <span className="hitline">
+              <b className="ell">{botName(bestBot)}</b>
+              <time>{timeLabel(best.hit.at, now)}</time>
+            </span>
+            <span className={`say${best.hit.mine ? " mine" : ""}`}>
+              {best.hit.kind === "file" ? hitLead(best.hit) : null}
+              <Words hit={best.hit} />
+            </span>
           </span>
         </button>
       ) : null}
+      {groups.map(({ botId, hits }) => {
+        const from = bot(botId);
+        if (!from) return null;
+        const shown = wide === botId || scope ? hits : hits.slice(0, HITS_AT_FIRST);
+        const name = botName(from);
+        const title = best?.botId === botId ? `More in ${name}` : name;
+        return (
+          <section key={botId} className="found" aria-label={title}>
+            <h2>
+              <Avatar bot={from} face="resting" size={24} />
+              {title}
+            </h2>
+            {shown.map((hit) => {
+              const Icon = KIND_ICONS[hit.kind];
+              return (
+                <button
+                  key={hit.kind === "file" ? hit.path : hit.itemId}
+                  type="button"
+                  className="hit"
+                  onClick={() => open(botId, hit)}
+                >
+                  <Icon className="i s" aria-label={HIT_KINDS[hit.kind]} />
+                  <span className="snip">
+                    {hitLead(hit)}
+                    <Words hit={hit} />
+                  </span>
+                  <time>{timeLabel(hit.at, now)}</time>
+                </button>
+              );
+            })}
+            {hits.length > shown.length ? (
+              <button type="button" className="hit more" onClick={() => setWide(botId)}>
+                {hits.length - shown.length} more in {name}
+              </button>
+            ) : null}
+          </section>
+        );
+      })}
+      {foundPlaces.map(({ key, label, name, icon: Icon }) => (
+        <button key={key} type="button" className="hit" onClick={() => navigate({ name })}>
+          <Icon className="i s" />
+          <span className="grow">{label}</span>
+        </button>
+      ))}
+      {named
+        ? row(
+            "send",
+            <Avatar bot={named.state.bot} face="resting" size={44} />,
+            `Send to ${botName(named.state.bot)}`,
+            text.slice(named.id.length + 1),
+            () => {
+              onDone();
+              client.send({ type: "chat.send", botId: named.id, text: text.slice(named.id.length + 1) });
+              navigate({ name: "bot", botId: named.id });
+            },
+          )
+        : null}
       {failed ? (
-        <p className="meta none" role="alert">
+        <p className="none" role="alert">
           Couldn’t search messages. Is the Mac reachable?
         </p>
       ) : empty ? (
-        <p className="meta none" role="status">
-          No results for “{text}”
-        </p>
+        <>
+          <p className="none" role="status">
+            <b>Nothing about “{text}”</b>
+          </p>
+          <Faces title="Ask a bot instead" bots={bots} onPick={askInstead} />
+        </>
       ) : null}
     </div>
   );

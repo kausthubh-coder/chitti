@@ -1,7 +1,7 @@
 import { isUnread } from "@chitti/core/chat.logic";
+import { botKey } from "@chitti/core/hidden.logic";
 import { useEffect } from "react";
-import { useHidden } from "../features/chats/hidden";
-import { botKey } from "../features/chats/hidden.logic";
+import { useHidden } from "../features/chats/saved";
 import type { useOrderedBots } from "./bots";
 
 const AWAY_AFTER_MS = 5 * 60_000;

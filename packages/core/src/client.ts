@@ -15,7 +15,7 @@ import type {
 } from "./protocol.ts";
 import { ApprovalHistory, ChatItems, RestView as RestViews } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
-import { type Past, withChat, withPast } from "./sync.logic.ts";
+import { isLoaded, type Past, withChat, withPast } from "./sync.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -49,6 +49,7 @@ export type ClientSocket = {
 
 export type ClientOptions = {
   url: string | null;
+  saved?: AppState | null;
   socket?: (url: string) => ClientSocket;
   openSocket?: (url: string, signal: AbortSignal) => Promise<ClientSocket>;
   newId?: () => string;
@@ -97,7 +98,7 @@ export function createClient(options: ClientOptions) {
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
   let snapshot: ClientSnapshot = {
-    state: emptyState(),
+    state: options.saved ?? emptyState(),
     live: {},
     status: "connecting",
     hasState: false,
@@ -161,7 +162,7 @@ export function createClient(options: ClientOptions) {
     ws.send(
       JSON.stringify({
         type: "hello",
-        after: snapshot.state.seq,
+        after: snapshot.state === options.saved ? 0 : snapshot.state.seq,
         catchup: true,
         cardLedger: true,
         chatsOnOpen: true,
@@ -343,7 +344,7 @@ export function createClient(options: ClientOptions) {
     },
     async openAt(botId: string, itemId: string, request: (path: string) => Promise<Response> = fetch) {
       const s = snapshot.state.bots[botId];
-      if (s && !s.partial && s.items.some(({ id }) => id === itemId)) return;
+      if (s && !s.partial && isLoaded(s, itemId)) return;
       const path = `/api/bots/${botId}/past?item=${encodeURIComponent(itemId)}`;
       opened = path;
       const response = await request(path).catch(() => null);

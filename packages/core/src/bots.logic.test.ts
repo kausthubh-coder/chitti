@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatList, chatSignal, orderBots } from "./bots.logic.ts";
+import { chatList, orderBots, rowWords } from "./bots.logic.ts";
 
 test("bots needing you come first, then working, then done, newest first within each", () => {
   const bots = [
@@ -26,13 +26,55 @@ test("a pinned chat sits in the pinned row, first pinned first, and never again 
   expect(rest.map((b) => b.id)).toEqual(["school"]);
 });
 
-test("a chat's dot says it needs you first, then that it failed, then that it's unread", () => {
-  const failed = { items: [{ kind: "user" }, { kind: "error" }, { kind: "note" }] };
-  const quiet = { items: [{ kind: "error" }, { kind: "bot" }] };
-  expect(chatSignal({ status: "need", state: failed }, true)).toBe("unread");
-  expect(chatSignal({ status: "need", state: quiet }, false)).toBeNull();
-  expect(chatSignal({ status: "done", state: failed }, true)).toBe("error");
-  expect(chatSignal({ status: "work", state: failed }, false)).toBeNull();
-  expect(chatSignal({ status: "done", state: quiet }, true)).toBe("unread");
-  expect(chatSignal({ status: "done", state: quiet }, false)).toBeNull();
+const asks = (id: string, statusAt: number, pinnedAt?: number) => ({
+  ...row(id, pinnedAt, statusAt),
+  status: "need" as const,
+  card: { id: `${id}-card` },
+});
+const quiet = (id: string, statusAt: number, pinnedAt?: number) => ({
+  ...row(id, pinnedAt, statusAt),
+  status: "done" as const,
+  card: null,
+});
+const names = (rows: readonly { id: string }[]) => rows.map((b) => b.id);
+
+test("the bot that has waited longest stands alone, the others wait in line, then pins, then the rest", () => {
+  const list = chatList([
+    quiet("travel", 90),
+    asks("cto", 70),
+    quiet("school", 10, 2),
+    asks("infra", 50, 3),
+    quiet("research", 20, 1),
+    quiet("gym", 95),
+  ]);
+  expect(list.spot?.id).toBe("infra");
+  expect(list.pins).toEqual([]);
+  expect(names(list.rest)).toEqual(["cto", "research", "school", "gym", "travel"]);
+});
+
+test("a skipped bot gives up the spot but stays above the rest, and a new question brings it back", () => {
+  const rows = [quiet("travel", 90), asks("infra", 50), asks("cto", 70)];
+  const next = chatList(rows, { skipped: ["infra-card"] });
+  expect(next.spot?.id).toBe("cto");
+  expect(names(next.rest)).toEqual(["infra", "travel"]);
+  const none = chatList([quiet("school", 5, 1), ...rows], { skipped: ["infra-card", "cto-card"] });
+  expect(none.spot).toBeNull();
+  expect(names(none.pins)).toEqual(["school"]);
+  expect(names(none.rest)).toEqual(["infra", "cto", "travel"]);
+  const again = chatList([{ ...asks("infra", 99), card: { id: "infra-new" } }], { skipped: ["infra-card"] });
+  expect(again.spot?.id).toBe("infra");
+});
+
+test("the chat he has open, or a bot that is calling, never takes the spot", () => {
+  const rows = [asks("infra", 50), asks("cto", 70), { ...asks("school", 10), card: null }];
+  const list = chatList(rows, { open: "infra" });
+  expect(list.spot?.id).toBe("cto");
+  expect(names(list.rest)).toEqual(["school", "infra"]);
+});
+
+test("a screen reader hears what a face shows", () => {
+  expect(rowWords({ status: "need" }, false, true, true)).toEqual(["Waiting for you", "Unread", "Pinned"]);
+  expect(rowWords({ status: "work" }, true, false, false)).toEqual(["Working"]);
+  expect(rowWords({ status: "done" }, true, false, false)).toEqual(["Something went wrong"]);
+  expect(rowWords({ status: "done" }, false, false, false)).toEqual([]);
 });

@@ -186,20 +186,6 @@
   display: block;
   overflow: visible;
 }
-.cx .av .st {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 28%;
-  height: 28%;
-  min-width: 9px;
-  min-height: 9px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2.5px var(--bg);
-}
-.cx .av .st.need {
-  background: var(--need);
-}
 @keyframes cx-pulse {
   50% {
     opacity: 0.4;
@@ -278,14 +264,6 @@
   height: 52px;
   padding: 0 8px;
 }
-.cx .chats .lpbar {
-  height: 44px;
-  margin-bottom: -20px;
-  pointer-events: none;
-}
-.cx .chats .lpage > .scroll {
-  padding-top: 20px;
-}
 .cx .lpbar::after {
   content: "";
   position: absolute;
@@ -294,12 +272,6 @@
   background: var(--chats-bg, var(--bg));
   border-bottom: 1px solid var(--line);
   opacity: var(--shrink);
-}
-.cx .chats .lpbar::before {
-  content: "";
-  position: absolute;
-  z-index: -2;
-  inset: 0 0 20px;
 }
 .cx .lpsmall {
   position: absolute;

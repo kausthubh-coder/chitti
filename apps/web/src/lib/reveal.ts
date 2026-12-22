@@ -1,3 +1,4 @@
+import { isLoaded } from "@chitti/core/sync.logic";
 import { useEffect } from "react";
 import { client } from "./store";
 
@@ -34,7 +35,8 @@ export function useReveal(botId: string, ready: boolean, show: (itemId: string) 
     const go = () => {
       if (wanted?.botId !== botId) return;
       const { itemId } = wanted;
-      if (!client.getSnapshot().state.bots[botId]?.items.some(({ id }) => id === itemId)) return;
+      const s = client.getSnapshot().state.bots[botId];
+      if (!s || !isLoaded(s, itemId)) return;
       wanted = null;
       requestAnimationFrame(() => land(itemId, show));
     };

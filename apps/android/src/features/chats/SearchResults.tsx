@@ -1,27 +1,34 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, jobLine } from "@chitti/core/bots.logic";
+import { botName, chatList, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { type Bot, SearchResults as FoundInChats, type SearchHit } from "@chitti/core/protocol";
-import { findNamed, hitLead, type Named } from "@chitti/core/search.logic";
+import { SearchResults as FoundInChats, type SearchHit } from "@chitti/core/protocol";
+import { bestAndRest, findNamed, HIT_KINDS, hitLead, kindsFound } from "@chitti/core/search.logic";
+import type { BotRow } from "@chitti/core/state.logic";
 import { router } from "expo-router";
-import { Settings } from "lucide-react-native";
+import { CircleHelp, Clock, FileText, type LucideIcon, MessageCircle, Phone, Settings } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
-import type { useOrderedBots } from "../../lib/bots";
+import { Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { fetchChitti, getClient, useApiResult, useChitti, useNow } from "../../lib/store";
+import { fetchChitti, getClient, useApiResult, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
+import { setDraft } from "../chat/Composer";
 import { sendMessage } from "../chat/outbox";
 import { openFile } from "../files/files";
 import { PLACES } from "../settings/places";
+import { rememberSearch, useSearches } from "./saved";
 
 const TYPING_PAUSE_MS = 120;
 const HITS_AT_FIRST = 3;
-
-type Row = ReturnType<typeof useOrderedBots>[number];
-type Result = Named & { meta: string; icon: ReactNode; open: () => void };
+const FACES = 8;
+const KIND_ICONS: Record<SearchHit["kind"], LucideIcon> = {
+  message: MessageCircle,
+  card: CircleHelp,
+  file: FileText,
+  call: Phone,
+};
+const SMALL = { fontSize: 15, lineHeight: 20 };
 
 function useSettled(text: string) {
   const [settled, setSettled] = useState(text);
@@ -38,6 +45,11 @@ const loadMatches = async (request: (path: string) => Promise<Response>, path: s
   return { path, matches: FoundInChats.parse(await response.json()) };
 };
 
+const ALL_PLACES = [
+  { path: "/settings" as const, label: "Settings", words: "plugins accounts theme appearance", Icon: Settings },
+  ...PLACES,
+].map((place) => ({ ...place, key: place.path }));
+
 const openChat = (id: string) => router.push({ pathname: "/b/[id]", params: { id } });
 
 function openHit(id: string, hit: SearchHit) {
@@ -46,32 +58,42 @@ function openHit(id: string, hit: SearchHit) {
   router.push({ pathname: "/b/[id]", params: { id, item: hit.itemId } });
 }
 
-export const chatResults = (bots: Row[], query: string) =>
+export const chatResults = (bots: BotRow[], query: string) =>
   findNamed(
     bots.map((b) => ({
       key: b.id,
       label: botName(b.state.bot),
       meta: b.line,
-      words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
-      icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
+      words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)}`,
+      icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} />,
       open: () => openChat(b.id),
     })),
     query,
   );
 
-function Found({ title, children }: { title: string; children: ReactNode }) {
+function Heading({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
   const { c } = useTheme();
   return (
-    <View>
-      <T v="cap" color={c.ink3} style={{ paddingHorizontal: 16, paddingBottom: 4, fontFamily: FONTS.semibold }}>
-        {title}
+    <View
+      accessibilityRole="header"
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingHorizontal: 16,
+        paddingTop: 14,
+        paddingBottom: 6,
+      }}
+    >
+      {icon}
+      <T v="cap" color={icon ? c.ink2 : c.ink3} style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20 }}>
+        {children}
       </T>
-      {children}
     </View>
   );
 }
 
-function Hit({ icon, label, onPress, children }: Pick<Result, "icon" | "label"> & HitBody) {
+function Hit({ icon, label, top, onPress, children }: HitProps) {
   const { c } = useTheme();
   return (
     <Pressable
@@ -84,11 +106,12 @@ function Hit({ icon, label, onPress, children }: Pick<Result, "icon" | "label"> 
       android_ripple={{ color: c.select }}
       style={{
         flexDirection: "row",
-        alignItems: "center",
+        alignItems: top ? "flex-start" : "center",
         gap: 12,
-        minHeight: 60,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
+        minHeight: 48,
+        paddingLeft: 19,
+        paddingRight: 16,
+        paddingVertical: 10,
       }}
     >
       {icon}
@@ -96,136 +119,263 @@ function Hit({ icon, label, onPress, children }: Pick<Result, "icon" | "label"> 
     </Pressable>
   );
 }
-type HitBody = { onPress: () => void; children: ReactNode };
+type HitProps = { icon: ReactNode; label: string; top?: boolean; onPress: () => void; children: ReactNode };
 
-function ChatHitRows({ bot, hits, now }: { bot: Bot; hits: SearchHit[]; now: number }) {
+function TwoLines({ title, line }: { title: string; line: string }) {
   const { c } = useTheme();
-  const [all, setAll] = useState(false);
-  const shown = all ? hits : hits.slice(0, HITS_AT_FIRST);
-  const small = { fontSize: 15, lineHeight: 20 };
   return (
     <>
-      {shown.map((hit, index) => {
-        const time = (
-          <T v="meta" color={c.ink3}>
-            {timeLabel(hit.at, now)}
-          </T>
-        );
-        const words = (
-          <T color={c.ink3} lines={2} style={[small, { flex: index ? 1 : undefined }]}>
-            {hitLead(hit)}
-            {hit.parts.map((part, at) =>
-              part.hit ? (
-                <T key={at} color={c.ink} style={[small, { fontFamily: FONTS.semibold }]}>
-                  {part.text}
-                </T>
-              ) : (
-                part.text
-              ),
-            )}
-          </T>
-        );
-        return (
-          <Hit
-            key={hit.kind === "file" ? hit.path : hit.itemId}
-            icon={index ? <View style={{ width: 44 }} /> : <Avatar bot={bot} face="resting" size={44} dot={false} />}
-            label={`${botName(bot)}, ${timeLabel(hit.at, now)}: ${hitLead(hit)}${hit.parts.map(({ text }) => text).join("")}`}
-            onPress={() => openHit(bot.id, hit)}
-          >
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-              {index ? (
-                words
-              ) : (
-                <T v="sub" lines={1} style={{ flex: 1 }}>
-                  {botName(bot)}
-                </T>
-              )}
-              {time}
-            </View>
-            {index ? null : words}
-          </Hit>
-        );
-      })}
-      {hits.length > shown.length ? (
-        <Hit
-          icon={<View style={{ width: 44 }} />}
-          label={`${hits.length - shown.length} more in ${botName(bot)}`}
-          onPress={() => setAll(true)}
-        >
-          <T color={c.ink3} style={small}>
-            {hits.length - shown.length} more in {botName(bot)}
-          </T>
-        </Hit>
-      ) : null}
+      <T v="sub" lines={1}>
+        {title}
+      </T>
+      <T color={c.ink3} lines={1} style={SMALL}>
+        {line}
+      </T>
     </>
   );
 }
 
-export function SearchResults({ query, bots, onDone }: { query: string; bots: Row[]; onDone: () => void }) {
+function Words({ hit, strong, underline }: { hit: SearchHit; strong: string; underline?: boolean }) {
+  return hit.parts.map((part, at) =>
+    part.hit ? (
+      <T
+        key={at}
+        color={strong}
+        style={[SMALL, { fontFamily: FONTS.semibold, textDecorationLine: underline ? "underline" : "none" }]}
+      >
+        {part.text}
+      </T>
+    ) : (
+      part.text
+    ),
+  );
+}
+
+function Faces({ title, bots, onPick }: { title: string; bots: BotRow[]; onPick: (b: BotRow) => void }) {
+  const { spot, pins, rest } = chatList(bots);
+  return (
+    <View>
+      <Heading>{title}</Heading>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 14, paddingHorizontal: 8, paddingTop: 14 }}>
+        {[...(spot ? [spot] : []), ...pins, ...rest].slice(0, FACES).map((b) => (
+          <Pressable
+            key={b.id}
+            onPress={() => {
+              feel.toggle();
+              onPick(b);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={botName(b.state.bot)}
+            style={{ width: "25%", alignItems: "center", gap: 6, paddingVertical: 4 }}
+          >
+            <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={56} />
+            <T v="cap" lines={1}>
+              {botName(b.state.bot)}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const spoken = (hit: SearchHit) => `${hitLead(hit)}${hit.parts.map(({ text }) => text).join("")}`;
+
+export function SearchResults({
+  query,
+  scope,
+  bots,
+  onQuery,
+  onScope,
+  onDone,
+}: {
+  query: string;
+  scope: string | null;
+  bots: BotRow[];
+  onQuery: (query: string) => void;
+  onScope: (botId: string) => void;
+  onDone: () => void;
+}) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const now = useNow();
+  const recent = useSearches();
+  const [picked, setPicked] = useState<SearchHit["kind"] | null>(null);
+  const [wide, setWide] = useState<string | null>(null);
   const text = query.trim();
-  const path = `/api/search?q=${encodeURIComponent(useSettled(query.trimStart()))}`;
+  const settled = encodeURIComponent(useSettled(query.trimStart()));
+  const path = `/api/search?q=${settled}${scope ? `&bot=${encodeURIComponent(scope)}` : ""}`;
   const { data, failed, loading } = useApiResult(path, 0, loadMatches);
+  if (!text)
+    return (
+      <View>
+        {scope ? null : <Faces title="Look in one chat" bots={bots} onPick={(b) => onScope(b.id)} />}
+        {recent.length ? <Heading>Recent</Heading> : null}
+        {recent.map((words) => (
+          <Hit
+            key={words}
+            icon={<Clock size={18} color={c.ink3} strokeWidth={2} />}
+            label={`Search ${words} again`}
+            onPress={() => onQuery(words)}
+          >
+            <T lines={1} color={c.ink2} style={SMALL}>
+              {words}
+            </T>
+          </Hit>
+        ))}
+      </View>
+    );
+
   const matches = text.length < 2 ? [] : (data?.matches ?? []);
   const pending = text.length >= 2 && !failed && (loading || data?.path !== path);
-  const chats = chatResults(bots, text);
-  const places = findNamed(
-    [{ path: "/settings", label: "Settings", words: "plugins accounts theme appearance", Icon: Settings } as const]
-      .concat(PLACES as never)
-      .map(({ path, label, words, Icon }) => ({
-        key: path,
-        label,
-        meta: "",
-        words,
-        icon: (
-          <View style={{ width: 44, alignItems: "center" }}>
-            <Icon size={21} color={c.ink2} strokeWidth={1.75} />
-          </View>
-        ),
-        open: () => router.push(path),
-      })),
-    query,
-  );
-  const named = bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
+  const botOf = (id: string) => bots.find((b) => b.id === id)?.state.bot;
+  const kinds = kindsFound(matches);
+  const kind = picked && kinds.some(([found]) => found === picked) ? picked : null;
+  const { best, groups } = bestAndRest(matches, kind);
+  const chats = scope || kind ? [] : chatResults(bots, text);
+  const places = scope || kind ? [] : findNamed(ALL_PLACES, query);
+  const named = scope ? undefined : bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
   const rest = named ? text.slice(named.id.length + 1) : "";
+  const empty = !chats.length && !places.length && !matches.length && !pending;
+  const open = (botId: string, hit: SearchHit) => {
+    rememberSearch(text);
+    openHit(botId, hit);
+  };
+  const bestBot = best && botOf(best.botId);
+  const time = (at: number) => (
+    <T v="meta" color={c.ink3}>
+      {timeLabel(at, now)}
+    </T>
+  );
   return (
-    <View style={{ gap: 20, paddingTop: 4 }}>
-      {chats.length ? (
-        <Found title="Chats">
-          {chats.map((r) => (
-            <Hit key={r.key} icon={r.icon} label={`${r.label}: ${r.meta}`} onPress={r.open}>
-              <T v="sub" lines={1}>
-                {r.label}
-              </T>
-              <T color={c.ink3} lines={1} style={{ fontSize: 15, lineHeight: 20 }}>
-                {r.meta}
-              </T>
-            </Hit>
-          ))}
-        </Found>
+    <View>
+      {kinds.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 14, paddingBottom: 8 }}
+        >
+          {[["All", null, null] as const, ...kinds.map(([k, count]) => [HIT_KINDS[k], k, count] as const)].map(
+            ([label, value, count]) => {
+              const on = kind === value;
+              return (
+                <Pressable
+                  key={label}
+                  onPress={() => setPicked(value)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  style={{
+                    height: 36,
+                    justifyContent: "center",
+                    paddingHorizontal: 14,
+                    borderRadius: 18,
+                    backgroundColor: on ? c.ink : c.bubble,
+                  }}
+                >
+                  <T v="cap" color={on ? c.onInk : c.ink} style={{ fontSize: 14, lineHeight: 20 }}>
+                    {count === null ? label : `${label} ${count}`}
+                  </T>
+                </Pressable>
+              );
+            },
+          )}
+        </ScrollView>
       ) : null}
-      {matches.length ? (
-        <Found title="Messages">
-          {matches.map(({ botId, hits }) => {
-            const bot = state.bots[botId]?.bot;
-            return bot ? <ChatHitRows key={`${botId} ${query}`} bot={bot} hits={hits} now={now} /> : null;
-          })}
-        </Found>
+      {chats.map((r) => (
+        <Hit key={r.key} icon={r.icon} label={`${r.label}: ${r.meta}`} onPress={r.open}>
+          <TwoLines title={r.label} line={r.meta} />
+        </Hit>
+      ))}
+      {best && bestBot ? (
+        <Hit
+          top
+          icon={<Avatar bot={bestBot} face="resting" size={44} />}
+          label={`${botName(bestBot)}, ${timeLabel(best.hit.at, now)}: ${spoken(best.hit)}`}
+          onPress={() => open(best.botId, best.hit)}
+        >
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 5 }}>
+            <T v="sub" lines={1} style={{ flex: 1 }}>
+              {botName(bestBot)}
+            </T>
+            {time(best.hit.at)}
+          </View>
+          <View
+            style={{
+              alignSelf: "flex-start",
+              paddingHorizontal: 13,
+              paddingVertical: 8,
+              borderRadius: 19,
+              backgroundColor: best.hit.mine ? c.me : c.bubble,
+            }}
+          >
+            <T v="msg" color={best.hit.mine ? c.onMe : c.ink} style={SMALL}>
+              {best.hit.kind === "file" ? hitLead(best.hit) : null}
+              <Words hit={best.hit} strong={best.hit.mine ? c.onMe : c.ink} underline />
+            </T>
+          </View>
+        </Hit>
       ) : null}
-      {places.length ? (
-        <Found title="Settings">
-          {places.map((r) => (
-            <Hit key={r.key} icon={r.icon} label={r.label} onPress={r.open}>
-              <T v="label">{r.label}</T>
-            </Hit>
-          ))}
-        </Found>
-      ) : null}
+      {groups.map(({ botId, hits }) => {
+        const bot = botOf(botId);
+        if (!bot) return null;
+        const name = botName(bot);
+        const shown = wide === botId || scope ? hits : hits.slice(0, HITS_AT_FIRST);
+        const more = hits.length - shown.length;
+        return (
+          <View key={botId}>
+            <Heading icon={<Avatar bot={bot} face="resting" size={24} />}>
+              {best?.botId === botId ? `More in ${name}` : name}
+            </Heading>
+            {shown.map((hit) => {
+              const Icon = KIND_ICONS[hit.kind];
+              return (
+                <Hit
+                  key={hit.kind === "file" ? hit.path : hit.itemId}
+                  top
+                  icon={<Icon size={18} color={c.ink3} strokeWidth={2} />}
+                  label={`${HIT_KINDS[hit.kind]}, ${name}, ${timeLabel(hit.at, now)}: ${spoken(hit)}`}
+                  onPress={() => open(botId, hit)}
+                >
+                  <View style={{ flexDirection: "row", gap: 12 }}>
+                    <T color={c.ink2} lines={2} style={[SMALL, { flex: 1 }]}>
+                      {hitLead(hit)}
+                      <Words hit={hit} strong={c.ink} />
+                    </T>
+                    {time(hit.at)}
+                  </View>
+                </Hit>
+              );
+            })}
+            {more > 0 ? (
+              <Hit
+                icon={<View style={{ width: 18 }} />}
+                label={`${more} more in ${name}`}
+                onPress={() => setWide(botId)}
+              >
+                <T v="label" color={c.ink3} style={SMALL}>
+                  {more} more in {name}
+                </T>
+              </Hit>
+            ) : null}
+          </View>
+        );
+      })}
+      {places.map(({ key, label, path: to, Icon }) => (
+        <Hit
+          key={key}
+          icon={<Icon size={18} color={c.ink3} strokeWidth={2} />}
+          label={label}
+          onPress={() => router.push(to)}
+        >
+          <T v="label" color={c.ink2} style={SMALL}>
+            {label}
+          </T>
+        </Hit>
+      ))}
       {named && rest ? (
         <Hit
-          icon={<Avatar bot={named.state.bot} face="resting" size={44} dot={false} />}
+          icon={<Avatar bot={named.state.bot} face="resting" size={44} />}
           label={`Send to ${botName(named.state.bot)}: ${rest}`}
           onPress={() => {
             onDone();
@@ -233,20 +383,26 @@ export function SearchResults({ query, bots, onDone }: { query: string; bots: Ro
             openChat(named.id);
           }}
         >
-          <T v="sub" lines={1}>
-            Send to {botName(named.state.bot)}
-          </T>
-          <T color={c.ink3} lines={1} style={{ fontSize: 15, lineHeight: 20 }}>
-            {rest}
-          </T>
+          <TwoLines title={`Send to ${botName(named.state.bot)}`} line={rest} />
         </Hit>
       ) : null}
-      {failed || (!chats.length && !places.length && !matches.length && !pending) ? (
-        <View accessibilityLiveRegion="polite">
-          <T color={c.ink3} style={{ paddingHorizontal: 16, textAlign: "center" }}>
-            {failed ? "Couldn't search messages. Is the Mac reachable?" : `No results for “${text}”`}
+      {failed || empty ? (
+        <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 16, paddingTop: 26, paddingBottom: 8 }}>
+          <T v={failed ? "body" : "sub"}>
+            {failed ? "Couldn't search messages. Is the Mac reachable?" : `Nothing about “${text}”`}
           </T>
         </View>
+      ) : null}
+      {!failed && empty ? (
+        <Faces
+          title="Ask a bot instead"
+          bots={bots}
+          onPick={(b) => {
+            setDraft(b.id, text);
+            onDone();
+            openChat(b.id);
+          }}
+        />
       ) : null}
     </View>
   );

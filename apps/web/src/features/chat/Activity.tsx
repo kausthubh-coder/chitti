@@ -204,12 +204,7 @@ export function ActivitySheet({
       }}
     >
       <header>
-        <Avatar
-          bot={bot.bot}
-          face={open.length ? "need" : running.length ? workingFace(bot) : "resting"}
-          size={38}
-          dot={false}
-        />
+        <Avatar bot={bot.bot} face={open.length ? "need" : running.length ? workingFace(bot) : "resting"} size={38} />
         <div>
           <h2>Activity</h2>
           <p>{name}</p>

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { botName } from "@chitti/core/bots.logic";
 import { isTalk, needsHim } from "@chitti/core/chat.logic";
 import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
@@ -473,7 +474,12 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
-  const search = openChatSearch(log, (botId) => botFolder(options.home, botId), options.report);
+  const search = openChatSearch(
+    log,
+    (botId) => botFolder(options.home, botId),
+    () => Object.values(log.state().bots).map(({ bot }) => ({ id: bot.id, name: botName(bot) })),
+    options.report,
+  );
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);

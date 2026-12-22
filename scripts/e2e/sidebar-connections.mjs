@@ -32,14 +32,14 @@ async function shot(page, name) {
 
 async function sidebar(page, name) {
   const side = page.getByRole("complementary", { name: "Chats" });
-  const bots = side.locator("button.bot");
+  const bots = side.locator("[data-chat]");
   await bots.nth(5).waitFor();
-  const order = await bots.locator(".nm b").allTextContents();
+  const names = () => bots.evaluateAll((all) => all.map((el) => el.dataset.chat));
+  const order = await names();
   assert.deepEqual(order.toSorted(), ["cto", "errands", "inbox", "infra", "research", "school"]);
-  const alerts = await bots
-    .filter({ has: page.getByRole("img", { name: "Needs you" }) })
-    .locator(".nm b")
-    .allTextContents();
+  const alerts = await side
+    .locator('[data-kind="spot"], [data-row]:has([data-state="need"])')
+    .evaluateAll((all) => all.map((el) => el.dataset.row));
   assert.ok(alerts.includes("school") && alerts.includes("infra"));
   await bots.first().focus();
   for (const [key, index] of [
@@ -57,7 +57,7 @@ async function sidebar(page, name) {
     assert.ok(await focused(bots.nth(index)), `${key} should focus ${order[index]}`);
     assert.equal(page.url(), `${base}/settings`);
   }
-  assert.deepEqual(await bots.locator(".nm b").allTextContents(), order);
+  assert.deepEqual(await names(), order);
   await shot(page, `${name}-keyboard`);
   await page.keyboard.press("Enter");
   await page.waitForURL(`${base}/b/${order[1]}`);

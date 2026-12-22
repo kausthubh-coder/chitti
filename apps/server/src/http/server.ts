@@ -583,7 +583,10 @@ export function startHttp(opts: {
       return page ? Response.json(page, { headers: NO_STORE }) : new Response(null, { status: 404, headers: NO_STORE });
     }
     if (url.pathname === "/api/search" && req.method === "GET")
-      return Response.json(chitti.search.find((url.searchParams.get("q") ?? "").slice(0, 200)), { headers: NO_STORE });
+      return Response.json(
+        chitti.search.find((url.searchParams.get("q") ?? "").slice(0, 200), url.searchParams.get("bot")),
+        { headers: NO_STORE },
+      );
     const pastItems = PAST_ITEMS_PATH.exec(url.pathname);
     if (pastItems && req.method === "GET") {
       const items = chitti.search.around(pastItems[1]!, url.searchParams.get("item") ?? "");

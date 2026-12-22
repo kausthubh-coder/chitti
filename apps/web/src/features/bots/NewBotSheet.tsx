@@ -380,7 +380,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                               change(selectPeers(state, draft, { handoffFrom: toggleChoice(allowed, bot.id) }))
                             }
                           >
-                            <Avatar bot={bot} size={24} face="resting" dot={false} />
+                            <Avatar bot={bot} size={24} face="resting" />
                             <span className="grow">
                               <b>{botName(bot)}</b>
                             </span>

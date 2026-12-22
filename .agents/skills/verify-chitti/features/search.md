@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-The search box sits under the chat list. Typing replaces the list with bots, matching messages, cards, calls and files grouped by chat (`GET /api/search?q=`, from two letters) and settings pages. The best match comes first. "the" finds nothing, "dentsit" finds "dentist".
+The search box sits under the chat list. Opening it shows bots to look in one chat (a chip in the box, Backspace removes it) and the last three searches. Typing shows bots by name, the best match as a bubble, then the rest grouped by chat (`GET /api/search?q=&bot=`, from two letters) and settings pages. Chips narrow to messages, questions, files or calls. A bot's name in the question looks in that bot's chat first. "the" finds nothing, "today" finds itself, "dentsit" finds "dentist". When nothing matches he can ask a bot instead, which puts his words in that chat's composer.
 
 A message, card or call opens its chat at that item, also when it is older than the 300 loaded ones. A file opens. An answered card draws nothing in the chat, so the chat opens at its place.
 

@@ -19,6 +19,7 @@ const NAMES = [
   "ink2",
   "ink3",
   "on-ink",
+  "unread",
   "need",
   "ok",
   "hover",
