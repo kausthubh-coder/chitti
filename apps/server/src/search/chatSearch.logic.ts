@@ -32,8 +32,6 @@ function outcomeOf(card: Card, answer: HistoryEntry["answer"]): string {
       return answer.how === "took-over" ? "You took over" : "Handled elsewhere";
     case "option":
       return card.type === "question" ? `You picked ${pickedText(card, answer.key)}` : "Answered";
-    case "secret":
-      return answer.result === "saved" ? "Saved privately" : "Entered privately";
     case "login-permission":
     case "access":
       return answer.decision === "no" ? "Declined" : "Allowed";

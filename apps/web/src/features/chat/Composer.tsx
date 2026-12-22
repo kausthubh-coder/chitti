@@ -4,7 +4,6 @@ import { AppWindow, ArrowUp, FileText, Mic, Paperclip, Plus, Scan, Square, X } f
 import {
   type ClipboardEvent,
   type KeyboardEvent,
-  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
