@@ -1504,6 +1504,27 @@ html {
   overflow-y: auto;
 }
 
+.cx .op-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 2px 0 20px;
+  list-style: decimal;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink2);
+}
+.cx .detail > .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+}
+.cx .op-open {
+  justify-self: start;
+  align-self: start;
+}
+
 /* Calls: ringing, in-call, call bar, desktop window, call items */
 .cx .callscreen {
   position: absolute;

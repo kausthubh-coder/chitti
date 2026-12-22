@@ -5,6 +5,7 @@ import {
   loginAccessLine,
   matchesLogin,
   offSites,
+  onePasswordLine,
   siteApp,
   siteOff,
 } from "./logins.logic.ts";
@@ -83,4 +84,26 @@ test("a session's time left reads in whole days, and a cookie with no expiry las
   expect(expiryLine(now + 3 * 3_600_000, now)).toBe("less than a day left");
   expect(expiryLine(now + day + 60_000, now)).toBe("1 day left");
   expect(expiryLine(now + 12 * day + 5, now)).toBe("12 days left");
+});
+
+test("the 1Password row never says connected when it isn't, and says 0 logins when there are none", () => {
+  expect(onePasswordLine({ state: "connected", problem: null, vaults: [{ name: "agent", logins: 45 }] })).toBe(
+    "Connected · agent vault · 45 logins",
+  );
+  expect(
+    onePasswordLine({
+      state: "connected",
+      problem: null,
+      vaults: [
+        { name: "agent", logins: 0 },
+        { name: "school", logins: 0 },
+      ],
+    }),
+  ).toBe("Connected · 2 vaults · 0 logins");
+  expect(onePasswordLine({ state: "failing", problem: "Chitti couldn't reach 1Password.", vaults: [] })).toBe(
+    "Chitti couldn't reach 1Password.",
+  );
+  expect(onePasswordLine({ state: "off", problem: null, vaults: [] })).toBe(
+    "Not connected. You sign in yourself when a site asks",
+  );
 });

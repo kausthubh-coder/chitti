@@ -361,6 +361,16 @@ export const NewLogin = z
   .strict();
 export type NewLogin = z.infer<typeof NewLogin>;
 
+export const OnePasswordToken = z
+  .object({
+    token: z
+      .string()
+      .trim()
+      .max(3500)
+      .regex(/^ops_[\w+/=-]{20,}$/),
+  })
+  .strict();
+
 export const SignOutRequest = z.object({ botId: BotId, site: z.string().min(1).max(253) }).strict();
 
 export const ForgetPasskeyRequest = z
@@ -858,14 +868,22 @@ export const VaultLogin = z.object({
   host: z.string(),
   site: z.string(),
   method: z.enum(["passkey", "password"]),
+  vault: z.string(),
 });
 export type VaultLogin = z.infer<typeof VaultLogin>;
+
+export const OnePasswordStatus = z.object({
+  state: z.enum(["off", "connected", "failing"]),
+  problem: z.string().nullable(),
+  vaults: z.array(z.object({ name: z.string(), logins: z.number() })),
+});
+export type OnePasswordStatus = z.infer<typeof OnePasswordStatus>;
 
 export const ConnectionsView = z.object({
   accountsError: z.string().nullable(),
   apps: z.array(ConnectionApp),
   logins: z.array(VaultLogin),
-  vault: z.object({ name: z.string(), items: z.number() }),
+  onePassword: OnePasswordStatus,
   kriyan: z.object({ connected: z.boolean() }).nullable(),
 });
 export type ConnectionsView = z.infer<typeof ConnectionsView>;

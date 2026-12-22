@@ -10,13 +10,14 @@ import {
 } from "@chitti/core/logins.logic";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { SegmentedControl } from "bubli";
-import { Eye, EyeOff, KeyRound, Plus, X } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Eye, EyeOff, KeyRound, Plus } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Brand } from "../../ui/Brand";
-import { Bubble, Pane } from "../../ui/bubbles";
+import { Bubble } from "../../ui/bubbles";
+import { FormSheet } from "./FormSheet";
+import { OnePasswordSection } from "./OnePasswordSection";
 import { RuleSeg } from "./RuleSeg";
 import {
   addLogin,
@@ -85,6 +86,7 @@ function LoginDetail({ login }: { login: VaultLogin }) {
       ) : (
         <p className="meta">No bots yet.</p>
       )}
+      <p className="meta">In your {login.vault} vault.</p>
       <SiteSwitch site={login.site} />
     </div>
   );
@@ -180,23 +182,10 @@ function PasskeyDetail({ site, passkeys }: { site: string; passkeys: SignInsView
   );
 }
 
-function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function AddLoginSheet({ vault, onClose, onSaved }: { vault: string; onClose: () => void; onSaved: () => void }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const first = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
-  useEffect(() => {
-    const previous = document.activeElement;
-    first.current?.focus();
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -219,90 +208,79 @@ function AddLoginSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () 
       if (hostField instanceof HTMLInputElement) hostField.value = host;
     } else onSaved();
   };
-  return createPortal(
-    <>
-      <div className="scrim" onClick={busy ? undefined : onClose} aria-hidden="true" />
-      <Pane as="form" className="sheet signin-sheet" aria-label="Add a login" onSubmit={submit}>
-        <div className="signin-head">
-          <h3>Add a login</h3>
-          <button type="button" className="btn ico" aria-label="Close" onClick={onClose} disabled={busy}>
-            <X className="i" />
+  return (
+    <FormSheet title="Add a login" busy={busy} onClose={onClose} onSubmit={submit}>
+      <label className="fl">
+        <span>Website</span>
+        <input
+          className="in"
+          name="host"
+          placeholder="github.com"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          maxLength={2048}
+        />
+      </label>
+      <label className="fl">
+        <span>Email or username</span>
+        <input
+          className="in"
+          name="username"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          maxLength={1024}
+        />
+      </label>
+      <div className="fl">
+        <span id="addlogin-pw">Password</span>
+        <div className="signin-pw">
+          <input
+            className="in"
+            name="password"
+            aria-labelledby="addlogin-pw"
+            type={show ? "text" : "password"}
+            autoComplete="new-password"
+            required
+            maxLength={4096}
+          />
+          <button
+            type="button"
+            className="btn ico"
+            aria-label={show ? "Hide password" : "Show password"}
+            aria-pressed={show}
+            onClick={() => setShow(!show)}
+          >
+            {show ? <EyeOff className="i" /> : <Eye className="i" />}
           </button>
         </div>
-        <label className="fl">
-          <span>Website</span>
-          <input
-            ref={first}
-            className="in"
-            name="host"
-            placeholder="github.com"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            required
-            maxLength={2048}
-          />
-        </label>
-        <label className="fl">
-          <span>Email or username</span>
-          <input
-            className="in"
-            name="username"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            required
-            maxLength={1024}
-          />
-        </label>
-        <div className="fl">
-          <span id="addlogin-pw">Password</span>
-          <div className="signin-pw">
-            <input
-              className="in"
-              name="password"
-              aria-labelledby="addlogin-pw"
-              type={show ? "text" : "password"}
-              autoComplete="new-password"
-              required
-              maxLength={4096}
-            />
-            <button
-              type="button"
-              className="btn ico"
-              aria-label={show ? "Hide password" : "Show password"}
-              aria-pressed={show}
-              onClick={() => setShow(!show)}
-            >
-              {show ? <EyeOff className="i" /> : <Eye className="i" />}
-            </button>
-          </div>
-        </div>
-        <label className="fl">
-          <span>Authenticator setup key (optional)</span>
-          <input
-            className="in"
-            name="authenticator"
-            type="password"
-            autoComplete="off"
-            maxLength={2048}
-            placeholder="From the site's 2FA page"
-          />
-        </label>
-        {error ? (
-          <p className="err" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div className="signin-foot">
-          <p>Saved to the agent vault. Bots never see it, and each one asks you before using it.</p>
-          <Bubble type="submit" className="btn pri press" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
-          </Bubble>
-        </div>
-      </Pane>
-    </>,
-    document.querySelector(".cx") ?? document.body,
+      </div>
+      <label className="fl">
+        <span>Authenticator setup key (optional)</span>
+        <input
+          className="in"
+          name="authenticator"
+          type="password"
+          autoComplete="off"
+          maxLength={2048}
+          placeholder="From the site's 2FA page"
+        />
+      </label>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="signin-foot">
+        <p>Saved to your {vault} vault. Bots never see it, and each one asks you before using it.</p>
+        <Bubble type="submit" className="btn pri press" disabled={busy}>
+          {busy ? "Saving…" : "Save"}
+        </Bubble>
+      </div>
+    </FormSheet>
   );
 }
 
@@ -320,13 +298,15 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
   const sessions = (signIns?.sessions ?? []).filter((s) => siteMatches(s.site));
   const passkeySites = [...new Set((signIns?.passkeys ?? []).map((p) => p.site))].filter(siteMatches);
   const off = offSites(state).filter(siteMatches);
+  const saveTo = view?.onePassword.vaults[0]?.name;
   const toggle = (key: string) => setOpen(open === key ? null : key);
   return (
     <div className="page">
       <div className="ph1">
         <h2 hidden={phone}>Passwords</h2>
-        <p>Bots sign in with logins from your 1Password agent vault. They never see a password.</p>
+        <p>Bots sign in with your saved logins. They never see a password.</p>
       </div>
+      {view ? <OnePasswordSection status={view.onePassword} /> : null}
       <input
         className="in loginsearch"
         type="search"
@@ -464,9 +444,7 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
       <div className="sec">
         <h3>
           Logins
-          <span>
-            1Password · {view?.vault.name ?? "agent"} vault · {view?.vault.items ?? 0} items
-          </span>
+          <span>From 1Password</span>
         </h3>
         <div className="panel">
           {logins.map((l) => {
@@ -503,27 +481,31 @@ export function PasswordsPage({ phone }: { phone: boolean }) {
           })}
           {view && !view.logins.length ? (
             <p className="meta pad side">
-              No logins in the agent vault yet. Add one here, or a bot asks you to save one the first time it signs in
-              somewhere.
+              {saveTo
+                ? "No logins in these vaults yet. Add one here or in 1Password."
+                : "Connect 1Password to use your logins."}
             </p>
           ) : null}
           {view?.logins.length && !logins.length ? (
             <p className="meta pad side">No logins match "{query.trim()}".</p>
           ) : null}
-          <button type="button" className="pr" onClick={() => setAdding(true)}>
-            <span className="logo plus">
-              <Plus className="i s" />
-            </span>
-            <span className="grow">
-              <b>Add a login</b>
-              <span>Saved to the agent vault in 1Password</span>
-            </span>
-          </button>
+          {saveTo ? (
+            <button type="button" className="pr" onClick={() => setAdding(true)}>
+              <span className="logo plus">
+                <Plus className="i s" />
+              </span>
+              <span className="grow">
+                <b>Add a login</b>
+                <span>Saved to your {saveTo} vault in 1Password</span>
+              </span>
+            </button>
+          ) : null}
         </div>
       </div>
 
-      {adding ? (
+      {adding && saveTo ? (
         <AddLoginSheet
+          vault={saveTo}
           onClose={() => setAdding(false)}
           onSaved={() => {
             setAdding(false);

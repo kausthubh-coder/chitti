@@ -24,6 +24,7 @@ import {
   NATIVE_DEVICE_HEADER,
   NewLogin,
   noticeData,
+  OnePasswordToken,
   PhoneResult,
   PhoneSignals,
   type Receipt,
@@ -37,7 +38,15 @@ import {
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
-import { addAccount, addLogin, checkAccount, connectionsView, removeAccount } from "../connections/view.ts";
+import {
+  addAccount,
+  addLogin,
+  checkAccount,
+  connectionsView,
+  connectOnePassword,
+  disconnectOnePassword,
+  removeAccount,
+} from "../connections/view.ts";
 import { deviceAuth } from "../devices/deviceAuth.ts";
 import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
@@ -685,6 +694,24 @@ export function startHttp(opts: {
       if (!input.success)
         return Response.json({ ok: false, error: "Pick a passkey." }, { status: 400, headers: NO_STORE });
       const result = await forgetPasskey(chitti, input.data);
+      return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+    }
+    if (url.pathname === "/api/one-password/connect" && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = OnePasswordToken.safeParse(form);
+      if (!input.success)
+        return Response.json(
+          { ok: false, error: "That isn't a service account token. It starts with ops_." },
+          { status: 400, headers: NO_STORE },
+        );
+      const result = await connectOnePassword(chitti.connectionServices, input.data.token);
+      return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
+    }
+    if (url.pathname === "/api/one-password/disconnect" && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const result = await disconnectOnePassword(chitti.connectionServices);
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/logins" && req.method === "POST") {

@@ -29,10 +29,11 @@ const view: ConnectionsView = {
     },
   ],
   accountsError: null,
-  vault: { name: "test", items: 1 },
+  onePassword: { state: "connected", problem: null, vaults: [] },
   logins: [
     {
       id: "campus",
+      vault: "agent",
       method: "password",
       title: "Campus",
       host: "login.school.edu",

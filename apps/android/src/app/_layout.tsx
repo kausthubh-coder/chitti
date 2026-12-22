@@ -88,6 +88,7 @@ function Shell() {
         >
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
           <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="connect-one-password" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />

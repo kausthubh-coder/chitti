@@ -5,10 +5,12 @@ import {
   loginAccessLine,
   matchesLogin,
   offSites,
+  onePasswordLine,
+  SERVICE_ACCOUNT_SETUP,
   siteApp,
   siteOff,
 } from "@chitti/core/logins.logic";
-import type { Bot } from "@chitti/core/protocol";
+import type { Bot, ConnectionsView, OnePasswordStatus } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { KeyRound, Plus } from "lucide-react-native";
@@ -22,18 +24,6 @@ import { GlassSwitch } from "../ui/Glass";
 import { Button, Divider, Panel, Section, T } from "../ui/kit";
 import { Page } from "../ui/Page";
 import { RulePicker } from "../ui/RulePicker";
-
-type Logins = {
-  logins: {
-    id: string;
-    title: string;
-    account: string | null;
-    host: string;
-    site: string;
-    method: "passkey" | "password";
-  }[];
-  vault: { name: string; items: number };
-};
 
 type SignIns = {
   sessions: { site: string; bots: { botId: string; expiresAt: number | null }[] }[];
@@ -231,11 +221,93 @@ function PasskeyDetail({ site, passkeys }: { site: string; passkeys: SignIns["pa
   );
 }
 
+function OnePassword({
+  status,
+  expanded,
+  onPress,
+}: {
+  status: OnePasswordStatus;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  const { c } = useTheme();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const connect = () => router.push("/connect-one-password");
+  const disconnect = async () => {
+    setBusy(true);
+    setError(null);
+    const failed = await postPrivate("/api/one-password/disconnect", {}, "Couldn't disconnect 1Password. Try again.");
+    setBusy(false);
+    if (failed) setError(failed);
+    else setAsking(false);
+  };
+  return (
+    <Row
+      site="op"
+      title="1Password"
+      subtitle={onePasswordLine(status)}
+      right={
+        status.state === "connected" ? null : (
+          <Button
+            title={status.state === "off" ? "Connect" : "Reconnect"}
+            onPress={connect}
+            style={{ paddingHorizontal: 14 }}
+          />
+        )
+      }
+      expanded={expanded && status.state !== "off"}
+      onPress={onPress}
+    >
+      {status.vaults.length ? (
+        <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
+          Vaults bots can use
+        </T>
+      ) : null}
+      {status.vaults.map((vault) => (
+        <ActionRow
+          key={vault.name}
+          label={vault.name}
+          action={
+            <T v="meta" color={c.ink3}>
+              {vault.logins === 1 ? "1 login" : `${vault.logins} logins`}
+            </T>
+          }
+        />
+      ))}
+      <T v="meta" color={c.ink3}>
+        {SERVICE_ACCOUNT_SETUP.change}
+      </T>
+      {asking ? (
+        <>
+          <T style={{ fontSize: 15, paddingTop: 8 }}>{SERVICE_ACCOUNT_SETUP.disconnect}</T>
+          <View style={{ flexDirection: "row", gap: 8, paddingVertical: 8 }}>
+            <Button title="Keep" disabled={busy} onPress={() => setAsking(false)} />
+            <Button
+              primary
+              title={busy ? "Disconnecting…" : "Confirm disconnect"}
+              disabled={busy}
+              onPress={disconnect}
+            />
+          </View>
+        </>
+      ) : (
+        <View style={{ flexDirection: "row", gap: 8, paddingVertical: 8 }}>
+          <Button title="Change vaults" onPress={connect} />
+          <Button title="Disconnect" onPress={() => setAsking(true)} />
+        </View>
+      )}
+      {error ? <T color={c.need}>{error}</T> : null}
+    </Row>
+  );
+}
+
 export default function Passwords() {
   const { c } = useTheme();
   const { state } = useChitti();
   const now = useNow();
-  const v = useApi<Logins>("/api/connections");
+  const v = useApi<ConnectionsView>("/api/connections");
   const signIns = useApi<SignIns>("/api/sign-ins");
   const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -246,6 +318,7 @@ export default function Passwords() {
   const sessions = (signIns?.sessions ?? []).filter((s) => siteMatches(s.site));
   const passkeySites = [...new Set((signIns?.passkeys ?? []).map((p) => p.site))].filter(siteMatches);
   const off = offSites(state).filter(siteMatches);
+  const saveTo = v?.onePassword.vaults[0]?.name;
   const toggle = (key: string) => setOpen(open === key ? null : key);
   const empty = (text: string) => (
     <T v="meta" color={c.ink3} style={{ padding: 16 }}>
@@ -253,7 +326,16 @@ export default function Passwords() {
     </T>
   );
   return (
-    <Page title="Passwords" lead="Bots sign in with logins from your 1Password agent vault. They never see a password.">
+    <Page title="Passwords" lead="Bots sign in with your saved logins. They never see a password.">
+      {v ? (
+        <Panel>
+          <OnePassword
+            status={v.onePassword}
+            expanded={open === "1password"}
+            onPress={() => (v.onePassword.state === "off" ? router.push("/connect-one-password") : toggle("1password"))}
+          />
+        </Panel>
+      ) : null}
       <TextInput
         value={query}
         onChangeText={setQuery}
@@ -356,7 +438,7 @@ export default function Passwords() {
           </Panel>
         </Section>
       ) : null}
-      <Section title="Logins" aside={`1Password · ${v?.vault.name ?? "agent"} · ${v?.vault.items ?? 0}`}>
+      <Section title="Logins" aside="From 1Password">
         <Panel>
           {logins.map((l, i) => {
             const allowed = botsAllowedLogin(state, l.id);
@@ -401,6 +483,9 @@ export default function Passwords() {
                   <T v="meta" color={c.ink3}>
                     {bots.length ? "Ask shows you a card the first time: No, Once or Always." : "No bots yet."}
                   </T>
+                  <T v="meta" color={c.ink3}>
+                    In your {l.vault} vault.
+                  </T>
                   <SiteSwitch site={l.site} />
                 </Row>
               </View>
@@ -408,38 +493,44 @@ export default function Passwords() {
           })}
           {v && !v.logins.length
             ? empty(
-                "No logins in the agent vault yet. Add one here, or a bot asks you to save one the first time it signs in somewhere.",
+                saveTo
+                  ? "No logins in these vaults yet. Add one here or in 1Password."
+                  : "Connect 1Password to use your logins.",
               )
             : null}
           {v?.logins.length && !logins.length ? empty(`No logins match "${query.trim()}".`) : null}
-          {v?.logins.length ? <Divider /> : null}
-          <Pressable
-            onPress={() => router.push("/add-login")}
-            android_ripple={{ color: c.select }}
-            accessibilityRole="button"
-            style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingHorizontal: 16 }}
-          >
-            <View
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 9,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: c.sunken,
-              }}
-            >
-              <Plus size={18} color={c.ink2} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <T v="label" style={{ fontSize: 15 }}>
-                Add a login
-              </T>
-              <T v="meta" color={c.ink3}>
-                Saved to the agent vault in 1Password
-              </T>
-            </View>
-          </Pressable>
+          {saveTo ? (
+            <>
+              {v?.logins.length ? <Divider /> : null}
+              <Pressable
+                onPress={() => router.push({ pathname: "/add-login", params: { vault: saveTo } })}
+                android_ripple={{ color: c.select }}
+                accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 62, paddingHorizontal: 16 }}
+              >
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 9,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: c.sunken,
+                  }}
+                >
+                  <Plus size={18} color={c.ink2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T v="label" style={{ fontSize: 15 }}>
+                    Add a login
+                  </T>
+                  <T v="meta" color={c.ink3}>
+                    Saved to your {saveTo} vault in 1Password
+                  </T>
+                </View>
+              </Pressable>
+            </>
+          ) : null}
         </Panel>
       </Section>
     </Page>

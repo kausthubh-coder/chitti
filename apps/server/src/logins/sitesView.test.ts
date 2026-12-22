@@ -9,7 +9,7 @@ import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { reserveTestPort } from "../testFixtures.ts";
-import { fakeOp } from "./fakeOp.ts";
+import { fakeOp, fakeToken } from "./fakeOp.ts";
 import { passkeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
 
@@ -57,7 +57,7 @@ async function boot() {
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
     harnesses: { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) },
-    logins: { source: onePassword("agent", fakeOp().command), passkeys },
+    logins: { source: onePassword(fakeToken(), fakeOp().command), passkeys },
   });
   chitti.log.append({ type: "bot.created", bot: school });
   reservation.stop();

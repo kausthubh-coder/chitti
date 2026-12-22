@@ -1,7 +1,28 @@
 import { createHmac } from "node:crypto";
-import type { OpCommand } from "./vault.ts";
+import type { SecretStore } from "./keychain.ts";
+import { type OpCommand, onePassword } from "./vault.ts";
 
-export type FakeLogin = { id: string; title: string; url: string; username: string; password: string; totp?: string };
+export type FakeLogin = {
+  id: string;
+  title: string;
+  url: string;
+  username: string;
+  password: string;
+  totp?: string;
+  vault?: string;
+};
+
+export function fakeToken(token: string | null = "ops_test-token"): SecretStore {
+  return {
+    read: async () => token,
+    write: async (secret) => {
+      token = secret;
+    },
+    clear: async () => {
+      token = null;
+    },
+  };
+}
 
 export function totpNow(base32: string, at = Date.now()) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -16,15 +37,17 @@ export function totpNow(base32: string, at = Date.now()) {
   return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-export function fakeOp(logins: FakeLogin[] = []) {
+export function fakeOp(logins: FakeLogin[] = [], vaults = ["agent"]) {
   const calls: string[][] = [];
-  const command: OpCommand = async (binary, args, _token, input) => {
-    if (binary === "security") return "test-token";
+  const command: OpCommand = async (args, _token, input) => {
     calls.push(args);
-    const [, verb, id] = args;
+    const [kind, verb, id] = args;
+    if (kind === "vault" && verb === "list") return JSON.stringify(vaults.map((name) => ({ id: name, name })));
+    const vault = args[args.indexOf("--vault") + 1]!;
+    const here = logins.filter((l) => (l.vault ?? "agent") === vault);
     if (verb === "list")
       return JSON.stringify(
-        logins.map((l) => ({
+        here.map((l) => ({
           id: l.id,
           title: l.title,
           category: "LOGIN",
@@ -48,23 +71,50 @@ export function fakeOp(logins: FakeLogin[] = []) {
         username: field((f) => f.purpose === "USERNAME"),
         password: field((f) => f.purpose === "PASSWORD"),
         ...(otp ? { totp: new URL(otp).searchParams.get("secret") ?? "" } : {}),
+        vault,
       };
       logins.push(created);
       return JSON.stringify({ id: created.id });
     }
-    const login = logins.find((l) => l.id === id);
+    const login = here.find((l) => l.id === id);
     if (verb === "get" && login && args.includes("--otp")) {
       if (!login.totp) throw new Error("no one-time password field");
       return `${totpNow(login.totp)}\n`;
     }
     if (verb === "get" && login)
       return JSON.stringify({
+        id: login.id,
+        title: login.title,
+        category: "LOGIN",
+        urls: [{ href: login.url }],
         fields: [
-          { purpose: "USERNAME", value: login.username },
-          { purpose: "PASSWORD", value: login.password },
+          { type: "STRING", purpose: "USERNAME", value: login.username },
+          { type: "CONCEALED", purpose: "PASSWORD", value: login.password },
+          ...(login.totp ? [{ type: "OTP", value: "otpauth://totp/test" }] : []),
         ],
       });
     throw new Error(`fake op cannot ${args.join(" ")}`);
   };
   return { command, calls, logins };
+}
+
+const LAB_LOGINS: [title: string, url: string, username: string, vault: string][] = [
+  ["Discord", "https://discord.com/login", "kau", "agent"],
+  ["Microsoft", "https://account.live.com", "kau@example.com", "agent"],
+  ["Outlook", "https://login.live.com", "kau@example.com", "agent"],
+  ["GitHub", "https://github.com/login", "kau", "agent"],
+  ["Cengage", "https://account.cengage.com", "kau@school.example", "school"],
+  ["Moodle", "https://moodle.school.example", "kau", "school"],
+];
+
+export function labVault() {
+  const logins = LAB_LOGINS.map(([title, url, username, vault], index) => ({
+    id: `lab-login-${index + 1}`,
+    title,
+    url,
+    username,
+    password: "lab-password",
+    vault,
+  }));
+  return onePassword(fakeToken(), fakeOp(logins, ["agent", "school"]).command);
 }
