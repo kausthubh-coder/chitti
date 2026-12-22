@@ -1,7 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ScreenEvent } from "../screen/screenTools.ts";
 import type { ScreenOutcome } from "../usage/ledger.ts";
@@ -11,13 +8,11 @@ const [command, ...args] = process.argv.slice(2);
 const { CHITTI_SCREEN_URL: url, CHITTI_SCREEN_TOKEN: token, CHITTI_SCREEN_SURFACE: surface, ...env } = process.env;
 if (!command || !url || !token || !surface) throw new Error("Missing the screen command or its Chitti connection");
 
-const home = realpathSync(mkdtempSync(join(tmpdir(), "chitti-screen-")));
-process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 const runtime = Bun.spawn([command, ...args], {
   stdin: "pipe",
   stdout: "pipe",
   stderr: "inherit",
-  env: { ...env, CODEX_HOME: home },
+  env,
 });
 
 type Message = {
@@ -55,8 +50,14 @@ const screenCalls = new Set<Message["id"]>();
 const cancelled = new Set<Message["id"]>();
 let current: Call | null = null;
 let browserSeen = surface !== "browser";
-let heardBrowsers: ((reply: Reply) => void) | null = null;
+let heardCheck: ((reply: Reply) => void) | null = null;
 const BROWSER_CHECK = "chitti-browser-check";
+const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
+for (let tries = 0; !browsers.length && tries < 10; tries++) {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  browsers = await cua.listBrowsers();
+}
+nodeRepl.write(browsers.length > 0);`;
 const NO_BROWSER =
   "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
 let seen: number | undefined;
@@ -116,20 +117,23 @@ function withSession(params: Record<string, unknown> = {}) {
   };
 }
 
-const runtimeCall = (id: string, name: string, args: object) =>
+const runtimeCall = (name: string, args: object) =>
   toRuntime({
     jsonrpc: "2.0",
-    id,
+    id: BROWSER_CHECK,
     method: "tools/call",
     params: withSession({ name, arguments: args }),
   });
 
-async function seesBrowser() {
-  const reply = await new Promise<Reply>((resolve) => {
-    heardBrowsers = resolve;
-    runtimeCall(BROWSER_CHECK, "js", { code: "nodeRepl.write((await cua.listBrowsers()).length > 0)" });
+const ask = (name: string, args: object) =>
+  new Promise<Reply>((resolve) => {
+    heardCheck = resolve;
+    runtimeCall(name, args);
   });
-  runtimeCall(`${BROWSER_CHECK}-reset`, "js_reset", {});
+
+async function seesBrowser() {
+  const reply = await ask("js", { code: LIST_BROWSERS });
+  await ask("js_reset", {});
   return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
 }
 
@@ -188,8 +192,7 @@ async function act(message: Message) {
 const replies = eachLine(runtime.stdout, (line) => {
   const message = JSON.parse(line) as Message & Reply;
   if (message.method === "elicitation/create") void decidePrompt(message);
-  else if (message.id === BROWSER_CHECK) heardBrowsers?.(message);
-  else if (message.id === `${BROWSER_CHECK}-reset`) return;
+  else if (message.id === BROWSER_CHECK) heardCheck?.(message);
   else if (message.method || !screenCalls.has(message.id)) toBot(line);
   else if (current?.id === message.id && current?.running) {
     current.running = false;

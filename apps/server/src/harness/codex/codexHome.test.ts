@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { computerUsePlugin, prepareCodexHome } from "./codexHome.ts";
@@ -33,7 +33,14 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
     dir,
     home: join(dir, "home"),
     computerUse: true,
-    cuaRepl: { command: "new-node", args: [], env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome } },
+    cuaRepl: {
+      command: "new-node",
+      args: [],
+      env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome, CODEX_HOME: realpathSync(join(dir, "screen")) },
+    },
+  });
+  expect(Bun.TOML.parse(readFileSync(join(dir, "screen", "config.toml"), "utf8"))).toMatchObject({
+    features: { plugins: false },
   });
   expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
   const config = Bun.TOML.parse(readFileSync(join(dir, "config.toml"), "utf8"));
