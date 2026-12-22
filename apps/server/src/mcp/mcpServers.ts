@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { MCP_CALLBACK } from "@chitti/core/mcp.logic";
 import type { McpLink, McpResult, McpServer, SaveMcpRequest } from "@chitti/core/protocol";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -429,8 +430,6 @@ export function createMcpServers(options: {
     },
   };
 }
-
-export const MCP_CALLBACK = "/api/connections/mcp-callback";
 const UNSURE = new Set<number>([ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed]);
 
 const isRefusal = (error: unknown) =>

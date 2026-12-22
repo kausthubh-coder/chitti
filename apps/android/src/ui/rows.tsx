@@ -497,6 +497,7 @@ export function Big({
       onPressOut={squish.onPressOut}
       disabled={off}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled: off, busy }}
       style={[
         {

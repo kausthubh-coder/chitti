@@ -1,5 +1,7 @@
 import type { AppState, McpLink, McpServer } from "./protocol.ts";
 
+export const MCP_CALLBACK = "/api/connections/mcp-callback";
+
 const PREFIX = "mcp.";
 
 export const mcpApp = (id: string) => `${PREFIX}${id}`;

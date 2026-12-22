@@ -1,8 +1,9 @@
-import { mcpAddress, mcpApp, mcpChanges, mcpNameFrom, mcpReads } from "@chitti/core/mcp.logic";
+import { MCP_CALLBACK, mcpAddress, mcpApp, mcpChanges, mcpNameFrom, mcpReads } from "@chitti/core/mcp.logic";
 import { type ConnectionsView, McpLink, type McpResult, type McpServer } from "@chitti/core/protocol";
-import { KeyRound } from "lucide-react-native";
+import { Check, Copy, KeyRound } from "lucide-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Clipboard, View } from "react-native";
+import { getServer } from "../../lib/store";
 import { Brand } from "../../ui/Brand";
 import { ActRow, Big, Field, Group, Help, ItemHead, Problem, QuietButton } from "../../ui/rows";
 import { ModalSheet } from "../../ui/Sheet";
@@ -43,6 +44,8 @@ export function McpSheet({
   const [key, setKey] = useState("");
   const [clientId, setClientId] = useState(editing?.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
+  const [copied, setCopied] = useState(false);
+  const redirect = `${getServer()}${MCP_CALLBACK}`;
   const [id, setId] = useState(editing?.id);
   const [result, setResult] = useState<McpResult>();
   const [wrong, setWrong] = useState<string | null>(null);
@@ -116,7 +119,10 @@ export function McpSheet({
         <Field
           label="Link"
           value={link}
-          onChangeText={setLink}
+          onChangeText={(text) => {
+            setLink(text);
+            setWrong(null);
+          }}
           placeholder="https://mcp.example.com"
           keyboardType="url"
           autoFocus={!first}
@@ -155,9 +161,18 @@ export function McpSheet({
       )}
       {askClient ? (
         <Group
-          label="Client ID"
-          help={`${server?.name ?? "It"} only lets in apps you register yourself. Make one in its settings, then paste what it gives you.`}
+          label="An app you register"
+          help={`${server?.name ?? "It"} only lets in apps you register yourself. Make one in its settings with this redirect address, then paste the ID it gives you.`}
         >
+          <ActRow
+            icon={copied ? Check : Copy}
+            title={copied ? "Copied" : "Copy the redirect address"}
+            sub={redirect}
+            onAct={() => {
+              Clipboard.setString(redirect);
+              setCopied(true);
+            }}
+          />
           <Field label="Client ID" value={clientId} onChangeText={setClientId} maxLength={500} editable={!waiting} />
           <Field
             label="Client secret, if it gave you one"
