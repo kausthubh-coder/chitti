@@ -49,17 +49,6 @@ export function voiceSession(item: ChatItemOf<"call">): VoiceSession | null {
   };
 }
 
-export type CallPlace = "none" | "full" | "chat" | "elsewhere";
-
-export function callPlace(
-  call: { onCall: boolean; botId: string | null; full: boolean },
-  openChat: string | null,
-): CallPlace {
-  if (!call.onCall || !call.botId) return "none";
-  if (openChat !== call.botId) return "elsewhere";
-  return call.full ? "full" : "chat";
-}
-
 export type CallVoiceState = "listening" | "hearing" | "thinking" | "speaking";
 
 export function callVoiceLabel(voice: CallVoiceState, muted: boolean): string {
