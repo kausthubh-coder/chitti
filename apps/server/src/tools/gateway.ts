@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { GuardRequest } from "../screen/screenTools.ts";
-import { toolRun } from "./runContext.ts";
+import { type Caller, toolRun } from "./runContext.ts";
 
 export type ToolRole = "manager" | "worker" | "thread";
 
@@ -50,7 +50,7 @@ export function createToolGateway(
   sawResult: (botId: string, tool: string, text: string) => void = () => {},
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
-  const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
+  const tokens = new Map<string, Caller & { botId: string; role: ToolRole; worker?: string }>();
   const primaryWorker = new Map<string, string>();
   const tokenOf = new Map<string, string>();
   const offers = (t: Tool<z.ZodType, ToolResult>, botId: string, role: ToolRole) =>
@@ -67,9 +67,10 @@ export function createToolGateway(
     if (!token) {
       token = randomBytes(24).toString("hex");
       tokenOf.set(key, token);
-      tokens.set(token, { botId, role, worker });
+      tokens.set(token, { botId, role, worker, waiting: 0 });
     }
-    return { url: `${baseUrl}/mcp`, token, agent: worker ?? role };
+    const caller = tokens.get(token);
+    return { url: `${baseUrl}/mcp`, token, agent: worker ?? role, waiting: () => caller?.waiting ?? 0 };
   }
 
   async function answer(
@@ -156,14 +157,17 @@ export function createToolGateway(
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     if (!threadToken || token !== threadToken) return new Response("unknown thread token", { status: 401 });
     const threadId = req.headers.get("x-t3-thread")?.trim() ?? "";
-    return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread" });
+    return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread", waiting: 0 });
   }
 
-  async function serve(req: Request, caller: { botId: string; role: ToolRole; worker?: string }): Promise<Response> {
+  async function serve(
+    req: Request,
+    caller: Caller & { botId: string; role: ToolRole; worker?: string },
+  ): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
     const origin = originOf(caller.botId, caller.worker);
-    return toolRun.run({ botId: caller.botId, origin, worker: caller.worker }, () =>
+    return toolRun.run({ botId: caller.botId, origin, worker: caller.worker, caller }, () =>
       respond(body, caller, req.signal, origin),
     );
   }

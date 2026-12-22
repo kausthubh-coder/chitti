@@ -108,6 +108,7 @@ async function check({ name, correct, twice }: Case) {
     result.status === "completed" &&
     taken &&
     expected.every((n) => steps.includes(n)) &&
+    new Set(steps).size === steps.length &&
     answers.length === 1 &&
     (correct ? /PLUM\W*$/i : /^REPORT ORCHID-7$/).test(answers[0]!);
   console.log(`${ok ? "ok" : "FAILED"} ${name}\n  ${story.join("\n  ")}`);

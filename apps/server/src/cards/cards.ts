@@ -14,7 +14,7 @@ import type { EventLog, WaitingCall } from "../events/eventLog.ts";
 import { hostOf } from "../logins/hosts.logic.ts";
 import { cardTab } from "../screen/browsers.logic.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
-import { toolRun } from "../tools/runContext.ts";
+import { toolRun, whileWaiting } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { approvalResult, bindingOf, CHANGED, claimApproval } from "./execution.ts";
 import { closeCard, postCard } from "./ledger.ts";
@@ -172,7 +172,7 @@ export function createCards(
   ): Promise<CardAnswer | null> {
     if (signal.aborted || !log.state().bots[botId]) return null;
     const at = Date.now();
-    return new Promise<CardAnswer | null>((resolve) => {
+    const answered = new Promise<CardAnswer | null>((resolve) => {
       const expire = () => {
         if (log.state().cards[id]?.heldBy) {
           timer = setTimeout(expire, waitMs);
@@ -225,6 +225,7 @@ export function createCards(
         at,
       );
     });
+    return whileWaiting(answered);
   }
 
   const askQuestion = defineTool({

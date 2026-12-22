@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HUMAN } from "@chitti/core/leases.logic";
+import { browserResource } from "@chitti/core/protocol";
 import { z } from "zod";
+import { createCards } from "../cards/cards.ts";
+import { closeCard } from "../cards/ledger.ts";
+import { openEventLog } from "../events/eventLog.ts";
+import { createLeases } from "../leases/leases.ts";
 import { createToolGateway, defineTool } from "./gateway.ts";
 
 const echo = defineTool({
@@ -47,4 +56,45 @@ test("bad arguments come back as a tool error the model can read", async () => {
   ).json();
   expect(res.result.isError).toBe(true);
   expect(res.result.content[0].text).toStartWith("Bad arguments");
+});
+
+test("a bot's calls count as waiting only while they wait for him: on a card, or while he has the screen", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-waiting-")), "events.sqlite"));
+  log.append({
+    type: "bot.created",
+    bot: { id: "school", color: "orange", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  const cards = createCards(log, () => "card");
+  const leases = createLeases(log);
+  const browser = browserResource("school");
+  const look = defineTool({
+    name: "look",
+    description: "Looks at the page",
+    input: z.object({}),
+    async run(_, { botId, signal }) {
+      (await leases.waitForScreen(browser, botId, signal)).close();
+      await Bun.sleep(30);
+      return "Looked";
+    },
+  });
+  const gateway = createToolGateway("http://127.0.0.1:1", [...cards.tools, look]);
+  const { url, token, waiting } = gateway.endpoint("school");
+  const run = (name: string, args: object) =>
+    gateway.handle(call(url, token, { id: 1, method: "tools/call", params: { name, arguments: args } }));
+
+  const asked = run("need_you", { reason: "captcha", message: "Tick the box", surface: "browser" });
+  await Bun.sleep(20);
+  expect(waiting()).toBe(1);
+  closeCard(log, "card", { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "dismissed" } });
+  await asked;
+  expect(waiting()).toBe(0);
+
+  leases.acquire(browser, HUMAN);
+  const looked = run("look", {});
+  await Bun.sleep(20);
+  expect(waiting()).toBe(1);
+  leases.release(browser, HUMAN);
+  await Bun.sleep(10);
+  expect(waiting()).toBe(0);
+  await looked;
 });

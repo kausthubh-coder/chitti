@@ -350,6 +350,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>IF the manager is mid-turn in your chat, THEN your message steers into that turn. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
 <li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). Claude also gives a result when your message interrupts it, and the tools stay open past that one. An answer your message cut off is dropped.</li>
+<li>IF a Chitti, Chrome or Mac call is running when you write, THEN Claude gets your message when that call has its result, so nothing is sent or clicked twice. IF the call only waits for you or for the screen, THEN your message goes in right away. A script stops right away too, unless it has internet.</li>
+<li>IF you write before a send that a rule allows has left, THEN it doesn't go out.</li>
 <li>IF only workers run, THEN your message starts a new manager turn on the same session.</li>
 <li>To change a job, the manager calls <code>work</code> with the worker's name. The worker gets "Update from the manager: …".</li>
 <li>If a manager fails after taking a worker report mid-turn, its replacement receives the report.</li>

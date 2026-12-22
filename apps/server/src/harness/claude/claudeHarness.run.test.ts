@@ -19,13 +19,13 @@ let release = Promise.resolve();
 let rejectedUntil: number | null = null;
 let browserTranscript = false;
 let profileScript: ((options: Options, prompt: string) => unknown[]) | undefined;
-let conversation: ((prompt: AsyncIterable<Sent>) => AsyncGenerator<unknown>) | undefined;
+let conversation: ((prompt: AsyncIterable<Sent>, options: Options) => AsyncGenerator<unknown>) | undefined;
 let stopTask = async (_id: string) => {};
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: Options }) => {
     if (conversation && typeof prompt !== "string")
-      return Object.assign(conversation(prompt), { stopTask: (id: string) => stopTask(id) });
+      return Object.assign(conversation(prompt, options), { stopTask: (id: string) => stopTask(id) });
     return (async function* () {
       const call: Call = { resume: options.resume, prompts: [] };
       calls.push(call);
@@ -107,12 +107,18 @@ test("an update reaches a resumed Claude session while its turn runs", async () 
   expect(calls).toEqual([{ resume: "opus-worker-session", prompts: ["Draft the email", "Also cc his advisor"] }]);
 });
 
-function claudeTalks(script: (inbox: { next: () => Promise<Sent>; open: () => Promise<boolean> }) => AsyncGenerator) {
+type Talk = {
+  next: () => Promise<Sent>;
+  open: () => Promise<boolean>;
+  heard: () => Promise<boolean>;
+  calls: (name: string, id: string) => Promise<unknown>;
+};
+function claudeTalks(script: (inbox: Talk) => AsyncGenerator) {
   onTestFinished(() => {
     conversation = undefined;
     stopTask = async () => {};
   });
-  conversation = async function* (prompt) {
+  conversation = async function* (prompt, options) {
     const messages = prompt[Symbol.asyncIterator]();
     let waiting: Promise<IteratorResult<Sent>> | null = null;
     yield* script({
@@ -125,6 +131,12 @@ function claudeTalks(script: (inbox: { next: () => Promise<Sent>; open: () => Pr
         waiting ??= messages.next();
         return Promise.race([waiting.then(({ done }) => !done), Bun.sleep(20).then(() => true)]);
       },
+      async heard() {
+        waiting ??= messages.next();
+        return Promise.race([waiting.then(({ done }) => !done), Bun.sleep(300).then(() => false)]);
+      },
+      calls: (name, id) =>
+        options.canUseTool!(name, {}, { signal: new AbortController().signal, toolUseID: id } as never),
     });
   };
 }
@@ -189,6 +201,49 @@ test("a correction in the middle of the answer leaves one answer, without the se
   const result = await harness.run(request("s", new AbortController().signal), (event) => events.push(event));
   expect(result.status).toBe("completed");
   expect(finished(events)).toEqual(["The blue one is best"]);
+});
+
+const toolResult = (id: string) => ({
+  type: "user",
+  message: { content: [{ type: "tool_result", tool_use_id: id, content: "Sent" }] },
+});
+
+test("a correction during a Chitti, Chrome or Mac call waits until that call has its result", async () => {
+  const harness = new ClaudeHarness();
+  const heard: boolean[] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    await inbox.calls("mcp__chitti__use_account", "send");
+    expect(await harness.steer("s", "End with PLUM", [])).toBe(true);
+    heard.push(await inbox.heard());
+    yield toolResult("send");
+    heard.push(await inbox.heard());
+    const second = await inbox.next();
+    yield answered(first, second);
+  });
+  const result = await harness.run(request("s", new AbortController().signal), () => {});
+  expect(result.status).toBe("completed");
+  expect(heard).toEqual([false, true]);
+});
+
+test("a correction gets through at once while the call only waits for him, and during a script", async () => {
+  for (const [name, waiting] of [
+    ["mcp__chitti__need_you", 1],
+    ["Bash", 0],
+  ] as const) {
+    const harness = new ClaudeHarness();
+    const heard: boolean[] = [];
+    claudeTalks(async function* (inbox) {
+      const first = await inbox.next();
+      await inbox.calls(name, "call");
+      await harness.steer("s", "Never mind", []);
+      heard.push(await inbox.heard());
+      yield answered(first, await inbox.next());
+    });
+    const turn = request("s", new AbortController().signal);
+    await harness.run({ ...turn, tools: { ...turn.tools, waiting: () => waiting } }, () => {});
+    expect(heard).toEqual([true]);
+  }
 });
 
 test("a leftover result from the turn before doesn't close the tools of this one", async () => {

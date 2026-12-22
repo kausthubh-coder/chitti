@@ -1,5 +1,6 @@
 import { APPS, browserResource, DEFAULT_SCREEN_ACCESS, HUMAN } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
+import { whileWaiting } from "../tools/runContext.ts";
 import { canHold, heldBy, nextEpoch } from "./leases.logic.ts";
 
 export type Leases = ReturnType<typeof createLeases>;
@@ -100,8 +101,8 @@ export function createLeases(log: EventLog) {
           const grant = canHold(log.state().leases, resource, botId);
           if (!grant.ok) {
             if (grant.heldBy.startsWith("meeting:")) throw new ScreenUnavailable(grant.heldBy);
-            await freed(grant.blocker, allowed.signal);
-          } else if (resource === APPS && macCall) await macCall;
+            await whileWaiting(freed(grant.blocker, allowed.signal));
+          } else if (resource === APPS && macCall) await whileWaiting(macCall);
           else break;
         }
       } finally {

@@ -113,30 +113,62 @@ function afterCompaction({ openWork, browser }: TurnRequest) {
 
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
+  private corrections: SDKUserMessage[] = [];
+  private readonly calls = new Set<string>();
+  private watching: ReturnType<typeof setInterval> | undefined;
   private wake: (() => void) | null = null;
   private closed = false;
   steered = false;
   dispatched = false;
   readonly unanswered = new Set<string>();
 
+  constructor(private readonly waiting: () => number = () => 0) {}
+
+  callStarted(id: string) {
+    this.calls.add(id);
+  }
+
+  callEnded(id: string) {
+    if (this.calls.delete(id)) this.deliverCorrections();
+  }
+
+  allCallsEnded() {
+    this.calls.clear();
+    this.deliverCorrections();
+  }
+
+  private deliverCorrections() {
+    if (!this.corrections.length) return;
+    if (this.calls.size > this.waiting()) {
+      this.watching ??= setInterval(() => this.deliverCorrections(), 200);
+      return;
+    }
+    clearInterval(this.watching);
+    this.watching = undefined;
+    this.queue.push(...this.corrections.splice(0));
+    this.wake?.();
+  }
+
   push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
     if (priority) this.steered = true;
     const uuid = crypto.randomUUID();
     this.unanswered.add(uuid);
-    this.queue.push({
+    (priority ? this.corrections : this.queue).push({
       type: "user",
       uuid,
       message: { role: "user", content },
       parent_tool_use_id: null,
       ...(priority ? { priority } : {}),
     });
-    this.wake?.();
+    if (priority) this.deliverCorrections();
+    else this.wake?.();
     return true;
   }
 
   close() {
     this.closed = true;
+    clearInterval(this.watching);
     this.wake?.();
   }
 
@@ -206,7 +238,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
-    const inbox = new Inbox();
+    const inbox = new Inbox(request.tools.waiting);
     const content = await userContent(answerInput(request), request.images);
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     inbox.push(content);
@@ -268,8 +300,11 @@ export class ClaudeHarness implements Harness {
                     name.startsWith(`mcp__${server}__`) &&
                     (!context.mcpServer || context.mcpServer.name === server),
                 ))
-            )
+            ) {
+              if (name.startsWith("mcp__") || (name === "Bash" && request.scripts?.internet))
+                inbox.callStarted(context.toolUseID);
               return { behavior: "allow", updatedInput: input };
+            }
             return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
           },
           sandbox: claudeSandbox(request.scripts, this.denyRead()),
@@ -352,7 +387,10 @@ export class ClaudeHarness implements Harness {
         else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
         else if (m.type === "user" && Array.isArray(m.message.content)) {
           for (const block of m.message.content) {
-            if (block.type === "tool_result") markStarted();
+            if (block.type === "tool_result") {
+              markStarted();
+              inbox.callEnded(block.tool_use_id);
+            }
             if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
               emit({ type: "browser.step.finished", itemId: block.tool_use_id });
           }
@@ -389,6 +427,7 @@ export class ClaudeHarness implements Harness {
         } else if (m.type === "system" && m.subtype === "background_tasks_changed") {
           stillRunning = m.tasks.map((task) => task.task_id);
         } else if (m.type === "result") {
+          inbox.allCallsEnded();
           failure = resultFailure(m, hint);
           const resumedRejection =
             request.session &&
