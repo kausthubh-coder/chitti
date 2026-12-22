@@ -366,6 +366,15 @@ export const ApprovalCard = z.object({
   title: z.string(),
   site: z.string().max(300).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
+  now: z.array(z.tuple([z.string(), z.string()])).optional(),
+  onlyHeSees: z
+    .array(
+      z.union([
+        z.strictObject({ label: z.string(), jobOf: z.string() }),
+        z.strictObject({ label: z.string(), promptOf: z.string() }),
+      ]),
+    )
+    .optional(),
   payment: PaymentFacts.optional(),
   preview: z.string().max(12000).optional(),
   written: z.array(WrittenAnswer).max(20).optional(),
@@ -1227,6 +1236,25 @@ export const PhoneResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type PhoneResult = z.infer<typeof PhoneResult>;
+
+export const PhoneExit = z.object({
+  reason: z.enum([
+    "crash",
+    "native-crash",
+    "not-responding",
+    "low-memory",
+    "too-much-work",
+    "failed-start",
+    "killed",
+    "broken-screen",
+  ]),
+  at: z.number().int(),
+  version: z.string().max(40).nullable(),
+  open: z.boolean(),
+  stack: z.string().max(6000).nullable(),
+});
+export type PhoneExit = z.infer<typeof PhoneExit>;
+export const PhoneExits = z.object({ exits: z.array(PhoneExit).min(1).max(16) });
 
 export const OldFact = z.object({
   id: z.string(),

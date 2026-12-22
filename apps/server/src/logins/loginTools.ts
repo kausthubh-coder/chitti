@@ -70,6 +70,7 @@ export function loginTools(deps: {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
   const picks = new Map<string, { login: LoginItem; until: number }>();
+  const listedOn = new Map<string, string>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -230,10 +231,14 @@ export function loginTools(deps: {
         const address =
           text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
         const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
+        const atAddress = pages.filter((t) => t.url === address?.href);
+        const likely = atAddress.length ? atAddress : pages;
         target =
-          pages.find((t) => t.url === address?.href) ??
-          (pages.length > 1 ? await chrome.activePage(pages) : pages[0]) ??
+          (fields && pages.find((t) => t.id === listedOn.get(key))) ??
+          (likely.length > 1 ? await chrome.activePage(likely) : likely[0]) ??
+          atAddress[0] ??
           (await chrome.open(address?.href ?? `https://${host}`, permit.check));
+        listedOn.set(key, target.id);
         const check = () => {
           permit.check();
           if (revoked(botId, loginHost, login)) throw new LoginRevoked();
@@ -243,6 +248,8 @@ export function loginTools(deps: {
         await deps.passkeys.attach(cdp, host);
         const tab = await signInPage(cdp, permit.signal);
         const page = await readWhenLoaded(tab);
+        if (!hasFields(page) && fields)
+          return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
         if (!hasFields(page))
           return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first. If only he can finish, call need_you.`;
         if (!fields) return controlLines(page, host);
@@ -305,7 +312,7 @@ export function loginTools(deps: {
         permit.check();
         if (!hasFields(after)) {
           picks.delete(signInKey);
-          return `Chitti filled ${who} and the sign-in form is gone. Look at the page: continue if you're signed in; if only he can finish, call need_you.`;
+          return `Chitti filled ${who} and the sign-in form is gone. Look at the page before you continue.`;
         }
         return `Chitti filled ${who}. This is on the page now. Name the next fields. If it rejected the login or needs something only he can do, call need_you instead of filling it again.\n${controlLines(after, host)}`;
       } catch (error) {
