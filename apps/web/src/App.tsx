@@ -75,7 +75,7 @@ function Main() {
   const away = botId !== null || route.name === "settings" || page !== undefined;
 
   const main = botId ? (
-    <div className="chat-under" inert={thread !== null}>
+    <div className="chat-under" inert={thread !== null || (phone && info)}>
       <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={info} onInfo={toggleInfo} />
     </div>
   ) : route.name === "settings" || page ? (
