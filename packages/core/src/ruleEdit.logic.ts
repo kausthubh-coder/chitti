@@ -153,6 +153,7 @@ export function whereChoices(where: RuleWhere): { value: string; label: string; 
   });
 }
 
+<<<<<<< HEAD
 export function placeChoices(state: AppState, connected: ConnectionApp[], first: RuleWhere) {
   const accounts = accountRows(connected);
   const several = (app: string) => accounts.filter((row) => row.app.key === app).length > 1;
@@ -172,16 +173,32 @@ const USUALLY: Record<RuleSays, (kinds: string) => string> = {
   does: (kinds) => `${kinds}: goes ahead.`,
   asks: (kinds) => `${kinds}: asks you.`,
   never: (kinds) => `${kinds}: never.`,
+=======
+const ACCOUNT_VERBS: Partial<Record<RuleKind, string[]>> = {
+  read: ["read"],
+  edit: ["draft", "edit"],
+  send: ["send"],
+  delete: ["delete"],
+>>>>>>> origin/t3/permission-rules-web
 };
+const PHONE_VERBS: typeof ACCOUNT_VERBS = { ...ACCOUNT_VERBS, edit: ["make changes"] };
+
+const listed = (words: string[], last: "and" | "or") =>
+  words.length < 2 ? words.join() : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
 
 export function withoutRules(app: string): string {
-  const says = appKinds(app).map(({ kind, label }) => ({ label, says: saysFor({ rules: {} }, app, kind) }));
-  return (["does", "asks", "never"] as const)
-    .flatMap((each) => {
-      const labels = says.filter((one) => one.says === each).map(({ label }) => label);
-      return labels.length ? [USUALLY[each](labels.join(" · "))] : [];
-    })
-    .join(" ");
+  const verbs = pluginOfApp(app) ? PHONE_VERBS : ACCOUNT_VERBS;
+  const plugin = chittiPluginOfApp(app);
+  const that = (says: RuleSays) =>
+    appKinds(app)
+      .filter(({ kind }) => saysFor({ rules: {} }, app, kind) === says)
+      .flatMap(({ kind, label }) => (plugin ? [label.toLowerCase()] : verbs[kind]!));
+  const [does, asks, never] = [that("does"), that("asks"), that("never")];
+  const others = [
+    ...(asks.length ? [`ask you before they ${listed(asks, "or")}`] : []),
+    ...(never.length ? [`never ${listed(never, "or")}`] : []),
+  ].join(", and they ");
+  return `With no rule, bots can ${listed(does, "and")} on their own.${others ? ` They ${others}.` : ""}`;
 }
 
 export function newRuleFor(app: string, botId: string | null): RuleDraft {

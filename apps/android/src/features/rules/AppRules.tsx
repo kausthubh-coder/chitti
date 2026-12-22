@@ -15,7 +15,7 @@ export function AppRules({ app, account, botId }: { app: string; account?: strin
   const stopped = saysFor(state, app, "read") === "does" ? 0 : watchesStoppedBy(state, app);
   return (
     <>
-      <Group label="Rules" help={`With no rule. ${withoutRules(app)}`}>
+      <Group label="Rules" help={withoutRules(app)}>
         <RuleRows rules={rules} />
         <ActRow icon={Plus} title="Add a rule" onAct={() => setAdding(true)} />
       </Group>

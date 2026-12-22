@@ -131,7 +131,7 @@ const steps: Record<string, () => Promise<void>> = {
     open("settings/accounts?item=gmail%2Fschool");
     await shows("Who may use it");
     phone("scroll", "down");
-    await shows("With no rule.");
+    await shows("With no rule, bots can read, draft and edit");
     await shot("5-account");
     open("details/inbox");
     await shows("What it's for");

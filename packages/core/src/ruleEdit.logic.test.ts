@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { PHONE_PLUGINS, phoneApp } from "./phone.logic.ts";
+import { PLUGINS, pluginApp } from "./plugins.logic.ts";
 import type { Rule } from "./protocol.ts";
 import {
   kindChoices,
@@ -51,10 +53,22 @@ test("an app offers only what its tools can do", () => {
   expect(labels("gmail")).toEqual(["Read and search", "Draft, edit and label", "Send", "Delete"]);
 });
 
-test("what happens without a rule is said in words", () => {
-  expect(withoutRules("gmail")).toBe(
-    "Read and search · Draft, edit and label: goes ahead. Send: asks you. Delete: never.",
-  );
+test.each([
+  [
+    "gmail",
+    "With no rule, bots can read, draft and edit on their own. They ask you before they send, and they never delete.",
+  ],
+  ["plugin.t3", "With no rule, bots can read threads on their own. They ask you before they merge a pull request."],
+  ["plugin.handoff", "With no rule, bots can ask another bot on their own."],
+  ["phone.calendar", "With no rule, bots can read and make changes on their own. They ask you before they delete."],
+  ["phone.contacts", "With no rule, bots can read on their own."],
+])("what happens in %s without a rule is said in a sentence", (app, words) => {
+  expect(withoutRules(app)).toBe(words);
+});
+
+test("every app has something bots do on their own, so its sentence is whole", () => {
+  for (const app of [...PLUGINS.map(({ id }) => pluginApp(id)), ...PHONE_PLUGINS.map(({ id }) => phoneApp(id))])
+    expect(withoutRules(app)).toMatch(/^With no rule, bots can [a-z]/);
 });
 
 test("rules group by bot, then every bot, with the loosest first and when each was used", () => {
