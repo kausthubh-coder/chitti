@@ -307,7 +307,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ol class="steps">
 <li>The app sends <code>chat.send</code>. <code>forModel()</code> tags your message <code>[msg 1a2b3c4d]</code> and adds any replies, reactions and images.</li>
-<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn, THEN it steers your message into that turn instead.</li>
+<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn in your chat, THEN it steers your message into that turn instead. IF it is running a routine, THEN the routine steps aside first (16).</li>
 <li>The runner builds the prompt: shared text, manager role, the bot’s short memory. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
@@ -347,7 +347,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s4-2"><span class="n">4.2</span>Talking while workers work</h3>
 <ol class="steps">
-<li>IF the manager is mid-turn, THEN your message steers into that turn.</li>
+<li>IF the manager is mid-turn in your chat, THEN your message steers into that turn. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
 <li>IF only workers run, THEN your message starts a new manager turn on the same session.</li>
 <li>To change a job, the manager calls <code>work</code> with the worker's name. The worker gets "Update from the manager: …".</li>
 <li>If a manager fails after taking a worker report mid-turn, its replacement receives the report.</li>
@@ -377,7 +377,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p>Web and Android report elapsed time for successful app opens and resumes, message receipts and streamed replies, browser frames, and approval card answers. The client times state application, receipts, and visible updates. The runner supplies queue, turn setup, and first text durations for the matching message. The browser stream acknowledges applied input so a frame already in transit cannot finish its wait.</p>
 <p>The existing app socket carries reports. Chitti takes the route from the authenticated connection and keeps only durations, client, route and arrival time with a random report ID in <code>usage.sqlite</code>. The Usage page shows the median, nearest-rank P90 and count for the last 24 hours and seven days. Warm resumes reuse the socket and request fresh state. They contribute to sync and apply counts, and the connection count tracks resumes that dialed a socket.</p>
 
-<h3 id="s4-4"><span class="n">4.4</span>One session per bot, kept forever</h3>
+<h3 id="s4-4"><span class="n">4.4</span>One chat session per bot, kept forever</h3>
 <div class="fig"><svg class="dia" viewBox="0 0 760 300" role="img" aria-labelledby="f-life">
 <title id="f-life">Session states: first turn creates a session; every later turn resumes it; compaction shrinks it in place; only a failed resume starts a new one with a recap</title>
 <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
@@ -710,7 +710,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>service.mjs deploy</code> waits up to 30 minutes for no bot to be mid-turn. <code>--now</code> skips the wait.</li>
 <li>On start, the server ends open turns and worker jobs as interrupted.</li>
 <li>It closes hand-off and login cards, and calls left ringing or live.</li>
-<li>Chitti records interrupted routines as skipped. A bot cut off during a routine gets the restart note and continues its chat if you wrote during the turn and your message is no longer queued. Cut-off turns outside routines get the note and a message to check where things stand and carry on. Stopped turns stay stopped.</li>
+<li>Chitti records interrupted routines as skipped. A bot cut off while it answered you gets the restart note and continues your chat, also when a routine had stepped aside for that answer. Cut-off turns outside routines get the note and a message to check where things stand and carry on. Stopped turns stay stopped.</li>
 <li>Each bot with messages waiting starts on them.</li>
 <li>Then it follows up open handoffs, but only for asked bots that are still idle. A bot it just started gets its follow-up when that turn ends.</li>
 </ol>
@@ -1202,6 +1202,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The phone buzzes once for a card still open and under a minute old. A card that closed while you were away never buzzes.</li>
 <li>The socket and scripts are compressed. A reload on a slow link went from 2.37 s to 0.96 s (#73's measurement).</li>
 <li>A routine runs on a schedule, watches email or notifications, or accepts webhooks (13.1). The scheduler checks every 30 s. If the Mac was off, a missed routine runs once when it's back.</li>
+<li>Each run gets its own model session. It starts with the bot's job, its memory and what that routine told you before, never the chat. The last message of the run is posted in the chat with the routine's name.</li>
+<li>Your tap on a card a run posted, a helper's report, another bot's answer and a phone result go back to that run's session. So does a message you type right after its question.</li>
+<li>IF you write in the chat during a run, THEN the bot stops the run's model call, answers you in the chat's session and then resumes the run in its own. IF you have taken over its screen, THEN the run waits until you give it back.</li>
+<li>The chat's session hears what routines posted, with the cards they asked, at the start of its next turn.</li>
+<li><code>state.threads["routine:&lt;id&gt;"]</code> holds the session of the latest run. The next run clears it. Deleting the routine removes it.</li>
 <li>The school bot keeps classes in kriyan as one weekly series per class, and changes one meeting when MyPack shows a change.</li>
 <li>The web app ships with the server. Android updates itself. A release PR carries both when the format changes.</li>
 </ul>

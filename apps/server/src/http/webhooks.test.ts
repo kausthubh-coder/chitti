@@ -505,7 +505,13 @@ test("a routine closed as skipped during restart does not resume its work", asyn
   const fixture = setup(harness);
   const app = await fixture.boot();
   app.chitti.log.append(
-    { type: "turn.started", botId: "infra", turnId: "unfinished", harness: "claude" },
+    {
+      type: "turn.started",
+      botId: "infra",
+      turnId: "unfinished",
+      harness: "claude",
+      origin: { type: "routine", routineId: app.id },
+    },
     { type: "routine.run.started", id: "old-run", botId: "infra", routineId: app.id, title: "Watch", causes: [] },
   );
   await app.close();
