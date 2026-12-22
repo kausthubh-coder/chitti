@@ -11,7 +11,7 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { fetchChitti } from "../../lib/store";
-import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
+import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { Fab, T, useFloat, usePill, usePress } from "../../ui/kit";
 import { sendMessage } from "./outbox";
@@ -263,7 +263,7 @@ export function Composer({
             style={[
               TYPE.msg,
               {
-                fontFamily: MSG_FONTS.regular,
+                fontFamily: FONTS.regular,
                 flex: 1,
                 color: c.ink,
                 maxHeight: 140,

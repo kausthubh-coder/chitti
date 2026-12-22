@@ -103,7 +103,7 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
         />
       );
     return mayReply ? (
-      <div className="cbtns one">
+      <div className="cbtns">
         <button type="button" className="cbtn" onClick={reply}>
           Reply
         </button>

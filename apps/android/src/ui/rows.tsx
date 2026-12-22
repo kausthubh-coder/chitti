@@ -40,7 +40,9 @@ export function Group({
           {aside}
         </View>
       ) : null}
-      <View style={{ borderRadius: 20, backgroundColor: c.card, overflow: "hidden" }}>
+      <View
+        style={{ borderRadius: 20, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, overflow: "hidden" }}
+      >
         <View style={{ marginTop: -1 }}>{children}</View>
       </View>
       {help ? <Help>{help}</Help> : null}

@@ -252,7 +252,7 @@ function Shell({
             />
           </>
         ) : (
-          <div className="cbtns one">
+          <div className="cbtns">
             <button type="button" className="cbtn" onClick={() => takeOver(s.bot.id, view.itemId, view.screen)}>
               Take over
             </button>

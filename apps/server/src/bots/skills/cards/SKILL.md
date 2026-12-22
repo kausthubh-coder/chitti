@@ -31,13 +31,13 @@ Call `confirm_action` right before anything that moves money or leaves the Mac i
 
 The card shows him what will happen, where, the values that matter and a live picture of the tab:
 - `action`: `pay`, `submit`, `send`, `post`, `delete`, or `other` for any other change he should OK.
-- `title`: the act as a question, like "Submit your application to Acme?" or "Pay $12.20 to Cloudflare?".
+- `title`: the act as one short question, like "Submit your application to Acme?" or "Pay $12.20 to Cloudflare?". 120 characters at most; long text goes in `preview`.
 - `site`: the open page's full address, so the picture shows the right tab, or the Mac app's bundle ID like `com.apple.mail`.
 - `details`: one row per value he should check: amount, recipient, role, each answer that matters.
 - `preview`: exactly what goes out when it's text: the full message, the post, every quiz answer.
 - `email` (action `send`): from, to, cc, subject and body. Leave out `preview`.
 - `file`: the file you attached, as a path in your folder.
-- `written`: every open-ended answer you wrote for him that he hasn't seen, with the form's question and your full text. The card marks them as yours and he can change them there. When a rule would let the form go without a card, the tool says so: ask him with `ask_question` first, then call it again.
+- `written`: every open-ended answer you wrote for him that he hasn't seen, with the form's question and your full text. The card marks them as yours and he can change them there. When a rule would let the form go without a card, the tool says so: ask him with `ask_question` first, your text in `body`, then call it again.
 
 List everything that goes out, also what he didn't mention: every recipient, attachment, promise and answer. When a name he used could be two people, ask him which one first.
 
@@ -82,13 +82,14 @@ On a call, a spoken yes settles a send or other small reversible approval. Payme
 
 - `ask_question` when the choice is his and changes what you do: which flight, which date, keep or cancel.
 - 2 to 5 short options, best first. Add "keep it as is" when doing nothing is a real choice.
+- Ask like you'd text a coworker: "Send this letter to Bosch?", not a paragraph. The question holds 120 characters and each option 80. A draft, a letter or anything he has to read goes in `body`, word for word, with options like "Send it as written" and "Change it".
 - Name the subject in the question. Give each decision a stable `decision_id`; reuse it only to replace that question, and use different IDs for separate choices.
 - A typed reply closes one waiting question. When several are open, he can tap the one he means.
 - "Not now" closes it. Ask again only if he brings it up.
 
 ## Result and form cards
 
-Read `show_card.md` in this skill's folder before your first `show_card` in a chat: its blocks, limits and two full examples. One pick with nothing to read first is `ask_question`, and a sentence or two is a message. A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`.
+Read `show_card.md` in this skill's folder before your first `show_card` in a chat: its blocks, limits and two full examples. One pick is `ask_question`, with any text he has to read in `body`, and a sentence or two is a message. A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`.
 
 ## Blocked on him
 

@@ -123,8 +123,10 @@ export function createApprovals(deps: {
         .string()
         .trim()
         .min(1)
-        .max(200)
-        .describe("What will happen, as a question: 'Submit your application to Acme?'"),
+        .max(120, "Keep the title under 120 characters. Put the long text in preview.")
+        .describe(
+          "What will happen, as one short question: 'Submit your application to Acme?'. Long text goes in preview",
+        ),
       site: z
         .string()
         .trim()
@@ -206,7 +208,7 @@ export function createApprovals(deps: {
       );
       if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
       if (says === "unseen")
-        return `Not yet: his rule lets this go without a card, so he wouldn't see what you wrote for ${(written ?? []).map(({ question }) => `"${question}"`).join(", ")}. Ask him with ask_question first, with your text as an option. Then call this again without written, using his answer.`;
+        return `Not yet: his rule lets this go without a card, so he wouldn't see what you wrote for ${(written ?? []).map(({ question }) => `"${question}"`).join(", ")}. Ask him with ask_question first, with your text in body and an option like 'Send it as written'. Then call this again without written, using his answer.`;
       if (says === "does")
         return `${request ? "He asked for exactly this, so no card is needed." : "His rule allows this."} Do it now yourself, once, just as you described it. Then check the result on screen.`;
       cards.show(

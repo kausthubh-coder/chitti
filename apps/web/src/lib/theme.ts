@@ -13,7 +13,7 @@ export function applyTheme() {
   document.documentElement.dataset.theme = resolved;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", resolved === "dark" ? "#141210" : "#ffffff");
+    ?.setAttribute("content", resolved === "dark" ? "#131313" : "#fdfdfd");
 }
 
 export function setTheme(choice: ThemeChoice) {

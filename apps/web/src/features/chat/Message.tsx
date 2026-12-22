@@ -10,10 +10,11 @@ import {
   type Talk,
   unsentLine,
 } from "@chitti/core/chat.logic";
+import type { Did } from "@chitti/core/chatRows.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
-import { GitPullRequest, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
+import { GitPullRequest, ListChecks, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
@@ -24,6 +25,7 @@ import type { Delivery } from "./delivery";
 import type { DraftStore } from "./drafts";
 import { pullRequest } from "./reply.logic";
 import type { ReplySpeech } from "./useReplySpeech";
+import { DidPanel } from "./Work";
 
 const LONG_PRESS_MS = 420;
 
@@ -128,6 +130,7 @@ function MessageMenu({
   speech,
   below,
   onReply,
+  onDid,
   onClose,
 }: {
   item: Talk;
@@ -135,6 +138,7 @@ function MessageMenu({
   speech: ReplySpeech;
   below: boolean;
   onReply: () => void;
+  onDid: (() => void) | null;
   onClose: () => void;
 }) {
   const [more, setMore] = useState(false);
@@ -202,6 +206,19 @@ function MessageMenu({
           </button>
           <ReadReply item={item} speech={speech} menu close={onClose} />
           <CopyText kind="message" value={item.text} menu />
+          {onDid ? (
+            <button
+              type="button"
+              className="mi"
+              onClick={() => {
+                onDid();
+                onClose();
+              }}
+            >
+              <ListChecks className="i s" />
+              What it did
+            </button>
+          ) : null}
         </div>
       ) : null}
     </>
@@ -210,6 +227,7 @@ function MessageMenu({
 
 export function Message({
   item,
+  did,
   speech,
   opened,
   present,
@@ -222,6 +240,7 @@ export function Message({
   onReply,
 }: {
   item: Talk;
+  did: Did | null;
   speech: ReplySpeech;
   opened: Opened;
   present: (id: string) => boolean;
@@ -245,6 +264,7 @@ export function Message({
   const pressed = useRef(false);
   const line = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
+  const [showsDid, setShowsDid] = useState(false);
   const open = opened?.id === item.id;
 
   const openHere = (menu: boolean) => {
@@ -328,6 +348,7 @@ export function Message({
             menu={opened.menu}
             below={below}
             onReply={onReply}
+            onDid={did ? () => setShowsDid(!showsDid) : null}
             onClose={onClose}
           />
         ) : null}
@@ -341,6 +362,11 @@ export function Message({
         </p>
       ) : null}
       {files.length ? <FileCards botId={item.botId} paths={files} /> : null}
+      {did && showsDid ? (
+        <div className="steps did">
+          <DidPanel did={did} />
+        </div>
+      ) : null}
       {receipt ? <p className="rc">{receipt}</p> : null}
     </div>
   );

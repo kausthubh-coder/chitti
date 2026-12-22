@@ -12,7 +12,7 @@ export type CallSession = {
   botId: string | null;
   callId: string | null;
   muted: boolean;
-  panel: CallPanel | null;
+  panel: CallPanel;
   next: { botId: string; callId: string | null } | null;
   error: string | null;
   noVoice: boolean;
@@ -29,7 +29,7 @@ const IDLE: CallSession = {
   botId: null,
   callId: null,
   muted: false,
-  panel: null,
+  panel: "none",
   next: null,
   error: null,
   noVoice: false,
@@ -232,5 +232,6 @@ export const calls = {
   show(panel: CallPanel) {
     set({ panel });
   },
+  output: () => audio?.output ?? null,
   levels: () => audio?.levels() ?? SILENT,
 };

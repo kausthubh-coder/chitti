@@ -68,5 +68,5 @@ export const BLOBS = [
 
 export const blobPath = (blob: number) => BLOBS[blob] ?? BLOBS[0];
 
-export const AVATAR_WHITE = "#fff";
+export const AVATAR_WHITE = "#ffffff";
 export const AVATAR_INK = "#17140f";

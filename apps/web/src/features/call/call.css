@@ -1,80 +1,94 @@
-.cx .callscrim {
-  position: absolute;
-  inset: 0;
-  z-index: 28;
-  background: var(--scrim);
-  animation: cx-fade 200ms var(--out);
-}
-.cx .callplace {
-  position: absolute;
-  z-index: 29;
-}
-.cx .callplace.phone {
-  top: calc(env(safe-area-inset-top, 0px) + 92px);
-  left: 12px;
-  right: 12px;
-}
-.cx .callplace.desk {
-  top: 84px;
-  right: 20px;
-  width: 320px;
-}
-.cx .callcard {
+.cx .capsule {
+  --grow: 500ms var(--out);
+  position: relative;
+  z-index: 1;
+  justify-self: center;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 22px;
   background: var(--field);
-  color: var(--ink);
-  box-shadow: var(--pop);
+  box-shadow: var(--float);
   outline: none;
-  animation: call-drop 280ms var(--out);
+  transition:
+    width var(--grow),
+    height var(--grow),
+    border-radius var(--grow),
+    box-shadow var(--grow);
 }
-@keyframes call-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-20px) scale(0.97);
-  }
+.cx .capsule:is(.call, .asking) {
+  border-radius: 30px;
+  box-shadow: var(--pop);
 }
-.cx .callrow {
+.cx .capfit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: calc(100cqw - 104px);
+}
+.cx .call .capfit {
+  width: min(322px, 100cqw - 104px);
+}
+.cx .capsule:is(.asking, .open) .capfit {
+  width: min(380px, 100cqw);
+  max-width: none;
+}
+.cx .caprow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 12px 12px 16px;
+  height: 44px;
+  transition: height var(--grow);
 }
-.cx .desk .callrow {
-  justify-content: space-between;
-  padding: 14px;
-}
-.cx .callpill {
-  display: flex;
-  align-items: center;
+.cx .call .caprow {
   gap: 10px;
-  margin: 14px 14px 0;
-  padding: 10px 12px;
-  border-radius: 32px;
-  background: var(--sunken);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
+  height: 68px;
+  padding-right: 18px;
 }
-.cx .callpill:active {
-  cursor: grabbing;
+.cx .capsule .who {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+}
+.cx .capsule .nm {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding-right: 12px;
+  font: 600 15px / 20px var(--font);
+  animation: cx-fade 300ms var(--out);
+
+  svg.i {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--ink3);
+  }
 }
 .cx .callface {
   flex: none;
-  display: grid;
   --bg: var(--field);
+  display: block;
+  width: 44px;
+  height: 44px;
+  margin: 0 1px 0 0;
+  transform: scale(0.62);
+  transition:
+    transform var(--grow),
+    margin var(--grow);
+}
+.cx .call .callface {
+  margin: 4px 0 0 12px;
+  transform: none;
+}
+.cx .callface > span {
+  display: grid;
   transform: scale(calc(1 + var(--level, 0) * 0.1), calc(1 - var(--level, 0) * 0.05));
 }
-.cx .callyou {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--bubble);
-  color: var(--ink2);
-  font: var(--t-sub);
+.cx :is(.callsound, .callwait, .calltime, .callrow, .callnote, .callbody, .callask) {
+  animation: cx-fade 300ms 80ms var(--out) backwards;
 }
 .cx .callsound,
 .cx .callwait {
@@ -89,26 +103,27 @@
   opacity: 1;
   pointer-events: none;
 }
-.cx .callbars {
+.cx .callwave {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  margin: 0 6px;
+  justify-content: center;
+  gap: 3px;
+  height: 36px;
 }
-.cx .callbars i {
-  width: 3px;
-  height: 3px;
+.cx .callwave i {
+  flex: 0 1 3px;
+  height: 36px;
   border-radius: 2px;
   background: var(--c);
+  scale: 1 0.1;
   transition:
-    height 80ms linear,
+    scale 80ms linear,
     background 200ms;
 }
-.cx .callbars i.you {
-  background: var(--ink3);
+.cx .callwave i.you {
+  background: var(--green);
 }
-.cx .callbars.thinking i {
+.cx .callwave.thinking i {
   animation: call-think 1.4s calc(var(--i) * 45ms) infinite ease-in-out;
 }
 @keyframes call-think {
@@ -122,9 +137,22 @@
   }
 }
 .cx .callwait {
-  padding-left: 4px;
   font: var(--t-body);
   color: var(--ink2);
+}
+.cx .calltime {
+  flex: none;
+  min-width: 32px;
+  font: 500 13px / 18px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink3);
+}
+.cx .callrow {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 12px 16px;
 }
 .cx .callround {
   flex: none;
@@ -139,10 +167,6 @@
     background 150ms,
     transform 150ms var(--out);
 }
-.cx .desk .callrow .callround {
-  width: 52px;
-  height: 52px;
-}
 .cx .callround:active {
   transform: scale(0.94);
 }
@@ -154,32 +178,23 @@
   background: var(--decline);
   color: #fff;
 }
-.cx .callfold {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 280ms var(--out);
-}
-.cx .callfold.open {
-  grid-template-rows: 1fr;
+.cx .callnote {
+  padding: 0 18px 14px;
+  font: var(--t-meta);
+  text-align: center;
+  color: var(--ink2);
 }
 .cx .callbody {
-  min-height: 0;
-  max-height: min(56dvh, 520px);
+  max-height: min(48dvh, 460px);
   overflow: auto;
   overscroll-behavior: contain;
-}
-.cx .calllines,
-.cx .callsettings {
   border-top: 1px solid var(--line);
 }
 .cx .calllines {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   padding: 16px 18px;
-  font: 400 17px / 24px var(--font-msg);
-}
-.cx .phone .calllines {
-  padding-bottom: 4px;
+  font: var(--t-body);
 }
 .cx .calllines .mine {
   justify-self: end;
@@ -190,36 +205,43 @@
 .cx .calllines .theirs {
   max-width: 92%;
 }
-.cx .calllines .calldoing {
+.cx .calldoing {
   font: var(--t-meta);
   color: var(--ink3);
 }
-.cx .calllines .msg {
-  width: 100%;
-  max-width: none;
+.cx .callask {
+  display: grid;
+  gap: 14px;
+  padding: 2px 16px 16px;
+  font: var(--t-body);
 }
-.cx .callhandle {
-  display: block;
+.cx .callacts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cx .callacts button {
   position: relative;
-  width: 100%;
-  height: 24px;
-  touch-action: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 18px;
+  background: var(--bubble);
+  font: var(--t-label);
 }
-.cx .callhandle::before {
+.cx .callacts button::after {
   content: "";
   position: absolute;
-  inset: -4px 0 0;
+  inset: -4px;
 }
-.cx .callhandle::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 8px;
-  width: 40px;
-  height: 4px;
-  margin-left: -20px;
-  border-radius: 2px;
-  background: var(--line2);
+.cx .callacts .main {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .talking .chat {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 190px);
+}
+.cx .chat {
+  transition: padding-top 500ms var(--out);
 }
 .cx .callsettings {
   padding: 4px 18px 8px;
@@ -276,53 +298,6 @@
   padding-bottom: 10px;
   font: var(--t-meta);
   color: var(--ink2);
-}
-.cx .callask {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  font: var(--t-body);
-}
-.cx .callacts {
-  grid-column: 1 / -1;
-  display: flex;
-  gap: 8px;
-}
-.cx .callacts button {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  height: 44px;
-  border-radius: 22px;
-  background: var(--bubble);
-  font: var(--t-label);
-}
-.cx .callacts .main {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-.cx .calltime {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  margin: 6px 0;
-  padding: 0 12px 0 10px;
-  border-radius: 16px;
-  background: var(--answer);
-  color: #fff;
-  font: var(--t-label);
-  font-variant-numeric: tabular-nums;
-  pointer-events: auto;
-}
-.cx .calltime::after {
-  content: "";
-  position: absolute;
-  inset: -6px 0;
 }
 .cx .callitem {
   align-self: flex-start;
@@ -396,17 +371,13 @@
   font: var(--t-label);
 }
 @media (prefers-reduced-motion: reduce) {
-  .cx .callcard {
-    animation-name: cx-fade;
-  }
-  .cx .callface {
-    transform: none;
-  }
-  .cx .callfold,
-  .cx .callbars i {
+  .cx :is(.capsule, .caprow, .callface, .callwave i, .chat) {
     transition: none;
   }
-  .cx .callbars.thinking i {
+  .cx .callface > span {
+    transform: none;
+  }
+  .cx .callwave.thinking i {
     animation: none;
     opacity: 0.5;
   }

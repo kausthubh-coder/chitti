@@ -1237,7 +1237,14 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
     };
   }
   const said = [...s.items].reverse().find((i) => i.kind === "bot" || i.kind === "error" || i.kind === "user");
-  const line = isTalk(said) ? talkText(said) : said && "text" in said ? said.text : jobLine(s.bot.job);
+  const picked = said?.kind === "user" && said.notHisWords;
+  const line = picked
+    ? said.text.replace(/^[A-E]\. /, "")
+    : isTalk(said)
+      ? talkText(said)
+      : said && "text" in said
+        ? said.text
+        : jobLine(s.bot.job);
   return {
     id: s.bot.id,
     name: botName(s.bot),

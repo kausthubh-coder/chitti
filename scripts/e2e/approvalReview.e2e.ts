@@ -76,7 +76,7 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
       await page.goto(`${app.base}/b/${botId}`);
       await page.getByRole("button", { name: "Send 2", exact: true }).waitFor();
       await answer("second", "decline");
-      await page.locator(".cfold", { hasText: "Second draft" }).getByText("You said no").waitFor({ timeout: 3000 });
+      await page.locator(".msg.me", { hasText: "Don't send it" }).first().waitFor({ timeout: 3000 });
       await page.locator("#request-first").getByText("First draft", { exact: true }).waitFor();
       await screenshot("one-dropped");
       await page.getByRole("button", { name: "Send", exact: true }).click();

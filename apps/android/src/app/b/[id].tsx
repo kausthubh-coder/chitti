@@ -1,8 +1,8 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState } from "@chitti/core/bots.logic";
-import { firstUnread, handoffLine, isTalk, openRequests, receipt, stepsLine, type Talk } from "@chitti/core/chat.logic";
+import { isTalk, newSince, openRequests, receipt, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
-import type { ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import type { ChatItemOf, Live } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
@@ -18,16 +18,15 @@ import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
 import { onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
-import { ListCard, OpenCard, SettledCard, WebhookCard } from "../../features/chat/Card";
+import { AskedBubble, ListCard, OpenCard, ReplyBubble, ThingCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
-import { Quiet } from "../../features/chat/cardParts";
 import { ResultCard } from "../../features/chat/DynamicCard";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { useUnsent } from "../../features/chat/outbox";
 import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
-import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
+import { DidPanel, HandoffNote, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { RuleRows } from "../../features/rules/RuleRows";
@@ -37,7 +36,6 @@ import { screens, useIsLastSeenChat, useScreenView } from "../../features/screen
 import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
-import { useOpenChat } from "../../lib/openChat";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
@@ -59,55 +57,6 @@ function Centered({ children, strong, color }: { children: ReactNode; strong?: s
       {strong ? <T v="meta" color={c.ink3} style={{ fontFamily: FONTS.semibold }}>{`${strong} `}</T> : null}
       {children}
     </T>
-  );
-}
-
-function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
-  const { c } = useTheme();
-  const openChat = useOpenChat();
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const other = state.bots[handoff.with]?.bot;
-  const name = other ? botName(other) : handoff.name;
-  const record = state.handoffs[handoff.id];
-  const { lead, tail, wait } = handoffLine(handoff, name);
-  return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={[lead, name, tail].filter(Boolean).join(" ")}
-        hitSlop={8}
-        onPress={() => {
-          feel.toggle();
-          setOpen(!open);
-        }}
-        style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 30 }}
-      >
-        <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
-          {lead ? `${lead} ` : ""}
-          <T v="meta" color={c.ink2} style={{ fontFamily: FONTS.semibold }}>
-            {name}
-          </T>
-          {tail ? ` ${tail}` : ""}
-        </T>
-        <Turn open={open} />
-      </Pressable>
-      {open && record ? (
-        <View
-          style={{ gap: 10, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 20, backgroundColor: c.card }}
-        >
-          <Markdown text={record.task} color={c.ink} botId={record.from} />
-          <View style={{ height: 1, backgroundColor: c.line }} />
-          {record.answer ? (
-            <Markdown text={record.answer} color={c.ink} botId={record.to} />
-          ) : (
-            <Quiet small>{wait}</Quiet>
-          )}
-          {other ? <SmallButton raised label={`Open ${name}`} onPress={() => openChat(handoff.with)} /> : null}
-        </View>
-      ) : null}
-    </>
   );
 }
 
@@ -171,7 +120,7 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
       if (item.rules) return <RuleList ids={item.rules} />;
       return item.rule ? <RuleNote line={item} /> : <Centered>{item.text}</Centered>;
     case "steps":
-      return <Centered>{stepsLine(item.steps.filter((step) => step.kind === "you"))}</Centered>;
+      return null;
     case "error":
       return <Centered color={c.need}>{item.text}</Centered>;
     case "card":
@@ -189,8 +138,8 @@ const LANDING_MS = 3000;
 const HEAD_HEIGHT = 74;
 
 const idsIn = (row: ChatRow) =>
-  row.type === "settled" ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
-const atOf = (row: ChatRow) => (row.type === "settled" ? row.items[0]!.at : "item" in row ? row.item.at : 0);
+  row.type === "reply" ? [] : "items" in row ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
+const atOf = (row: ChatRow) => ("items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0);
 
 function StreamedReply({ live, width }: { live: Live; width: number }) {
   const { c } = useTheme();
@@ -249,6 +198,7 @@ export default function Chat() {
   const [composerHeight, setComposerHeight] = useState(96);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [held, setHeld] = useState<{ id: string; rect: BubbleRect } | null>(null);
+  const [didOpen, setDidOpen] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [shown, setShown] = useState(CHAT_WINDOW);
   const prepending = useRef(false);
@@ -257,7 +207,10 @@ export default function Chat() {
     if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
   }, [keyboard.isVisible]);
   const s = state.bots[id];
-  const { rows, working } = useMemo(() => (s ? chatRows(s, now) : { rows: [], working: [] }), [s, now]);
+  const { rows, working } = useMemo(
+    () => (s ? chatRows(s, now) : { rows: [], working: { steps: [], handoffs: [] } }),
+    [s, now],
+  );
   const botId = s?.bot.id;
   useFocusEffect(
     useCallback(() => {
@@ -269,7 +222,7 @@ export default function Chat() {
   useEffect(() => {
     if (decided.current || !s?.items.length || s.partial) return;
     decided.current = true;
-    setUnread(firstUnread(s.items, s.readAt ?? 0));
+    setUnread(newSince(s.items, s.readAt ?? 0, Date.now()));
   }, [s]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
@@ -331,6 +284,8 @@ export default function Chat() {
   const name = botName(s.bot);
   const ids = new Set(s.items.map((i) => i.id));
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
+  const heldRow = rows.find((row) => row.id === heldItem?.id);
+  const heldDid = heldRow?.type === "talk" ? heldRow.did : null;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const sent = receipt(s);
   const asks = openAsks(state, id);
@@ -338,7 +293,6 @@ export default function Chat() {
   const latestPage = rows.length - shown;
   const gapRow = rows.findIndex((row) => row.id === PAST_GAP);
   const from = gapRow < 0 ? Math.max(0, Math.min(latestPage, noticeRow < 0 ? Infinity : noticeRow - 5)) : 0;
-  const newest = rows.findLast((row) => row.type === "settled");
   const unreadAt = s.items.find((item) => item.id === unread)?.at;
   const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const land = (itemId: string, y: number) => {
@@ -373,28 +327,34 @@ export default function Chat() {
             {row.stamp.time}
           </Centered>
         );
-      case "worked":
-        return <Worked key={row.id} steps={row.steps} ms={row.ms} />;
-      case "settled":
-        return place(row.id, idsIn(row), <SettledCard items={row.items} newest={row === newest} />);
+      case "asked":
+        return place(row.id, idsIn(row), <AskedBubble row={row} />);
+      case "thing":
+        return place(row.id, idsIn(row), <ThingCard row={row} />);
+      case "reply":
+        return <ReplyBubble key={row.id} row={row} />;
       case "item":
         return place(row.id, idsIn(row), <QuietItem item={row.item} />);
       case "talk":
         return place(
           row.id,
           idsIn(row),
-          <Message
-            item={row.item}
-            quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
-            follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
-            flash={flash === row.id}
-            hidden={held?.id === row.id}
-            first={row.first}
-            receipt={sent?.id === row.id ? sent.label : null}
-            onReply={setReplyTo}
-            onHold={hold}
-            onQuote={quote}
-          />,
+          <>
+            <Message
+              item={row.item}
+              quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
+              follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
+              flash={flash === row.id}
+              hidden={held?.id === row.id}
+              first={row.first}
+              last={row.last}
+              receipt={sent?.id === row.id ? sent.label : null}
+              onReply={setReplyTo}
+              onHold={hold}
+              onQuote={quote}
+            />
+            {row.did && didOpen === row.id ? <DidPanel did={row.did} /> : null}
+          </>,
         );
     }
   };
@@ -474,7 +434,7 @@ export default function Chat() {
                 <Centered>{firstReply}</Centered>
               </View>
             ) : null}
-            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming} />}
+            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} did={working} streaming={streaming} />}
           </TimesPull>
         </ScrollView>
         <View
@@ -579,6 +539,7 @@ export default function Chat() {
             item={heldItem}
             rect={held.rect}
             onReply={() => setReplyTo(heldItem.id)}
+            onDid={heldDid ? () => setDidOpen(didOpen === heldItem.id ? null : heldItem.id) : null}
             onClose={() => setHeld(null)}
           />
         ) : null}

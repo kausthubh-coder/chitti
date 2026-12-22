@@ -1,24 +1,26 @@
-import { workingFace } from "@chitti/core/avatar.logic";
+import { avatarFace, workingFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { activity } from "@chitti/core/chat.logic";
-import { lasted, stepRows } from "@chitti/core/chatRows.logic";
-import type { BotState, Command, Step } from "@chitti/core/protocol";
+import { activity, handoffLine } from "@chitti/core/chat.logic";
+import { type Did as ChatDid, lasted, stepRows } from "@chitti/core/chatRows.logic";
+import type { BotState, Command, NoteHandoff, Step } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
 import { ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { getClient, useNow } from "../../lib/store";
+import { useOpenChat } from "../../lib/openChat";
+import { getClient, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
+import { Markdown } from "../../ui/Markdown";
 import { screens } from "../screen/screenStore";
 import { Problem, Quiet } from "./cardParts";
 
 const SHOWN = 20;
 const STEPS = { gap: 9, marginLeft: 33, marginBottom: 4 };
 
-export function Turn({ open }: { open: boolean }) {
+function Turn({ open }: { open: boolean }) {
   const { c } = useTheme();
   return (
     <ChevronRight
@@ -30,17 +32,7 @@ export function Turn({ open }: { open: boolean }) {
   );
 }
 
-export function SmallButton({
-  label,
-  name,
-  raised = false,
-  onPress,
-}: {
-  label: string;
-  name?: string;
-  raised?: boolean;
-  onPress: () => void;
-}) {
+function SmallButton({ label, name, onPress }: { label: string; name?: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable
@@ -54,7 +46,7 @@ export function SmallButton({
         justifyContent: "center",
         paddingHorizontal: 14,
         borderRadius: 17,
-        backgroundColor: pressed ? c.select : raised ? c.bubble2 : c.card,
+        backgroundColor: pressed ? c.select : c.bubble2,
       })}
     >
       <T v="cap" style={{ fontSize: 14, lineHeight: 20 }}>
@@ -93,30 +85,81 @@ function Steps({ steps }: { steps: readonly Step[] }) {
   );
 }
 
-export function Worked({ steps, ms }: { steps: readonly Step[]; ms: number }) {
+export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
+  const { c } = useTheme();
+  const openChat = useOpenChat();
+  const { state } = useChitti();
   const [open, setOpen] = useState(false);
+  const other = state.bots[handoff.with]?.bot;
+  const name = other ? botName(other) : handoff.name;
+  const record = state.handoffs[handoff.id];
+  const { lead, tail, wait } = handoffLine(handoff, name);
   return (
-    <View style={{ marginTop: 6 }}>
+    <>
       <Pressable
-        onPress={() => setOpen(!open)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        hitSlop={10}
-        style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 3, minHeight: 28 }}
+        accessibilityLabel={[lead, name, tail].filter(Boolean).join(" ")}
+        hitSlop={8}
+        onPress={() => {
+          feel.toggle();
+          setOpen(!open);
+        }}
+        style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 30 }}
       >
-        <Quiet small>{`Worked ${lasted(ms)}`}</Quiet>
+        <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
+          {lead ? `${lead} ` : ""}
+          <T v="meta" color={c.ink2} style={{ fontFamily: FONTS.semibold }}>
+            {name}
+          </T>
+          {tail ? ` ${tail}` : ""}
+        </T>
         <Turn open={open} />
       </Pressable>
-      {open ? (
-        <View style={[STEPS, { marginLeft: 0, marginTop: 4 }]}>
-          <Steps steps={steps} />
+      {open && record ? (
+        <View
+          style={{
+            gap: 10,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            borderRadius: 20,
+            backgroundColor: c.card,
+            borderWidth: 1,
+            borderColor: c.line,
+          }}
+        >
+          <Markdown text={record.task} color={c.ink} botId={record.from} />
+          <View style={{ height: 1, backgroundColor: c.line }} />
+          {record.answer ? (
+            <Markdown text={record.answer} color={c.ink} botId={record.to} />
+          ) : (
+            <Quiet small>{wait}</Quiet>
+          )}
+          {other ? <SmallButton label={`Open ${name}`} onPress={() => openChat(handoff.with)} /> : null}
         </View>
       ) : null}
-    </View>
+    </>
   );
 }
 
-export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly Step[]; streaming: boolean }) {
+function Did({ did }: { did: ChatDid }) {
+  return (
+    <>
+      <Steps steps={did.steps} />
+      {did.handoffs.map((handoff) => (
+        <HandoffNote key={handoff.id} handoff={handoff} />
+      ))}
+    </>
+  );
+}
+
+export const DidPanel = ({ did }: { did: ChatDid }) => (
+  <View style={[STEPS, { marginLeft: 4, marginTop: 6 }]}>
+    <Did did={did} />
+  </View>
+);
+
+export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; streaming: boolean }) {
   const { c } = useTheme();
   const now = useNow();
   const [open, setOpen] = useState(false);
@@ -124,9 +167,14 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   const { id: botId, paused } = s.bot;
   const helpers = s.works ?? [];
   const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : null);
-  if (!doing || (streaming && !open)) return null;
+  if (!s.items.length && !doing) return null;
+  if (!doing || (streaming && !open))
+    return (
+      <View style={{ marginTop: 6 }}>
+        <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
+      </View>
+    );
   const words = paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
-  const since = s.turn?.startedAt ?? helpers[0]?.startedAt;
   const stop = async (command: Command) => {
     feel.stop();
     const receipt = await getClient().send(command);
@@ -146,16 +194,14 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
         hitSlop={8}
         style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 9, minHeight: 32 }}
       >
-        <Avatar bot={s.bot} face={paused ? "resting" : workingFace(s)} size={24} />
-        <T lines={1} color={c.ink2} style={{ flexShrink: 1, fontSize: 15, lineHeight: 20 }}>
+        <Avatar bot={s.bot} face={paused ? "resting" : workingFace(s)} size={26} />
+        <T lines={1} color={c.ink3} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20 }}>
           {words}
         </T>
-        {since && now - since >= 60_000 ? <Quiet small>{lasted(now - since)}</Quiet> : null}
-        <Turn open={open} />
       </Pressable>
       {open ? (
         <View style={STEPS}>
-          <Steps steps={steps} />
+          <Did did={did} />
           {helpers.map((work) => (
             <Row
               key={work.id}

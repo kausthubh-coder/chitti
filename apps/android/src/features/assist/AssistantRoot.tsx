@@ -1,11 +1,11 @@
 import { AssistResult, BotId, type Command } from "@chitti/core/protocol";
 import {
-  Figtree_400Regular,
-  Figtree_500Medium,
-  Figtree_600SemiBold,
-  Figtree_700Bold,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
   useFonts,
-} from "@expo-google-fonts/figtree";
+} from "@expo-google-fonts/inter";
 import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
@@ -19,7 +19,7 @@ import { prepareAssistContext } from "./assist.logic";
 import { lastAssistantBot } from "./lastBot";
 
 export function AssistantRoot() {
-  useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
+  useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   const [choice] = useState(() => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light");
   const [capture, setCapture] = useState<{ id: string; hasScreenshot: boolean }>();
   const [result, setResult] = useState<AssistResult>();
