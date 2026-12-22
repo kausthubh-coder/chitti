@@ -28,18 +28,23 @@ Code shows what the app can do, not what every account gets. Some of it sits beh
 | 1 | Your laptop never tells you | A bot waits for you and the laptop stays silent. Only the tab title changes, to "(3) Chitti". Grok Bot sends "{bot} is waiting for you" with a sound, and stays silent when a bot just finishes. | Missing | medium | Web app, notifications |
 | 2 | A message sent offline disappears | You press Send with no connection and your words leave the chat. All that's left is "Waiting to reconnect · 1 message". Grok Bot keeps the bubble with "Not delivered yet" under it, then Resend and Delete. | Different and worse | small | Chat |
 | 3 | A card never says if it happened | An answered card vanishes and leaves "You approved $12.20". Whether it was paid or sent comes only if the bot writes it. Grok Bot folds the card to one line with the result, opens it again on a click, and says "Nothing was charged" or "May have been sent. Check before sending it again." | Different and worse | medium | Cards |
-| 4 | You can't fix a draft yourself | One wrong word in an email means a message to the bot and a new card. In Grok Bot you click the text, change it and send. What the bot changed is highlighted. | Missing | medium | Cards |
-| 5 | Three approvals fill the whole screen | "Allow all 3" sits at the bottom, away from the emails it covers. Grok Bot shows one at a time, "‹ 1 of 3 ›", and moves on as you answer. | Different and worse | medium | Cards |
-| 6 | The Routines page looks unfinished | It's an empty page with a drop-down. The data behind it is better than Grok Bot's: what started each run, every step and why it stopped. | Different and worse | medium | Settings, Routines |
-| 7 | "browsing…" says very little | Grok Bot uses a short sentence for each kind of work ("Clicking through pages", "Reading the file", "Waiting on results") and shows how long it has taken. | Different and worse | small | Chat header, chat list |
-| 8 | No dictation in Zen | Chitti borrows the browser's speech recognition. Firefox's engine has none, so the mic isn't there at all. Grok Bot has its own, with hold Ctrl+D to talk. | Missing | medium | Composer |
-| 9 | Making a bot asks for too much | Plugins, accounts, Chrome, Mac apps and downloads come before the bot exists. Grok Bot asks for a name, a shape and a colour, and has about 40 ready jobs to start from. | Different and worse | small | New bot |
-| 10 | Questions ignore the letter you press | The rows say A to E, but pressing B types a "b" in the message box. Nothing says you can answer in your own words. Grok Bot takes the letter, and its last row is "Something else". | Different and worse | small | Cards |
+| 4 | "Needs you" and "unread" look the same | The new list gives both the same blue dot, and the total that main shows as a red number is gone. Grok Bot marks "Needs attention" apart from "Unread activity". Its users still build their own list of what's waiting, so one row at the top, "5 waiting for you", would beat it. Chitti's shared code already counts them. | Different and worse | small | Chat list |
+| 5 | You can't fix a draft yourself | One wrong word in an email means a message to the bot and a new card. In Grok Bot you click the text, change it and send. What the bot changed is highlighted. | Missing | medium | Cards |
+| 6 | Three approvals fill the whole screen | "Allow all 3" sits at the bottom, away from the emails it covers. Grok Bot shows one at a time, "‹ 1 of 3 ›", and moves on as you answer. | Different and worse | medium | Cards |
+| 7 | The Routines page looks unfinished | It's an empty page with a drop-down. The data behind it is better than Grok Bot's: what started each run, every step and why it stopped. | Different and worse | medium | Settings, Routines |
+| 8 | "browsing…" says very little | Grok Bot uses a short sentence for each kind of work ("Clicking through pages", "Reading the file", "Waiting on results") and shows how long it has taken. | Different and worse | small | Chat header, chat list |
+| 9 | No dictation in Zen | Chitti borrows the browser's speech recognition. Firefox's engine has none, so the mic isn't there at all. Grok Bot has its own, with hold Ctrl+D to talk. | Missing | medium | Composer |
+| 10 | Making a bot asks for too much | Plugins, accounts, Chrome, Mac apps and downloads come before the bot exists. Grok Bot asks for a name, a shape and a colour, and has about 40 ready jobs to start from. | Different and worse | small | New bot |
 
 ### Also missing
 
 | Gap | What you'd notice | Size | Screen |
 | --- | --- | --- | --- |
+| A home-screen widget | Three bots with a few words over each: "Finding flights", then "JFK 3:40, on time". One look tells you what everyone is doing. | medium | Android |
+| Hold to talk, swipe up to send | Your words stay on screen, swipe down cancels, and you can change your mind before letting go. Android's message box has no mic of its own. | medium | Android composer |
+| A long reply opens at its first line | Chitti jumps to the end, so you scroll up to start reading. Grok Bot does this too, and its users complain about it. | small | Chat |
+| A call as a small bar | Push the call card up and read the chat while you talk. | small | Calls |
+| Double-tap for a heart | Messages does it as well. | small | Android chat |
 | A list of files a bot made | Finding last week's PDF means scrolling the chat. | medium | Bot profile |
 | Mark as unread | No way to keep a chat for later. | small | Chat list |
 | Mute one bot | Android's own notification settings are the only way. | small | Bot profile |
@@ -56,6 +61,8 @@ Code shows what the app can do, not what every account gets. Some of it sits beh
 
 | Gap | What you'd notice | Size | Screen |
 | --- | --- | --- | --- |
+| Questions ignore the letter you press | The rows say A to E, but pressing B types a "b" in the message box. Nothing says you can answer in your own words. Grok Bot takes the letter, and its last row is "Something else". | small | Cards |
+| The phone buzzes while you're at the desk | Chitti stays quiet only for the chat you have open. Grok Bot keeps finished work off the phone while you use the desktop, and tells the phone after about 3 minutes if a bot needs you. | medium | Notifications |
 | The offline notice covers the bot's name | On the phone, "Can't reach the Mac. Retrying…" sits on the header. | small | Chat |
 | The live screen box is empty | Before there's a picture, a card spends 200 px on a grey box and "The browser opens when this bot needs it." | small | Computer view |
 | Always allow doesn't show its rule | Grok Bot shows the exact rule in words before you agree, and lets you edit it after. | medium | Cards |
@@ -101,7 +108,7 @@ Code shows what the app can do, not what every account gets. Some of it sits beh
 | --- | --- | --- | --- | --- |
 | Row | 54 px high, 36 px face, 10 px gap, 12 px corners, 8 px padding. A compact mode uses 36 px rows and 24 px faces. [code] app-1 @1049136 | About 64 px on desktop, 300 px column [seen] | 72 px on desktop with a 44 px face, 80 px on the phone with 52 px. 340 px column. Hairline between rows. [seen] | New, on the phone. On the desktop Grok shows a third more chats at once. With six bots that doesn't matter. |
 | Preview | One line | One line, with "Needs you" in red and a topic chip beside the name | Two lines, no chip, no red words | New. The question itself fits ("Pay $12.20 to renew kausthubh.dev?"). |
-| Unread | A dot. Menu item "Mark as unread" and a shortcut "Mark as unread / read". Pills "More unreads above" and "More unreads below" when they are off screen. [code] strings, app-3 @706153 | Red dot on the face. On the phone, the pinned faces' dots are cut off on the right. [seen] | Blue dot left of the face, as in Messages. No way to mark a chat unread. [seen] | Grok, for "Mark as unread". The dot is equal. |
+| Unread and needs you | Two marks: "Needs attention" and "Unread activity". "Mark as unread" in the menu and by shortcut. Pills "More unreads above" and "below". [code] app-3 @706153, @1045735 | Red dot for needs you, and a red total on the first tab. On the phone, the pinned faces' dots are cut off. [seen] | **One blue dot for both.** Only the darker preview tells them apart. No total anywhere, though `today.logic.ts` still counts it. No way to mark a chat unread. [seen, code] | Grok |
 | Working | The face itself changes: it has its own typing and working states, and a small ring sits at the corner of the face | The face changes and the preview shows the live step | The face changes, the preview shows the live step ("Reading reviews for the Nulaxy C1 now.") [seen] | New. The live sentence says more than a ring. |
 | Pinned | A grid of 60 px faces in tiles at least 80 px wide, 99 px with the gap. Any number. Drag to pin: a dashed 104 px zone says "Drag here to pin". Tiles slide with a spring (stiffness 1000, damping 63). Left and right shortcuts between pins. [code] app-1 @1124813, @1132638, @1138463 | First three bots, always | Up to three, none by default. 84 px faces on the phone, 64 px on the desktop. A fourth says "You can pin 3 chats. Unpin one first." [seen, Android and web] | New, for three bots at a glance. Drag to pin isn't worth building for a limit of three. |
 | Sections and hidden bots | Named sections, "Group by", "Hide from sidebar", "Hidden Bots", "Mark all read" [code] strings | "Hide until it needs you" on web | Same, on web only. The Android row menu has Pin and Details. [seen] | Chitti. "Hide until it needs you" is the better idea: the bot comes back on its own. Android needs it too. |
@@ -117,7 +124,7 @@ Code shows what the app can do, not what every account gets. Some of it sits beh
 | --- | --- | --- | --- |
 | Bubble | 19 px corners, 8 px by 14 px padding, 15 px text on 22 px lines. Joined corners 6 px. No tail. A faint light edge along the top. [code] app-1 @743221, tokens | 18 px corners, 7 px by 13 px, 15/21 on the desktop and 17/22 on the phone. Tail on the last bubble of a group. [seen, measured] | Equal. The tail is what makes Chitti read as Messages. |
 | Width | The smaller of 80% and 560 px, always leaving 82 px free. Tables and code may grow to 760 px. [code] | 525 px at most on the desktop [seen] | Grok, for wide tables only. |
-| Colours | His: `#1c1c1c`. The bot's: 6% black. White page. [code] tokens. A switch the server controls gives his bubbles the **bot's colour**, one step darker so white text stays readable (orange `#d2550a`, blue `#126fd4`, green `#0d9655`); a grey bot stays black. [code] `botTint` in app-1. xAI's phone clip shows it on, the desktop clip shows black. [web] [guides](https://grok.com/guides/bot) | His: near black. The bot's: warm light grey. Kausthubh is choosing between blue and black. | His choice. Bot colours tell him at a glance who he is talking to; Messages blue is closer to what he asked for. |
+| Colours | Desktop: his bubble is `#1c1c1c` unless he sets Accent to Bot color. [code] Phone: his bubble **takes the bot's colour** in every picture: orange, green, black for a black bot. [web] [clip](https://media.x.ai/v1/website/mobile-voice-call-f9bc93b6.mp4), [post](https://x.com/bot/status/2128928386970255681). The colour is one step darker so white text stays readable. The bot's bubble is 6% black. | His: near black. The bot's: warm light grey. Kausthubh is choosing between blue and black. | His choice. Bot colours show at a glance who he is talking to; Messages blue is closer to what he asked for. |
 | Between groups | 12 px before a new group [code] app-1 @743221 | About 8 px [code] `app.css` | Equal |
 | Time labels | After a 15-minute gap or a new day. [code] app-1 @42271, constant `9e5` in platform code | After one hour or a new day, as in Messages (`STAMP_GAP_MS`) | Chitti. Bots write in bursts, so 15 minutes would add a line to almost every exchange. |
 | Exact time of one message | Read out to screen readers with the sender. I didn't find a visible time on hover. [code] app-1 @61999 | On hover on the desktop, swipe left on the phone | Chitti |
@@ -166,7 +173,7 @@ Grok never shows a tool name or a bare verb. The server sends a kind of work, an
 
 | What | Grok Bot 1.14.0 | Chitti new design | Better |
 | --- | --- | --- | --- |
-| Quick reactions | 👍 👎 ❤️ 😂 🎉, then the full emoji picker with search | ❤️ 👍 👎 😂 ‼️ ❓, then 24 more [seen] | Chitti matches Messages. Nobody needs the full picker for a bot. |
+| Quick reactions | 👍 👎 ❤️ 😂 🎉 on the desktop, 😮 as well on the phone, then the full picker. Double-tap gives a heart on the phone. [code, web] | ❤️ 👍 👎 😂 ‼️ ❓, then 24 more [seen] | Chitti matches Messages. Add the double-tap. |
 | Menu | Reply, Reply in thread, Copy, Copy image, Copy link, Download, Read aloud, Leave feedback [code] app-2 @109988 | Reply, Read aloud, Copy. The rest of the screen blurs behind it. [seen] | Chitti. Short, and the blur is the Messages gesture. |
 | Threads | "Reply in thread", with a branch line and a count under the message | None | Not worth copying. One bot, one conversation. |
 | Reply | Quote above the field, "Jump to replied message", the original flashes | Same, plus swipe to reply and quoting selected text [seen, code] | Equal |
@@ -239,7 +246,7 @@ Full field-by-field notes with offsets: `C:\Users\kaust\.t3\reference\grok-bot\u
 | --- | --- | --- | --- |
 | On the laptop | Yes. "{name} is waiting for you" with sound, or the bot's name and the first 140 characters, silent | **None.** The web app only changes the tab title to "(3) Chitti" and sets a badge. [code] `read.ts` | Grok, clearly. He works on the laptop. |
 | On the phone | [web] see the phone section | Three kinds: Needs you, Messages, Live status. Answer from the notification. A reminder if a card waits. | Chitti |
-| When it stays quiet | You're looking at that chat, you read it elsewhere, the bot is muted, or it's the same bot and kind within 5 seconds | He's looking at that chat | Equal, except muting |
+| When it stays quiet | You're looking at that chat, you read it elsewhere, the bot is muted, or it's the same bot and kind within 5 seconds. Finished work stays off the phone while you use the desktop, and the phone hears after about 3 minutes if a bot needs you. [web] [docs](https://docs.grok.com/grok-bot/settings-and-notifications) | He has that chat open on some screen (`presence.ts`) | Grok. At his desk in another chat, his phone still buzzes. |
 | Closes elsewhere | When read or answered on another device | Yes, with delivery checked | Equal |
 | Sounds | Five, choosable. Staff accounts only. | The phone's own | Equal. Sound is not a gap. |
 
@@ -369,3 +376,74 @@ The call card is being rebuilt now, so this compares Grok with those pictures (`
 | First bots | Made for you from your job, out of about 40 ready ones with a one-line job each | Empty form | Grok, for the ready-made jobs. "Inbox Manager: triages email, surfaces urgent threads, drafts replies for your approval" is easier than a blank box. |
 | An empty chat | A greeting exists in the wording, "Hi, I'm {name}". I didn't see where it shows. | The bot's face, its name, its job, and two buttons: "Set a goal" and "Set a rule" [seen] | Chitti |
 | Updating | "Update ready. Restart to finish. It takes a few seconds." One button, the whole window. **[app]** | A quiet banner on Android | Chitti. Grok's blocks everything, for months-old versions at least. |
+
+## Phone
+
+Pictures and links: `C:\Users\kaust\.t3\reference\grok-bot\ui\notes\phone-and-internet.md`. Everything here about Grok Bot is **[web]**. Two of xAI's clips are called explorations, so their timing may differ from the shipped app.
+
+| What | Grok Bot | Chitti Android, new design | Better |
+| --- | --- | --- | --- |
+| Home | Photo, search and + at the top. Three big pinned bots, then one-line rows. [store](https://play.google.com/store/apps/details?id=ai.x.grok.bot) | Large title, two-line rows, one bar at the bottom: Settings, search, New bot [seen] | Chitti. Everything he taps is under his thumb. |
+| Chat header | Three floating pieces: back, a pill with face and name, a round "…" | Face above the name, back with a count, call button [seen] | Equal. Chitti's is Messages. |
+| Finished steps | Small grey lines in the middle: "Created routine", "Updated 5 routines". Repeats are counted. [forum](https://forum.cursor.com/t/179520) | Same idea: "Asked you for a Duo check" [seen] | Equal |
+| Hold to talk | Hold the mic: your words, a waveform, "Swipe down to dismiss". Drag up and it says "Swipe up to send". Dragging back undoes it. [clip](https://media.x.ai/v1/website/mobile-voice-note-drag-3fbd2cb7.mp4) | No mic in the message box [seen] | Grok |
+| Likely answers | In the iPhone keyboard's own row: "Mashed potatoes", "Stuffing". [post](https://x.com/Baconbrix/status/2130744465354883106) | None | Not needed yet. Question cards already do this. |
+| Email drafts | Subject, From, To, the whole text, "Manage Rules", "Save Draft", "Send" | In an approval card [seen] | Grok |
+| Widget | Three bots, each with a few words above it. [clip](https://x.com/bot/status/2128928391202222475) iPhone only, as far as I can find. | None | Grok |
+| Notifications | No public picture of a real one | Needs you, Messages and Live status, with answers on the notification | Chitti, from what can be checked |
+| Swipes | None shown for rows or replies | Swipe a row, swipe to reply with a tick, swipe left for times [code] | Chitti |
+| Haptics | One switch in Settings | A light tap when a swipe arms and when a hold opens [code] `haptics.ts` | Equal |
+
+### What people complain about
+
+These are single reports, not a survey. The first three are warnings for Chitti too.
+
+| Date | Report | What Chitti should do |
+| --- | --- | --- |
+| Dec 6 | An approval card stayed open after the bot had moved on, then said "Couldn't send your answer… stale, expired, or not authorized". [forum](https://forum.cursor.com/t/178440) | Chitti already closes cards in one place. Say why it closed. |
+| Dec 13 | "Two forwards went out with no review step", while the card said "Nothing has been sent yet". [forum](https://forum.cursor.com/t/179520) | Draw what a card says from the real result. This is gap 3. |
+| Nov 25 | "My Grok Bot kept asking me things in chat, and I kept losing them." They built their own board. [Reddit](https://www.reddit.com/r/GrokBot/comments/1y5e1kg/i_built_a_selfhosted_board_for_everything_my_grok/) | One list of everything waiting. This is gap 4. |
+| Nov 15 | "The view jumps to the bottom of the reply, so I have to scroll up to read it." [forum](https://forum.cursor.com/t/178427) | Chitti also sticks to the end [code] `ChatView.tsx`. Stop at the first line of a long reply. |
+| Nov 10 | "I often don't get push notifications when a Bot finishes work or needs input." [forum](https://forum.cursor.com/t/177888) | An open app doesn't mean he's there. Use recent typing or mouse movement. |
+| Dec 19 | "Finish quietly on normal runs and only message me when something fails." [Reddit](https://www.reddit.com/r/GrokBot/comments/1yot89b/what_kept_my_headless_mac_mini_grok_bot_setup/) | Make quiet the way a routine starts. |
+| Oct 5 | "There are no messages, no history, and no loading indicator." [forum](https://forum.cursor.com/t/173776) | An empty chat says whether it is empty, loading or broken. |
+| Dec 2 | Praise: "simple and clean: no clutter, no lags" (Google Play) | Keep the new list as plain as it is. |
+
+## Coverage
+
+How each item was compared. "Code" means Grok's shipped 1.14.0 package. **I never saw a signed-in Grok Bot screen.** The app on the laptop updated to 1.14.0 at 9:08 PM on December 21, after someone clicked its button, and came back signed out.
+
+| Item | Grok Bot | Chitti |
+| --- | --- | --- |
+| Sign-in and update screens | Seen in the app | Not compared in detail |
+| Chat list, pinning, search | Code, pictures | Seen: web and Android |
+| Bubbles, grouping, times | Code, pictures | Seen and measured |
+| Activity lines, typing | Code, pictures | Seen |
+| Streaming | Not reached: no video or clear code found | Seen on the web |
+| Reactions, replies, menus | Code, one picture | Seen |
+| Edit and resend | Code | Seen offline; a real failed send not reproduced |
+| Attachments, photo mark-up | Code, pictures | The + menu seen; sending a file not tested |
+| Voice memos, dictation | Code, clips | Mic seen in Chrome and missing in Firefox; no speech recorded |
+| Approval, question, draft cards | Code, pictures | Seen |
+| Payment cards | Code, docs | Seen before and after; the new bottom sheet isn't built |
+| Computer view and Take over | Code, one iPad picture | Before the picture only: bot browsers need the Mac |
+| Calls | Code, clips | Pictures from the calls thread |
+| Bot profile, routines, settings, plugins | Code, October pictures | Seen |
+| Files and Pages | Code | Seen in the chat only |
+| Groups and team bots | Code, docs, forum | Not applicable |
+| Notifications | Code, docs | Read in code. None sent: push is off in the lab. |
+| Offline and errors | Code, docs, two pictures | Seen |
+| Empty and loading states | Code, one picture | Empty seen. Loading not caught on a local server. |
+| Shortcuts | Code | Read, and letters tested |
+| Motion, sound, haptics | Code | Web timings read. Haptics not felt. |
+| Dark mode | Two pictures. The dark colour values were not found in the package. | Seen |
+| Accessibility | Code | Read. TalkBack and large text not tested. |
+
+### Not reached, and why
+
+- **Every signed-in Grok Bot screen**, the "Parity test" bot and a voice call: the app is signed out. I didn't sign in or restart it.
+- **Which of Grok's switches are on for his account:** the server decides.
+- **Real timing on screen:** Grok's numbers come from code, not from a recording.
+- **Grok on a phone:** unread rows, a real notification, the Pay card, the attach menu, search, library, settings and the offline message. Nothing public shows them.
+- **Chitti's live screen, real push and Android gestures:** they need the Mac. Android pictures come from the design thread, taken at `21582a00` or just before.
+- **Chitti `main` after `25970f9f`:** #285 changed the approval and Take over cards after I compared them.
