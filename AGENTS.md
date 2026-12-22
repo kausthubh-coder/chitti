@@ -77,12 +77,13 @@ A review guards the PR's own goal, stated in its `## Why`.
 
 ## Rules and what enforces them
 
-| Rule                                          | Enforced by                          |
-| --------------------------------------------- | ------------------------------------ |
-| bun only, never npm or npx                    | `packageManager` in package.json     |
-| formatting and lint                           | `biome check` in `bun run check`     |
-| strict types                                  | `tsc` per package in `bun run check` |
-| a worktree never uses production data or port | `scripts/doctor.mjs`                 |
+| Rule                                          | Enforced by                           |
+| --------------------------------------------- | ------------------------------------- |
+| bun only, never npm or npx                    | `packageManager` in package.json      |
+| formatting and lint                           | `biome check` in `bun run check`      |
+| strict types                                  | `tsc` per package in `bun run check`  |
+| phone code uses only built-ins its engine has | `tsc` with `phoneEngine.d.ts` in core |
+| a worktree never uses production data or port | `scripts/doctor.mjs`                  |
 
 When I correct you for the same thing twice, add the rule here and make something enforce it (`/correct`).
 
