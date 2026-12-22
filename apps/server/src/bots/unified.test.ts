@@ -28,6 +28,7 @@ function fixture() {
       home,
       toolsBaseUrl: "http://127.0.0.1:1",
       voices: createVoices(() => [voice]),
+      callJoinMs: 0,
       harnesses: { claude, codex },
     });
   let app = boot();
