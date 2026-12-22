@@ -99,8 +99,9 @@
   color: var(--ink2);
 }
 .cx .kept {
-  max-height: 260px;
+  max-height: 320px;
   overflow: auto;
-  margin-top: 6px;
-  white-space: pre-wrap;
+  padding: 0 16px 14px 56px;
+  font: 400 14px / 20px var(--font);
+  overflow-wrap: anywhere;
 }

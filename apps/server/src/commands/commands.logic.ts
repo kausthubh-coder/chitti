@@ -168,7 +168,7 @@ export function decide(
       const titles = target.skillTitles ?? [];
       const current = titles.find((v) => v.name === name)?.title ?? null;
       if (current !== expected)
-        throw new Rejected("This skill was renamed elsewhere. Open Rename again to see its current name.");
+        throw new Rejected("This skill was renamed elsewhere. Open it again to see its new name.");
       const skillTitles = titles.filter((v) => v.name !== name);
       if (title) skillTitles.push({ name, title });
       return [{ type: "bot.updated", botId: target.id, patch: { skillTitles } }];

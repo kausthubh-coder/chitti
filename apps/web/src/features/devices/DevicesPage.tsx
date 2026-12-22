@@ -225,9 +225,13 @@ function AddDevice({ now }: { now: number }) {
           <code>{live.code}</code>
         </strong>
         <p>
-          {live.android
-            ? "Type this code in the Chitti app. The phone then shows a number to check here."
-            : `Scan this, or open ${new URL(live.url).host} and type the code.`}
+          {live.android ? (
+            "Type this code in the Chitti app. The phone then shows a number to check here."
+          ) : (
+            <>
+              Scan this, or open <a href={live.url}>{new URL(live.url).host}</a> and type the code.
+            </>
+          )}
         </p>
         <button type="button" className="kbig quiet" onClick={() => setCode(null)}>
           Done

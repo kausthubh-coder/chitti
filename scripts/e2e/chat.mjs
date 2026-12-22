@@ -111,15 +111,10 @@ step("infra: approved the payment card");
 await shot("2-infra-approved");
 
 await page.getByRole("button", { name: "New bot" }).first().click();
-await page.getByPlaceholder("money").fill("money");
-await page.getByPlaceholder(/Track subscriptions/).fill("Track subscriptions and bills.");
-await page
-  .locator(".new-bot")
-  .getByRole("button", { name: /^Accounts/ })
-  .click();
-await page.getByRole("button", { name: "Gmail", exact: true }).click();
-await shot("3-new-bot-sheet");
-await page.getByRole("button", { name: "Create money" }).click();
+await page.getByRole("button", { name: "Show money", exact: true }).click();
+await page.getByRole("heading", { name: "money" }).waitFor();
+await shot("3-new-bot");
+await page.getByRole("button", { name: "Start chat", exact: true }).click();
 await page.waitForURL(`${base}/b/money`);
 await page.getByLabel("Message money").fill("Find my Netflix receipts and plan what to cancel");
 await page.keyboard.press("Enter");
@@ -127,7 +122,7 @@ await page.locator(".mrow.me .msg", { hasText: "Find my Netflix receipts" }).wai
 await page.locator(".live-line, .mrow:not(.me) .msg").first().waitFor();
 await shot("4-money-working");
 await page.locator(".mrow:not(.me) .msg", { hasText: "Got it: Find my Netflix receipts" }).waitFor({ timeout: 15000 });
-step("money: created from the sheet, answered a message");
+step("money: made from the ready-made one, answered a message");
 await shot("5-money-answered");
 
 await page.keyboard.press("Control+k");

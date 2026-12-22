@@ -10,9 +10,6 @@ import { client, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { seeScreen } from "../screen/screenStore";
 
-const OPEN_STEPS = "chitti-open-steps";
-export const openSteps = () => dispatchEvent(new Event(OPEN_STEPS));
-
 const SHOWN = 20;
 
 function Steps({ steps }: { steps: readonly Step[] }) {
@@ -60,11 +57,6 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   const body = useRef<HTMLDivElement>(null);
   const { id: botId } = s.bot;
   const helpers = s.works ?? [];
-  useEffect(() => {
-    const show = () => setOpen(true);
-    addEventListener(OPEN_STEPS, show);
-    return () => removeEventListener(OPEN_STEPS, show);
-  }, []);
   useEffect(() => {
     if (open) body.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [open]);

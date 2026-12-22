@@ -1,13 +1,12 @@
-import { approvalCovers } from "@chitti/core/approvalGroupView.logic";
 import { APPROVAL_PAGE_SIZE, readApprovalHistory } from "@chitti/core/approvalHistory";
 import { nameOf } from "@chitti/core/bots.logic";
 import { type HistoryEntry, historyEntries } from "@chitti/core/history.logic";
-import type { ApprovalRecord } from "@chitti/core/protocol";
 import { dayWord } from "@chitti/core/routineView.logic";
-import { useCallback, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import { ActRow, EmptyPage, Group, Segments } from "../../ui/kit";
+import { ApprovalBody } from "../chat/Card";
 import { Frame } from "../settings/Frame";
 
 const VIEWS = [
@@ -25,20 +24,6 @@ const byDay = (entries: HistoryEntry[], now: number) => {
   }
   return [...days];
 };
-
-function Details({ record: { card } }: { record: ApprovalRecord }) {
-  const covers = approvalCovers(card);
-  return (
-    <>
-      {card.rows.map(([label, value]) => (
-        <span key={label}>
-          {label}: {value}
-        </span>
-      ))}
-      {card.preview ? <span className="kept">{card.preview}</span> : card.rows.length ? null : <span>{covers}</span>}
-    </>
-  );
-}
 
 export function HistoryPage() {
   const { state } = useChitti();
@@ -59,22 +44,24 @@ export function HistoryPage() {
         <Group key={day} label={day}>
           {list.map((entry) => {
             const result = `${nameOf(state, entry.botId)} · ${entry.result}`;
-            const unfolded = open === entry.key && entry.record;
+            const unfolded = open === entry.key ? entry.record : null;
             return (
-              <ActRow
-                key={entry.key}
-                bot={state.bots[entry.botId]}
-                title={entry.title}
-                sub={
-                  <>
-                    {entry.bad ? null : <span>{result}</span>}
-                    {unfolded ? <Details record={unfolded} /> : null}
-                  </>
-                }
-                bad={entry.bad ? result : undefined}
-                value={clock(entry.at)}
-                onAct={() => setOpen(open === entry.key ? null : entry.key)}
-              />
+              <Fragment key={entry.key}>
+                <ActRow
+                  bot={state.bots[entry.botId]}
+                  title={entry.title}
+                  sub={entry.bad ? undefined : result}
+                  bad={entry.bad ? result : undefined}
+                  value={clock(entry.at)}
+                  expanded={entry.record ? unfolded !== null : undefined}
+                  onAct={() => setOpen(open === entry.key ? null : entry.key)}
+                />
+                {unfolded ? (
+                  <div className="kept">
+                    <ApprovalBody card={unfolded.card} />
+                  </div>
+                ) : null}
+              </Fragment>
             );
           })}
         </Group>

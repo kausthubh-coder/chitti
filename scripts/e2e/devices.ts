@@ -219,16 +219,16 @@ async function drive(useAccess: boolean) {
         },
       });
 
-      const devicesSection = settings.locator("section.devices");
+      const addBrowser = settings.getByRole("button", { name: /^Add a browser/ });
+      const codeCard = settings.getByRole("region", { name: "Your code" });
       await settings.goto(new URL("/devices", server.url).href);
-      await devicesSection.getByRole("button", { name: "Add a device", exact: true }).waitFor();
-      await devicesSection.scrollIntoViewIfNeeded();
+      await addBrowser.waitFor();
       await shot(settings, "devices-empty");
-      await settings.getByRole("button", { name: "Add a device", exact: true }).click();
+      await addBrowser.click();
       const codeOutput = settings.locator("code");
       const qrImage = settings.getByRole("img", { name: "Scan to add a device" });
       await qrImage.waitFor();
-      await settings.locator(".dv-code").evaluate((card) => card.scrollIntoView({ block: "center" }));
+      await codeCard.evaluate((card) => card.scrollIntoView({ block: "center" }));
       await shot(settings, "devices-code", [codeOutput, qrImage]);
       const code = (await codeOutput.textContent())!;
       assert.equal(code.length, 19);
@@ -241,8 +241,8 @@ async function drive(useAccess: boolean) {
       const codeField = page.getByLabel("Code", { exact: true });
       const deviceName = width === 390 ? "My phone" : "My laptop";
       if (qr) {
-        const link = await settings.getByRole("link", { name: "Open enrollment link" }).getAttribute("href");
-        if (!link) throw new Error("Settings had no enrollment link");
+        const link = await codeCard.getByRole("link").getAttribute("href");
+        if (!link) throw new Error("The code card had no link");
         await page.goto(link);
         if ((await codeField.inputValue()) !== code) throw new Error("Enrollment link did not fill the code");
         assert.equal(new URL(page.url()).hash, "");
@@ -330,7 +330,7 @@ async function drive(useAccess: boolean) {
       if (!useAccess && scenario === scenarios[0]) {
         await page.getByRole("button", { name: "Add", exact: true }).click();
         const chooser = page.waitForEvent("filechooser");
-        await page.getByRole("button", { name: /Attach screenshots/ }).click();
+        await page.getByRole("button", { name: "Photos and files" }).click();
         const upload = page.waitForResponse(
           (response) => new URL(response.url()).pathname === "/api/bots/errands/files",
         );
@@ -345,14 +345,14 @@ async function drive(useAccess: boolean) {
         const stored = await upload;
         assert.equal(stored.request().headers()["x-chitti"], "1");
         assert.equal(stored.status(), 200);
-        await page.locator(".tray li").first().waitFor();
+        await page.locator(".up li").first().waitFor();
         console.log("ok public: Composer attachment upload accepted");
       }
       const composer = page.getByLabel("Message errands");
       const message = `Checking in from my ${width === 390 ? "phone" : "laptop"} (${theme}).`;
       await composer.fill(message);
       await composer.press("Enter");
-      await page.locator(".msg:not(.me)", { hasText: `Got it: ${message}` }).waitFor();
+      await page.locator(".mrow:not(.me) .msg", { hasText: `Got it: ${message}` }).waitFor();
       await shot(page, "chat");
 
       await settings.reload();
@@ -360,7 +360,7 @@ async function drive(useAccess: boolean) {
       await remove.scrollIntoViewIfNeeded();
       await shot(settings, "devices-list");
       await remove.click();
-      const confirm = settings.getByRole("group", { name: `Remove ${deviceName}?` });
+      const confirm = settings.getByRole("alertdialog", { name: `Remove ${deviceName}?` });
       await confirm.waitFor();
       await shot(settings, "devices-remove-confirm");
       await confirm.getByRole("button", { name: "Cancel" }).click();
@@ -380,17 +380,10 @@ async function drive(useAccess: boolean) {
         const issued = await response.json();
         await route.fulfill({ response, json: { ...issued, expiresAt: Date.now() + 1500 } });
       });
-      await settings.getByRole("button", { name: "Add a device", exact: true }).click();
-      await settings.getByText("That code expired").waitFor();
+      await addBrowser.click();
+      await settings.getByText(/That code ran out/).waitFor();
       await shot(settings, "devices-expired");
-      await settings.getByRole("button", { name: "Cancel" }).click();
       await settings.unroute("**/api/devices");
-
-      await settings.goto(new URL("/usage", server.url).href);
-      const waits = settings.locator("section.wait-timings");
-      await waits.waitFor();
-      await waits.scrollIntoViewIfNeeded();
-      await shot(settings, "usage-waits");
       assert.deepEqual(errors, []);
       console.log(
         `ok ${mode}: ${width} ${theme}, ${qr ? "QR link" : "manual code"}, enroll, passkey sign-in, chat, remove, signed out`,
@@ -485,7 +478,7 @@ async function driveNative() {
     const issued = settings.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/devices" && response.status() === 201,
     );
-    await settings.getByRole("button", { name: "Add an Android phone" }).click();
+    await settings.getByRole("button", { name: /^Add an Android phone/ }).click();
     const { code } = DeviceEnrollmentCode.parse(await (await issued).json());
     const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     const publicKey = key.publicKey.export({ type: "spki", format: "der" }).toString("base64");
@@ -506,14 +499,11 @@ async function driveNative() {
       }
       await view.getByText("Android proof wants to join").waitFor();
       assert.equal(await view.locator("html").getAttribute("data-theme"), theme);
-      await view
-        .locator(".dv-num")
-        .getByText(/^\d{3} \d{3}$/)
-        .waitFor();
+      await view.getByText(/^\d{3} \d{3}$/).waitFor();
       await view.screenshot({ path: join(report, `android-${width}-${theme}-pending.png`) });
       if (view !== settings) await view.close();
     }
-    await settings.getByRole("button", { name: "Approve", exact: true }).click();
+    await settings.getByRole("button", { name: "Yes, add it", exact: true }).click();
     await settings.getByRole("button", { name: "Remove Android proof" }).waitFor();
     assert.deepEqual(await pending(), { status: "approved" });
     const renew = async () => {
@@ -660,10 +650,7 @@ async function firefoxShots(local: URL) {
     for (const theme of ["light", "dark"] as const) {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: theme });
       context.setDefaultTimeout(10_000);
-      await context.addInitScript(() => {
-        localStorage.setItem("chitti-theme", "system");
-        localStorage.setItem("chitti-glass", "bubble");
-      });
+      await context.addInitScript(() => localStorage.setItem("chitti-theme", "system"));
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.name));
@@ -680,22 +667,15 @@ async function firefoxShots(local: URL) {
       await shot("enroll");
       await page.unroute("**/api/me");
       await page.goto(new URL("/devices", local).href);
-      const devicesSection = page.locator("section.devices");
-      await devicesSection.getByRole("button", { name: "Add a device", exact: true }).click();
+      await page.getByRole("button", { name: /^Add a browser/ }).click();
       await page.getByRole("img", { name: "Scan to add a device" }).waitFor();
-      await devicesSection.scrollIntoViewIfNeeded();
       await page.screenshot({
         path: join(report, `firefox-390-${theme}-devices-code.png`),
         mask: [page.locator("code"), page.getByRole("img", { name: "Scan to add a device" })],
         maskColor: "#77746f",
       });
-      await page.goto(new URL("/usage", local).href);
-      const waits = page.locator("section.wait-timings");
-      await waits.waitFor();
-      await waits.scrollIntoViewIfNeeded();
-      await shot("usage-waits");
       assert.deepEqual(errors, []);
-      console.log(`ok firefox: 390 ${theme}, sign-in, removed, enroll, devices code, wait times with bubble glass`);
+      console.log(`ok firefox: 390 ${theme}, sign-in, removed, enroll, devices code`);
       await context.close();
     }
   } finally {

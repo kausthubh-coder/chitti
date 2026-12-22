@@ -99,8 +99,9 @@ export function ActRow({
   danger = false,
   disabled,
   pressed,
+  expanded,
   ...look
-}: RowLook & { onAct: () => void; danger?: boolean; disabled?: boolean; pressed?: boolean }) {
+}: RowLook & { onAct: () => void; danger?: boolean; disabled?: boolean; pressed?: boolean; expanded?: boolean }) {
   return (
     <button
       type="button"
@@ -108,6 +109,7 @@ export function ActRow({
       onClick={onAct}
       disabled={disabled}
       aria-pressed={pressed}
+      aria-expanded={expanded}
     >
       <RowBody {...look} />
       {pressed ? <Check className="i picked" aria-hidden /> : null}

@@ -12,21 +12,15 @@ export function SkillPage({ bot, name, onGone }: { bot: Bot; name: string; onGon
   const { data } = useSkills();
   const { off, problem, save } = useSave();
   const skill = data?.find((s) => s.name === name);
-  const saved = bot.skillTitles?.find((t) => t.name === name)?.title ?? null;
+  const [opened, setOpened] = useState(bot.skillTitles?.find((t) => t.name === name)?.title ?? null);
   const [title, setTitle] = useState(skillTitle(name, bot.skillTitles));
-  const rename = () => {
+  const rename = async () => {
     const typed = title.trim();
     const next = typed && typed !== skillTitle(name) ? typed : null;
     if (!next) setTitle(skillTitle(name));
-    if (next !== saved)
-      void save({
-        type: "skill.rename",
-        botId: bot.id,
-        createdAt: bot.createdAt,
-        name,
-        expected: saved,
-        title: next,
-      });
+    if (next === opened) return;
+    const { id: botId, createdAt } = bot;
+    if (await save({ type: "skill.rename", botId, createdAt, name, expected: opened, title: next })) setOpened(next);
   };
   return (
     <>
@@ -46,7 +40,7 @@ export function SkillPage({ bot, name, onGone }: { bot: Bot; name: string; onGon
             value={title}
             placeholder={skillTitle(name)}
             onChange={(event) => setTitle(event.target.value)}
-            onBlur={rename}
+            onBlur={() => void rename()}
             onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
           />
         </label>
