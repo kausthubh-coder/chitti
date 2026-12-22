@@ -27,6 +27,7 @@ import {
   PhoneSignals,
   type Receipt,
   RenameDeviceRequest,
+  RuleWords,
   type ServerMessage,
   SignOutRequest,
   SubscriptionAction,
@@ -857,6 +858,11 @@ export function startHttp(opts: {
     }
     if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
     if (url.pathname === "/api/skills") return Response.json(chitti.skills(), { headers: NO_STORE });
+    if (url.pathname === "/api/rules/read" && req.method === "POST") {
+      const words = RuleWords.safeParse(await req.json().catch(() => null));
+      if (!words.success) return Response.json({ error: "Invalid rule." }, { status: 400, headers: NO_STORE });
+      return Response.json(await chitti.readRule(words.data, req.signal), { headers: NO_STORE });
+    }
     if (url.pathname === "/api/skills/review" && req.method === "GET") {
       const review = chitti.skillReview(url.searchParams.get("name") ?? "");
       return review ? Response.json(review, { headers: NO_STORE }) : new Response(null, { status: 404 });

@@ -479,7 +479,8 @@ export function decide(
       const offer = card?.botId === command.botId ? alwaysOffer(state, card) : null;
       if (!offer) throw new Rejected("Always allow doesn't cover this card.");
       const { botId } = command;
-      if (offer.kind === "rule") return saveRule(state, offer.rule, newId(), now);
+      if (offer.kind === "rule") return saveRule(state, command.rule ?? offer.rule, newId(), now);
+      if (command.rule) throw new Rejected("Always allow doesn't cover this card.");
       if (offer.kind === "login") return [{ type: "login.access", login: offer.login, botId, access: "allow" }];
       return [{ type: "bot.updated", botId, patch: { apps: [...s.bot.apps, phoneApp(offer.plugin)] } }];
     }

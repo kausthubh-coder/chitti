@@ -1,0 +1,123 @@
+import { nameOf } from "./bots.logic.ts";
+import { PHONE_KIND_LABELS, phoneKinds, pluginOfApp } from "./phone.logic.ts";
+import { chittiPluginOfApp, pluginKinds } from "./plugins.logic.ts";
+import type { AppState, Rule, RuleDraft, RuleKind, RuleSays, RuleWhere } from "./protocol.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, ruleSentence, saysFor, whereText } from "./rules.logic.ts";
+import { dayLabel } from "./voice.logic.ts";
+
+const KIND_LABELS: Record<RuleKind, string> = {
+  read: "Read",
+  edit: "Make changes",
+  send: "Send",
+  post: "Post",
+  submit: "Submit forms",
+  delete: "Delete",
+  use: "Use it",
+  other: "Anything else",
+};
+
+export type RuleGroup = { botId: string | null; label: string; rules: Rule[] };
+
+const ORDER: Record<RuleSays, number> = { does: 0, asks: 1, never: 2 };
+
+export const sentenceIn = (state: AppState, rule: RuleDraft) => ruleSentence(rule, (id) => nameOf(state, id));
+
+function sorted(rules: Rule[]) {
+  return rules.toSorted((a, b) => ORDER[a.says] - ORDER[b.says] || b.savedAt - a.savedAt);
+}
+
+export function ruleGroups(state: AppState, botId?: string): RuleGroup[] {
+  const rules = Object.values(state.rules);
+  const bots = botId ? [botId] : Object.keys(state.bots);
+  return [
+    ...bots.map((id) => ({
+      botId: id,
+      label: nameOf(state, id),
+      rules: sorted(rules.filter((rule) => rule.botId === id)),
+    })),
+    { botId: null, label: "Every bot", rules: sorted(rules.filter((rule) => rule.botId === null)) },
+  ].filter((group) => group.rules.length > 0);
+}
+
+export const rulesForApp = (state: Pick<AppState, "rules">, app: string, account?: string) =>
+  sorted(
+    Object.values(state.rules).filter(
+      ({ where }) =>
+        where.type === "app" && where.app === app && (!account || !where.account || where.account === account),
+    ),
+  );
+
+export function lastUsed(rule: Rule, now: number): string {
+  if (rule.says !== "does") return `Saved ${inLine(dayLabel(rule.savedAt, now))}`;
+  return rule.usedAt ? `Last used ${inLine(dayLabel(rule.usedAt, now))}` : "Not used yet";
+}
+
+const inLine = (day: string) => (day === "Today" || day === "Yesterday" ? day.toLowerCase() : day);
+
+function appKinds(app: string): { kind: RuleKind; label: string }[] {
+  const phone = pluginOfApp(app);
+  const plugin = chittiPluginOfApp(app);
+  if (phone) return phoneKinds(phone).map((kind) => ({ kind, label: PHONE_KIND_LABELS[kind]! }));
+  if (plugin) return pluginKinds(plugin).map((kind) => ({ kind, label: plugin.kinds[kind]! }));
+  return ACCOUNT_KINDS.map((kind) => ({ kind, label: ACCOUNT_KIND_LABELS[kind] }));
+}
+
+export function kindChoices({ where, kinds }: RuleDraft): { kind: RuleKind; label: string }[] {
+  const own = where.type === "app" ? appKinds(where.app) : [];
+  const usual = (Object.keys(KIND_LABELS) as RuleKind[]).filter((kind) =>
+    where.type === "anywhere" || where.type === "app" ? true : kind !== "read" && kind !== "edit",
+  );
+  const offered = own.length ? own : usual.map((kind) => ({ kind, label: KIND_LABELS[kind] }));
+  return [
+    ...offered,
+    ...kinds
+      .filter((kind) => !offered.some((each) => each.kind === kind))
+      .map((kind) => ({ kind, label: KIND_LABELS[kind] })),
+  ];
+}
+
+export const whereKey = (where: RuleWhere) => JSON.stringify(where);
+
+export function whereChoices(where: RuleWhere): { value: string; label: string; where: RuleWhere }[] {
+  const wider: RuleWhere[] = [where];
+  const url = where.type === "site" ? URL.parse(where.site) : null;
+  const host = where.type === "domain" ? where.domain : url?.protocol === "https:" ? url.hostname : null;
+  if (host) {
+    const plain = host.replace(/^www\./, "");
+    const labels = plain.split(".");
+    if (labels.length > 1) wider.push({ type: "domain", domain: plain });
+    if (labels.length > 2 && labels.at(-2)!.length > 3)
+      wider.push({ type: "domain", domain: labels.slice(-2).join(".") });
+  }
+  if (where.type === "app" && where.account) wider.push({ type: "app", app: where.app });
+  wider.push({ type: "anywhere" });
+  const seen = new Set<string>();
+  return wider.flatMap((each) => {
+    const value = whereKey(each);
+    if (seen.has(value)) return [];
+    seen.add(value);
+    const words = whereText(each);
+    return [{ value, label: words[0]!.toUpperCase() + words.slice(1), where: each }];
+  });
+}
+
+const USUALLY: Record<RuleSays, (kinds: string) => string> = {
+  does: (kinds) => `${kinds}: goes ahead.`,
+  asks: (kinds) => `${kinds}: asks you.`,
+  never: (kinds) => `${kinds}: never.`,
+};
+
+export function withoutRules(app: string): string {
+  const says = appKinds(app).map(({ kind, label }) => ({ label, says: saysFor({ rules: {} }, app, kind) }));
+  return (["does", "asks", "never"] as const)
+    .flatMap((each) => {
+      const labels = says.filter((one) => one.says === each).map(({ label }) => label);
+      return labels.length ? [USUALLY[each](labels.join(" · "))] : [];
+    })
+    .join(" ");
+}
+
+export function newRuleFor(app: string, botId: string | null): RuleDraft {
+  const { kind } = appKinds(app).find(({ kind }) => kind === "send") ?? appKinds(app)[0]!;
+  return { says: "asks", botId, kinds: [kind], where: { type: "app", app } };
+}

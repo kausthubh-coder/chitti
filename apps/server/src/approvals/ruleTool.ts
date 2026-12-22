@@ -2,6 +2,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
 import { type AppState, type EventBody, type Rule, RuleDraft } from "@chitti/core/protocol";
+import { ruleGroups, sentenceIn } from "@chitti/core/ruleEdit.logic";
 import { loosens, replacedBy, ruleSentence, winsOver } from "@chitti/core/rules.logic";
 import { applyEvent } from "@chitti/core/state.logic";
 import { z } from "zod";
@@ -109,6 +110,30 @@ A stricter rule is saved at once. A looser one shows him a card, and nothing cha
       return result.ok
         ? "Saved. The chat already shows the rule with Undo, so confirm in a few words at most."
         : result.error;
+    },
+  });
+}
+
+export function showRulesTool({ log, newId }: { log: EventLog; newId: () => string }) {
+  return defineTool({
+    name: "show_rules",
+    managerOnly: true,
+    loaded: true,
+    description:
+      "Show Kausthubh the rules about what you do without asking as a short list in the chat that he can tap to change. Use it when he asks what you can do without asking, or to see your rules. After it, say in a sentence what always asks, and don't repeat the list.",
+    input: z.strictObject({ every_bot: z.boolean().default(false).describe("true when he asks about all his bots") }),
+    async run({ every_bot }, { botId }) {
+      const state = log.state();
+      const rules = ruleGroups(state, every_bot ? undefined : botId).flatMap((group) => group.rules);
+      if (!rules.length)
+        return "There are no rules yet, so nothing was shown. Reading and drafts go ahead, everything else asks him, and deleting in his accounts is off. Tell him that in a sentence or two.";
+      const shown = rules.slice(0, 50);
+      const text = shown.map((rule) => sentenceIn(state, rule)).join("\n");
+      log.append({
+        type: "item.added",
+        item: { kind: "note", id: newId(), botId, at: Date.now(), text, rules: shown.map(({ id }) => id) },
+      });
+      return `The list is in the chat:\n${text}`;
     },
   });
 }
