@@ -19,6 +19,11 @@ Paying and merging code always ask, and no rule can change that. If they ask for
 
 const UNREAD = { problem: "Chitti couldn't read that as a rule. Say who, what and where, or fill it in yourself." };
 
+const OPTIONAL = ["when", "inRoutines", "account"];
+
+const withoutUnset = (reply: unknown): unknown =>
+  JSON.parse(JSON.stringify(reply ?? null), (key, value) => (OPTIONAL.includes(key) && !value ? undefined : value));
+
 export async function ruleFromWords(
   ask: AskQuick,
   state: AppState,
@@ -31,7 +36,7 @@ export async function ruleFromWords(
     ...PLUGINS.map(({ id, name }) => ({ id: pluginApp(id), name })),
   ];
   const bots = Object.keys(state.bots).map((id) => ({ id, name: nameOf(state, id) }));
-  const read = ReadRule.safeParse(await ask(INSTRUCTIONS, { text, bot: botId, bots, apps }, signal));
+  const read = ReadRule.safeParse(withoutUnset(await ask(INSTRUCTIONS, { text, bot: botId, bots, apps }, signal)));
   if (!read.success) return UNREAD;
   if ("problem" in read.data) return read.data;
   const { rule } = read.data;

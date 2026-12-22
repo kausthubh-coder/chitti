@@ -17,6 +17,13 @@ test("typed words become a rule he can look at before he saves it", async () => 
   expect(await read({ problem: "Paying always asks." })).toEqual({ problem: "Paying always asks." });
 });
 
+test("a part the model fills in as not set is left out", async () => {
+  const gmail = { type: "app", app: "gmail" };
+  expect(await read({ rule: { ...rule, when: "", inRoutines: false, where: { ...gmail, account: null } } })).toEqual({
+    rule: { ...rule, where: gmail },
+  } as Awaited<ReturnType<typeof read>>);
+});
+
 test.each([
   ["no answer", null],
   ["a kind no rule can name", { rule: { ...rule, kinds: ["pay"] } }],
