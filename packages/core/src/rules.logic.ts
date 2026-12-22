@@ -252,7 +252,7 @@ const BEFORE: Record<RuleKind, string> = {
 
 export const appLabel = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? appName(app);
 
-const isWeb = (site: string) => /^https?:\/\//.test(site);
+export const isWeb = (site: string) => /^https?:\/\//.test(site);
 
 export function whereText(where: RuleWhere): string {
   switch (where.type) {

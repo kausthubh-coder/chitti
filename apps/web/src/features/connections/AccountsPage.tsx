@@ -13,12 +13,12 @@ import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { Brand } from "../../ui/Brand";
 import { ActRow, Alert, DoneChip, Faces, Group, OpenRow, Row } from "../../ui/kit";
+import { AppRules } from "../rules/AppRules";
 import { Frame } from "../settings/Frame";
 import { AddApp } from "./AddApp";
 import { type AppToConnect, ConnectApp, NameSheet } from "./ConnectApp";
 import { ItemHead } from "./ItemHead";
 import { BrokenServer, needsHim, OwnServer, ServerPage } from "./OwnServer";
-import { SharedRules } from "./Rules";
 import { BrokenAccount, SignInRow } from "./SignIn";
 import { checkAccount, connectKriyan, removeAccount, useConnections } from "./useConnections";
 import { WhoMayUse } from "./WhoMayUse";
@@ -230,7 +230,7 @@ function OneAccount({ item, view }: { item: string; view: ConnectionsView | null
         </Group>
       ) : null}
       <WhoMayUse item={item} view={view} />
-      <SharedRules app={app} name={tool?.name ?? row!.app.name} />
+      <AppRules app={app} account={row?.account.name} />
       {row ? <RemoveAccount row={row} /> : null}
       {row && sheet === "name" ? <NameSheet row={row} onClose={() => setSheet(null)} /> : null}
       {row && sheet === "another" ? (

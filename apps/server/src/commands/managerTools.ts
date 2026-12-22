@@ -207,6 +207,7 @@ export function managerTools(deps: {
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
             rules: () => ({
+              toShowHim: "Call show_rules. It puts this list in the chat, where he can tap a rule to change it.",
               rules: Object.values(state.rules).map((rule) => ({
                 ...rule,
                 sentence: ruleSentence(rule, (id) => nameOf(state, id)),

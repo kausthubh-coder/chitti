@@ -24,20 +24,21 @@ import { onCall, useCallSession } from "../call/useCall";
 import { draftFor } from "../chat/drafts";
 import { findInChat } from "../chat/FindChat";
 import { RoutinePage, triggerIcon } from "../routines/RoutinePage";
+import { BotRules, useBotRules } from "../rules/BotRules";
 import { watch } from "../screen/screenStore";
-import { DoesWithoutAsking, ModelChoice, useGrants, VoiceChoice } from "./BotChoices";
+import { ModelChoice, VoiceChoice } from "./BotChoices";
 import { BotEdit } from "./BotEdit";
 import { Askers, CanUse, ThingPage, useUses } from "./CanUse";
 import { AddSkill, SkillPage } from "./Skills";
 import "./profile.css";
 
 export type Place =
-  | { name: "uses" | "asks" | "voice" | "model" | "askers" | "skills" }
+  | { name: "uses" | "rules" | "voice" | "model" | "askers" | "skills" }
   | { name: "routine"; key: string }
   | { name: "thing"; key: string; title: string }
   | { name: "skill"; skill: string };
 
-const TITLES = { asks: "Does without asking", voice: "Voice", model: "Model", skills: "Add a skill" };
+const TITLES = { rules: "Rules", voice: "Voice", model: "Model", skills: "Add a skill" };
 
 export function BotProfile({ botId, phone, onClose }: { botId: string; phone: boolean; onClose: () => void }) {
   const { state } = useChitti();
@@ -79,8 +80,8 @@ export function BotProfile({ botId, phone, onClose }: { botId: string; phone: bo
         return page(`What ${name} can use`, <CanUse bot={bot} open={open} />);
       case "askers":
         return page(`Who may message ${name}`, <Askers bot={bot} />);
-      case "asks":
-        return page(TITLES.asks, <DoesWithoutAsking bot={bot} />);
+      case "rules":
+        return page(TITLES.rules, <BotRules bot={bot} />);
       case "voice":
         return page(TITLES.voice, <VoiceChoice bot={bot} />);
       case "model":
@@ -192,7 +193,7 @@ function Body({
   const name = botName(bot);
   const routines = Object.values(state.routines).filter((routine) => routine.botId === bot.id);
   const uses = [...new Set(useUses(bot).map(brandOf))];
-  const grants = useGrants(bot).length;
+  const rules = useBotRules(bot).count;
   const stopAsking = () => {
     setAsking(null);
     setProblem(null);
@@ -263,10 +264,10 @@ function Body({
         />
         <OpenRow
           icon={ShieldCheck}
-          title="Does without asking"
-          value={grants ? plural(grants, "thing") : "Nothing"}
-          part="asks"
-          onOpen={() => open({ name: "asks" })}
+          title="Rules"
+          value={rules ? plural(rules, "rule") : "It asks you"}
+          part="rules"
+          onOpen={() => open({ name: "rules" })}
         />
         <OpenRow
           icon={AudioLines}

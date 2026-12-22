@@ -15,9 +15,9 @@ import { navigate } from "../../lib/router";
 import { Brand } from "../../ui/Brand";
 import { CopyText } from "../../ui/CopyText";
 import { ActRow, Alert, DoneChip, Field, Group, Problem, Row, Segments, Sheet, Spinner } from "../../ui/kit";
+import { AppRules } from "../rules/AppRules";
 import { Frame } from "../settings/Frame";
 import { ItemHead } from "./ItemHead";
-import { SharedRules } from "./Rules";
 import { SignInRow } from "./SignIn";
 import { checkMcp, removeMcp, saveMcp, useConnections } from "./useConnections";
 import { WhoMayUse } from "./WhoMayUse";
@@ -407,7 +407,7 @@ export function ServerPage({ id }: { id: string }) {
       ) : null}
       <WhoMayUse item={app} view={view} />
       <ServerTools server={server} />
-      <SharedRules app={app} name={server.name} />
+      <AppRules app={app} />
       <Group>
         <ActRow
           title={server.link.type === "url" ? "Change its link or key" : "Change its command or keys"}

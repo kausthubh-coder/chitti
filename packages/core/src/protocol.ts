@@ -310,6 +310,9 @@ export const RuleChange = z.strictObject({
   said: z.string().min(1).max(600),
 });
 export type RuleChange = z.infer<typeof RuleChange>;
+export const RuleWords = z.strictObject({ text: z.string().trim().min(1).max(600), botId: BotId.nullable() });
+export const ReadRule = z.union([z.object({ rule: RuleDraft }), z.object({ problem: z.string().min(1).max(300) })]);
+export type ReadRule = z.infer<typeof ReadRule>;
 export const LoginAccess = z.enum(["allow", "ask", "never"]);
 export type LoginAccess = z.infer<typeof LoginAccess>;
 
@@ -1537,6 +1540,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     t3Thread: z.string().optional(),
     reset: z.literal(true).optional(),
     rule: z.object({ id: z.string(), undo: z.array(Rule) }).optional(),
+    rules: z.array(z.string()).min(1).max(50).optional(),
   }),
   CallItem,
 ]);
@@ -2001,7 +2005,7 @@ export const Command = z.discriminatedUnion("type", [
     answer: z.enum(["approve", "decline"]),
     via: CloseSurface.optional(),
   }),
-  z.object({ type: z.literal("card.always"), botId: z.string(), itemId: z.string() }),
+  z.object({ type: z.literal("card.always"), botId: z.string(), itemId: z.string(), rule: RuleDraft.optional() }),
   z.object({
     type: z.literal("work.stop"),
     botId: z.string(),
