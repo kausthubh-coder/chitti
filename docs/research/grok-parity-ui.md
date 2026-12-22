@@ -93,3 +93,96 @@ Grok never shows a tool name or a bare verb. The server sends a kind of work, an
 | Reply | Quote above the field, "Jump to replied message", the original flashes | Same, plus swipe to reply and quoting selected text [seen, code] | Equal |
 | Pictures and drawings | "Copy diagram" as a picture, mark up a picture before sending | Copy table, copy code | Grok, for mark-up (see Attachments) |
 | Edit a sent message | Only as a way out of a blocked message: the notice offers "Edit", which rolls the chat back to before it, or "Start fresh". Not in the normal menu. [code] app-0 @566327 | None | Equal |
+
+## Settings
+
+Full field-by-field notes with offsets: `C:\Users\kaust\.t3\reference\grok-bot\ui\notes\settings-profile-routines-shortcuts.md` on the laptop. Everything here is **[code]** unless marked.
+
+"Off in the build" means the package ships with that switch off. The server can turn it on for some accounts, so read it as "not proven to be live".
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Shape | A dialog with a list on the left: General, Account, Usage, Bot, Permissions, Vault | One page: six rows (Passwords, Approvals, Routines, Subscriptions, Devices, Tool activity), then every account, then appearance and the Mac [seen] | Equal. Chitti's fits a phone better. |
+| Finding one setting | Every setting is in search, by its own name | Not in search [seen] | Grok |
+| Saving fails | One line under the row, everywhere: "Couldn't save. Try again." | Errors sit in different places per page | Grok |
+| Theme | Follow system, Light, Dark. Accent: Black (default) or Bot color, "Color 1:1 Bot messages and cards with the Bot's color, or keep them black" | Theme and Bubble glass | Equal. The accent choice is worth a look, see Colours above. |
+| How much to ask | Three modes: Auto-review (default), Read-only (off in the build), Run Everything. Then two lists of plain sentences: "Ask first" ("Purchases over $50") and "Never ask" ("Emails to my team at acme.com"). Ask first always wins. | Rules are made one card at a time with Always allow, then listed under Approvals | Grok, for writing a rule in plain words. Chitti's list of what really happened (approved, denied, by whom, when) is better than anything I found in Grok. |
+| Usage | Split by source, by bot and by routine, as an area chart by day. The split is off in the build. | Subscriptions with their limits, reset times and an even-pace mark [seen] | Chitti for "how much is left". Grok for "what is eating it". |
+| Tool log | None found | Tool activity, with raw names: `gmail.users.messages.send` [seen] | Chitti has it and Grok doesn't. The names need to be words: "Sent an email". |
+
+## Bot profile
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Shape | Panel beside the chat, with tabs: Details, Routines, Library, Computer, Meetings, Settings | A contact page: big face, name, one line about it, four buttons (Call, Screen, Search, Activity), then six rows [seen] | Chitti. It reads as a contact. |
+| On Android | Same tabs in a sheet [web] | Call and Screen only. No Search or Activity. [seen] | Web version of Chitti |
+| A new bot's empty panel | One line for everything: "As {name} works, tasks, pages, files, and apps show up here" | Each page has its own empty state. "Instructions" is a blank box, "Skills" explains itself. [seen] | Grok |
+| Faces | 25 shapes, 11 colours, or a picture it draws or you upload | 3 shapes, 7 colours, and eyes with real moods [seen] | Chitti for character. More shapes would help once there are more than about eight bots. |
+| Notifications for one bot | On or off per bot. "Get notified when this Bot finishes or is waiting for you" | I found no way to mute one bot | Grok |
+| Check-ins | "Send me an update": Daily, Weekly or Off, as an ordinary routine. Off in the build. | None | Grok's idea, if Chitti's bots start checking in by themselves |
+| Start over | "Reset this conversation? The conversation history starts over. The Bot's memory, files, routines, and settings are kept." | Being built | Copy the sentence's shape: it says what goes and what stays. |
+| Memory | Read-only list, off in the build. "Something look wrong? Ask {name} why in chat, like you would a colleague." | No memory screen, decided | Equal. Grok came to the same answer. |
+
+## New bot
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Steps | Name, shape, colour, Create. Then you tell it its job in chat. [web] [App Store](https://apps.apple.com/us/app/grok-bot/id6794501026) | Name, colour, shape, "What it's for", a first request, then Plugins, Accounts, Chrome, Mac apps and Downloads, all in one sheet [seen] | Grok. A new coworker needs a name and a job. The access rows can wait until the bot asks for something. |
+| First message | The first message waits while the bot is being made | "Add a first request" opens a second box | Equal |
+
+## Routines
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Making and changing | Only by asking in chat. "Edit" writes the start for you: 'Change the routine "{name}": ' | A form in the bot's profile, or ask in chat | Chitti. Moving a time by an hour shouldn't need a message. |
+| List for one bot | Icon for the trigger, name, schedule in words, "Paused", "Last run failed" | Name, "Every day at 7:00 AM", Run, Pause, Edit [seen] | Equal. Chitti's row doesn't say when the last run failed. |
+| List for all bots | Across bots, from release notes [web] | **An empty page with a drop-down, "Choose a routine", then plain links, no styling** [seen] | Grok. This is the weakest screen in Chitti today. |
+| One run | A time and one line: "Ran" or "Failed: {reason}" | What started it, each step, the outcome and why. Behind "Load runs". [code] `RoutinesPage.tsx` | Chitti has far better data on the worse page. |
+| Next run | Shown | Not shown | Grok |
+| After being away | "You've been away for a bit. Keep my routines running?" and later "Want me to start them back up?" | None | Grok. It protects a weekly limit without a budget screen. |
+
+## Plugins, files, tasks
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| Plugins | A shop: search, categories, detail pages, reviews of what each tool may do | A list in Settings, and per bot in its profile [seen] | Chitti, for one person |
+| Tool permissions | Tools split into Reads and Writes, one choice per group (Always allow, Auto-review, Needs approval, Blocked), opening to one per tool | Rules per group of tools | Equal. "Reads" and "Writes" are the right two words. |
+| Broken account | "Needs reconnect", and "Fix with Bot" hands it to the bot | One line saying what's wrong and one Reconnect button [seen] | Chitti |
+| Files | A library per bot: Today, This week, Older. Filters by type. Strong viewers for PDF, sheets, code and Word. | Files show as cards in the chat and open in a viewer. No list of everything a bot made. | Grok. "Where's that PDF?" has no answer in Chitti except scrolling. |
+| Commenting on a file | Click or drag on a page, type, and it goes to the bot with the place attached. Off in the build. | "Point and chat" from the + menu picks part of a window [seen] | Equal in idea |
+| Background work | A Tasks page and a one-line peek above the composer. Off in the build. | Activity: who is working, what needs him, reports, Stop for each | Chitti |
+| Group chats | Closing. The build carries 1 January 2027 as the date, and says every bot reads each message. | None. Bots hand work to each other, shown as a line in the chat. | Chitti. Don't build group chats. |
+| Teach a task | In the + menu: a red frame around the bot's computer while you do the job once. "{name} is watching and learning". | None | Grok. Chitti already has Take over, so half of it exists. |
+
+## Notifications
+
+| What | Grok Bot 1.14.0 desktop | Chitti | Better |
+| --- | --- | --- | --- |
+| On the laptop | Yes. "{name} is waiting for you" with sound, or the bot's name and the first 140 characters, silent | **None.** The web app only changes the tab title to "(3) Chitti" and sets a badge. [code] `read.ts` | Grok, clearly. He works on the laptop. |
+| On the phone | [web] see the phone section | Three kinds: Needs you, Messages, Live status. Answer from the notification. A reminder if a card waits. | Chitti |
+| When it stays quiet | You're looking at that chat, you read it elsewhere, the bot is muted, or it's the same bot and kind within 5 seconds | He's looking at that chat | Equal, except muting |
+| Closes elsewhere | When read or answered on another device | Yes, with delivery checked | Equal |
+| Sounds | Five, choosable. Staff accounts only. | The phone's own | Equal. Sound is not a gap. |
+
+## Keyboard shortcuts
+
+Grok has about 28 and a help screen (Ctrl+/). Chitti has Ctrl+K, Ctrl+F in a chat, arrows in the list, Esc, and M to mute in a call.
+
+Worth adding on the web, in this order: Ctrl+1 to 9 for the first nine bots, Alt+Up and Alt+Down for the previous and next bot, Ctrl+N for a new bot, Ctrl+Shift+U for mark unread, Ctrl+D held to dictate, Ctrl+/ for the list of shortcuts. The browser may keep Ctrl+N and Ctrl+1 to 9 for itself in a normal tab. They work in an installed app window.
+
+## Accessibility
+
+| What | Grok Bot 1.14.0 | Chitti new design | Better |
+| --- | --- | --- | --- |
+| New replies | The chat is silent. A separate line says "{name} replied" or "{name} asked: {question}". | Nothing is announced | Grok |
+| A message | Read as an article with the sender and time | An article without a name | Grok |
+| A bot in the list | Name, then "Waiting for you: {reason}" or the last message | Name, line and time, with the dot labelled [code] `ChatList.tsx` | Equal |
+| List by keyboard | One Tab stop, arrows inside | Arrows, Home and End inside; every row is also a Tab stop | Grok, slightly |
+| Less motion | Fades instead of movement | Respected in CSS, faces and calls | Equal |
+| High contrast | Borders added in Windows' contrast mode | None found | Grok |
+| Languages | 38, with right-to-left | English | Not needed |
+| Text size | Zoom only, 50% to 300% | Browser zoom; Android's text size not checked here | Not checked |
+
+## Point and Chat
+
+A small window over any app: point at something, click, ask. Alt+Space, up to 440 px wide, Tab switches bot. Off in the build. Chitti has "Point and chat: pick part of a window" in the + menu. A global shortcut needs a desktop app, which Chitti doesn't have, so this isn't worth chasing now.
