@@ -197,15 +197,23 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiCalls.end(it, generation) }
     }
 
-    Function("resumeCallAudio") { generation: Int -> ChittiCalls.resumeAudio(generation) }
+    Function("resumeCall") { generation: Int -> ChittiCalls.resume(generation) }
 
     Function("interruptCall") { generation: Int -> ChittiCalls.interruptSpeech(generation) }
+
     Function("setCallMuted") { generation: Int, muted: Boolean ->
-      ChittiCalls.setMuted(generation, muted)
+      appContext.reactContext?.let { ChittiCalls.mute(it, generation, muted) }
     }
 
-    Function("setCallSpeaker") { generation: Int, speaker: Boolean ->
-      appContext.reactContext?.let { ChittiCalls.setSpeaker(it, generation, speaker) }
+    Function("setCallSound") { generation: Int, id: String -> ChittiCalls.useSound(generation, id) }
+
+    Function("callNeedsBattery") { appContext.reactContext?.let(ChittiCallBattery::ask) ?: false }
+
+    Function("callBatteryAsked") { open: Boolean ->
+      appContext.reactContext?.let {
+        ChittiCallBattery.asked(it)
+        if (open) ChittiCallBattery.open(it)
+      }
     }
 
     Function("callState") {

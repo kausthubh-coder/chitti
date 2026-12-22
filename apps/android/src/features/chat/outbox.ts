@@ -1,79 +1,35 @@
-import type { Unsent } from "@chitti/core/chat.logic";
-import type { Command, Quote } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
 import { useEffect, useSyncExternalStore } from "react";
-import { getClient, useChitti, useClient } from "../../lib/store";
+import { currentMac, getClient, useChitti, useClient } from "../../lib/store";
+import { createOutbox, type Outgoing } from "./outbox.logic";
 
-type Outgoing = { botId: string; text: string; paths: string[]; replyTo: Quote | null };
-export type Unanswered = Unsent & Outgoing & { client: ReturnType<typeof getClient> };
+const KEY = "chitti-unsent";
+const outbox = createOutbox({
+  saved: SecureStore.getItem(KEY),
+  save: (rows) => SecureStore.setItem(KEY, rows),
+  newId: randomUUID,
+  mac: currentMac,
+  send: (id, command) => getClient().sendChatOnce(id, command),
+});
 
-let rows: readonly Unanswered[] = [];
-const listeners = new Set<() => void>();
-const publish = (next: readonly Unanswered[]) => {
-  rows = next;
-  for (const listener of listeners) listener();
-};
-
-function command({ botId, text, paths, replyTo }: Outgoing): Extract<Command, { type: "chat.send" }> {
-  return {
-    type: "chat.send",
-    botId,
-    text,
-    ...(paths.length ? { attachments: paths.map((path) => ({ path })) } : {}),
-    ...(replyTo ? { replyTo: replyTo.id } : {}),
-  };
-}
-
-async function deliver(row: Unanswered) {
-  const receipt = await row.client.sendChatOnce(row.id, command(row));
-  if (!receipt) return;
-  if (receipt.ok) deleteUnsent(row.id);
-  else publish(rows.map((r) => (r.id === row.id ? { ...r, status: "rejected", error: receipt.error } : r)));
-}
-
-export function sendMessage({
-  botId,
-  text,
+export const sendMessage = ({
   paths = [],
   replyTo = null,
-}: Partial<Outgoing> & Pick<Outgoing, "botId" | "text">) {
-  const row: Unanswered = {
-    id: randomUUID(),
-    botId,
-    text,
-    paths,
-    replyTo,
-    status: "sending",
-    client: getClient(),
-  };
-  publish([...rows, row]);
-  void deliver(row);
-}
-
-export function deleteUnsent(id: string) {
-  publish(rows.filter((row) => row.id !== id));
-}
-
-export function resend(row: Unanswered) {
-  deleteUnsent(row.id);
-  sendMessage(row);
-}
+  ...message
+}: Partial<Outgoing> & Pick<Outgoing, "botId" | "text">) => outbox.send({ ...message, paths, replyTo });
+export const deleteUnsent = outbox.remove;
+export const resend = outbox.resend;
 
 export function useOutbox() {
   const client = useClient();
   const { status } = useChitti();
   useEffect(() => {
-    if (rows.some((row) => row.client !== client)) publish(rows.filter((row) => row.client === client));
-    if (status === "online") for (const row of rows) if (row.status === "sending") void deliver(row);
+    if (client && status === "online") outbox.retry();
   }, [client, status]);
 }
 
 export function useUnsent(botId: string) {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => rows,
-  ).filter((row) => row.botId === botId);
+  const rows = useSyncExternalStore(outbox.subscribe, outbox.rows);
+  return rows.filter((row) => row.botId === botId && row.mac === currentMac());
 }

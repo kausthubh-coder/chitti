@@ -1,16 +1,6 @@
 import { expect, test } from "bun:test";
-import { callPlace, callTitle, callVoiceLabel, transcript, voiceSession } from "./call.logic.ts";
+import { callTitle, callVoiceLabel, transcript, voiceSession } from "./call.logic.ts";
 import type { ChatItemOf } from "./protocol.ts";
-
-test("a call fills the screen in its own chat, sits in the chat when minimized, and is a bar anywhere else", () => {
-  const live = { onCall: true, botId: "school", full: true };
-  expect(callPlace(live, "school")).toBe("full");
-  expect(callPlace({ ...live, full: false }, "school")).toBe("chat");
-  expect(callPlace(live, "inbox")).toBe("elsewhere");
-  expect(callPlace({ ...live, full: false }, null)).toBe("elsewhere");
-  expect(callPlace({ ...live, onCall: false }, "school")).toBe("none");
-  expect(callPlace({ onCall: true, botId: null, full: true }, "school")).toBe("none");
-});
 
 test("the call screen names one state, with mute first", () => {
   expect(callVoiceLabel("speaking", true)).toBe("Muted");

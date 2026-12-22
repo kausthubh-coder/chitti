@@ -8,6 +8,7 @@ import { useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
+import { SpokenLines } from "./SpokenLines";
 
 export function VoiceItem({ item }: { item: ChatItemOf<"call"> }) {
   const { c } = useTheme();
@@ -62,39 +63,8 @@ export function VoiceItem({ item }: { item: ChatItemOf<"call"> }) {
         />
       </Pressable>
       {open ? (
-        <View
-          style={{
-            marginHorizontal: 10,
-            marginTop: 4,
-            marginBottom: 10,
-            padding: 8,
-            gap: 4,
-            borderRadius: 14,
-            backgroundColor: c.bubble2,
-          }}
-        >
-          {session.lines.map((l, i) => {
-            const mine = l.role === "you";
-            return (
-              <View
-                key={i}
-                accessible
-                accessibilityLabel={`${mine ? "You" : name}: ${l.text}`}
-                style={{
-                  alignSelf: mine ? "flex-end" : "flex-start",
-                  maxWidth: "85%",
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 12,
-                  backgroundColor: mine ? c.me : c.bubble,
-                }}
-              >
-                <T color={mine ? c.onMe : c.ink} style={{ fontSize: 14, lineHeight: 19 }}>
-                  {l.text}
-                </T>
-              </View>
-            );
-          })}
+        <View style={{ marginHorizontal: 10, marginTop: 4, marginBottom: 10 }}>
+          <SpokenLines lines={session.lines} name={name} />
         </View>
       ) : (
         <View style={{ paddingLeft: 54, paddingRight: 14, paddingBottom: 12, gap: 2 }}>

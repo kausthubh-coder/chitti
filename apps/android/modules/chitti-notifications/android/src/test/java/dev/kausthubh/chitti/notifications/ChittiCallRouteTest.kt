@@ -16,39 +16,34 @@ class ChittiCallRouteTest {
 
   @Test
   fun bluetoothHeadphonesTakeTheCall() {
-    assertEquals(TYPE_BLUETOOTH_SCO, ChittiCallRoute.pick(phone + TYPE_BLUETOOTH_SCO, speaker = false))
+    assertEquals(TYPE_BLUETOOTH_SCO, ChittiCallRoute.pick(phone + TYPE_BLUETOOTH_SCO))
   }
 
   @Test
   fun leAudioHeadphonesBeatClassicBluetoothAndWired() {
     val all = phone + listOf(TYPE_WIRED_HEADSET, TYPE_BLUETOOTH_SCO, TYPE_BLE_HEADSET)
-    assertEquals(TYPE_BLE_HEADSET, ChittiCallRoute.pick(all, speaker = false))
+    assertEquals(TYPE_BLE_HEADSET, ChittiCallRoute.pick(all))
   }
 
   @Test
   fun bluetoothBeatsWired() {
-    assertEquals(TYPE_BLUETOOTH_SCO, ChittiCallRoute.pick(phone + listOf(TYPE_WIRED_HEADSET, TYPE_BLUETOOTH_SCO), speaker = false))
+    assertEquals(TYPE_BLUETOOTH_SCO, ChittiCallRoute.pick(phone + listOf(TYPE_WIRED_HEADSET, TYPE_BLUETOOTH_SCO)))
   }
 
   @Test
   fun wiredAndUsbHeadsetsBeatTheEarpiece() {
-    assertEquals(TYPE_WIRED_HEADSET, ChittiCallRoute.pick(phone + TYPE_WIRED_HEADSET, speaker = false))
-    assertEquals(TYPE_WIRED_HEADPHONES, ChittiCallRoute.pick(phone + TYPE_WIRED_HEADPHONES, speaker = false))
-    assertEquals(TYPE_USB_HEADSET, ChittiCallRoute.pick(phone + TYPE_USB_HEADSET, speaker = false))
+    assertEquals(TYPE_WIRED_HEADSET, ChittiCallRoute.pick(phone + TYPE_WIRED_HEADSET))
+    assertEquals(TYPE_WIRED_HEADPHONES, ChittiCallRoute.pick(phone + TYPE_WIRED_HEADPHONES))
+    assertEquals(TYPE_USB_HEADSET, ChittiCallRoute.pick(phone + TYPE_USB_HEADSET))
   }
 
   @Test
   fun noHeadphonesMeansTheEarpiece() {
-    assertEquals(TYPE_BUILTIN_EARPIECE, ChittiCallRoute.pick(phone, speaker = false))
-  }
-
-  @Test
-  fun speakerOnUsesTheSpeakerEvenWithHeadphones() {
-    assertEquals(TYPE_BUILTIN_SPEAKER, ChittiCallRoute.pick(phone + listOf(TYPE_BLE_HEADSET, TYPE_BLUETOOTH_SCO), speaker = true))
+    assertEquals(TYPE_BUILTIN_EARPIECE, ChittiCallRoute.pick(phone))
   }
 
   @Test
   fun nothingToPickLeavesItToAndroid() {
-    assertNull(ChittiCallRoute.pick(listOf(TYPE_BUILTIN_SPEAKER), speaker = false))
+    assertNull(ChittiCallRoute.pick(listOf(TYPE_BUILTIN_SPEAKER)))
   }
 }
