@@ -1,7 +1,7 @@
 export const title = "Signals: an email or notification wakes a bot";
 const waiting = (v: any) => v.pending.length + v.capped.length > 0;
 export const state = (v: any) => {
-  if (v.unanswered && v.turn === "idle" && !v.queuedMsg && !v.paused) return "His message left unanswered";
+  if (v.unanswered && v.turn !== "ordinary") return "His message left unanswered";
   if (v.turn === "trying") return "Bot is sent the signals";
   if (v.turn === "retrying") return "Try failed, signals back, retrying";
   if (v.turn === "running") return "Bot reads the signals";
