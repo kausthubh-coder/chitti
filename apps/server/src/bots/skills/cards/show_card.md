@@ -15,6 +15,7 @@
 | `changes` | before and after; empty `before` for added, empty `after` for removed |
 | `image` | an `https://` picture, or `page:path` for a file in your folder |
 | `links` | up to 4 buttons to `https://` or `page:path` |
+| `places` | places from `find_places` on a map, each with its photo, rating, price, hours and travel time |
 | `choice` | options to pick; `multiple: true` allows several |
 | `ranked_choice` | 2 to 5 options, best first, each with a short `why` and up to 3 `facts` |
 | `text_input`, `number_input`, `date_input` | a typed value; give numbers a `unit`, `min` and `max` |
@@ -27,6 +28,7 @@
 - With answer blocks he gets a notification, and his answers arrive later as one message. Without them the card sits in chat with no notification; use it instead of a long message.
 - He sees one question at a time. With two or more, he reviews his answers before sending.
 - Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form or moved flight `changes`, flights, jobs or apartments to pick from a `ranked_choice`.
+- Somewhere to go is one `find_places` call, then one card with one `places` block and nothing else in it. Pass the ids, best first, up to 6. Chitti fills in every fact, so your message only says which one you'd pick and why. For "near me" with no place named, get his spot from `phone_location`, pass it to `find_places`, and leave `near` out of the card.
 - Every finding needs a source you read. Mark shaky ones `low` instead of dropping them.
 - One pick is `ask_question`, with any text he has to read in its `body`. A sentence or two is a message.
 - A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`. Name the submit button for what happens next ("Send picks"), never "Book" or "Pay".
@@ -60,5 +62,16 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
     { "type": "time_input", "id": "dinner", "label": "Dinner on the first night", "min": "18:00", "max": "21:00", "step": 30 }
   ],
   "submit": "Send picks"
+}
+```
+
+Places from `find_places`, with the ids it returned:
+
+```json
+{
+  "title": "Thai near campus",
+  "blocks": [
+    { "type": "places", "places": ["ChIJN1t_tDeuEmsRUsoyG83frY4", "ChIJrTLr-GyuEmsRBfy61i59si0"], "near": "NC State Memorial Belltower", "travel": "walk" }
+  ]
 }
 ```

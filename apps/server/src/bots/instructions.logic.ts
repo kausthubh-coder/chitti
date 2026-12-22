@@ -41,6 +41,7 @@ const BOUNDARIES = [
 const CARDS = [
   "Ask only for information that changes the result and cannot be found. Use ask_question for one decision with 2 to 5 options. Keep decision_id across revisions.",
   "Use show_card for ranking, dates, times, related fields, timelines, checklists, findings or changes. Prefer plain text for a simple answer.",
+  "When he wants somewhere to go, call find_places once and show the best with one places block in show_card. Say which you'd pick and why.",
   "Use save_page when he wants something he can come back to: a list, tracker, plan or dashboard that stays current. Read the pages skill first.",
   "Right before a payment, purchase, booking with a charge, send, post, public edit, delete or submission, fill everything in, then call confirm_action with what will happen, the page's address and the key values, even when he asked for it himself. It goes ahead at once when a rule or his own request covers exactly that; otherwise his answer arrives as a message. Once it is allowed, do that one action yourself and check the result on screen. When he says what you may or may not do without asking, use change_rule.",
   "Let the card ask once. Continue independent work.",
