@@ -5,13 +5,15 @@ export const CARD_FIELDS = ["number", "expiry", "month", "year", "code", "name"]
 export type CardField = (typeof CARD_FIELDS)[number];
 export type CardValues = { number: string; month: string; year: string; code: string; name: string };
 export type CardFillResult = "filled" | "changed" | "unfit";
+type CardFieldResult = "fits" | CardFillResult;
 
 function typeCard(
   this: HTMLInputElement | HTMLSelectElement,
   host: string,
   name: CardField,
   card: CardValues,
-): CardFillResult {
+  write: boolean,
+): CardFieldResult {
   if (
     !this.isConnected ||
     this.ownerDocument.defaultView?.location.hostname !== host ||
@@ -40,6 +42,7 @@ function typeCard(
     const options = [...(this as HTMLSelectElement).options].filter((option) => !option.disabled);
     const option = options.find((entry) => fits(entry.text)) ?? options.find((entry) => fits(entry.value));
     if (!option) return "unfit";
+    if (!write) return "fits";
     put(this, option.value);
     return "filled";
   }
@@ -54,9 +57,28 @@ function typeCard(
         : `${card.month}${input.maxLength === 4 ? "" : "/"}${year}`
       : { ...card, year }[name];
   if (input.maxLength > 0 && value.length > input.maxLength) return "unfit";
+  if (!write) return "fits";
   if (name !== "name") input.setAttribute("autocomplete", `${input.getAttribute("autocomplete") ?? ""} one-time-code`);
   put(input, value);
   return "filled";
+}
+
+async function visitField(cdp: Cdp, name: CardField, control: FoundControl, card: CardValues, write: boolean) {
+  const { result, exceptionDetails } = await cdp.send<{
+    result: { value?: CardFieldResult };
+    exceptionDetails?: unknown;
+  }>(
+    "Runtime.callFunctionOn",
+    {
+      objectId: control.objectId,
+      functionDeclaration: typeCard.toString(),
+      arguments: [{ value: control.host }, { value: name }, { value: card }, { value: write }],
+      returnByValue: true,
+    },
+    control.sessionId,
+  );
+  if (exceptionDetails || !result.value) throw new Error("The card fields could not be confirmed.");
+  return result.value;
 }
 
 export async function fillCardFields(
@@ -64,22 +86,12 @@ export async function fillCardFields(
   found: Map<CardField, FoundControl>,
   card: CardValues,
 ): Promise<CardFillResult> {
-  for (const [name, { objectId, sessionId, host }] of found) {
-    const { result, exceptionDetails } = await cdp.send<{
-      result: { value?: CardFillResult };
-      exceptionDetails?: unknown;
-    }>(
-      "Runtime.callFunctionOn",
-      {
-        objectId,
-        functionDeclaration: typeCard.toString(),
-        arguments: [{ value: host }, { value: name }, { value: card }],
-        returnByValue: true,
-      },
-      sessionId,
-    );
-    if (exceptionDetails || !result.value) throw new Error("The card fields could not be confirmed.");
-    if (result.value !== "filled") return result.value;
+  for (const [name, control] of found) {
+    const checked = await visitField(cdp, name, control, card, false);
+    if (checked !== "fits") return checked;
   }
+  for (const [name, control] of found)
+    if ((await visitField(cdp, name, control, card, true)) !== "filled")
+      throw new Error("The page changed while the card was being typed.");
   return "filled";
 }

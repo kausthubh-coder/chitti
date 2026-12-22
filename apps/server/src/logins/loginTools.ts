@@ -350,7 +350,8 @@ export function loginTools(deps: {
         if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
         else if (allowed.length === 1) login = allowed[0]!;
         else {
-          const picked = await askPermission(botId, loginHost, items, target, reason, signal);
+          const picked = await askPermission(botId, loginHost, items, target, reason, permit.signal);
+          permit.check();
           if (picked === "waiting") return UNANSWERED;
           if (!picked) return DECLINED;
           login = picked;

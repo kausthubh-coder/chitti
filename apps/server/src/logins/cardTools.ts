@@ -159,7 +159,8 @@ export function cardTools(deps: {
         const saved = (await deps.vault.list(true)).filter((item) => item.category === "CREDIT_CARD");
         if (!saved.length) return `failed: there is no saved card in the vaults bots can use. ${HE_ENTERS_IT}`;
         const frames = framesOf(seen);
-        const card = await askForCard(botId, host, frames, saved, target.id, reason, signal);
+        const card = await askForCard(botId, host, frames, saved, target.id, reason, permit.signal);
+        permit.check();
         if (card === "waiting") return UNANSWERED;
         if (!card) return DECLINED;
         const found = await locate();
