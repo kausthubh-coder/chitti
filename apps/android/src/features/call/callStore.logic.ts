@@ -25,7 +25,7 @@ export const IDLE: CallState = {
   saying: null,
   running: null,
   notice: null,
-  panel: "transcript",
+  panel: "none",
   next: null,
 };
 

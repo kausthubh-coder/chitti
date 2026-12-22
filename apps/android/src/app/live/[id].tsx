@@ -135,6 +135,7 @@ function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
         onHeight={setComposerHeight}
         replying={null}
         onCancelReply={() => {}}
+        onCall={null}
         part={part}
         onCancelPart={() => setPart(null)}
         above={<Doing s={s} />}

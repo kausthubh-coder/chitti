@@ -20,6 +20,7 @@ import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, useTheme } from "../../lib/
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { VoiceNote } from "../voiceNote/VoiceNote";
 import { useTimesPull } from "./timesPull";
 
 const REPLY_AT = 56;
@@ -61,6 +62,8 @@ export function Bubble({ item, last }: { item: Talk; last: boolean }) {
               {item.text}
             </T>
           </>
+        ) : item.kind === "bot" && item.voiceNote ? (
+          <VoiceNote item={item} note={item.voiceNote} />
         ) : (
           <Markdown text={item.text} color={c.ink} botId={item.botId} chat />
         )}
@@ -251,7 +254,7 @@ export const Message = memo(function Message({
             <View
               ref={bubble}
               collapsable={false}
-              accessible
+              accessible={item.kind === "user" || !item.voiceNote}
               accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}. ${clock}`}
               accessibilityHint="Hold to react, swipe right to reply"
               accessibilityActions={[

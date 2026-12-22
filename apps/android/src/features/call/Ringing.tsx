@@ -142,11 +142,10 @@ export function Ringing({ s, item }: { s: BotState; item: Call }) {
         <Round
           label="Answer"
           color={c.answer}
-          onPress={() =>
-            calls.answer(s.bot, item.id).then((ok) => {
-              if (ok) openChat(s.bot.id);
-            })
-          }
+          onPress={() => {
+            openChat(s.bot.id);
+            void calls.answer(s.bot, item.id);
+          }}
         >
           <Phone size={26} color="#fff" strokeWidth={1.75} />
         </Round>
