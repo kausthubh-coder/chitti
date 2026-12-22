@@ -1,4 +1,5 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
+import { brandOf } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
@@ -7,7 +8,7 @@ import { describeTrigger } from "@chitti/core/schedule.logic";
 import { watchStopReason } from "@chitti/core/signals.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
-import { voiceSettingsOf } from "@chitti/core/voice.logic";
+import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { AudioLines, Bell, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
@@ -24,9 +25,9 @@ import { draftFor } from "../chat/drafts";
 import { findInChat } from "../chat/FindChat";
 import { RoutinePage, triggerIcon } from "../routines/RoutinePage";
 import { watch } from "../screen/screenStore";
-import { DoesWithoutAsking, ModelChoice, useGrants, VoiceChoice, voiceWord } from "./BotChoices";
+import { DoesWithoutAsking, ModelChoice, useGrants, VoiceChoice } from "./BotChoices";
 import { BotEdit } from "./BotEdit";
-import { Askers, brandOf, CanUse, ThingPage, useUses } from "./CanUse";
+import { Askers, CanUse, ThingPage, useUses } from "./CanUse";
 import { AddSkill, SkillPage } from "./Skills";
 import "./profile.css";
 
@@ -210,7 +211,7 @@ function Body({
       <Group label="Routines">
         {routines.length ? (
           routines.map((routine) => {
-            const stopped = routine.enabled ? watchStopReason(state, bot.apps, routine.schedule) : null;
+            const stopped = routine.enabled ? watchStopReason(state, bot.id, bot.apps, routine.schedule) : null;
             const last = lastRun(state, routine, now);
             return (
               <OpenRow

@@ -1,5 +1,4 @@
-import { botMayUsePlugin, pluginOn, togglePluginApp } from "./plugins.logic.ts";
-import type { AppState, Bot, CodingAccess, CodingMode, Command, T3Thread } from "./protocol.ts";
+import type { Bot, CodingAccess, CodingMode, Command } from "./protocol.ts";
 
 const WITHOUT_LIMITS: CodingAccess = { projects: null, mode: "full-access", unasked: true };
 export const NEW_CODING_ACCESS: CodingAccess = { projects: null, mode: "auto", unasked: false };
@@ -29,37 +28,8 @@ export function toggleProject(access: CodingAccess, project: string, all: string
   return { ...access, projects };
 }
 
-export function projectsLabel(access: CodingAccess): string {
-  if (access.projects === null) return "All projects";
-  if (!access.projects.length) return "None";
-  return access.projects.length <= 2 ? access.projects.join(", ") : `${access.projects.length} projects`;
-}
-
-export type CodingSwitch = { on: boolean; hint: string; command: Command | null };
-
-export function codingSwitch(state: AppState, bot: Bot): CodingSwitch {
-  const on = botMayUsePlugin(bot.apps, "t3");
-  const ready = pluginOn(state, "t3");
-  return {
-    on,
-    hint: !ready
-      ? "Turn on T3 Code in Settings first"
-      : on
-        ? "Can start coding threads and follow the ones it started"
-        : "Can't start or see coding threads",
-    command:
-      ready || on ? { type: "bot.update", botId: bot.id, patch: { apps: togglePluginApp(bot.apps, "t3") } } : null,
-  };
-}
-
 export const codingCommand = (botId: string, coding: CodingAccess): Command => ({
   type: "bot.update",
   botId,
   patch: { coding },
 });
-
-export function botThreads(state: AppState, botId: string): T3Thread[] {
-  return Object.values(state.t3Threads)
-    .filter((thread) => thread.botId === botId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}

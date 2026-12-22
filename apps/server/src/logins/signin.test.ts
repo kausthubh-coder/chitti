@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
-import { loginRuleFor } from "@chitti/core/rules.logic";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { createCards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -163,7 +163,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     return card(botId)!;
   };
   const allow = (botId: string, action: "allow" | "never", id = SAVED.id) =>
-    log.append({ type: "rule.set", botId, app: `login:${id}`, group: "read", action });
+    log.append({ type: "login.access", botId, login: id, access: action });
   const reveals = () => op.calls.filter((c) => c.includes("--reveal")).length;
   const say = (botId: string, text: string) =>
     log.append({ type: "item.added", item: { kind: "user", id: crypto.randomUUID(), botId, at: 3, text } });
@@ -322,7 +322,7 @@ test("another bot gets an allow card naming who saved it; Once fills once, then 
   expect(await waiting).toStartWith(NEXT);
   expect(await f.fill("inbox")).toStartWith(DONE);
   expect(Object.keys(f.log.state().cards)).toHaveLength(1);
-  expect(loginRuleFor(f.log.state(), "inbox", SAVED.id)).toBe("ask");
+  expect(loginAccessFor(f.log.state(), "inbox", SAVED.id)).toBe("ask");
 
   f.setSteps([{ fields: ["password"] }, null]);
   const again = f.fill("inbox");
@@ -349,7 +349,7 @@ test("Always is remembered for that bot", async () => {
   const card = await f.waitCard("inbox");
   f.answer("inbox", card.id, { type: "login-permission", decision: "always" });
   expect(await waiting).toStartWith(NEXT);
-  expect(loginRuleFor(f.log.state(), "inbox", SAVED.id)).toBe("allow");
+  expect(loginAccessFor(f.log.state(), "inbox", SAVED.id)).toBe("allow");
   f.setSteps([{ fields: ["password"] }, null]);
   expect(await f.fill("inbox")).toStartWith(DONE);
 });
@@ -363,7 +363,7 @@ test("Never set while the allow card is open withdraws it and nothing is typed",
   expect(await waiting).toBe(DECLINED);
   expect(f.log.state().cards[card.id]?.close?.why).toBe("permission-revoked");
   expect(f.reveals()).toBe(0);
-  expect(loginRuleFor(f.log.state(), "inbox", SAVED.id)).toBe("never");
+  expect(loginAccessFor(f.log.state(), "inbox", SAVED.id)).toBe("never");
 });
 
 test("an allow card nobody answers tells the bot it wasn't answered", async () => {
@@ -395,8 +395,8 @@ test("Always on one of several logins is remembered, so the next sign-in needs n
   const second = f.service.choices(card.id)!.find((choice) => choice.account === "other-student")!;
   f.answer("school", card.id, { type: "login-permission", decision: "always", choice: second.ref });
   expect(await waiting).toStartWith("Chitti filled the saved login for other-student");
-  expect(loginRuleFor(f.log.state(), "school", "second")).toBe("allow");
-  expect(loginRuleFor(f.log.state(), "school", SAVED.id)).toBe("ask");
+  expect(loginAccessFor(f.log.state(), "school", "second")).toBe("allow");
+  expect(loginAccessFor(f.log.state(), "school", SAVED.id)).toBe("ask");
   expect(await f.fill()).toStartWith("Chitti filled the saved login for other-student");
   f.setSteps([{ fields: ["username"] }, null]);
   expect(await f.fill()).toStartWith("Chitti filled the saved login for other-student");
@@ -433,7 +433,7 @@ test("a site that isn't a real host is refused before Chrome is touched", async 
 test("a site he turned off refuses sign-in for every bot before the vault, a card or Chrome is used", async () => {
   const f = setup([SAVED]);
   f.allow("school", "allow");
-  f.log.append({ type: "rule.set", app: "site:cengage.com", group: "read", action: "never" });
+  f.log.append({ type: "site.signIn", site: "cengage.com", on: false });
   expect(await f.run("school")).toBe(
     "failed: he turned off sign-in for cengage.com on the Passwords page. Don't sign in there another way; tell him in one line what you needed.",
   );

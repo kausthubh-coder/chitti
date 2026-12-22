@@ -2,6 +2,7 @@ import { APP_NAMES } from "./brands.ts";
 import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
 import type { ApprovalRecord, ToolUse } from "./protocol.ts";
+import { dayWord } from "./routineView.logic.ts";
 
 export type HistoryEntry = {
   key: string;
@@ -92,4 +93,13 @@ export function historyEntries(records: readonly ApprovalRecord[], uses: readonl
         record: null,
       })),
   ].sort((a, b) => b.at - a.at);
+}
+
+export function historyByDay(entries: readonly HistoryEntry[], now: number): [string, HistoryEntry[]][] {
+  const days = new Map<string, HistoryEntry[]>();
+  for (const entry of entries) {
+    const day = dayWord(entry.at, now);
+    days.set(day, [...(days.get(day) ?? []), entry]);
+  }
+  return [...days];
 }

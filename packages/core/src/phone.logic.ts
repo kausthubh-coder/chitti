@@ -1,4 +1,4 @@
-import type { AppState, Device, RuleAction, ToolGroup } from "./protocol.ts";
+import type { AppState, Device, RuleKind, RuleSays } from "./protocol.ts";
 
 export type PhoneAccess = "runtime" | "special" | "none";
 
@@ -8,8 +8,8 @@ export type PhonePlugin = {
   about: string;
   example: string;
   access: PhoneAccess;
-  actions: Record<string, ToolGroup>;
-  defaults?: Partial<Record<ToolGroup, RuleAction>>;
+  actions: Record<string, RuleKind>;
+  defaults?: Partial<Record<RuleKind, RuleSays>>;
 };
 
 export const PHONE_PLUGINS: PhonePlugin[] = [
@@ -19,8 +19,8 @@ export const PHONE_PLUGINS: PhonePlugin[] = [
     about: "Set alarms and timers that ring on your phone, labeled with the bot that set them.",
     example: "Wake me at 6:30 tomorrow",
     access: "none",
-    actions: { list: "read", set: "write", cancel: "delete" },
-    defaults: { delete: "allow" },
+    actions: { list: "read", set: "edit", cancel: "delete" },
+    defaults: { delete: "does" },
   },
   {
     id: "calendar",
@@ -28,7 +28,7 @@ export const PHONE_PLUGINS: PhonePlugin[] = [
     about: "Read and add events on every calendar your phone syncs: Google, Outlook, school.",
     example: "What do I have on Thursday?",
     access: "runtime",
-    actions: { calendars: "read", events: "read", add: "write", update: "write", delete: "delete" },
+    actions: { calendars: "read", events: "read", add: "edit", update: "edit", delete: "delete" },
   },
   {
     id: "contacts",
@@ -68,7 +68,7 @@ export const PHONE_PLUGINS: PhonePlugin[] = [
     about: "Turn Do Not Disturb on and off.",
     example: "Silence my phone until class is over",
     access: "special",
-    actions: { get: "read", set: "write" },
+    actions: { get: "read", set: "edit" },
   },
   {
     id: "device",
@@ -84,20 +84,13 @@ export const PHONE_PLUGINS: PhonePlugin[] = [
     about: "Send you a link, directions or a number to call, as a notification you tap to open.",
     example: "Send me directions to the DMV",
     access: "none",
-    actions: { link: "write", directions: "write", dial: "write" },
+    actions: { link: "edit", directions: "edit", dial: "edit" },
   },
 ];
 
-export const PHONE_DEFAULTS: Record<ToolGroup, RuleAction> = {
-  read: "allow",
-  write: "allow",
-  send: "ask",
-  delete: "ask",
-};
-
-export const PHONE_GROUP_LABELS: Record<ToolGroup, string> = {
+export const PHONE_KIND_LABELS: Partial<Record<RuleKind, string>> = {
   read: "Read",
-  write: "Add and change",
+  edit: "Add and change",
   send: "Send",
   delete: "Delete and cancel",
 };
@@ -112,15 +105,9 @@ export function pluginOfApp(app: string): PhonePlugin | null {
   return app.startsWith("phone.") ? phonePlugin(app.slice("phone.".length)) : null;
 }
 
-export function pluginGroups(plugin: PhonePlugin): ToolGroup[] {
-  const groups = new Set(Object.values(plugin.actions));
-  return (["read", "write", "send", "delete"] as const).filter((g) => groups.has(g));
-}
-
-export function phoneRuleFor(state: Pick<AppState, "rules">, pluginId: string, group: ToolGroup): RuleAction {
-  return (
-    state.rules[`${phoneApp(pluginId)}:${group}`] ?? phonePlugin(pluginId)?.defaults?.[group] ?? PHONE_DEFAULTS[group]
-  );
+export function phoneKinds(plugin: PhonePlugin): RuleKind[] {
+  const kinds = new Set(Object.values(plugin.actions));
+  return (["read", "edit", "send", "delete"] as const).filter((kind) => kinds.has(kind));
 }
 
 export function botMayUsePhone(botApps: readonly string[], pluginId: string): boolean {

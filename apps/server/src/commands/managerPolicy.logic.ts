@@ -5,6 +5,7 @@ type Policy = "free" | "approval" | { refuse: string };
 
 const approval = () => "approval" as const;
 const privateDevice = () => ({ refuse: "Only Kausthubh can change which devices are registered." });
+const viaChangeRule = () => ({ refuse: "Use change_rule to change what bots do without asking." });
 const privateScreen = () => ({ refuse: "Only Kausthubh can take or give back his screen." });
 
 function routinePolicy(owner: string | undefined, botId: string): Policy {
@@ -19,18 +20,15 @@ const policies: {
   "plugin.set": approval,
   "plugin.give": () => ({ refuse: "Only Kausthubh can give a bot a plugin that is off." }),
   "notifications.set": () => ({ refuse: "Only Kausthubh can turn notifications on or off." }),
-  "bot.primary": () => ({ refuse: "Only Kausthubh can choose the primary bot." }),
   "bot.pin": () => ({ refuse: "Only Kausthubh can pin a chat." }),
-  "bot.create": ({ firstRequest, greet, handoffFrom, primary, screenAccess }) =>
+  "bot.create": ({ firstRequest, greet, handoffFrom, screenAccess }) =>
     screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }
-      : primary
-        ? { refuse: "Only Kausthubh can choose the primary bot." }
-        : handoffFrom !== undefined
-          ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
-          : firstRequest || greet
-            ? { refuse: "Only Kausthubh can start a new bot with a first request." }
-            : "approval",
+      : handoffFrom !== undefined
+        ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
+        : firstRequest || greet
+          ? { refuse: "Only Kausthubh can start a new bot with a first request." }
+          : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
     patch.screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }
@@ -75,8 +73,12 @@ const policies: {
   "routine.update": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
-  "rule.set": approval,
-  "grant.remove": () => ({ refuse: "Only Kausthubh can change a bot's saved approvals." }),
+  "rule.save": viaChangeRule,
+  "rule.remove": viaChangeRule,
+  "rule.undo": () => ({ refuse: "Only Kausthubh can undo a rule." }),
+  "login.access": ({ access }) =>
+    access === "allow" ? { refuse: "Only Kausthubh can let a bot use a saved login without asking." } : "approval",
+  "site.signIn": ({ on }) => (on ? { refuse: "Only Kausthubh can turn sign-in back on for a site." } : "approval"),
   "screen.take": privateScreen,
   "screen.give": privateScreen,
   "device.register": privateDevice,

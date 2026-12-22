@@ -1,5 +1,5 @@
 import { canUse } from "./access.logic.ts";
-import { botMayUsePhone, looksSecret, phoneRuleFor, SECRET_HIDDEN } from "./phone.logic.ts";
+import { botMayUsePhone, looksSecret, SECRET_HIDDEN } from "./phone.logic.ts";
 import type {
   AppState,
   BotState,
@@ -10,7 +10,7 @@ import type {
   Trigger,
   Watch,
 } from "./protocol.ts";
-import { ruleFor } from "./rules.logic.ts";
+import { saysFor } from "./rules.logic.ts";
 
 export const SIGNAL_BATCH_MS = 20_000;
 export const SIGNAL_TURNS_PER_HOUR = 6;
@@ -93,11 +93,19 @@ export function watchNeeds(apps: readonly string[], trigger: Trigger): string | 
   return null;
 }
 
-export function readsAutomatically(state: Pick<AppState, "rules">, apps: readonly string[], trigger: Trigger): boolean {
+const watchReads = (state: Pick<AppState, "rules">, botId: string, watch: Watch) =>
+  watch.kind === "gmail"
+    ? saysFor(state, "gmail", "read", botId, watch.account)
+    : saysFor(state, "phone.notifications", "read", botId);
+
+export function readsAutomatically(
+  state: Pick<AppState, "rules">,
+  botId: string,
+  apps: readonly string[],
+  trigger: Trigger,
+): boolean {
   if (watchNeeds(apps, trigger)) return false;
-  if (trigger.kind === "gmail") return ruleFor(state, "gmail", "read") === "allow";
-  if (trigger.kind === "phone.notification") return phoneRuleFor(state, "notifications", "read") === "allow";
-  return true;
+  return !isWatch(trigger) || watchReads(state, botId, trigger) === "does";
 }
 
 export function watchProblem(watch: Watch): string | null {
@@ -112,6 +120,7 @@ const READ_RULE_NAME: Record<Watch["kind"], string> = { gmail: "Gmail", "phone.n
 
 export function watchStopReason(
   state: Pick<AppState, "rules">,
+  botId: string,
   apps: readonly string[],
   trigger: Trigger,
 ): { text: string; app: string } | null {
@@ -119,11 +128,10 @@ export function watchStopReason(
   const app = trigger.kind === "gmail" ? "gmail" : "phone.notifications";
   const needs = watchNeeds(apps, trigger);
   if (needs) return { text: `Not running · this bot can't use ${needs}`, app };
-  const rule =
-    trigger.kind === "gmail" ? ruleFor(state, "gmail", "read") : phoneRuleFor(state, "notifications", "read");
-  if (rule === "allow") return null;
+  const says = watchReads(state, botId, trigger);
+  if (says === "does") return null;
   return {
-    text: `Not running · ${READ_RULE_NAME[trigger.kind]} reading is set to ${rule === "ask" ? "Asks you" : "Never"}`,
+    text: `Not running · ${READ_RULE_NAME[trigger.kind]} reading is set to ${says === "asks" ? "Asks you" : "Never"}`,
     app,
   };
 }
@@ -164,14 +172,14 @@ export function wantsSignal(
   routine: Routine | undefined,
   signal: Signal,
 ): boolean {
-  if (!routine?.enabled || !readsAutomatically(state, apps, routine.schedule)) return false;
+  if (!routine?.enabled || !readsAutomatically(state, routine.botId, apps, routine.schedule)) return false;
   if (signal.source === "webhook") {
     const webhook = routine.webhook;
     if (!webhook || routine.id !== signal.routineId || webhook.id !== signal.webhookId) return false;
     const managed = githubWebhookTarget(webhook);
     return (
       webhook.provisioning !== true &&
-      (webhook.provider !== "github" || ruleFor(state, "github", "read") === "allow") &&
+      (webhook.provider !== "github" || saysFor(state, "github", "read", routine.botId, managed?.account) === "does") &&
       (!managed || canUse(apps, "github", managed.account))
     );
   }
@@ -194,7 +202,7 @@ export function watchedGmailAccounts(state: Pick<AppState, "bots" | "routines" |
   const accounts = new Set<string>();
   for (const r of Object.values(state.routines)) {
     const bot = state.bots[r.botId]?.bot;
-    if (bot && r.enabled && r.schedule.kind === "gmail" && readsAutomatically(state, bot.apps, r.schedule))
+    if (bot && r.enabled && r.schedule.kind === "gmail" && readsAutomatically(state, bot.id, bot.apps, r.schedule))
       accounts.add(r.schedule.account);
   }
   return [...accounts].sort();

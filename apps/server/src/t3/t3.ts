@@ -3,8 +3,9 @@ import { readdir } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { nameOf } from "@chitti/core/bots.logic";
 import { codingAccessOf, mayCodeIn } from "@chitti/core/coding.logic";
-import { botMayUsePlugin, pluginOn, pluginRuleFor } from "@chitti/core/plugins.logic";
+import { botMayUsePlugin, pluginOn } from "@chitti/core/plugins.logic";
 import type { PullRequestFacts, RunOrigin, T3Answer, T3Model, T3Thread, ThreadDetail } from "@chitti/core/protocol";
+import { saysFor } from "@chitti/core/rules.logic";
 import { type ThreadStage, threadInProgress, threadStage } from "@chitti/core/t3Card.logic";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -301,7 +302,7 @@ export function createT3(
     }
     record(after);
     const news = resultMessage(before, after, view);
-    if (news && enabled(after.botId) && pluginRuleFor(log.state(), "t3", "read") === "allow")
+    if (news && enabled(after.botId) && saysFor(log.state(), "plugin.t3", "read", after.botId) === "does")
       deps.tell(after.botId, news, { type: "handoff", fromBotId: `t3:${threadId}` });
     if (ended) await followPullRequest(threadId);
     else follow(after);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codingAccessOf, mayCodeIn, NEW_CODING_ACCESS, projectsLabel, toggleProject } from "./coding.logic.ts";
+import { codingAccessOf, mayCodeIn, NEW_CODING_ACCESS, toggleProject } from "./coding.logic.ts";
 import type { T3Thread } from "./protocol.ts";
 import { threadCard, threadStage } from "./t3Card.logic.ts";
 
@@ -22,7 +22,6 @@ test("a project limit covers folders inside that project and nothing that only s
 test("turning one project off from all projects leaves the others on", () => {
   const some = toggleProject(NEW_CODING_ACCESS, "bank", ["bank", "krida", "kriyan"]);
   expect(some.projects).toEqual(["krida", "kriyan"]);
-  expect(projectsLabel(some)).toBe("krida, kriyan");
   expect(toggleProject(some, "bank", []).projects).toEqual(["bank", "krida", "kriyan"]);
 });
 

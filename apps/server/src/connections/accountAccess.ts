@@ -1,7 +1,7 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
 import type { BotState } from "@chitti/core/protocol";
-import { ruleFor } from "@chitti/core/rules.logic";
+import { saysFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, bindingOf } from "../cards/execution.ts";
@@ -41,6 +41,12 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
     const approvalSignal = AbortSignal.any([cards.approvalSignal(botId, ctx.signal), stale.signal]);
     const cardId = ctx.approval ?? newId();
     let shown = false;
+    const rulesText = () => {
+      const says = (kind: "read" | "edit" | "delete") =>
+        ({ does: "allowed", asks: "asks first", never: "never" })[saysFor(log.state(), app.key, kind, botId, alias)];
+      return `Read and search: ${says("read")}. Draft and edit: ${says("edit")}. Delete: ${says("delete")}.`;
+    };
+    const rulesBefore = rulesText();
     const closed = () => (stale.signal.aborted ? STALE : UNANSWERED);
     const stop = () => {
       unsubscribe();
@@ -55,7 +61,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       } else if (
         (event.type === "account.removed" && event.app === app.key && event.account === alias) ||
         (event.type === "bot.updated" && event.botId === botId) ||
-        (event.type === "rule.set" && event.app === app.key)
+        ((event.type === "rule.saved" || event.type === "rule.removed") && rulesText() !== rulesBefore)
       )
         stale.abort();
     });
@@ -77,7 +83,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       const identity = entry.identityLabel;
       if (!identity?.trim() || PRIVATE.test(identity))
         return "Chitti couldn't verify this account's identity for review. No access was granted.";
-      const rules = `Read and search: ${ruleFor(state, app.key, "read")}. Draft and edit: ${ruleFor(state, app.key, "write")}. Delete: ${ruleFor(state, app.key, "delete")}.`;
+      const rules = rulesText();
       return {
         identity,
         rules,
@@ -120,7 +126,10 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
               "Only this named account, for this and future tasks until revoked. Access follows this name on reconnect.",
             ],
             ["Current rules", before.rules],
-            ["Separate approval", "Sending, paying and submitting still require your approval each time."],
+            [
+              "Separate approval",
+              "Payments always need your approval. Sending does too, unless you asked for it yourself or a rule allows it.",
+            ],
           ],
           confirm: "Grant access",
           decline: "Don't grant",
@@ -139,7 +148,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
         return decide(state, { type: "bot.update", botId, patch: { apps } }, Date.now(), newId);
       });
       if (!result.ok) return result.error;
-      return `Access granted to ${account}. Call account_tools with app="${account}", then retry the task. Sending, paying and submitting still need separate approval.`;
+      return `Access granted to ${account}. Call account_tools with app="${account}", then retry the task. Chitti still checks each send, payment and submission.`;
     } finally {
       if (!shown) stop();
     }

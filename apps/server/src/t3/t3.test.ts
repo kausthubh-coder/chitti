@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot, CardAnswer, CodingAccess } from "@chitti/core/protocol";
 import { threadCard, threadStage } from "@chitti/core/t3Card.logic";
+import { appRule, saved } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
 import { elsewhereSince } from "../bots/session.logic.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
@@ -131,7 +133,7 @@ function setup(overrides: Partial<T3Options> = {}, codingModel?: () => "opus" | 
       ...(codingModel ? { codingModel } : {}),
     });
   const t3 = boot();
-  const made = t3Tools({ log, gate: pluginGate(log, cards, newId), t3: () => t3 });
+  const made = t3Tools({ log, gate: pluginGate(log, cards, testPermissions(log), newId), t3: () => t3 });
   const approved = runsApprovedCalls(log, cards, made);
   servers.push(approved.close);
   const tools = Object.fromEntries(
@@ -213,7 +215,7 @@ test("T3 tools show up only for bots he gave T3 Code to, while it's on", async (
   log.append({ type: "bot.created", bot: { ...cto, id: "school", apps: [] } });
   const gateway = createToolGateway(
     "http://127.0.0.1:1",
-    t3Tools({ log, gate: pluginGate(log, cards, () => "x"), t3: () => null }),
+    t3Tools({ log, gate: pluginGate(log, cards, testPermissions(log), () => "x"), t3: () => null }),
   );
   const names = async (botId: string) => {
     const { url, token } = gateway.endpoint(botId, "manager");
@@ -576,7 +578,7 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
 test("starting and messaging a thread never ask him, even with an old Ask rule saved", async () => {
   const { log, t3, tools, ctx, cardsNow, knowsKriyan } = setup();
   knowsKriyan();
-  log.append({ type: "rule.set", app: "plugin.t3", group: "write", action: "ask" });
+  log.append(saved(appRule("plugin.t3", "edit", "asks")));
   await tools.t3_start!.run(START, ctx);
   await tools.t3_send!.run({ thread: "mcp:t1", message: "Also add a test for the expired token." }, ctx);
   expect(cardsNow()).toEqual([]);
@@ -590,8 +592,8 @@ test("starting and messaging a thread never ask him, even with an old Ask rule s
 
 test("a Never rule on reading stops both read tools before T3 runs", async () => {
   const { dir, log, t3, tools, ctx } = setup();
-  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
-  const refusal = `Kausthubh's rules don't allow "Read threads". Tell him what you wanted to do instead.`;
+  log.append(saved(appRule("plugin.t3", "read", "never")));
+  const refusal = `Kausthubh has a rule: "No bot can read threads". Don't do it. Tell him what you wanted to do instead.`;
   expect(await tools.t3_threads!.run({}, ctx)).toBe(refusal);
   expect(await tools.t3_thread!.run({ thread: "mcp:t1" }, ctx)).toBe(refusal);
   expect(await Bun.file(join(dir, "calls.log")).exists()).toBe(false);
@@ -1027,7 +1029,7 @@ test("Merge from the card opens one approval, and saying no merges nothing", asy
   await tools.t3_start!.run(START, ctx);
   const routes = t3Routes({
     log,
-    gate: pluginGate(log, cards, () => crypto.randomUUID()),
+    gate: pluginGate(log, cards, testPermissions(log), () => crypto.randomUUID()),
     t3,
   });
   const post = async (path: string, body: object = {}) => {

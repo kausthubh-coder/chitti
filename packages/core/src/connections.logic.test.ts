@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accountRows, accountTitle, addable, addGroups, agoLine } from "./connections.logic.ts";
+import { accountRows, accountTitle, addable, addGroups } from "./connections.logic.ts";
 import type { ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 const account = (name: string, health: ConnectionAccount["health"]): ConnectionAccount => ({
@@ -56,12 +56,4 @@ test("the add picker keeps supported apps discoverable by group", () => {
   expect(groups.popular.map(({ key }) => key)).toEqual(["gmail"]);
   expect(groups.yours.map(({ key }) => key)).toEqual(["drive"]);
   expect(groups.more.map(({ key }) => key)).toEqual(["github"]);
-});
-test("check times read in plain words", () => {
-  const now = Date.UTC(2026, 11, 7, 18);
-  expect(agoLine(null, now)).toBe("not checked yet");
-  expect(agoLine(now - 20_000, now)).toBe("checked just now");
-  expect(agoLine(now - 5 * 60_000, now)).toBe("checked 5 min ago");
-  expect(agoLine(now - 3 * 3_600_000, now)).toBe("checked 3 h ago");
-  expect(agoLine(Date.UTC(2026, 11, 2, 18), now)).toBe("checked Dec 2");
 });

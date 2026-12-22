@@ -6,8 +6,7 @@ import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
-import { useBubbles, useTheme } from "../../lib/theme";
-import { GlassFace } from "../../ui/Glass";
+import { useTheme } from "../../lib/theme";
 import { T, useFloat } from "../../ui/kit";
 import { Bubble, type BubbleRect } from "./Message";
 
@@ -29,7 +28,7 @@ export function Tapback({
   const { c } = useTheme();
   const float = useFloat();
   const insets = useSafeAreaInsets();
-  const entering = useBubbles() ? ZoomIn.springify().stiffness(420).damping(22).mass(1) : ZoomIn.duration(180);
+  const entering = ZoomIn.duration(180);
   const screen = useWindowDimensions();
   const [more, setMore] = useState(false);
   const [barHeight, setBarHeight] = useState(BAR_HEIGHT);
@@ -117,7 +116,6 @@ export function Tapback({
             float,
           ]}
         >
-          <GlassFace radius={more ? 24 : 26} live />
           <View style={{ flexDirection: "row", gap: 2 }}>
             {TAPBACKS.map(emoji)}
             <Pressable
@@ -169,7 +167,6 @@ export function Tapback({
             float,
           ]}
         >
-          <GlassFace radius={20} />
           <Pressable
             onPress={() => {
               onReply();

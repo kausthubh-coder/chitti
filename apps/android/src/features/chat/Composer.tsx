@@ -2,17 +2,17 @@ import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
+import { useFocusEffect } from "expo-router";
 import { ArrowUp, Plus, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { fetchChitti } from "../../lib/store";
-import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
-import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
-import { Fab, T, useFloat } from "../../ui/kit";
+import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
+import { Fab, T, useFloat, usePress } from "../../ui/kit";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
@@ -24,6 +24,13 @@ const pendingDrafts = new Map<string, Pending[]>();
 
 export function setDraft(botId: string, text: string) {
   drafts.set(botId, text);
+}
+
+const toWrite = new Set<string>();
+
+export function startWriting(botId: string, text: string) {
+  setDraft(botId, text);
+  toWrite.add(botId);
 }
 
 export function Composer({
@@ -41,8 +48,7 @@ export function Composer({
 }) {
   const { c } = useTheme();
   const float = useFloat();
-  const squish = useGlassPress();
-  const bubbles = useBubbles();
+  const squish = usePress();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
@@ -53,6 +59,13 @@ export function Composer({
   useEffect(() => {
     if (replying) input.current?.focus();
   }, [replying]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!toWrite.delete(botId)) return;
+      setText(drafts.get(botId) ?? "");
+      input.current?.focus();
+    }, [botId]),
+  );
   const update = (v: string) => {
     setText(v);
     drafts.set(botId, v);
@@ -217,33 +230,34 @@ export function Composer({
           </ScrollView>
         ) : null}
         <View style={{ paddingBottom: 2 }}>
-          <Fab label="Attach images" size={40} flat={!bubbles} onPress={attach}>
+          <Fab label="Attach images" size={40} flat onPress={attach}>
             <Plus size={20} color={c.ink2} strokeWidth={2} />
           </Fab>
         </View>
         <View
-          style={[
-            {
-              flex: 1,
-              minHeight: 44,
-              borderRadius: 22,
-              overflow: "hidden",
-              flexDirection: "row",
-              alignItems: "flex-end",
-              paddingLeft: 16,
-              paddingRight: 4,
-              paddingVertical: 3,
-            },
-            bubbles ? float : { borderWidth: 1, borderColor: c.line2, backgroundColor: c.bg },
-          ]}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            borderRadius: 22,
+            overflow: "hidden",
+            flexDirection: "row",
+            alignItems: "flex-end",
+            paddingLeft: 16,
+            paddingRight: 4,
+            paddingVertical: 3,
+            borderWidth: 1,
+            borderColor: c.line2,
+            backgroundColor: c.bg,
+          }}
         >
-          {bubbles ? <LiquidFill radius={22} dense /> : null}
           <TextInput
             ref={input}
             value={text}
             onChangeText={update}
             placeholder={`Message ${name}`}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             multiline
             accessibilityLabel={`Message ${name}`}
             style={[
@@ -280,7 +294,6 @@ export function Composer({
                 ]}
               >
                 <ArrowUp size={17} color={c.onMe} strokeWidth={2.5} />
-                <GlassSheen radius={14} press={squish.press} solid />
               </Animated.View>
             </Pressable>
           ) : null}
