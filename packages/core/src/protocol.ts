@@ -346,6 +346,14 @@ export const RunOrigin = z.discriminatedUnion("type", [
 export type RunOrigin = z.infer<typeof RunOrigin>;
 export const CHAT_ORIGIN = { type: "chat" } as const satisfies RunOrigin;
 
+export const StoppedJob = z.object({
+  origin: RunOrigin,
+  since: z.number(),
+  starts: z.number().int().nonnegative(),
+  started: z.boolean(),
+});
+export type StoppedJob = z.infer<typeof StoppedJob>;
+
 const PhoneStep = z.object({
   kind: z.enum(["contact", "conversation", "texts", "send"]),
   forText: z.literal(true).optional(),
@@ -2051,6 +2059,7 @@ export const EventBody = z.discriminatedUnion("type", [
     text: z.string().optional(),
   }),
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
+  z.object({ type: z.literal("jobs.stopped"), botId: z.string(), jobs: z.array(StoppedJob) }),
   z.object({
     type: z.literal("thread.changed"),
     botId: z.string(),
@@ -2638,6 +2647,7 @@ export type BotState = {
   queue?: QueuedMessage[];
   managerNotice?: string;
   cutOff?: string[];
+  stoppedJobs?: StoppedJob[];
   reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
