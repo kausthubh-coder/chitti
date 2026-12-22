@@ -873,6 +873,30 @@ test("a public Android session opens a live page with a link that lasts 15 minut
   expect((await app.request(url, { headers: publicHeaders })).status).toBe(404);
 });
 
+test("anyone with the link can read a shared page and nothing else, until it is turned off", async () => {
+  const app = await nativeFixture();
+  const headers = { "x-chitti-public-origin": origin };
+  const token = "s".repeat(43);
+  app.chitti.log.append(
+    {
+      type: "page.saved",
+      page: { id: "jobs", botId: "infra", title: "Jobs", file: "pages/jobs.html", version: 1, updatedAt: 1 },
+    },
+    { type: "page.shared", pageId: "jobs", share: { url: `${origin}/p/${token}`, copy: "copy", at: 1 } },
+  );
+  await Bun.write(join(dirname(app.path), "shared-pages", "copy.html"), "<p>Bosch</p>");
+  const opened = await app.request(`/p/${token}`, { headers });
+  expect(opened.status).toBe(200);
+  expect(await opened.text()).toBe("<p>Bosch</p>");
+  expect((await app.request(`/p/${"t".repeat(43)}`, { headers })).status).toBe(404);
+  expect((await app.request("/api/pages/jobs", { headers })).status).toBe(401);
+  expect((await app.write("/api/pages/jobs/share", {}, { ...headers, origin })).status).toBe(401);
+  app.chitti.dispatch(crypto.randomUUID(), { type: "page.unshare", pageId: "jobs" });
+  const off = await app.request(`/p/${token}`, { headers });
+  expect(off.status).toBe(404);
+  expect(await off.text()).toContain("This page isn't shared anymore");
+});
+
 test("a public Android notification answer passes the device guard and catches up with its card close", async () => {
   const native = await nativeFixture();
   const { deviceId } = await native.enroll((await native.issue()).code);

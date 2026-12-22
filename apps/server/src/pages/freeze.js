@@ -64,7 +64,9 @@
       copy.toggleAttribute("checked", node.checked);
       copy.setAttribute("disabled", "");
     }
-    for (const child of node.tagName === "DETAILS" && !node.open ? node.querySelectorAll(":scope > summary") : node.childNodes) {
+    for (const child of node.tagName === "DETAILS" && !node.open
+      ? node.querySelectorAll(":scope > summary")
+      : node.childNodes) {
       const kept = copyOf(child);
       if (kept) copy.append(kept);
     }

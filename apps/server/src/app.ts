@@ -77,8 +77,10 @@ import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { rememberTool } from "./memory/rememberTool.ts";
 import { createFiles } from "./pages/files.ts";
+import type { freezePage } from "./pages/freezePage.ts";
 import { createLivePages } from "./pages/livePages.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
+import { createSharePages } from "./pages/sharePages.ts";
 import { makePdfTool } from "./pdf/makePdf.ts";
 import { createPhone } from "./phone/phone.ts";
 import { phoneTools } from "./phone/phoneTools.ts";
@@ -154,6 +156,7 @@ export type AppOptions = {
   mcpKey?: KeySource;
   directory?: AppDirectory;
   webhookOrigin?: string;
+  freezePage?: typeof freezePage;
   report?: (line: string) => void;
 };
 
@@ -508,6 +511,16 @@ export function createChitti(options: AppOptions) {
     if (other.length) viewsChanged(...other);
   });
   const pages = createLivePages({ log, home: options.home, newId });
+  const sharing = createSharePages({
+    log,
+    cards,
+    permissions,
+    pages,
+    home: options.home,
+    origin: options.webhookOrigin ?? null,
+    newId,
+    freeze: options.freezePage,
+  });
   const search = openChatSearch(
     log,
     (botId) => botFolder(options.home, botId),
@@ -535,6 +548,7 @@ export function createChitti(options: AppOptions) {
       ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       pages.tool,
+      sharing.tool,
       approvals.tool,
       changeRuleTool({ log, cards, newId }),
       showRulesTool({ log, newId }),
@@ -935,6 +949,7 @@ export function createChitti(options: AppOptions) {
     },
     search,
     pages,
+    sharing,
     files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
@@ -979,6 +994,7 @@ export function createChitti(options: AppOptions) {
       signals.close();
       search.close();
       pages.close();
+      sharing.close();
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();

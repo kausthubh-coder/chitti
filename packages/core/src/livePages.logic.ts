@@ -66,15 +66,16 @@ export const withoutBot = (state: Pages, botId: string): Pages =>
     () => null,
   );
 
-function when(at: number, now: number): string {
+export function pageTime(at: number, now: number): string {
   const { day, time } = stampLabel(at, now);
   return day === "Today" || day === "Yesterday" ? `${day.toLowerCase()}, ${time}` : `${day} ${time}`;
 }
 
 export function pageStatus(page: LivePageState, now: number): string {
   if (page.updating) return "Updating…";
-  if (page.problem) return `Couldn't update ${when(page.problem.at, now)}. This is from ${when(page.updatedAt, now)}.`;
-  return `Updated ${when(page.updatedAt, now)}`;
+  if (page.problem)
+    return `Couldn't update ${pageTime(page.problem.at, now)}. This is from ${pageTime(page.updatedAt, now)}.`;
+  return `Updated ${pageTime(page.updatedAt, now)}`;
 }
 
 export function doingSince(s: BotState, since: number): string | null {

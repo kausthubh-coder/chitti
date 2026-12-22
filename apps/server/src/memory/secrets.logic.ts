@@ -38,9 +38,9 @@ export function secretLine(text: string): string | null {
     .filter(Boolean);
   for (const [i, line] of lines.entries()) {
     if (credentialValue.test(line)) return "a key, token, card number or address with a password in it";
-    const label = secretLabel.exec(words(line))?.[0] ?? /\b(?:code|token|secret)(?=\s*[:=])/i.exec(line)?.[0];
-    if (label && codeValue.test(`${line.slice(line.toLowerCase().indexOf(label.toLowerCase()))} ${lines[i + 1] ?? ""}`))
-      return `next to "${label}"`;
+    const plain = words(line);
+    const label = secretLabel.exec(plain) ?? /\b(?:code|token|secret)(?=\s*[:=])/i.exec(plain);
+    if (label && codeValue.test(`${plain.slice(label.index)} ${lines[i + 1] ?? ""}`)) return `next to "${label[0]}"`;
   }
   return null;
 }

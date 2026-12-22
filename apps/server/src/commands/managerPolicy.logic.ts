@@ -13,6 +13,11 @@ function routinePolicy(owner: string | undefined, botId: string): Policy {
   return owner === botId ? "free" : "approval";
 }
 
+function ownPage(owner: string | undefined, botId: string): Policy {
+  if (!owner) return { refuse: "That page is gone." };
+  return owner === botId ? "free" : { refuse: "Only its own bot or Kausthubh can change a page." };
+}
+
 const policies: {
   [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
 } = {

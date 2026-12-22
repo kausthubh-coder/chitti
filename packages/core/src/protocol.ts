@@ -374,6 +374,7 @@ export const ApprovalCard = z.object({
     .string()
     .regex(/^\/api\/cards\/[^/]+\/shot$/)
     .optional(),
+  wholeShot: z.literal(true).optional(),
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
   execution: ApprovalBinding.optional(),

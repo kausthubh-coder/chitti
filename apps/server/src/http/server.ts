@@ -77,6 +77,8 @@ const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
 const LIVE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)$/;
 const MINT_PAGE_LINK_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)\/link$/;
+const SHARE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)\/share$/;
+const SHARED_PAGE_PATH = /^\/p\/([A-Za-z0-9_-]{43})$/;
 const PAGE_LINK_PATH = /^\/api\/page-links\/([A-Za-z0-9_-]{43})$/;
 const PAST_ITEMS_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/past$/;
 const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
@@ -393,6 +395,8 @@ export function startHttp(opts: {
   function redeemLink(req: Request, url: URL) {
     const page = PAGE_LINK_PATH.exec(url.pathname);
     if (page) return chitti.pages.redeem(page[1]!, url.searchParams.get("theme"));
+    const shared = SHARED_PAGE_PATH.exec(url.pathname);
+    if (shared) return chitti.sharing.serve(shared[1]!);
     const link = FILE_LINK_PATH.exec(url.pathname);
     return link
       ? chitti.files.redeem(req, link[1]!, link[2]!, url.searchParams.get("download") === "1")
@@ -684,6 +688,13 @@ export function startHttp(opts: {
     if (mintPageLink && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);
       return form instanceof Response ? form : chitti.pages.link(mintPageLink[1]!);
+    }
+    const sharePage = SHARE_PAGE_PATH.exec(url.pathname);
+    if (sharePage && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const error = await chitti.sharing.askForHim(sharePage[1]!);
+      return Response.json(error ? { ok: false, error } : { ok: true }, { headers: NO_STORE });
     }
     const mintFileLink = MINT_FILE_LINK_PATH.exec(url.pathname);
     if (mintFileLink && req.method === "POST") {
@@ -1035,7 +1046,8 @@ export function startHttp(opts: {
       const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       const trackDeviceActivity = url.pathname !== "/api/devices" || req.method !== "GET";
       const safeRead = req.method === "GET" || req.method === "HEAD";
-      const link = safeRead && (url.pathname.startsWith(FILE_LINK_PREFIX) || PAGE_LINK_PATH.test(url.pathname));
+      const link =
+        safeRead && [FILE_LINK_PREFIX, "/api/page-links/", "/p/"].some((prefix) => url.pathname.startsWith(prefix));
       const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
       if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {

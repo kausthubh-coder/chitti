@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { CHAT_ORIGIN, DynamicCard, type LivePageState } from "@chitti/core/protocol";
+import { type ApprovalCard, CHAT_ORIGIN, DynamicCard, type LivePageState } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { Permissions } from "../approvals/permissions.ts";
 import { saveApprovalShot } from "../approvals/shots.ts";
@@ -24,6 +24,22 @@ const HEADERS = {
   "x-robots-tag": "noindex, nofollow, noarchive",
 };
 const NO_ADDRESS = "Chitti has no public address on this Mac, so it can't share a page.";
+
+const question = (page: LivePageState, shot?: string): ApprovalCard => ({
+  type: "approval",
+  action: "post",
+  title: page.share ? `Replace the public copy of “${page.title}”?` : `Make “${page.title}” public?`,
+  rows: [
+    ["Who can see it", "Anyone with the link"],
+    ["What they see", "This picture. Later updates stay private"],
+    ["Turn it off", "Any time, from the page's menu"],
+  ],
+  ...(shot ? { shot, wholeShot: true } : {}),
+  answerOnCard: true,
+  reviewInChat: true,
+  confirm: page.share ? "Replace it" : "Make it public",
+  decline: "Keep it private",
+});
 
 export type SharePages = ReturnType<typeof createSharePages>;
 
@@ -79,27 +95,10 @@ export function createSharePages(deps: {
     await Bun.write(`${copyAt(id)}.part`, frozen.html, { mode: 0o600 });
     await rename(`${copyAt(id)}.part`, copyAt(id));
     const shot = await saveApprovalShot(home, botId, id, frozen.picture);
-    const shown = cards.askApproval(
-      ctx,
-      botId,
-      {
-        type: "approval",
-        action: "post",
-        title: page.share ? `Replace the public copy of “${page.title}”?` : `Make “${page.title}” public?`,
-        rows: [
-          ["Who can see it", "Anyone with the link"],
-          ["What they see", "This picture. Later updates stay private"],
-          ["Turn it off", "Any time, from the page's menu"],
-        ],
-        shot,
-        answerOnCard: true,
-        reviewInChat: true,
-        confirm: page.share ? "Replace it" : "Make it public",
-        decline: "Keep it private",
-      },
-      digestOf(page, frozen.html),
-      { id, ...(quiet ? { quiet } : {}) },
-    );
+    const shown = cards.askApproval(ctx, botId, question(page, shot), digestOf(page, frozen.html), {
+      id,
+      ...(quiet ? { quiet } : {}),
+    });
     return shown ?? "";
   }
 
@@ -110,12 +109,8 @@ export function createSharePages(deps: {
       .text()
       .catch(() => null);
     if (html === null) throw new Error("The copy he looked at is gone. Ask again.");
-    const done = cards.askApproval(ctx, ctx.botId, { type: "approval", action: "post", title: "", rows: [], confirm: "", decline: "" }, digestOf(page, html));
+    const done = cards.askApproval(ctx, ctx.botId, question(page), digestOf(page, html));
     if (done) return done;
-    if (!log.state().pages?.[page.id]) {
-      forget(copy);
-      throw new Error("That page is gone.");
-    }
     const url = page.share?.url ?? `${origin}/p/${randomBytes(32).toString("base64url")}`;
     log.append({ type: "page.shared", pageId: page.id, share: { url, copy, at: Date.now() } });
     cards.show(
@@ -124,7 +119,10 @@ export function createSharePages(deps: {
         type: "dynamic",
         title: `“${page.title}” is public`,
         blocks: [
-          { type: "text", text: "Anyone with the link can see the copy you allowed. Turn it off from the page's menu." },
+          {
+            type: "text",
+            text: "Anyone with the link can see the copy you allowed. Turn it off from the page's menu.",
+          },
           { type: "links", links: [{ label: "Open the public copy", url }] },
         ],
       }),
@@ -139,9 +137,17 @@ export function createSharePages(deps: {
       "Put a frozen copy of one of your pages on a public link, when Kausthubh asks to share it. He always gets a card first with a picture of exactly what becomes public. Later updates stay private until he allows a new copy. To turn a link off, use manage_chitti with page.unshare.",
     input: z.strictObject({ html: z.string().min(1).max(300).describe("The page's html path, as in save_page") }),
     async run({ html }, ctx) {
-      const page = Object.values(log.state().pages ?? {}).find(({ botId, file }) => botId === ctx.botId && file === html);
-      if (!page) throw new Error("You have no page at that path. Read manage_chitti pages.");
-      return ctx.approval ? share({ ...ctx, approval: ctx.approval }, page) : ask(ctx, page);
+      const page = Object.values(log.state().pages ?? {}).find(
+        ({ botId, file }) => botId === ctx.botId && file === html,
+      );
+      const { approval } = ctx;
+      try {
+        if (!page) throw new Error("You have no page at that path. Read manage_chitti pages.");
+        return await (approval ? share({ ...ctx, approval }, page) : ask(ctx, page));
+      } catch (error) {
+        if (approval && page?.share?.copy !== approval) forget(approval);
+        throw error;
+      }
     },
   });
 

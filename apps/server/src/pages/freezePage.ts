@@ -14,11 +14,7 @@ async function openIn(page: ConfinedPage, root: string, name: string, html: stri
   await page.open(pageUrl([name]));
 }
 
-export async function freezePage(
-  live: string,
-  framed: (body: string) => string,
-  signal: AbortSignal,
-): Promise<Frozen> {
+export async function freezePage(live: string, framed: (body: string) => string, signal: AbortSignal): Promise<Frozen> {
   const script = await Bun.file(join(import.meta.dir, "freeze.js")).text();
   const root = await realpath(await mkdtemp(join(tmpdir(), "chitti-share-")));
   try {

@@ -192,7 +192,12 @@ async function confinedPage(cdp: ReturnType<typeof pipeCdp>): Promise<ConfinedPa
     async size(width) {
       await cdp.send(
         "Emulation.setDeviceMetricsOverride",
-        { width, height: 900, deviceScaleFactor: 1, mobile: false },
+        { width, height: 240, deviceScaleFactor: 1, mobile: false },
+        sessionId,
+      );
+      await cdp.send(
+        "Emulation.setEmulatedMedia",
+        { features: [{ name: "prefers-color-scheme", value: "light" }] },
         sessionId,
       );
     },

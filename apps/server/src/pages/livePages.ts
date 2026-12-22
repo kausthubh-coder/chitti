@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileType } from "@chitti/core/files.logic";
-import { pageStatus } from "@chitti/core/livePages.logic";
+import { pageStatus, pageTime } from "@chitti/core/livePages.logic";
 import { type EventBody, type FileLink, type LivePage, type LivePageState, Schedule } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
@@ -269,7 +269,7 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
     },
     async framed(page: LivePage, at: number): Promise<(body: string) => string> {
       const { css } = await frame();
-      const status = `A copy from ${pageDay(page.updatedAt, at)}`;
+      const status = `A copy from ${pageTime(page.updatedAt, at)}`;
       return (body) =>
         framedPage({ title: page.title, status, color: colorOf(page), theme: null, body, css, script: "" });
     },

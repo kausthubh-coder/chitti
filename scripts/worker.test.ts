@@ -67,3 +67,32 @@ test("the Worker says plainly that the Mac can't be reached, as a page for a per
   expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(await page.text()).toContain("Your Mac is off or not answering");
 });
+
+test("a shared page is read-only, carries no sign-in, and says nothing about the Mac when it is off", async () => {
+  const sent: Request[] = [];
+  const shared = (init: RequestInit) => new Request("https://chitti.kausthubh2007.workers.dev/p/abc", init);
+  const on = {
+    CHITTI: {
+      async fetch(request: Request) {
+        sent.push(request);
+        return new Response("copy");
+      },
+    },
+  };
+  const signedIn = { cookie: "a=b", authorization: "Bearer x", "x-chitti-device": "token" };
+  expect(await (await worker.fetch(shared({ headers: signedIn }), on)).text()).toBe("copy");
+  for (const header of Object.keys(signedIn)) expect(sent[0]!.headers.has(header)).toBe(false);
+  expect((await worker.fetch(shared({ method: "POST", body: "{}" }), on)).status).toBe(405);
+  expect(sent).toHaveLength(1);
+  const off = {
+    CHITTI: {
+      async fetch(): Promise<Response> {
+        throw new Error("ProxyError: connection_refused");
+      },
+    },
+  };
+  const page = await worker.fetch(shared({}), off);
+  expect(page.status).toBe(503);
+  expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(await page.text()).not.toContain("Mac");
+});

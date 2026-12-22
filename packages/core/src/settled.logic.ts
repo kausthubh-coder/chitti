@@ -66,9 +66,11 @@ function replyTo(card: Card, answer: CardAnswer): string {
     }
     case "approve":
       if (card.type !== "approval") return "Yes";
+      if (card.wholeShot) return card.confirm;
       return card.payment ? `Pay ${card.payment.amount}` : (APPROVED[card.action] ?? "Yes");
     case "decline":
-      return (card.type === "approval" && DECLINED[card.action]) || "No";
+      if (card.type !== "approval") return "No";
+      return card.wholeShot ? card.decline : (DECLINED[card.action] ?? "No");
     case "handled":
       if (answer.how === "approved-elsewhere") return "I did it";
       return answer.outcome === "stuck" ? "I couldn't finish it" : "Done";
