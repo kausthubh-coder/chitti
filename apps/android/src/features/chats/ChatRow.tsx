@@ -198,7 +198,7 @@ export function ChatRow({
           <Signal signal={signal} />
         </View>
         <View ref={face} collapsable={false}>
-          <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={52} dot={false} />
+          <Avatar bot={b.state.bot} face={avatarFace(b.state, b, isUnread(b.state))} size={52} dot={false} />
         </View>
         <View style={{ flex: 1, marginLeft: 12 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
@@ -256,7 +256,7 @@ function PinnedChat({ b, width, onHold }: { b: Row; width: number; onHold: Hold 
       })}
     >
       <View ref={face} collapsable={false}>
-        <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={84} dot={false} />
+        <Avatar bot={b.state.bot} face={avatarFace(b.state, b, isUnread(b.state))} size={84} dot={false} />
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
         <Signal signal={signal} size={9} />

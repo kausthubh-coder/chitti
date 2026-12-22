@@ -27,7 +27,6 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withRepeat,
-  withSequence,
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -83,17 +82,8 @@ function Talking({
   thinking?: boolean;
   size: number;
 }) {
-  const scale = useSharedValue(1);
-  useEffect(() => {
-    scale.value = talking
-      ? withRepeat(withSequence(withTiming(1.06, { duration: 180 }), withTiming(0.97, { duration: 220 })), -1, true)
-      : withTiming(1, { duration: 200 });
-  }, [talking, scale]);
-  const style = useAnimatedStyle(() => ({ transform: [{ scaleX: scale.value }, { scaleY: 2 - scale.value }] }));
   return (
-    <Animated.View style={style}>
-      <Avatar bot={s.bot} face={talking ? "speaking" : thinking ? "thinking" : "listening"} size={size} dot={false} />
-    </Animated.View>
+    <Avatar bot={s.bot} face={talking ? "speaking" : thinking ? "thinking" : "listening"} size={size} dot={false} />
   );
 }
 

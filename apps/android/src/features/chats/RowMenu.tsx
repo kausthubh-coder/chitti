@@ -13,6 +13,7 @@ import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { GlassFace } from "../../ui/Glass";
 import { T, useFloat } from "../../ui/kit";
+import { isUnread } from "./read";
 
 export type RowRect = { x: number; y: number; width: number; height: number };
 
@@ -89,7 +90,7 @@ export function RowMenu({
           importantForAccessibility="no-hide-descendants"
           style={{ position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
         >
-          <Avatar bot={bot} face={avatarFace(row.state, row)} size={rect.width} dot={false} />
+          <Avatar bot={bot} face={avatarFace(row.state, row, isUnread(row.state))} size={rect.width} dot={false} />
         </View>
         <Animated.View
           entering={still ? undefined : ZoomIn.duration(180)}

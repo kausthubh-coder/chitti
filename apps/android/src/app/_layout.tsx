@@ -26,6 +26,7 @@ import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
 import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
 import { GlassContext, type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { stirFaces } from "../ui/liveFace";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -143,7 +144,7 @@ export default function Layout() {
   }, [loaded, fontError]);
   if (!loaded && !fontError) return null;
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1 }} onTouchStart={stirFaces}>
       <KeyboardProvider>
         <SafeAreaProvider>
           <ThemeChoiceContext.Provider value={theme}>

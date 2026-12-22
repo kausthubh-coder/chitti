@@ -85,8 +85,8 @@ function Hero({ s }: { s: BotState }) {
   const name = botName(bot);
   const doing = activity(s, false);
   return (
-    <View style={{ alignItems: "center", gap: 6 }}>
-      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={96} dot={false} />
+    <View style={{ alignItems: "center", gap: 6, paddingTop: 32 }}>
+      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={120} dot={false} playful />
       {editing ? (
         <EditProfile s={s} onDone={() => setEditing(false)} />
       ) : (
