@@ -104,19 +104,18 @@ test("one in-chat decision unlocks the exact account for discovery and retry, bu
     reviewInChat: true,
     answerOnCard: true,
     title: "Give Mail access to Gmail?",
+    goal: why,
     rows: [
-      ["Bot", "Mail (inbox)"],
       ["Account", account],
-      ["Identity", sender],
-      ["Why", why],
+      ["Signed in as", sender],
       [
-        "Access",
-        "Only this named account, for this and future tasks until revoked. Access follows this name on reconnect.",
+        "Lasts",
+        "For this and later tasks, until you take it away. Only this account, also if you connect it again under this name.",
       ],
-      ["Current rules", "Read and search: allowed. Draft and edit: allowed. Delete: never."],
+      ["What it can do", "Read and search: allowed. Draft and edit: allowed. Delete: never."],
       [
-        "Separate approval",
-        "Payments always need your approval. Sending does too, unless you asked for it yourself or a rule allows it.",
+        "Still asks you",
+        "Before every payment. Before sending too, unless you asked for it yourself or a rule allows it.",
       ],
     ],
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
@@ -212,7 +211,7 @@ test("a Never rule cannot be fixed by granting access", async () => {
   const result = f.call(tool, { account, why: "Draft a reply" });
   const item = await f.open();
   expect(item.card.type === "approval" && item.card.rows).toContainEqual([
-    "Current rules",
+    "What it can do",
     "Read and search: never. Draft and edit: allowed. Delete: never.",
   ]);
   expect(f.answer(item.id).ok).toBe(true);

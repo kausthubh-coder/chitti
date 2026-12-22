@@ -3,6 +3,7 @@ import { approvalSummary, paymentView } from "./approval.logic.ts";
 import { attentionOf } from "./attention.logic.ts";
 import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath } from "./avatar.logic.ts";
 import { botName } from "./bots.logic.ts";
+import { detailRows } from "./cardFacts.logic.ts";
 import { cardCue } from "./cards.logic.ts";
 import { activity, andList, cardAsked, needsHim, showsAsNew, talkText } from "./chat.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
@@ -72,8 +73,9 @@ function approvalText(card: ApprovalCard) {
   if (card.about?.kind === "pr") return [card.title, approvalSummary(card) ?? ""];
   return [
     card.title,
+    card.goal ?? "",
     ...(card.payment ? [approvalSummary(card), paymentView(card).warning] : []),
-    ...card.rows.map(([label, value]) => `${label}: ${value}`),
+    ...detailRows(card).map(({ label, value }) => `${label}: ${value}`),
     card.preview ?? "",
     card.file ? `File: ${card.file.name}` : "",
   ];

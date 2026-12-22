@@ -1,3 +1,5 @@
+import { nameOf } from "@chitti/core/bots.logic";
+import { inWords, plainLabel } from "@chitti/core/cardFacts.logic";
 import {
   botMayUsePhone,
   type PhonePlugin,
@@ -117,18 +119,18 @@ export function createPhone(deps: PhoneDeps) {
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
       ...(h.phoneStep ? { phoneStep: h.phoneStep } : {}),
       ...(h.origin ? { origin: h.origin } : {}),
-      title: `Let ${h.botId} ${what}?`,
+      title: `Let ${nameOf(log.state(), h.botId)} ${what}?`,
+      ...(h.why ? { goal: h.why } : {}),
       rows: [
         ["Phone", h.plugin.name],
-        ...(h.why ? [["Why", h.why] as [string, string]] : []),
         ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
         ...Object.entries(h.args).flatMap<[string, string]>(([key, value]) => {
           if (key === "to" || key === "text") return [];
           const formatted =
             typeof value === "number" && ["at", "start", "end", "from"].includes(key)
-              ? new Date(value).toLocaleString()
-              : String(value);
-          return [[key, formatted]];
+              ? new Date(value).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
+              : inWords(value, key);
+          return [[plainLabel(key), formatted]];
         }),
       ],
       ...(text ? { preview: text } : {}),
