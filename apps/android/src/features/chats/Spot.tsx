@@ -13,14 +13,15 @@ import { Button, T } from "../../ui/kit";
 import { confirmWithFingerprint, useAnswer } from "../chat/Cards";
 
 const TAP_GUARD_MS = 600;
-const LINES = 2;
+const TITLE_LINES = 2;
+const FACTS_LINES = 3;
 const CHOICES_HEIGHT = 100;
 
-function Clipped({ text, size, line, color, bold, onSpill }: ClippedProps) {
+function Clipped({ text, lines, size, line, color, bold, onSpill }: ClippedProps) {
   const style = { fontSize: size, lineHeight: line, fontFamily: bold ? FONTS.semibold : FONTS.regular };
   return (
     <View>
-      <T lines={LINES} color={color} style={style}>
+      <T lines={lines} color={color} style={style}>
         {text}
       </T>
       <View
@@ -28,7 +29,7 @@ function Clipped({ text, size, line, color, bold, onSpill }: ClippedProps) {
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         onLayout={(e) => {
-          if (e.nativeEvent.layout.height > line * LINES + 2) onSpill();
+          if (e.nativeEvent.layout.height > line * lines + 2) onSpill();
         }}
         style={{ position: "absolute", left: 0, right: 0, opacity: 0 }}
       >
@@ -39,6 +40,7 @@ function Clipped({ text, size, line, color, bold, onSpill }: ClippedProps) {
 }
 type ClippedProps = {
   text: string;
+  lines: number;
   size: number;
   line: number;
   color: string;
@@ -101,10 +103,10 @@ export function Spot({
               {timeLabel(card.at, now)}
             </T>
           </View>
-          <Clipped text={ask.title} size={18} line={23} color={c.ink} bold onSpill={spill} />
+          <Clipped text={ask.title} lines={TITLE_LINES} size={18} line={23} color={c.ink} bold onSpill={spill} />
           {ask.facts ? (
             <View style={{ paddingTop: 3 }}>
-              <Clipped text={ask.facts} size={14} line={19} color={c.ink2} onSpill={spill} />
+              <Clipped text={ask.facts} lines={FACTS_LINES} size={14} line={19} color={c.ink2} onSpill={spill} />
             </View>
           ) : null}
         </Pressable>
