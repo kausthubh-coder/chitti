@@ -232,6 +232,7 @@ const steps: Record<string, () => Promise<void>> = {
         rule: { id: saved.id, undo: [] },
       },
     });
+    await arrived("Saved from the chat");
     await press("Saved from the chat");
     await shows("Remove this rule");
     await press("Close");
