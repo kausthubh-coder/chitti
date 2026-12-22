@@ -443,7 +443,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Each message carries your words, the local date, time and zone, any files with readable paths, and the message you replied to. Chitti adds only live things: a card you answered, a screen you handed back, a job you changed and one line on what other bots are doing.</li>
 <li>The everyday Chitti tools load with the session and stay under 8,000 tokens (<code>loadedTools.behavior.test.ts</code>). The rest wait behind the model's tool search.</li>
 <li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's skills.</li>
-<li><code>botAccess.logic.ts</code> combines bot assignments, shared rules and connection health. Account, plugin and phone changes use <code>bot.update</code>. Login changes use <code>rule.set</code> for that bot. Removing one account from a broad grant keeps the remaining connected accounts explicitly assigned. The preview names affected watches and approvals. Existing Chrome sessions stay signed in. Chitti checks account grants after lookup and before sending a request. A timed-out write leaves a warning in its receipt so a retry does not submit twice. Concurrent 1Password listings share a request and stale vault processes terminate after 20 seconds.</li>
+<li><code>botAccess.logic.ts</code> combines bot assignments, shared rules and connection health. Account, plugin and phone changes use <code>bot.update</code>. Login changes use <code>login.access</code> for that bot. Removing one account from a broad grant keeps the remaining connected accounts explicitly assigned. The preview names affected watches and approvals. Existing Chrome sessions stay signed in. Chitti checks account grants after lookup and before sending a request. A timed-out write leaves a warning in its receipt so a retry does not submit twice. Concurrent 1Password listings share a request and stale vault processes terminate after 20 seconds.</li>
 </ul>
 <div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>changedInstructions</code>), never only in the system prompt.</div>
 <p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/jobs.ts</code>, <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (what changed since the last turn).</p>
@@ -508,7 +508,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Approval inside a Codex browser or Mac app step</td><td>Yes, up to 25 min</td><td>As the step's result</td></tr>
 <tr><td>Question (A to E)</td><td>No</td><td>As a new message</td></tr>
 <tr><td>Approval from <code>confirm_action</code> (a website or Mac app)</td><td>No</td><td>As a new message; the bot does the action itself</td></tr>
-<tr><td>The same, with a saved approval</td><td>No</td><td>The tool says go ahead; the card is recorded as already decided</td></tr>
+<tr><td>The same, covered by a rule or your own request</td><td>No</td><td>The tool says go ahead; the card is recorded as already decided</td></tr>
 <tr><td>Script access from <code>request_script_access</code></td><td>No</td><td>Allow adds the folder or internet to the bot; the answer starts its next turn with it</td></tr>
 <tr><td>Composed card (<code>show_card</code>)</td><td>No</td><td>As a new message</td></tr>
 <tr><td>Phone access</td><td>No</td><td>The phone action runs, then a <code>[Phone]</code> message</td></tr>
@@ -517,10 +517,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s7-1"><span class="n">7.1</span>Rules</h3>
 <ul class="rules">
-<li>Payments and submissions always wait for an approval card. A composed card is never an approval.</li>
-<li>Account calls that send, post, pay, submit or run general-purpose code always ask. The approval binds the account and the arguments shown.</li>
+<li>Payments and merges always wait for an approval card. No rule covers them. A composed card is never an approval.</li>
+<li><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code> decides every action, wherever it happens: does, asks or never. Never beats asks, and asks beats does. An approval binds the account and the arguments shown.</li>
 <li>A turn records what started it: chat, a card answer, a routine, an incoming signal, or another bot's handoff. A signal batch records its first signal on the turn and keeps the full list in <code>signals.ran</code>. Approval cards and <code>tool.used</code> events carry the requesting turn's origin. An approval card started by anything but chat shows one quiet line at the top, such as "Started by routine Renewals" or "From an email".</li>
-<li>Routine, signal and handoff turns ask before a tool pays, submits, sends, uses a phone plugin or takes a Mac apps lease. Connected-account reads and drafts follow their existing rules. <code>rules.logic.ts</code> applies this check to the saved rule before the gateway dispatches.</li>
+<li>A does rule counts in runs you started, and in the bot's own routines when it says "also in its routines". Signals, emails, webhooks and other bots always ask before anything but reading and drafting.</li>
 <li>Provider failures return a tool error and appear as failed in account activity. Chitti tells the bot when an account needs signing in again.</li>
 <li>A card shows the thing itself when it can: the email (from, to, subject, body) or the pull request (repo, branches, lines, checks).</li>
 <li>Each approval records an expiry and a digest of the action. Chitti keeps the exact call in SQLite (<code>waiting_calls</code>), outside the event log. After your yes, <code>cards/approvedCalls.ts</code> runs the same tool again. The tool compares the digest and claims the card once before it acts. Retrying an account request with the same request ID returns its saved result. If the provider never confirmed the outcome, Chitti asks the bot to check before retrying.</li>
@@ -530,10 +530,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A card has one yes and one no, named for the action ("Send", "Not now"). The answer reaches the bot as a message, and the bot does the action itself.</li>
 <li>Several sends for one account are one card with a list. Each item shows its full text and has a switch. The yes covers exactly the items switched on. An item that arrives after you opened the chat starts switched off, and payments never join.</li>
 <li>Chitti does not read the page, match the button or check a digest before the click.</li>
-<li>After a yes, the settled line can offer <b>Always allow</b> (<code>card.always</code>). <code>alwaysOffer</code> in <code>packages/core/src/settled.logic.ts</code> decides when, on the web and again on the server. It adds a <code>grant.added</code> event for that bot, site and kind of action. <code>grantFor</code> in <code>approvals/approvals.logic.ts</code> looks it up next time.</li>
-<li>A saved approval counts only in runs you started. Payments never get one. You remove one in the bot's profile, under Does without asking (<code>grant.remove</code>).</li>
-<li>When a saved approval lets an action through, <code>postDecided</code> in <code>cards/ledger.ts</code> still records the card and adds a line to the chat.</li>
-<li>Codex asks before a download, and before a bot uses a Mac app. <code>screen/screenPrompts.ts</code> turns that into the same kind of card, which holds the turn, and a saved approval can answer it.</li>
+<li>After a yes, the settled line can offer <b>Always allow</b> (<code>card.always</code>) with the rule it saves. <code>alwaysOffer</code> in <code>packages/core/src/settled.logic.ts</code> decides when, on the web and again on the server.</li>
+<li>You can change a rule by saying so in chat. The bot calls <code>change_rule</code> (<code>approvals/ruleTool.ts</code>) with your exact words, and the server checks that you wrote them. A stricter rule is saved at once, with Undo. A looser one waits for your Save on a card.</li>
+<li>A rule can end in a condition, such as "if it's a job application". <code>approvals/judge.ts</code> asks a small model. Unsure, an error or 25 seconds without an answer means it asks.</li>
+<li>Your own request is the yes for that one action. <code>approvals/hisRequest.ts</code> asks a small model whether one of your messages asked for exactly this, then checks the quote and the recipient itself. One message covers one action, once. Payments, merges and deletes still ask.</li>
+<li>When a rule or your request lets an action through, <code>postDecided</code> in <code>cards/ledger.ts</code> still records the card. The chat shows it as one grey line, and opening it shows exactly what went out.</li>
+<li>Codex asks before a download, and before a bot uses a Mac app. <code>screen/screenPrompts.ts</code> turns that into the same kind of card, which holds the turn, and a saved rule can answer it.</li>
 <li>A bot attaches a file through the page's own file chooser. Chrome reads the file itself, outside the script sandbox, so an upload can name any file on the Mac.</li>
 <li>A bot's scripts (Bash, node, python) run in a sandbox. They write only in its folder and have no internet. When a job needs more, the manager calls <code>request_script_access</code> (<code>bots/scriptAccess.ts</code>) for one folder, the internet, or both. You answer an Allow card in the chat. Allow adds the grant to the bot's <code>screenAccess.scripts</code> in the same commit (<code>card.answer</code> in <code>commands.logic.ts</code>). A notification or a call cannot allow it.</li>
 <li>Each turn, the runner checks the granted folders again and hands them to the harness. Claude gets <code>allowWrite</code> and <code>additionalDirectories</code> for the folders, and an open network through the sandbox proxy when internet is on. Codex adds the folders to <code>writableRoots</code> and keeps its network off.</li>
@@ -856,7 +858,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ol class="steps">
 <li>A bot calls <code>account_tools</code> to find an account, search its toolkit, or read a tool's input schema.</li>
-<li>Chitti checks the bot's grant and the app's rule. Ask posts a card and ends the call; Chitti runs it after your yes. Pay, send, post, submit and general-purpose code always ask.</li>
+<li>Chitti checks that the bot may use the account, then <code>decide()</code>. Asks posts a card and ends the call; Chitti runs it after your yes. Deleting stays off until you add a rule for it.</li>
 <li>A bot calls <code>use_account</code> with a tool address such as <code>gmail/school/GMAIL_FETCH_EMAILS</code>.</li>
 <li>Chitti runs one tool through <code>COMPOSIO_MULTI_EXECUTE_TOOL</code> with the connected account ID.</li>
 <li>Chitti records the outcome. A sign-in error marks the account Needs sign-in; another provider error marks it Failing; the next success marks it Working (event <code>account.health</code>).</li>
@@ -920,7 +922,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>The server picks the first voice that is ready: Codex, then ElevenLabs (<code>calls/voices.ts</code>). A voice at its limit is skipped until the limit resets.</li>
 <li>Your device opens one WebSocket, <code>/api/calls/:id/audio</code>. Sound goes both ways on it all the time, so you can talk over the bot.</li>
-<li>The voice gets the bot's name, rules, persona, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
+<li>The voice gets the bot's name, rules, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
 <li>Small talk stays with the voice. For anything else it calls its one tool, a handoff. <code>calls/calls.ts</code> sends your own words to the manager as a spoken chat message.</li>
 <li>The manager's reply is written in chat and the voice says it. Until then the voice may not say that something is done.</li>
 <li>Hanging up ends the sound. Work the bot accepted continues, and the result stays in chat.</li>
@@ -1158,7 +1160,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, what it does without asking, voice and model.</li>
 <li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
 <li>Settings has eight rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Usage, History, Calls and Look.</li>
-<li>The web app is black, white and grey with soft cards. The Android app still has the Bubble glass switch.</li>
+<li>Both apps are black, white and grey with soft cards.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
 <li>The phone app checks for updates on open and every 6 hours, downloads in the background and installs in one tap.</li>
 <li>Android opens a long chat with the newest 60 items and loads 60 more as you scroll up.</li>
@@ -1186,7 +1188,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Screens fed by REST (Approvals history, Connections, sign-ins, Usage, Devices) refetch when Chitti sends <code>changed</code> for their view, and after every reconnect. Nothing polls.</li>
 <li>Either way the screen redraws once, straight to now. Nothing replays, and reactions that came in while you were away don't pop.</li>
 <li>After that, each new event arrives live, one at a time, as before.</li>
-<li>While a screen is visible, its app repeats <code>hello</code> every 2 seconds, 400 ms after a command nobody answered, and when he comes back to it. No answer in 1.2 seconds means the line is dead: the app opens a new one and keeps the old one until the new one is ready (<code>packages/core/src/client.ts</code>).</li>
+<li>While a screen is visible, its app repeats <code>hello</code> every 2 seconds, 400 ms after a command nobody answered, and when he comes back to it. No answer in 1.2 seconds, or 400 ms when he comes back, means the line is dead: the app opens a new one and keeps the old one until the new one is ready (<code>packages/core/src/client.ts</code>).</li>
 <li>The phone opens Tailscale and Cloudflare at the same time and uses whichever answers first (<code>openFirstRoute</code> in <code>routePicker.logic.ts</code>). When Tailscale opens later, it takes over without a gap. Buttons on notifications use the same fallback in <code>ChittiDevice.kt</code>, but repeat a request on the other route only when the first one never reached the Mac or carries a command ID.</li>
 <li>A message that never got a receipt goes again with the same ID after a drop or a page reload. Chitti runs an ID once.</li>
 <li>When the Mac can't be reached, the Worker answers 503 with <code>x-chitti-mac: unreachable</code>. The app then says the Mac is off or asleep. The phone keeps the newest 40 messages of each chat he opened, so they stay readable.</li>
@@ -1235,7 +1237,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <!-- 17 -->
 <h2 id="s17"><span class="n">17</span>Safety rules</h2>
 <ol class="steps">
-<li>Payments and submissions always wait for your approval card.</li>
+<li>Payments and merges always wait for your approval card.</li>
 <li>Models never see a password, code or token. They see only "saved", "typed" or "failed".</li>
 <li>Bots reach your accounts only through Chitti's own MCP. Your claude.ai connectors and ChatGPT apps stay off for bots.</li>
 <li>Bots never see your personal agent setup.</li>
@@ -1268,7 +1270,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>What a bot asks before it acts, and what the tool says back</td><td><code>confirm_action</code> in <code>approvals/approvals.ts</code>, <code>cards/answers.logic.ts</code></td></tr>
 <tr><td>Where a bot's scripts may write, and whether they reach the internet</td><td><code>bots/scriptAccess.ts</code> (the tool and folder rule), <code>harness/claude/scriptSandbox.logic.ts</code>, <code>writableRoots</code> in <code>codexHarness.ts</code>, <code>screenControls()</code> in <code>packages/core/src/screenAccess.logic.ts</code></td></tr>
 <tr><td>How a bot turns an HTML file into a PDF, and what that page may load</td><td><code>pdf/makePdf.ts</code> (the tool and path rule), <code>pdf/renderPdf.ts</code> (the confined Chrome and its page server), <code>pdf/makePdf.logic.ts</code> (allowed requests, limits, page count)</td></tr>
-<tr><td>Which actions a saved approval covers</td><td><code>grantFor()</code> in <code>approvals/approvals.logic.ts</code>, <code>grantOffered()</code> in <code>packages/core/src/approval.logic.ts</code></td></tr>
+<tr><td>What a bot may do without asking</td><td><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code>, used through <code>approvals/permissions.ts</code></td></tr>
+<tr><td>What your own request covers</td><td><code>HIS_REQUEST_COVERS</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>
+<tr><td>How rules saved before 22 Dec 2026 are read</td><td><code>events/oldEvents.logic.ts</code></td></tr>
 <tr><td>What an approval card shows</td><td><code>packages/core/src/approval.logic.ts</code>, <code>features/chat/Cards.tsx</code> (web and Android)</td></tr>
 <tr><td>Which approvals Allow all can answer</td><td><code>packages/core/src/approvalGroup.logic.ts</code>, <code>commands/commands.logic.ts</code></td></tr>
 <tr><td>Which decisions appear in approval history and how the week is counted</td><td><code>events/eventLog.ts</code> counts the last seven days across all pages. <code>http/server.ts</code> returns the totals with the first <code>GET /api/approvals</code> page.</td></tr>
@@ -1286,7 +1290,6 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>A new plugin</td><td>An entry in <code>packages/core/src/plugins.logic.ts</code> and tools gated with <code>gate.available()</code></td></tr>
 <tr><td>A new tool</td><td>A <code>defineTool</code> in the feature's <code>*Tools.ts</code>, added to the gateway list in <code>app.ts</code></td></tr>
 <tr><td>A new event or command</td><td><code>protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
-<tr><td>Bubble glass</td><td>Android <code>ui/soap/</code>, <code>ui/Glass.tsx</code></td></tr>
 <tr><td>Chat list order, who stands in front, skips and pins</td><td><code>packages/core/src/bots.logic.ts</code>, <code>ask.logic.ts</code>; web <code>features/chats/ChatList.tsx</code>; Android <code>app/index.tsx</code>, <code>features/chats/</code></td></tr>
 <tr><td>Settings</td><td>Web <code>features/settings/</code> (the eight rows), with a page each in <code>features/connections/</code>, <code>devices/</code>, <code>usage/</code>, <code>history/</code> and <code>call/</code>; Android <code>app/settings.tsx</code></td></tr>
 <tr><td>New bot</td><td>Web <code>features/bots/NewBot.tsx</code>; ready-made bots in <code>packages/core/src/readyBots.logic.ts</code></td></tr>

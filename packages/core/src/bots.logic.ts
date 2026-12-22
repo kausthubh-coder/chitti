@@ -1,4 +1,4 @@
-import { type AppState, type Bot, BotColor } from "./protocol.ts";
+import { type AppState, type Bot, BotColor, type BotState } from "./protocol.ts";
 
 export const botName = (bot: Pick<Bot, "id" | "name">) => bot.name || bot.id;
 
@@ -36,13 +36,17 @@ export function newBotAppearance(state: AppState) {
   };
 }
 
-export function primaryBot(state: AppState) {
-  return Object.values(state.bots).find(({ bot }) => bot.primary === true);
-}
-
-export function primaryTarget(state: AppState) {
-  const current = primaryBot(state);
-  return current ? { id: current.bot.id, seq: current.createdSeq ?? 0 } : null;
+export function firstReplyState(s: BotState) {
+  const first = s.items[0];
+  if (
+    s.partial ||
+    first?.kind !== "user" ||
+    s.items.some((i) => i.kind === "bot" || i.kind === "card" || i.kind === "error")
+  )
+    return null;
+  if (s.queue?.some((q) => q.itemId === first.id)) return "First request queued";
+  if (s.turn && !s.turn.stopped) return "Working on your first request";
+  return null;
 }
 
 export const MAX_PINS = 3;

@@ -1,4 +1,4 @@
-import { callOver, voiceSession } from "./call.logic.ts";
+import { callOver } from "./call.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine, plainMarkdown } from "./markdown.logic.ts";
 import {

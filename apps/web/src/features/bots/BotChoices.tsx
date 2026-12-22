@@ -1,7 +1,7 @@
-import { botGrants } from "@chitti/core/botAccess.logic";
+import { doesWithoutAsking } from "@chitti/core/botAccess.logic";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
-import type { Bot, VoiceSettings } from "@chitti/core/protocol";
-import { VOICE_CHOICES, voiceSettingsOf } from "@chitti/core/voice.logic";
+import type { Bot } from "@chitti/core/protocol";
+import { VOICE_CHOICES, voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { CreditCard, FileCheck, Send, ShieldCheck, Trash } from "lucide-react";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
@@ -10,7 +10,7 @@ import { useConnections } from "../connections/useConnections";
 
 export const useGrants = (bot: Bot) => {
   const { state } = useChitti();
-  return botGrants(state, bot, useConnections());
+  return doesWithoutAsking(state, bot, useConnections());
 };
 
 export function DoesWithoutAsking({ bot }: { bot: Bot }) {
@@ -23,18 +23,17 @@ export function DoesWithoutAsking({ bot }: { bot: Bot }) {
         help={grants.length ? "When you tap Always allow on something it asks, it shows up here." : undefined}
       >
         {grants.length ? (
-          grants.map(({ key, what, where, remove }) => (
+          grants.map(({ key, text, remove }) => (
             <Row
               key={key}
               icon={ShieldCheck}
-              title={what}
-              sub={where}
+              title={text}
               end={
                 <button
                   type="button"
                   className="ksmall"
                   disabled={off}
-                  aria-label={`Ask me again: ${what}, ${where}`}
+                  aria-label={`Ask me again: ${text}`}
                   onClick={() => save(remove)}
                 >
                   Ask me
@@ -60,9 +59,6 @@ export function DoesWithoutAsking({ bot }: { bot: Bot }) {
   );
 }
 
-export const voiceWord = (voice: VoiceSettings["voice"]) =>
-  voice === "auto" ? "Pick for me" : VOICE_CHOICES.find((choice) => choice.value === voice)!.label;
-
 export function VoiceChoice({ bot }: { bot: Bot }) {
   const { off, problem, save } = useSave();
   const settings = voiceSettingsOf(bot);
@@ -87,9 +83,8 @@ export function VoiceChoice({ bot }: { bot: Bot }) {
 }
 
 export function ModelChoice({ bot }: { bot: Bot }) {
-  const { state } = useChitti();
   const { off, problem, save } = useSave();
-  const { choices, custom } = modelOptions(state, bot);
+  const { choices, custom } = modelOptions(bot);
   return (
     <>
       <Group help="Automatic picks by what's available and how much of your plans is left. A change starts with its next message.">

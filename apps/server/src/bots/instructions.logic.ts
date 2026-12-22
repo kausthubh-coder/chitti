@@ -6,9 +6,6 @@ import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
 
 export const WORKER_TAG = "[Sol]";
 
-export const PRIMARY_ROLE =
-  "You are the primary bot. Own the user's overall goal, resolve conflicting answers against the source and present one result. This grants no extra access. A teammate's private chat, accounts and memory remain its own.";
-
 function identity(bot: Bot, cwd: string): string[] {
   const accounts = bot.apps.filter((app) => !/^(?:plugin|phone)\.|^chrome$/.test(app));
   return [
@@ -37,7 +34,7 @@ const BOUNDARIES = [
 const CARDS = [
   "Ask only for information that changes the result and cannot be found. Use ask_question for one decision with 2 to 5 options. Keep decision_id across revisions.",
   "Use show_card for ranking, dates, times, related fields, timelines, checklists, findings or changes. Prefer plain text for a simple answer.",
-  "Right before a payment, purchase, booking with a charge, send, post, public edit, delete or submission, fill everything in, then call confirm_action with what will happen, the page's address and the key values. His answer arrives as a message. Once he allows it, do that one action yourself and check the result on screen. A chat answer cannot replace it.",
+  "Right before a payment, purchase, booking with a charge, send, post, public edit, delete or submission, fill everything in, then call confirm_action with what will happen, the page's address and the key values, even when he asked for it himself. It goes ahead at once when a rule or his own request covers exactly that; otherwise his answer arrives as a message. Once it is allowed, do that one action yourself and check the result on screen. When he says what you may or may not do without asking, use change_rule.",
   "Let the card ask once. Continue independent work.",
 ];
 
@@ -79,7 +76,6 @@ function hands(bot: Bot, computer: boolean, blockedGoesTo: "the manager" | "Kaus
 export function managerInstructions(bot: Bot, cwd: string, computer = false): string {
   return [
     ...identity(bot, cwd),
-    ...(bot.primary ? [PRIMARY_ROLE] : []),
     "Every message he sees is yours. Write to him like a teammate texting. Speak in first person. Leave out internal names, tool calls and routing. Answer small questions directly.",
     "Only the last thing you write in a turn is posted in his chat. Text written before a later tool call or a later line moves into the step list, where he rarely looks. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
     "A card is the message. It shows him the details and asks, so write nothing before or after it. When only waiting for a card answer or a report, output exactly [quiet].",

@@ -1,6 +1,6 @@
 import { siteOff } from "@chitti/core/logins.logic";
 import { browserResource, type Card, type LoginChoices } from "@chitti/core/protocol";
-import { loginRuleFor } from "@chitti/core/rules.logic";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
@@ -74,7 +74,7 @@ export function loginTools(deps: {
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
     if (!state.bots[botId] || siteOff(state, siteOf(host))) return true;
-    return login !== null && loginRuleFor(state, botId, login.id) === "never";
+    return login !== null && loginAccessFor(state, botId, login.id) === "never";
   }
 
   async function askPermission(
@@ -90,7 +90,7 @@ export function loginTools(deps: {
     const owner = choose
       ? null
       : (Object.keys(deps.log.state().bots).find(
-          (b) => b !== botId && loginRuleFor(deps.log.state(), b, first.id) === "allow",
+          (b) => b !== botId && loginAccessFor(deps.log.state(), b, first.id) === "allow",
         ) ?? null);
     const options = new Map<string, LoginItem>();
     if (choose) for (const entry of items) options.set(crypto.randomUUID(), entry);
@@ -108,10 +108,10 @@ export function loginTools(deps: {
       ...(reason ? { reason } : {}),
     };
     const stop = deps.log.subscribe((event) => {
-      if (event.type !== "rule.set" && event.type !== "bot.deleted") return;
+      if (event.type !== "login.access" && event.type !== "site.signIn" && event.type !== "bot.deleted") return;
       const state = deps.log.state();
       if (state.cards[id]?.status !== "open") return;
-      for (const [ref, login] of options) if (loginRuleFor(state, botId, login.id) === "never") options.delete(ref);
+      for (const [ref, login] of options) if (loginAccessFor(state, botId, login.id) === "never") options.delete(ref);
       if ((choose && options.size === 0) || revoked(botId, host, choose ? null : first))
         closeCard(deps.log, id, { status: "withdrawn", why: "permission-revoked", by: "chitti", via: "chitti" });
     });
@@ -145,7 +145,7 @@ export function loginTools(deps: {
     deps.log.finishApproval(id, "Login permission accepted.", null);
     if (choose) deps.log.append({ type: "card.login", botId, itemId: id, login: selected.id });
     if (answer.decision === "always")
-      deps.log.append({ type: "rule.set", app: `login:${selected.id}`, group: "read", botId, action: "allow" });
+      deps.log.append({ type: "login.access", botId, login: selected.id, access: "allow" });
     return selected;
   }
 
@@ -269,10 +269,10 @@ export function loginTools(deps: {
         );
         const exact = matching.filter((item) => item.hosts.some((h) => exactHost(h, loginHost)));
         const saved = exact.length ? exact : matching;
-        const items = saved.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) !== "never");
+        const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
         if (saved.length && !items.length) return DECLINED;
         if (!items.length) return `No saved login for ${loginHost}. ${HE_SIGNS_IN}`;
-        const allowed = items.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) === "allow");
+        const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
         const signInKey = `${botId}:${siteOf(loginHost)}`;
         const kept = picks.get(signInKey);
         if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
@@ -358,7 +358,7 @@ export function loginTools(deps: {
       )
         return null;
       return [...options].flatMap(([ref, login]) =>
-        loginRuleFor(state, item.botId, login.id) === "never"
+        loginAccessFor(state, item.botId, login.id) === "never"
           ? []
           : [{ ref, title: login.title, account: login.account }],
       );

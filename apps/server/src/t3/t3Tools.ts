@@ -142,7 +142,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       }
       return gate.perform(
         "t3",
-        "write",
+        "edit",
         botId,
         ctx,
         {

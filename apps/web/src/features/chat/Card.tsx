@@ -622,8 +622,7 @@ function Always({ item }: { item: CardItem }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const offer = alwaysOffer(state, state.cards[item.id]);
-  const grant = state.bots[item.botId]?.grants?.some(({ cardId }) => cardId === item.id);
-  if (saved || grant) return <p className="cd">Allowed from now on. You can change it in the bot's settings.</p>;
+  if (saved) return <p className="cd">Allowed from now on. You can change it in the bot's settings.</p>;
   if (!offer) return null;
   return (
     <button

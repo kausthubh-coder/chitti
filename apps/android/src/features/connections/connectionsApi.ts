@@ -22,9 +22,9 @@ const accountPath = (app: string, name: string) =>
 
 export const useConnectionsView = () => useApi<ConnectionsView>("/api/connections");
 
-export async function openSignIn(start: Promise<ConnectResult>): Promise<ConnectResult> {
+export async function openSignIn(start: Promise<ConnectResult>, wanted: () => boolean): Promise<ConnectResult> {
   const result = await start;
-  if (result.url) {
+  if (result.url && wanted()) {
     try {
       await Linking.openURL(result.url);
     } catch {

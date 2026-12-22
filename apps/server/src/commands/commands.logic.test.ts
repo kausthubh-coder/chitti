@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { primaryTarget } from "@chitti/core/bots.logic";
 import { phoneFor } from "@chitti/core/phone.logic";
 import { botCanUsePlugin } from "@chitti/core/plugins.logic";
-import type { ChittiEvent } from "@chitti/core/protocol";
+import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { siteRule } from "@chitti/core/testRules";
 import { decide } from "./commands.logic.ts";
 
 let n = 0;
@@ -146,7 +146,15 @@ test("answering a question echoes the choice as his message; a second answer is 
     },
     {
       type: "item.added",
-      item: { kind: "user", id: "echo", botId: "inbox", at: 5, privateToChat: true, text: "B. LinkedIn" },
+      item: {
+        kind: "user",
+        id: "echo",
+        botId: "inbox",
+        at: 5,
+        privateToChat: true,
+        notHisWords: true,
+        text: "B. LinkedIn",
+      },
     },
   ]);
   const answered = events.reduce((s, e) => applyEvent(s, { ...e, seq: s.seq + 1, at: 5 }), posted);
@@ -389,7 +397,7 @@ test("two chats may rename different skills and cannot silently overwrite anothe
   expect(removed.bots.meals?.bot.skillTitles).toEqual([{ name: "会議", title: "పాఠాలు" }]);
 });
 
-test("switching primary preserves history and access and refuses stale selections", () => {
+test("a new bot starts with its look and first request, and refuses senders that changed since he picked them", () => {
   let state = emptyState();
   function run(command: Parameters<typeof decide>[1]) {
     let seq = state.seq;
@@ -397,39 +405,21 @@ test("switching primary preserves history and access and refuses stale selection
     for (const event of events) state = applyEvent(state, { ...event, at: 100, seq: ++seq } as ChittiEvent);
     return events;
   }
-  const a = {
-    type: "bot.create" as const,
+  const created = run({
+    type: "bot.create",
     id: "trip",
     name: "Trip",
-    color: "teal" as const,
+    color: "teal",
     blob: 2,
     job: "",
     apps: ["gmail/travel"],
     firstRequest: "Check prices",
-    primary: true as const,
-  };
-  expect(run(a).map((e) => e.type)).toEqual(["bot.created", "item.added", "queue.changed"]);
-  const first = primaryTarget(state);
+  });
+  expect(created.map((e) => e.type)).toEqual(["bot.created", "item.added", "queue.changed"]);
   const trip = state.bots.trip!;
-  expect(trip.bot).toMatchObject({ name: "Trip", color: "teal", blob: 2, primary: true });
+  expect(trip.bot).toMatchObject({ name: "Trip", color: "teal", blob: 2 });
   expect(trip.items).toHaveLength(1);
   expect(trip.queue).toHaveLength(1);
-  expect(() => run({ ...a, id: "scout", name: "Scout" })).toThrow("already chosen");
-  run({ type: "bot.create", id: "scout", apps: [], job: "" });
-  const replacement = {
-    type: "bot.primary" as const,
-    botId: "scout",
-    createdSeq: state.bots.scout!.createdSeq!,
-    previous: first,
-  };
-  expect(() => run({ ...replacement, createdSeq: 0 })).toThrow("bot list changed");
-  expect(() => run({ ...replacement, previous: null })).toThrow("bot list changed");
-  expect(run(replacement)).toHaveLength(2);
-  expect(primaryTarget(state)?.id).toBe("scout");
-  expect(run({ ...replacement, previous: primaryTarget(state) })).toEqual([]);
-  expect(() => run(replacement)).toThrow("bot list changed");
-  expect(state.bots.trip).toEqual({ ...trip, bot: { ...trip.bot, primary: false } });
-  expect(state.bots.scout!.bot.apps).toEqual([]);
   expect(() =>
     run({
       type: "bot.create",
@@ -500,16 +490,16 @@ test("Always allow saves a grant for that bot, site and kind of action, and neve
     itemId: "save",
     close: { status: "answered", by: "you", answer: always },
   });
-  expect(events.filter((event) => event.type === "grant.added")).toEqual([
+  expect(events.filter((event) => event.type === "rule.saved")).toEqual([
     {
-      type: "grant.added",
-      botId: "jobs",
-      grant: {
+      type: "rule.saved",
+      rule: {
         id: "8f0c3a52-7a43-4d0e-9a51-3f7e3c0e9b10",
-        site: "https://jobs.lever.co",
-        action: "submit",
-        grantedAt: 4,
-        cardId: "save",
+        says: "does",
+        botId: "jobs",
+        kinds: ["submit"],
+        where: { type: "site", site: "https://jobs.lever.co" },
+        savedAt: 4,
       },
     },
   ]);
@@ -519,7 +509,7 @@ test("Always allow saves a grant for that bot, site and kind of action, and neve
     4,
     id,
   );
-  expect(plain.some((event) => event.type === "grant.added")).toBe(false);
+  expect(plain.some((event) => event.type === "rule.saved")).toBe(false);
 
   const refused = "Always allow doesn't cover this approval.";
   expect(() => answer(posted(approval("pay", "https://shop.example")))).toThrow(refused);
@@ -623,52 +613,43 @@ test("allowing a script access card adds the grant to that bot, and only an answ
   );
 });
 
-test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {
+test("removing a rule names that rule, and a removed rule can't be removed twice", () => {
   const created = decide(emptyState(), { type: "bot.create", id: "jobs", job: "", apps: [] }, 10, id)[0];
   if (created?.type !== "bot.created") throw new Error("expected bot.created");
-  const grantId = "00000000-0000-4000-8000-000000000009";
-  const grant = {
-    id: grantId,
-    site: "https://jobs.lever.co",
-    action: "submit" as const,
-    grantedAt: 11,
-    cardId: null,
-  };
-  const granted = [created, { type: "grant.added" as const, botId: "jobs", grant }].reduce(
+  const rule = siteRule("leave", "jobs", "https://jobs.lever.co", "submit");
+  const saved = [created, { type: "rule.saved" as const, rule }].reduce(
     (s, body, i) => applyEvent(s, { ...body, seq: i + 1, at: i + 1 } as ChittiEvent),
     emptyState(),
   );
-  const removed = decide(granted, { type: "grant.remove", botId: "jobs", grantId }, 12, id);
-  expect(removed).toEqual([{ type: "grant.removed", botId: "jobs", grantId }]);
-  const after = applyEvent(granted, { ...removed[0]!, seq: 3, at: 12 } as ChittiEvent);
-  expect(after.bots.jobs!.grants).toEqual([]);
-  expect(() => decide(after, { type: "grant.remove", botId: "jobs", grantId }, 13, id)).toThrow(
-    "That saved approval is gone.",
-  );
+  const removed = decide(saved, { type: "rule.remove", ruleId: "leave" }, 12, id);
+  expect(removed).toEqual([{ type: "rule.removed", ruleId: "leave" }]);
+  const after = applyEvent(saved, { ...removed[0]!, seq: 3, at: 12 } as ChittiEvent);
+  expect(after.rules).toEqual({});
+  expect(() => decide(after, { type: "rule.remove", ruleId: "leave" }, 13, id)).toThrow("That rule is gone.");
 });
 
-test("removing a saved approval names that grant, and a removed grant can't be removed twice", () => {
-  const created = decide(emptyState(), { type: "bot.create", id: "jobs", job: "", apps: [] }, 10, id)[0];
-  if (created?.type !== "bot.created") throw new Error("expected bot.created");
-  const grantId = "00000000-0000-4000-8000-000000000009";
-  const grant = {
-    id: grantId,
-    site: "https://jobs.lever.co",
-    action: "submit" as const,
-    grantedAt: 11,
-    cardId: null,
+test("undo on the grey line takes a tightened rule back, once, and not after the rule changed again", () => {
+  const loose = siteRule("leave", "jobs", "https://jobs.lever.co", "submit");
+  const strict = { ...loose, says: "asks" as const, savedAt: 3 };
+  const line = {
+    kind: "note" as const,
+    id: "line",
+    botId: "jobs",
+    at: 3,
+    text: "jobs asks before submitting forms on jobs.lever.co",
+    rule: { id: "leave", undo: [loose] },
   };
-  const granted = [created, { type: "grant.added" as const, botId: "jobs", grant }].reduce(
-    (s, body, i) => applyEvent(s, { ...body, seq: i + 1, at: i + 1 } as ChittiEvent),
-    emptyState(),
-  );
-  const removed = decide(granted, { type: "grant.remove", botId: "jobs", grantId }, 12, id);
-  expect(removed).toEqual([{ type: "grant.removed", botId: "jobs", grantId }]);
-  const after = applyEvent(granted, { ...removed[0]!, seq: 3, at: 12 } as ChittiEvent);
-  expect(after.bots.jobs!.grants).toEqual([]);
-  expect(() => decide(after, { type: "grant.remove", botId: "jobs", grantId }, 13, id)).toThrow(
-    "That saved approval is gone.",
-  );
+  const play = (state: AppState, bodies: EventBody[]) =>
+    bodies.reduce((s, body) => applyEvent(s, { ...body, seq: s.seq + 1, at: 3 } as ChittiEvent), state);
+  const state = play(emptyState(), [
+    ...decide(emptyState(), { type: "bot.create", id: "jobs", job: "", apps: [] }, 1, id),
+    { type: "rule.saved", rule: strict },
+    { type: "item.added", item: line },
+  ]);
+  const undo = { type: "rule.undo", botId: "jobs", itemId: "line" } as const;
+  const undone = play(state, decide(state, undo, 4, id));
+  expect(Object.values(undone.rules)).toEqual([loose]);
+  expect(() => decide(undone, undo, 5, id)).toThrow("That rule changed since then.");
 });
 
 test("a message keeps the app's id for it, and a notification reply gets its own", () => {

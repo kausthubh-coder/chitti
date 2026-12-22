@@ -1,6 +1,6 @@
 import { botName } from "./bots.logic.ts";
-import type { AppState, Bot, OnePasswordStatus } from "./protocol.ts";
-import { loginRuleFor } from "./rules.logic.ts";
+import type { AppState, Bot, ConnectionsView, LoginAccess, OnePasswordStatus, VaultLogin } from "./protocol.ts";
+import { loginAccessFor } from "./rules.logic.ts";
 
 export const SERVICE_ACCOUNT_SETUP = {
   url: "https://start.1password.com/developer-tools/infrastructure-secrets/serviceaccount/",
@@ -12,6 +12,12 @@ export const SERVICE_ACCOUNT_SETUP = {
   change: "1Password fixes the vaults when you create the token. To change them, connect a new one.",
   disconnect: "Chitti forgets the token. You need it, or a new one, to connect again.",
 };
+
+export const LOGIN_CHOICES: { value: LoginAccess; label: string }[] = [
+  { value: "allow", label: "Does it" },
+  { value: "ask", label: "Asks you" },
+  { value: "never", label: "Never" },
+];
 
 export function savedLine({ logins, cards }: { logins: number; cards: number }): string {
   const count = (total: number, thing: string) => `${total} ${thing}${total === 1 ? "" : "s"}`;
@@ -29,18 +35,10 @@ export function onePasswordLine(status: OnePasswordStatus): string {
   return `Connected · ${vaults} · ${savedLine(saved)}`;
 }
 
-export function botsAllowedLogin(state: Pick<AppState, "bots" | "rules">, itemId: string): Bot[] {
+export function botsAllowedLogin(state: Pick<AppState, "bots" | "loginAccess">, itemId: string): Bot[] {
   return Object.values(state.bots)
     .map((s) => s.bot)
-    .filter((b) => loginRuleFor(state, b.id, itemId) === "allow");
-}
-
-export function loginAccessLine(bots: Pick<Bot, "id" | "name">[]): string {
-  const names = bots.map(botName);
-  if (!names.length) return "Bots ask you first";
-  if (names.length === 1) return `${names[0]} can use it`;
-  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} can use it`;
-  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more can use it`;
+    .filter((b) => loginAccessFor(state, b.id, itemId) === "allow");
 }
 
 export function matchesLogin(login: { host: string; title: string; account: string | null }, query: string): boolean {
@@ -48,19 +46,12 @@ export function matchesLogin(login: { host: string; title: string; account: stri
   return !q || [login.host, login.title, login.account ?? ""].some((text) => text.toLowerCase().includes(q));
 }
 
-export function siteApp(site: string) {
-  return `site:${site}`;
+export function siteOff(state: Pick<AppState, "sitesOff">, site: string): boolean {
+  return state.sitesOff[site] === true;
 }
 
-export function siteOff(state: Pick<AppState, "rules">, site: string): boolean {
-  return state.rules[`${siteApp(site)}:read`] === "never";
-}
-
-export function offSites(state: Pick<AppState, "rules">): string[] {
-  return Object.entries(state.rules)
-    .filter(([key, action]) => key.startsWith("site:") && key.endsWith(":read") && action === "never")
-    .map(([key]) => key.slice("site:".length, -":read".length))
-    .sort();
+export function offSites(state: Pick<AppState, "sitesOff">): string[] {
+  return Object.keys(state.sitesOff).sort();
 }
 
 const DAY = 86_400_000;
@@ -70,4 +61,22 @@ export function expiryLine(expiresAt: number | null, now: number): string {
   const days = Math.floor((expiresAt - now) / DAY);
   if (days < 1) return "less than a day left";
   return days === 1 ? "1 day left" : `${days} days left`;
+}
+
+export type SignInsView = {
+  sessions: { site: string; bots: { botId: string; expiresAt: number | null }[] }[];
+  passkeys: { site: string; rpId: string; credentialId: string }[];
+};
+
+export type Site = { key: string; host: string; site: string; login: VaultLogin | null };
+
+export function sitesOf(view: ConnectionsView | null, signIns: SignInsView | null, off: string[]): Site[] {
+  const logins = view?.logins ?? [];
+  const known = new Set(logins.map(({ site }) => site));
+  const seen = [...(signIns?.sessions ?? []), ...(signIns?.passkeys ?? [])].map(({ site }) => site);
+  const others = [...new Set([...seen, ...off])].filter((site) => !known.has(site)).sort();
+  return [
+    ...logins.map((login) => ({ key: login.id, host: login.host, site: login.site, login })),
+    ...others.map((site) => ({ key: `site:${site}`, host: site, site, login: null })),
+  ];
 }

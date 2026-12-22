@@ -590,8 +590,7 @@ function Always({ item }: { item: CardItem }) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const offer = alwaysOffer(state, state.cards[item.id]);
-  const grant = state.bots[item.botId]?.grants?.some(({ cardId }) => cardId === item.id);
-  if (saved || grant)
+  if (saved)
     return (
       <View style={UNDER}>
         <Quiet small>Allowed from now on. You can change it in the bot's settings.</Quiet>
@@ -603,7 +602,7 @@ function Always({ item }: { item: CardItem }) {
       <More
         left
         onPress={async () => {
-          if (offer.kind === "grant" && !(await confirmWithFingerprint(offer.label))) return;
+          if (offer.kind === "rule" && !(await confirmWithFingerprint(offer.label))) return;
           feel.commit();
           const receipt = await getClient().send({ type: "card.always", botId: item.botId, itemId: item.id });
           if (receipt.ok) setSaved(true);

@@ -3,18 +3,10 @@ import { botName, nameOf } from "./bots.logic.ts";
 import { codingAccessOf } from "./coding.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
 import { matchesLogin, siteOff } from "./logins.logic.ts";
-import { PHONE_GROUP_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneRuleFor, pluginGroups } from "./phone.logic.ts";
-import { PLUGINS, pluginApp, pluginOn, pluginRuleFor, pluginRuleGroups } from "./plugins.logic.ts";
-import {
-  type AppState,
-  type Bot,
-  type Command,
-  type ConnectionsView,
-  type GrantAction,
-  type RuleAction,
-  ToolGroup,
-} from "./protocol.ts";
-import { GROUP_LABELS, loginRuleFor, ruleFor } from "./rules.logic.ts";
+import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneKinds } from "./phone.logic.ts";
+import { botCanUsePlugin, chittiPluginOfApp, PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
+import type { AppState, Bot, Command, ConnectionsView, LoginAccess, RuleSays } from "./protocol.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, loginAccessFor, ruleSentence, saysFor } from "./rules.logic.ts";
 import { githubWebhookTarget, isWatch, readsAutomatically } from "./signals.logic.ts";
 
 export const ruleLabel = { allow: "Allow", ask: "Ask", never: "Never" };
@@ -25,10 +17,10 @@ export type AccessRow = {
   grant: string;
   restriction?: string;
   detail: string;
-  rules: { label: string; action: RuleAction }[];
+  rules: { label: string; says: RuleSays }[];
   change:
     | { kind: "app"; assigned: boolean; apps: string[]; impact: string }
-    | { kind: "login"; id: string; current: RuleAction }
+    | { kind: "login"; id: string; current: LoginAccess }
     | null;
 };
 
@@ -54,14 +46,14 @@ function changeApp(state: AppState, bot: Bot, key: string, impact: string, sibli
     if (!r.enabled || r.botId !== bot.id) continue;
     if (
       isWatch(r.schedule) &&
-      readsAutomatically(state, bot.apps, r.schedule) &&
-      !readsAutomatically(state, apps, r.schedule)
+      readsAutomatically(state, bot.id, bot.apps, r.schedule) &&
+      !readsAutomatically(state, bot.id, apps, r.schedule)
     )
       stopped.push(r.title);
     const target =
       r.webhook &&
       r.webhook.provisioning !== true &&
-      ruleFor(state, "github", "read") === "allow" &&
+      saysFor(state, "github", "read", bot.id) === "does" &&
       githubWebhookTarget(r.webhook);
     if (target && canUse(bot.apps, "github", target.account) && !canUse(apps, "github", target.account))
       hooks.push(r.title);
@@ -96,9 +88,9 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
       detail: [account.problem, broad ? "Includes future accounts for this app." : "Only this account."]
         .filter(Boolean)
         .join(" "),
-      rules: ToolGroup.options.map((group) => ({
-        label: GROUP_LABELS[group],
-        action: ruleFor(state, app.key, group),
+      rules: ACCOUNT_KINDS.map((kind) => ({
+        label: ACCOUNT_KIND_LABELS[kind],
+        says: saysFor(state, app.key, kind, bot.id, account.name),
       })),
       change: changeApp(
         state,
@@ -153,14 +145,11 @@ export function pluginOptions(state: AppState, botId?: string) {
   return PLUGINS.map((p) => {
     const key = pluginApp(p.id);
     const owner = p.id === "cto" && cto ? `${botName(cto.bot)} already does this. Take it away there first.` : null;
-    const rules = pluginRuleGroups(p).map((group) => ({
-      label: p.groups[group]!,
-      action: pluginRuleFor(state, p.id, group),
-    }));
+    const rules = pluginKinds(p).map((kind) => ({ label: p.kinds[kind]!, says: saysFor(state, key, kind, botId) }));
     if (p.id === "t3")
       rules.unshift({
         label: "Start coding work",
-        action: botId && codingAccessOf(state.bots[botId]?.bot).unasked ? "allow" : "ask",
+        says: botId && codingAccessOf(state.bots[botId]?.bot).unasked ? "does" : "asks",
       });
     return {
       plugin: p,
@@ -171,7 +160,7 @@ export function pluginOptions(state: AppState, botId?: string) {
         owner ??
         (!pluginOn(state, p.id)
           ? "Off for all bots"
-          : rules.every((rule) => rule.action === "never")
+          : rules.every((rule) => rule.says === "never")
             ? "Blocked by shared rules"
             : undefined),
     };
@@ -223,9 +212,9 @@ function phones(state: AppState, bot: Bot): AccessRow[] {
   return PHONE_PLUGINS.map((p) => {
     const key = phoneApp(p.id);
     const assigned = bot.apps.includes(key);
-    const rules = pluginGroups(p).map((group) => ({
-      label: PHONE_GROUP_LABELS[group],
-      action: phoneRuleFor(state, p.id, group),
+    const rules = phoneKinds(p).map((kind) => ({
+      label: PHONE_KIND_LABELS[kind]!,
+      says: saysFor(state, key, kind, bot.id),
     }));
     return {
       key,
@@ -236,7 +225,7 @@ function phones(state: AppState, bot: Bot): AccessRow[] {
         ? "No phone connected"
         : !device.plugins?.includes(p.id)
           ? "Off on phone"
-          : rules.every((r) => r.action === "never")
+          : rules.every((r) => r.says === "never")
             ? "Blocked by shared rules"
             : undefined,
       detail: p.about,
@@ -259,7 +248,7 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
   const loginRows: AccessRow[] = logins
     .filter((l) => matchesLogin(l, query))
     .map((l) => {
-      const current = loginRuleFor(state, bot.id, l.id);
+      const current = loginAccessFor(state, bot.id, l.id);
       const off = siteOff(state, l.site);
       return {
         key: `login:${l.id}`,
@@ -281,7 +270,9 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
     {
       title: "Accounts",
       summary: !view ? "Loading…" : view.accountsError ? "Unavailable" : assigned(accountList),
-      note: view?.accountsError ?? "Account rules apply to every bot. Sending, paying and submitting require approval.",
+      note:
+        view?.accountsError ??
+        "A bot asks before it sends or submits, unless a rule says otherwise. Payments always ask.",
       rows: accountList,
     },
     {
@@ -294,7 +285,7 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
       title: "Logins",
       summary: !view
         ? "Loading…"
-        : `${logins.filter((l) => loginRuleFor(state, bot.id, l.id) === "allow" && !siteOff(state, l.site)).length} allowed`,
+        : `${logins.filter((l) => loginAccessFor(state, bot.id, l.id) === "allow" && !siteOff(state, l.site)).length} allowed`,
       note: "Ask shows a card before sign-in. A site block takes priority over this bot's rule.",
       rows: loginRows,
     },
@@ -307,39 +298,39 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
   ];
 }
 
-export type Grant = { key: string; what: string; where: string; remove: Command };
+export type Unasked = { key: string; text: string; remove: Command };
 
-export function botGrants(state: AppState, bot: Bot, view: ConnectionsView | null): Grant[] {
-  const logins: Grant[] = (view?.logins ?? [])
-    .filter((login) => loginRuleFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site))
+export function doesWithoutAsking(state: AppState, bot: Bot, view: ConnectionsView | null): Unasked[] {
+  const rules: Unasked[] = Object.values(state.rules)
+    .filter((rule) => rule.says === "does" && (rule.botId === null || rule.botId === bot.id))
+    .map((rule) => ({
+      key: rule.id,
+      text: ruleSentence(rule, (id) => nameOf(state, id)),
+      remove: { type: "rule.remove", ruleId: rule.id },
+    }));
+  const logins: Unasked[] = (view?.logins ?? [])
+    .filter((login) => loginAccessFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site))
     .map((login) => ({
       key: `login:${login.id}`,
-      what: `Sign in${login.account ? ` as ${login.account}` : ""}`,
-      where: login.host,
-      remove: { type: "rule.set", botId: bot.id, app: `login:${login.id}`, group: "read", action: "ask" },
+      text: `${botName(bot)} can sign in to ${login.host}${login.account ? ` as ${login.account}` : ""} without asking`,
+      remove: { type: "login.access", botId: bot.id, login: login.id, access: "ask" },
     }));
-  const saved: Grant[] = (state.bots[bot.id]?.grants ?? []).map((grant) => ({
-    key: `grant:${grant.id}`,
-    what: GRANT_ACTIONS[grant.action],
-    where: grant.site,
-    remove: { type: "grant.remove", botId: bot.id, grantId: grant.id },
-  }));
-  return [...saved, ...logins];
+  return [...rules, ...logins];
 }
 
-const GRANT_ACTIONS: Record<GrantAction, string> = {
-  submit: "Submit forms",
-  send: "Send messages",
-  post: "Post",
-  delete: "Delete",
-  use: "Use this app",
-  other: "Act without asking",
-};
-
-export function accessCommand(botId: string, row: AccessRow, action?: RuleAction): Command | null {
+export function accessCommand(botId: string, row: AccessRow, access?: LoginAccess): Command | null {
   const change = row.change;
   if (!change) return null;
   if (change.kind === "app") return { type: "bot.update", botId, patch: { apps: change.apps } };
-  if (!action || action === change.current) return null;
-  return { type: "rule.set", botId, app: `login:${change.id}`, group: "read", action };
+  if (!access || access === change.current) return null;
+  return { type: "login.access", botId, login: change.id, access };
 }
+
+export function hasAccess(state: AppState, bot: Bot, row: AccessRow): boolean {
+  const plugin = chittiPluginOfApp(row.key);
+  if (plugin) return botCanUsePlugin(state, bot, plugin.id);
+  return row.change?.kind === "app" ? row.change.assigned : row.grant === "Connected";
+}
+
+export const brandOf = (key: string) => (key.startsWith("planner:") ? key.slice(8) : key.split("/")[0]!);
+export const siteLetter = (host: string) => host.split(".").at(-2) ?? host;

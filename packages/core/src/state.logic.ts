@@ -23,6 +23,7 @@ import type {
   NoteHandoff,
 } from "./protocol.ts";
 import { browserResource, CHAT_ORIGIN } from "./protocol.ts";
+import { loginKey, sameScope } from "./rules.logic.ts";
 import {
   alreadySeen,
   keepRoutines,
@@ -43,6 +44,8 @@ export const emptyState = (): AppState => ({
   cards: {},
   takeOvers: {},
   rules: {},
+  loginAccess: {},
+  sitesOff: {},
   activity: [],
   accountHealth: {},
   devices: {},
@@ -232,25 +235,28 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       if (!s || event.source) return ran;
       return { ...ran, bots: { ...ran.bots, [r.botId]: { ...s, routineRan: { title: r.title, at: event.at } } } };
     }
-    case "grant.added": {
-      const s = state.bots[event.botId];
-      if (!s) return next;
-      const grants = (s.grants ?? []).filter(
-        (grant) => grant.site !== event.grant.site || grant.action !== event.grant.action,
-      );
-      return { ...next, bots: { ...state.bots, [event.botId]: { ...s, grants: [...grants, event.grant] } } };
+    case "rule.saved": {
+      const { rule } = event;
+      if (rule.botId && !state.bots[rule.botId]) return next;
+      const others = Object.fromEntries(Object.entries(state.rules).filter(([, saved]) => !sameScope(saved, rule)));
+      return withWatchablePending({ ...next, rules: { ...without(others, rule.id), [rule.id]: rule } });
     }
-    case "grant.removed": {
-      const s = state.bots[event.botId];
-      if (!s) return next;
-      const grants = (s.grants ?? []).filter((grant) => grant.id !== event.grantId);
-      return { ...next, bots: { ...state.bots, [event.botId]: { ...s, grants } } };
+    case "rule.removed":
+      return withWatchablePending({ ...next, rules: without(state.rules, event.ruleId) });
+    case "rule.used": {
+      const rule = state.rules[event.ruleId];
+      return rule ? { ...next, rules: { ...state.rules, [rule.id]: { ...rule, usedAt: event.at } } } : next;
     }
-    case "rule.set":
-      return withWatchablePending({
+    case "login.access":
+      return {
         ...next,
-        rules: { ...state.rules, [`${event.botId ? `${event.botId}:` : ""}${event.app}:${event.group}`]: event.action },
-      });
+        loginAccess: { ...state.loginAccess, [loginKey(event.botId, event.login)]: event.access },
+      };
+    case "site.signIn":
+      return {
+        ...next,
+        sitesOff: event.on ? without(state.sitesOff, event.site) : { ...state.sitesOff, [event.site]: true },
+      };
     case "subscriptions.changed":
       return { ...next, subscriptions: event.subscriptions };
     case "notifications.set":
@@ -439,6 +445,22 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
       return withCardClose(next, card, event, close);
     }
+    case "card.failed": {
+      const saved = state.cards[event.itemId];
+      const bot = state.bots[event.botId];
+      if (!bot || saved?.botId !== event.botId || saved.card.type !== "approval") return next;
+      const by = saved.card.allowedBy;
+      if (!by || !("message" in by)) return next;
+      const card = { ...saved.card, allowedBy: { ...by, failed: true as const } };
+      return {
+        ...next,
+        cards: { ...state.cards, [saved.id]: { ...saved, card } },
+        bots: {
+          ...state.bots,
+          [event.botId]: mapItem(bot, saved.id, (item) => (item.kind === "card" ? { ...item, card } : item)),
+        },
+      };
+    }
     case "card.login": {
       const card = state.cards[event.itemId];
       if (card?.botId !== event.botId || card.card.type !== "login-permission") return next;
@@ -524,8 +546,9 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           bots,
           leases: without(state.leases, resource),
           takeOvers: without(state.takeOvers, resource),
-          rules: Object.fromEntries(
-            Object.entries(state.rules).filter(([key]) => !key.startsWith(`${event.botId}:login:`)),
+          rules: Object.fromEntries(Object.entries(state.rules).filter(([, rule]) => rule.botId !== event.botId)),
+          loginAccess: Object.fromEntries(
+            Object.entries(state.loginAccess).filter(([key]) => !key.startsWith(loginKey(event.botId, ""))),
           ),
           t3Threads: Object.fromEntries(
             Object.entries(state.t3Threads ?? {}).filter(([, thread]) => thread.botId !== event.botId),
@@ -1118,11 +1141,6 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
 
 function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotState {
   return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) };
-}
-
-export function replayCall(bot: BotState, events: ChittiEvent[]) {
-  const state = events.reduce<BotState>(reduceBot, { ...bot, items: [], call: null });
-  return state.items.find((item): item is ChatItemOf<"call"> => item.kind === "call" && item.endedSeq !== null);
 }
 
 function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItemOf<"call">): BotState {

@@ -1,12 +1,12 @@
-import type { AppState, Bot, PluginId, RuleAction, ToolGroup } from "./protocol.ts";
+import type { AppState, Bot, PluginId, RuleKind, RuleSays } from "./protocol.ts";
 
 export type ChittiPlugin = {
   id: PluginId;
   name: string;
   about: string;
   example: string;
-  groups: Partial<Record<ToolGroup, string>>;
-  defaults: Partial<Record<ToolGroup, RuleAction>>;
+  kinds: Partial<Record<RuleKind, string>>;
+  defaults: Partial<Record<RuleKind, RuleSays>>;
 };
 
 export const PLUGINS: ChittiPlugin[] = [
@@ -15,32 +15,32 @@ export const PLUGINS: ChittiPlugin[] = [
     name: "Ask other bots",
     about: "Bots ask each other and share the answer.",
     example: "jarvis asks school what's due this week",
-    groups: { write: "Ask another bot" },
-    defaults: { write: "allow" },
+    kinds: { edit: "Ask another bot" },
+    defaults: { edit: "does" },
   },
   {
     id: "t3",
     name: "T3 Code",
     about: "Start and read coding threads.",
     example: "cto starts a thread in kriyan to fix the login bug",
-    groups: { read: "Read threads", send: "Merge a pull request" },
-    defaults: { read: "allow", send: "ask" },
+    kinds: { read: "Read threads", send: "Merge a pull request" },
+    defaults: { read: "does", send: "asks" },
   },
   {
     id: "cto",
     name: "Coding requests",
     about: "Coding threads in T3 Code can ask this bot for help.",
     example: "a krida thread asks potibo to turn on row-level security in Supabase",
-    groups: { write: "Take requests from coding threads" },
-    defaults: { write: "allow" },
+    kinds: { edit: "Take requests from coding threads" },
+    defaults: { edit: "does" },
   },
   {
     id: "health",
     name: "Service health",
     about: "Check that your sites are up.",
     example: "infra checks the API after a configuration change",
-    groups: { read: "Check service health" },
-    defaults: { read: "allow" },
+    kinds: { read: "Check service health" },
+    defaults: { read: "does" },
   },
 ];
 
@@ -63,11 +63,7 @@ export function togglePluginApp(botApps: readonly string[], id: PluginId): strin
   return botApps.includes(app) ? botApps.filter((a) => a !== app) : [...botApps, app];
 }
 
-export function pluginRuleFor(state: Pick<AppState, "rules">, id: PluginId, group: ToolGroup): RuleAction {
-  return state.rules[`${pluginApp(id)}:${group}`] ?? plugin(id)?.defaults[group] ?? "ask";
-}
-
-export const pluginRuleGroups = (p: ChittiPlugin) => Object.keys(p.groups) as ToolGroup[];
+export const pluginKinds = (p: ChittiPlugin) => Object.keys(p.kinds) as RuleKind[];
 
 export function ctoAvailability(state: Pick<AppState, "plugins" | "bots">) {
   if (!pluginOn(state, "cto")) return { bot: null, reason: "CTO plugin is off." } as const;

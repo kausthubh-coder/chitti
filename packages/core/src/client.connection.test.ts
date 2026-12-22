@@ -83,6 +83,17 @@ test("a line that dies without closing is replaced in seconds, and he never sees
   client.close();
 });
 
+test("coming back to a dead line opens another in under half a second", () => {
+  const { client, lines, online } = phone();
+  online();
+  client.reconnectNow(true);
+  jest.advanceTimersByTime(399);
+  expect(lines).toHaveLength(1);
+  jest.advanceTimersByTime(1);
+  expect(lines).toHaveLength(2);
+  client.close();
+});
+
 test("a slow answer keeps the line he has and drops the spare", () => {
   const { client, lines, statuses, online } = phone();
   online();

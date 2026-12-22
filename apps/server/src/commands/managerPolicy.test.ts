@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { appDraft } from "@chitti/core/testRules";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
 const schedule = { kind: "weekly", time: "07:00", days: [1] } as const;
@@ -31,7 +32,6 @@ const examples: Examples = {
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "plugin.give": [{ type: "plugin.give", plugin: "cto", botId: "other" }, "refused"],
   "notifications.set": [{ type: "notifications.set", on: false }, "refused"],
-  "bot.primary": [{ type: "bot.primary", botId: "other", createdSeq: 1, previous: null }, "refused"],
   "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
   "bot.create": [{ type: "bot.create", id: "next", job: "", apps: [] }, "approval"],
   "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],
@@ -58,11 +58,11 @@ const examples: Examples = {
   "routine.update": [{ type: "routine.update", routineId: "mine", patch: { enabled: false } }, "free"],
   "routine.remove": [{ type: "routine.remove", routineId: "mine" }, "free"],
   "routine.run": [{ type: "routine.run", routineId: "mine" }, "free"],
-  "rule.set": [{ type: "rule.set", app: "plugin.cto", group: "write", action: "never" }, "approval"],
-  "grant.remove": [
-    { type: "grant.remove", botId: "other", grantId: "00000000-0000-4000-8000-000000000000" },
-    "refused",
-  ],
+  "rule.save": [{ type: "rule.save", draft: appDraft("plugin.cto", "edit", "never") }, "refused"],
+  "rule.remove": [{ type: "rule.remove", ruleId: "saved" }, "refused"],
+  "rule.undo": [{ type: "rule.undo", botId: "manager", itemId: "line" }, "refused"],
+  "login.access": [{ type: "login.access", botId: "manager", login: "campus", access: "allow" }, "refused"],
+  "site.signIn": [{ type: "site.signIn", site: "bank.example", on: true }, "refused"],
   "screen.take": [{ type: "screen.take", botId: "manager", itemId: null }, "refused"],
   "screen.give": [{ type: "screen.give", heldMs: 0, cancel: false }, "refused"],
   "device.register": [
@@ -107,10 +107,4 @@ test("a manager cannot give a new bot its first request on the user's behalf", (
   expect(
     commandPolicy({ type: "bot.create", id: "jobs", job: "", apps: [], firstRequest: "Send mail" }, state, "manager"),
   ).toEqual({ refuse: "Only Kausthubh can start a new bot with a first request." });
-});
-
-test("no manager can install itself or another bot as primary", () => {
-  expect(
-    commandPolicy({ type: "bot.create", id: "next", job: "", apps: [], primary: true }, state, "manager"),
-  ).toMatchObject({ refuse: expect.stringContaining("primary") });
 });

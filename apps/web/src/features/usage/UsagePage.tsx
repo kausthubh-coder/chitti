@@ -1,4 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
+import { movedTo, type PlanWindow, resetLabel, windowWords } from "@chitti/core/plans.logic";
 import type { SubscriptionAction, SubscriptionsView } from "@chitti/core/protocol";
 import { folderName, type LoginView, loginLine, loginStatus } from "@chitti/core/subscriptions.logic";
 import { GripVertical, Plus } from "lucide-react";
@@ -9,7 +10,6 @@ import { Brand } from "../../ui/Brand";
 import { ActRow, Alert, Field, Group, Problem, Row, Sheet } from "../../ui/kit";
 import { deviceRequest } from "../devices/request";
 import { Frame } from "../settings/Frame";
-import { movedTo, type PlanWindow, resetLabel, windowWords } from "./usage.logic";
 import "./usage.css";
 
 type UsageView = {

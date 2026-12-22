@@ -1,247 +1,248 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, isPinned, jobLine } from "@chitti/core/bots.logic";
+import { brandOf } from "@chitti/core/botAccess.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
-import type { Bot, BotState } from "@chitti/core/protocol";
+import { type BotState, JOB_MAX } from "@chitti/core/protocol";
+import { lastRun } from "@chitti/core/routineView.logic";
+import { describeTrigger } from "@chitti/core/schedule.logic";
+import { watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
+import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { router, useLocalSearchParams } from "expo-router";
-import { type LucideIcon, Monitor, Phone, Pin } from "lucide-react-native";
+import { AudioLines, Bell, Monitor, Phone, Plug, Plus, Search, ShieldCheck } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
-import { ConfirmRow } from "../../../features/bots/ConfirmRow";
-import { PROFILE_PARTS, type ProfilePartName } from "../../../features/bots/ProfilePart";
+import { Pressable, View } from "react-native";
+import { useGrants } from "../../../features/bots/BotChoices";
+import { BotEdit } from "../../../features/bots/BotEdit";
+import { useUses } from "../../../features/bots/CanUse";
+import { opener } from "../../../features/bots/places";
 import { calls, onCall, useCall } from "../../../features/call/callStore";
+import { startWriting } from "../../../features/chat/Composer";
+import { triggerIcon } from "../../../features/routines/RoutinePage";
 import { screens } from "../../../features/screen/screenStore";
-import { feel } from "../../../lib/haptics";
-import { getClient, useChitti } from "../../../lib/store";
-import { TYPE, useTheme } from "../../../lib/theme";
+import { useChitti, useNow } from "../../../lib/store";
+import { FONTS, useTheme } from "../../../lib/theme";
+import { useSave } from "../../../lib/useSave";
+import { Alert } from "../../../ui/Alert";
 import { Avatar } from "../../../ui/Avatar";
-import { GlassSwitch } from "../../../ui/Glass";
-import { Button, Divider, NavRow, Panel, SettingRow, T } from "../../../ui/kit";
+import { Brand } from "../../../ui/Brand";
+import { Round, T } from "../../../ui/kit";
 import { Page } from "../../../ui/Page";
+import { ActRow, Group, Note, OpenRow, Problem, Small, SwitchRow } from "../../../ui/rows";
+import { WriteCard } from "../../../ui/WriteCard";
 
-function Rename({ bot, onDone }: { bot: Bot; onDone: () => void }) {
-  const { c } = useTheme();
-  const [name, setName] = useState(bot.name ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    if (name.trim() === (bot.name ?? "")) return onDone();
-    const result = await getClient().send({ type: "bot.update", botId: bot.id, patch: { name: name.trim() } });
-    if (!result.ok) return setError(result.error);
-    feel.commit();
-    onDone();
-  };
+const inChat = (id: string) => router.dismissTo({ pathname: "/b/[id]", params: { id } });
+const plural = (count: number, thing: string) => `${count} ${thing}${count === 1 ? "" : "s"}`;
+
+export default function Profile() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { state } = useChitti();
+  const [editing, setEditing] = useState(false);
+  const s = state.bots[id];
+  if (!s) return null;
   return (
-    <View style={{ gap: 8, alignSelf: "stretch", marginTop: 6 }}>
-      <TextInput
-        value={name}
-        onChangeText={(v) => {
-          setName(v);
-          setError(null);
-        }}
-        onSubmitEditing={save}
-        autoFocus
-        returnKeyType="done"
-        maxLength={40}
-        placeholder={bot.id}
-        placeholderTextColor={c.ink3}
-        accessibilityLabel="Name"
-        style={[
-          TYPE.body,
-          { minHeight: 48, borderRadius: 16, backgroundColor: c.card, paddingHorizontal: 16, color: c.ink },
-        ]}
-      />
-      {error ? (
-        <View accessibilityLiveRegion="polite">
-          <T v="meta" color={c.need}>
-            {error}
-          </T>
-        </View>
-      ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Button primary title="Save" onPress={save} />
-        <Button title="Cancel" onPress={onDone} />
-      </View>
-    </View>
+    <Page title={botName(s.bot)} hero={<Hero s={s} />} aside={<Small title="Edit" onPress={() => setEditing(true)} />}>
+      <Body s={s} />
+      {editing ? <BotEdit bot={s.bot} onClose={() => setEditing(false)} /> : null}
+    </Page>
   );
-}
-
-function openPart(id: string, part: ProfilePartName) {
-  feel.toggle();
-  router.push({ pathname: "/details/[id]/[part]", params: { id, part } });
 }
 
 function Hero({ s }: { s: BotState }) {
   const { c } = useTheme();
-  const [renaming, setRenaming] = useState(false);
+  const call = useCall();
   const { bot } = s;
-  const name = botName(bot);
   const doing = activity(s, false);
-  const job = jobLine(bot.job);
+  const acts = [
+    {
+      label: "Call",
+      Icon: Phone,
+      off: onCall(call) && call.botId === bot.id,
+      run: () => {
+        inChat(bot.id);
+        void calls.start(bot);
+      },
+    },
+    {
+      label: "Screen",
+      Icon: Monitor,
+      off: false,
+      run: () => {
+        inChat(bot.id);
+        screens.watch(bot.id);
+      },
+    },
+    {
+      label: "Search",
+      Icon: Search,
+      off: false,
+      run: () => router.dismissTo({ pathname: "/", params: { find: bot.id } }),
+    },
+  ];
   return (
-    <View style={{ alignItems: "center", gap: 2, paddingTop: 32 }}>
-      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={120} playful />
-      {renaming ? (
-        <Rename bot={bot} onDone={() => setRenaming(false)} />
-      ) : (
-        <Pressable
-          onPress={() => setRenaming(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`${name}. Rename`}
-          style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 12, marginTop: 4 }}
-        >
-          <T v="large" style={{ fontSize: 28, lineHeight: 34, textAlign: "center" }}>
-            {name}
-          </T>
-        </Pressable>
-      )}
+    <View style={{ alignItems: "center", paddingTop: 22 }}>
+      <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={116} playful />
+      <View accessibilityRole="header" style={{ marginTop: 14 }}>
+        <T style={{ fontFamily: FONTS.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.66, textAlign: "center" }}>
+          {botName(bot)}
+        </T>
+      </View>
       {doing ? (
-        <T v="meta" color={c.ink3}>
+        <T color={c.ink3} style={{ fontSize: 15, lineHeight: 21, textAlign: "center" }}>
           {doing}
         </T>
       ) : null}
-      <Pressable
-        onPress={() => openPart(bot.id, "job")}
-        accessibilityRole="button"
-        accessibilityLabel={job ? `${job}. Edit its job` : "Give it a job"}
-        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }}
-      >
-        <T color={job ? c.ink2 : c.ink3} style={{ fontSize: 15, lineHeight: 21, textAlign: "center" }}>
-          {job || "Give it a job"}
-        </T>
-      </Pressable>
-    </View>
-  );
-}
-
-function Tile({
-  label,
-  Icon,
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  Icon: LucideIcon;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const { c } = useTheme();
-  return (
-    <Pressable
-      onPress={() => {
-        feel.toggle();
-        onPress();
-      }}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => ({
-        flex: 1,
-        minHeight: 64,
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 4,
-        paddingVertical: 8,
-        borderRadius: 16,
-        backgroundColor: pressed ? c.select : c.card,
-        opacity: disabled ? 0.4 : 1,
-      })}
-    >
-      <Icon size={21} color={c.ink} strokeWidth={1.75} />
-      <T v="cap">{label}</T>
-    </Pressable>
-  );
-}
-
-function PinRow({ s }: { s: BotState }) {
-  const { c } = useTheme();
-  const [error, setError] = useState("");
-  return (
-    <View style={{ gap: 6 }}>
-      <Panel>
-        <SettingRow icon={<Pin size={19} color={c.ink2} strokeWidth={1.75} />} title="Pin">
-          <GlassSwitch
-            on={isPinned(s.bot)}
-            label="Pin"
-            onChange={async (pinned) => {
-              const receipt = await getClient().send({ type: "bot.pin", botId: s.bot.id, pinned });
-              setError(receipt.ok ? "" : receipt.error);
-            }}
-          />
-        </SettingRow>
-      </Panel>
-      {error ? (
-        <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 4 }}>
-          <T v="meta" color={c.need}>
-            {error}
-          </T>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-export default function Details() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { c } = useTheme();
-  const { state } = useChitti();
-  const call = useCall();
-  const s = state.bots[id];
-  if (!s) return null;
-  const name = botName(s.bot);
-  return (
-    <Page title={name} hero={<Hero key={s.createdSeq} s={s} />}>
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <Tile
-          label="Call"
-          Icon={Phone}
-          disabled={onCall(call)}
-          onPress={() => {
-            router.dismissTo(`/b/${id}`);
-            calls.start(s.bot);
-          }}
-        />
-        <Tile
-          label="Screen"
-          Icon={Monitor}
-          onPress={() => {
-            router.dismissTo(`/b/${id}`);
-            screens.watch(id);
-          }}
-        />
-      </View>
-      <Panel>
-        {PROFILE_PARTS.map(({ name: part, label, Icon }, i) => (
-          <View key={part}>
-            {i ? <Divider /> : null}
-            <NavRow
-              icon={<Icon size={19} color={c.ink2} strokeWidth={1.75} />}
-              title={label}
-              onPress={() => openPart(id, part)}
-            />
+      <View style={{ flexDirection: "row", gap: 26, marginTop: 18 }}>
+        {acts.map(({ label, Icon, run, off }) => (
+          <View key={label} style={{ alignItems: "center", gap: 7, opacity: off ? 0.4 : 1 }}>
+            <Round label={label} size={52} onPress={run} disabled={off}>
+              <Icon size={22} color={c.ink} strokeWidth={1.75} />
+            </Round>
+            <View importantForAccessibility="no-hide-descendants">
+              <T v="cap" color={c.ink2}>
+                {label}
+              </T>
+            </View>
           </View>
         ))}
-      </Panel>
-      <PinRow key={`pin-${s.createdSeq}`} s={s} />
-      <Panel>
-        <ConfirmRow
-          label="Start over"
-          title={`Start over with ${name}?`}
-          line="It stops what it's doing and forgets this conversation. The messages and its memory stay"
-          act="Start over"
-          command={{ type: "chat.reset", botId: id }}
-          onDone={() => router.dismissTo({ pathname: "/b/[id]", params: { id } })}
+      </View>
+    </View>
+  );
+}
+
+function Body({ s }: { s: BotState }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const now = useNow(60_000);
+  const { off, busy, problem, setProblem, save } = useSave();
+  const [asking, setAsking] = useState<"over" | "delete" | null>(null);
+  const { bot } = s;
+  const name = botName(bot);
+  const open = opener(bot.id);
+  const routines = Object.values(state.routines).filter((routine) => routine.botId === bot.id);
+  const uses = [...new Set(useUses(bot).map(brandOf))];
+  const grants = useGrants(bot).length;
+  const stopAsking = () => {
+    setAsking(null);
+    setProblem(null);
+  };
+  return (
+    <>
+      <WriteCard
+        label="What it's for"
+        text={bot.job}
+        max={JOB_MAX}
+        empty="Tell it what to do, what to use and when to ask you first."
+        help="It follows this from its next message."
+        onSave={(job) => save({ type: "bot.update", botId: bot.id, patch: { job } })}
+      />
+      {asking ? null : <Problem>{problem}</Problem>}
+      <Group label="Routines">
+        {routines.length ? (
+          routines.map((routine) => {
+            const stopped = routine.enabled ? watchStopReason(state, bot.id, bot.apps, routine.schedule) : null;
+            const last = lastRun(state, routine, now);
+            const when = `${routine.enabled ? "" : "Paused · "}${describeTrigger(routine.schedule)}`;
+            return (
+              <OpenRow
+                key={routine.id}
+                icon={triggerIcon(routine.schedule)}
+                title={routine.title}
+                sub={last && !last.failed && !stopped ? `${when}\n${last.text}` : when}
+                bad={stopped?.text ?? (last?.failed ? last.text : undefined)}
+                onOpen={() => open("routine", { key: routine.id })}
+              />
+            );
+          })
+        ) : (
+          <Note>Nothing on a schedule yet. Ask it, like "every Sunday, tell me what renews this week".</Note>
+        )}
+        <ActRow
+          icon={Plus}
+          title="Add a routine"
+          onAct={() => {
+            startWriting(bot.id, "Set up a routine to ");
+            inChat(bot.id);
+          }}
         />
-        <Divider />
-        <ConfirmRow
-          label="Delete bot"
-          title={`Delete ${name}?`}
-          line="Its chat, folder and memory go too. This can't be undone"
-          act="Delete"
-          danger
-          command={{ type: "bot.delete", botId: id }}
-          onDone={() => router.dismissTo("/")}
+      </Group>
+      <Group>
+        <OpenRow
+          icon={Plug}
+          title="Can use"
+          value={
+            uses.length ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                {uses.slice(0, 3).map((app) => (
+                  <Brand key={app} name={app} size={24} alone />
+                ))}
+                {uses.length > 3 ? <T color={c.ink3} style={{ fontSize: 15 }}>{`+${uses.length - 3}`}</T> : null}
+              </View>
+            ) : (
+              "This Mac"
+            )
+          }
+          onOpen={() => open("uses")}
         />
-      </Panel>
-    </Page>
+        <OpenRow
+          icon={ShieldCheck}
+          title="Does without asking"
+          value={grants ? plural(grants, "thing") : "Nothing"}
+          onOpen={() => open("asks")}
+        />
+        <OpenRow
+          icon={AudioLines}
+          title="Voice"
+          value={voiceWord(voiceSettingsOf(bot).voice)}
+          onOpen={() => open("voice")}
+        />
+      </Group>
+      <Group help="On, its routines make a sound when they finish too. It always tells you when it needs you or finishes what you asked.">
+        <SwitchRow
+          icon={Bell}
+          title="Tell me when it finishes"
+          on={bot.tellsWhenDone === true}
+          disabled={off}
+          onChange={(tellsWhenDone) => save({ type: "bot.update", botId: bot.id, patch: { tellsWhenDone } })}
+        />
+      </Group>
+      <Group>
+        <ActRow title="Start over" onAct={() => setAsking("over")} />
+        <ActRow title={`Delete ${name}`} danger onAct={() => setAsking("delete")} />
+      </Group>
+      <Pressable
+        onPress={() => open("model")}
+        accessibilityRole="button"
+        style={{ alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 20 }}
+      >
+        <T v="meta" color={c.ink3}>
+          {`Model  ${Object.values(bot.models ?? {}).some(Boolean) ? "Your choice" : "Automatic"}`}
+        </T>
+      </Pressable>
+      {asking ? (
+        <Alert
+          art={<Avatar bot={bot} face={asking === "over" ? "resting" : "error"} size={76} />}
+          title={asking === "over" ? `Start over with ${name}?` : `Delete ${name}?`}
+          act={asking === "over" ? "Start over" : "Delete"}
+          danger={asking === "delete"}
+          busy={busy}
+          problem={problem}
+          onClose={stopAsking}
+          onAct={async () => {
+            const done = await save(
+              asking === "over" ? { type: "chat.reset", botId: bot.id } : { type: "bot.delete", botId: bot.id },
+            );
+            if (!done) return;
+            stopAsking();
+            if (asking === "over") inChat(bot.id);
+            else router.dismissTo("/");
+          }}
+        >
+          {asking === "over"
+            ? "It stops what it's doing and forgets this conversation. The messages stay, and so does what it knows about you."
+            : `Its chat, files${routines.length ? `, ${plural(routines.length, "routine")}` : ""} and what it knows go too. This can't be undone.`}
+        </Alert>
+      ) : null}
+    </>
   );
 }

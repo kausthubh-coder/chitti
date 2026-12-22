@@ -14,10 +14,10 @@
 - During a call, typing in that bot's chat goes to the same bot and stays silent on the call. One open send or small approval accepts a spoken yes or no after his device has played the question. A typed or spoken correction or a second card cancels it. Pay and submit still need the card. Check that private messages, codes and card answers are never read aloud.
 - His words and the replies on a call are ordinary chat messages in the bot's session, so nothing is handed over after it. A missed or declined bot call makes the manager text instead.
 
-## Voice and call history
+## Voice
 
-- Voice: on the web, profile → Voice has Automatic or one of nine voices (Cove, Juniper, Maple, Spruce, Ember, Vale, Breeze, Arbor, Sol), speed and language. A tap saves. Android has the same under Voice and calls, with a persona and Save voice. Both write `bot.voiceSettings`; the next call uses it and other bots keep their own.
-- On the web an ended call is an item in the chat with its transcript. On Android, Calls and assistant lists calls and phone assistant sessions with their transcript and Done on this call. Call back shows only on calls you can return. It reads `GET /api/bots/<id>/calls?createdSeq=<n>[&before=<seq>]`, which answers `no-store`, 404 for a bot deleted and remade with the same id, and 400 for a bad cursor. Show more, then Older calls, pages past what the chat still holds. "Call <bot>" starts a call. While a call with that bot is live, the list starts with Return to call.
+- Voice: profile → Voice has Pick for me or one of nine voices (Cove, Juniper, Maple, Spruce, Ember, Vale, Breeze, Arbor, Sol). Speed and language are in the call. A tap saves `bot.voiceSettings`; the next call uses it and other bots keep their own.
+- An ended call is an item in the chat with its transcript.
 - Call transcripts stay out of automatic shared memory. A restart recovers interrupted calls from the event log.
 - Proof: `bun scripts/e2e/profile.ts [firefox]` (see `SKILL.md`), `bun test packages/core/src/voice.logic.test.ts packages/core/src/call.logic.test.ts apps/server/src/calls/`. Then on Android open a lab bot's details and check Voice, Calls and assistant and Call <bot>, which closes details and opens the chat with the call.
 

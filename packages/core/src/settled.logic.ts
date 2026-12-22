@@ -1,11 +1,11 @@
-import { grantLabel, grantOffered } from "./approval.logic.ts";
-import { botName } from "./bots.logic.ts";
+import { ruleOffered } from "./approval.logic.ts";
+import { botName, nameOf } from "./bots.logic.ts";
 import { cardAsked } from "./chat.logic.ts";
 import { answerLines } from "./dynamicCard.logic.ts";
 import { siteOff } from "./logins.logic.ts";
 import { botMayUsePhone, phonePlugin } from "./phone.logic.ts";
-import type { AppState, CardState, ChatItemOf, GrantAction } from "./protocol.ts";
-import { loginRuleFor } from "./rules.logic.ts";
+import type { ApprovalCard, AppState, CardState, ChatItemOf, RuleDraft } from "./protocol.ts";
+import { loginAccessFor, ruleSentence, sameScope } from "./rules.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
 
@@ -15,6 +15,22 @@ export function settledTitle({ card }: Pick<CardItem, "card">): string {
   if (card.type === "login-permission") return card.saved ? `A saved card on ${card.host}` : `Your ${card.site} login`;
   if (card.type === "phone-access") return `${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone`;
   return cardAsked(card).trim();
+}
+
+const DONE: Partial<Record<ApprovalCard["action"], [string, string]>> = {
+  send: ["Sent", "send"],
+  post: ["Posted", "post"],
+  submit: ["Submitted", "submit"],
+};
+
+export function whyAllowed({ allowedBy, action, site }: ApprovalCard): string {
+  if (!allowedBy) return "You said yes to this for good";
+  if ("text" in allowedBy) return allowedBy.text;
+  if (site) return "Went ahead because you asked";
+  const [done, tried] = DONE[action] ?? ["Done", "do"];
+  return allowedBy.failed
+    ? `Tried to ${tried} this because you asked. It may not have gone through`
+    : `${done} because you asked`;
 }
 
 export function settled(item: CardItem, bot: string): Settled | null {
@@ -37,7 +53,8 @@ export function settled(item: CardItem, bot: string): Settled | null {
     }
     case "approve": {
       const amount = card.type === "approval" ? card.payment?.amount : undefined;
-      if (closed?.by === "chitti") return yes("Allowed by your saved choice");
+      if (closed?.by === "chitti")
+        return yes(card.type === "approval" ? whyAllowed(card) : "You said yes to this for good");
       return yes(amount ? `You said yes to ${amount}` : "You said yes");
     }
     case "decline":
@@ -54,7 +71,7 @@ export function settled(item: CardItem, bot: string): Settled | null {
 }
 
 export type AlwaysOffer = { label: string } & (
-  | { kind: "grant"; site: string; action: GrantAction }
+  | { kind: "rule"; rule: RuleDraft }
   | { kind: "login"; login: string }
   | { kind: "phone"; plugin: string }
 );
@@ -66,14 +83,13 @@ export function alwaysOffer(state: AppState, item: CardState | undefined): Alway
   const { answer } = item.close;
   const name = botName(s.bot);
   if (card.type === "approval" && answer?.type === "approve" && !answer.always) {
-    const action = grantOffered(card);
-    if (!action || !card.site) return null;
-    if (s.grants?.some((grant) => grant.site === card.site && grant.action === action)) return null;
-    return { kind: "grant", site: card.site, action, label: grantLabel(card, name) };
+    const rule = ruleOffered(card, item.botId);
+    if (!rule || Object.values(state.rules).some((saved) => sameScope(saved, rule))) return null;
+    return { kind: "rule", rule, label: `Always allow: ${ruleSentence(rule, (id) => nameOf(state, id))}` };
   }
   if (card.type === "login-permission" && answer?.type === "login-permission" && answer.decision === "once") {
     if (item.fromThread || card.saved || !card.itemId) return null;
-    if (siteOff(state, card.site) || loginRuleFor(state, item.botId, card.itemId) !== "ask") return null;
+    if (siteOff(state, card.site) || loginAccessFor(state, item.botId, card.itemId) !== "ask") return null;
     return { kind: "login", login: card.itemId, label: `Always allow ${name} to use it` };
   }
   if (card.type === "phone-access" && answer?.type === "access" && answer.decision === "once") {

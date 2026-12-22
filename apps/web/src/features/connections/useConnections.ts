@@ -1,3 +1,4 @@
+import type { SignInsView } from "@chitti/core/logins.logic";
 import type { ConnectionAccount, ConnectionsView, ConnectResult, VaultLogin } from "@chitti/core/protocol";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useRestView } from "../../lib/useRestView";
@@ -105,11 +106,6 @@ export function signOutBot(botId: string, site: string) {
 export function forgetPasskey(rpId: string, credentialId: string) {
   return postPrivate("/api/sign-ins/forget-passkey", { rpId, credentialId }, "Couldn't remove the passkey. Try again.");
 }
-
-export type SignInsView = {
-  sessions: { site: string; bots: { botId: string; expiresAt: number | null }[] }[];
-  passkeys: { site: string; rpId: string; credentialId: string }[];
-};
 
 export const useSignIns = () => useRestView<SignInsView>("signIns", "/api/sign-ins").data;
 

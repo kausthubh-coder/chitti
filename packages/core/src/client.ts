@@ -28,7 +28,7 @@ export function offlineLine(why: OfflineReason) {
 }
 
 const CHECK_EVERY_MS = 2_000;
-const RECEIPT_MS = 400;
+const QUICK_ANSWER_MS = 400;
 const ANSWER_MS = 1_200;
 const STALE_ATTEMPT_MS = 1_500;
 const RENEW_AFTER_MS = 50 * 60_000;
@@ -411,7 +411,7 @@ export function createClient(options: ClientOptions) {
       pending.set(commandId, { command, resolve });
       if (socket?.readyState !== 1) return;
       socket.send(JSON.stringify({ type: "command", commandId, command }));
-      if (!silence) expectWithin(RECEIPT_MS, check);
+      if (!silence) expectWithin(QUICK_ANSWER_MS, check);
     });
   };
 
@@ -447,7 +447,7 @@ export function createClient(options: ClientOptions) {
       interactions?.sent(commandId, command, false);
       try {
         socket.send(JSON.stringify({ type: "command", commandId, command }));
-        if (!silence) expectWithin(RECEIPT_MS, check);
+        if (!silence) expectWithin(QUICK_ANSWER_MS, check);
       } catch {
         chatSends.delete(commandId);
         result.resolve(null);
@@ -504,7 +504,7 @@ export function createClient(options: ClientOptions) {
         connect();
       } else if (timeLifecycle) {
         hello(socket, false);
-        if (resuming) expectWithin(ANSWER_MS, replaceSilent);
+        if (resuming) expectWithin(QUICK_ANSWER_MS, replaceSilent);
         else replaceSilent();
       }
     },

@@ -47,6 +47,7 @@ export function createToolGateway(
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
   screenGuard?: (botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) => Promise<Response>,
   originOf: (botId: string, worker?: string) => RunOrigin = () => CHAT_ORIGIN,
+  sawResult: (botId: string, tool: string, text: string) => void = () => {},
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
@@ -123,6 +124,7 @@ export function createToolGateway(
             origin,
             call: { tool: name, input: parsed.data },
           });
+          sawResult(botId, name, typeof result === "string" ? result : result.text);
           const content =
             typeof result === "string"
               ? [{ type: "text", text: result }]

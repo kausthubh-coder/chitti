@@ -1,10 +1,10 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { firstReplyState } from "@chitti/core/botSetup.logic";
-import { botName, jobLine } from "@chitti/core/bots.logic";
+import { botName, firstReplyState, jobLine } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
-import type { BotState, Live, NoteHandoff } from "@chitti/core/protocol";
+import type { BotState, ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { canUndo } from "@chitti/core/rules.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -13,6 +13,7 @@ import { atScreen, onReturn } from "../../lib/read";
 import { useReveal } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
 import { client, delivery, useChitti, useNow } from "../../lib/store";
+import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
@@ -67,12 +68,35 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
+  const { state } = useChitti();
+  const { off, problem, save } = useSave();
+  return (
+    <>
+      <p className="ev">
+        {line.text}
+        {canUndo(state, line) ? (
+          <button
+            type="button"
+            className="undo"
+            disabled={off}
+            onClick={() => save({ type: "rule.undo", botId: line.botId, itemId: line.id })}
+          >
+            Undo
+          </button>
+        ) : null}
+      </p>
+      {problem ? <p className="ev bad">{problem}</p> : null}
+    </>
+  );
+}
+
 function QuietItem({ item }: { item: Quiet }) {
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
-      return <p className="ev">{item.text}</p>;
+      return item.rule ? <RuleNote line={item} /> : <p className="ev">{item.text}</p>;
     case "steps":
       return <p className="ev">{stepsLine(item.steps.filter((step) => step.kind === "you"))}</p>;
     case "error":
@@ -101,10 +125,6 @@ function StreamedReply({ live }: { live: Live }) {
 
 const firstTasks = [
   ["Set a goal", "I want your help with "],
-  [
-    "Work together",
-    "Help me split this job into tasks. Check what each bot can access before asking it for help. The job is ",
-  ],
   ["Set a rule", "Please remember this rule. Ask me before "],
 ];
 function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
@@ -117,26 +137,24 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
       <span>{jobLine(s.bot.job) || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
         <fieldset className="first-actions" aria-label="Start a message">
-          {firstTasks
-            .filter(([label]) => label !== "Work together" || s.bot.primary)
-            .map(([label, example]) => (
-              <button
-                type="button"
-                className="btn ghost"
-                key={label}
-                onClick={(e) => {
-                  if (draft.read().current.text || !example) return;
-                  const area = e.currentTarget
-                    .closest(".pscreen, .col")
-                    ?.querySelector<HTMLTextAreaElement>(".fld textarea");
-                  flushSync(() => draft.edit({ text: example }));
-                  area?.focus();
-                  area?.setSelectionRange(example.length, example.length);
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          {firstTasks.map(([label, example]) => (
+            <button
+              type="button"
+              className="btn ghost"
+              key={label}
+              onClick={(e) => {
+                if (draft.read().current.text || !example) return;
+                const area = e.currentTarget
+                  .closest(".pscreen, .col")
+                  ?.querySelector<HTMLTextAreaElement>(".fld textarea");
+                flushSync(() => draft.edit({ text: example }));
+                area?.focus();
+                area?.setSelectionRange(example.length, example.length);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </fieldset>
       ) : null}
     </div>

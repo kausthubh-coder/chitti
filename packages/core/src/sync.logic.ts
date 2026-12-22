@@ -111,7 +111,10 @@ export function viewsChangedBy(event: ChittiEvent): RestView[] {
       return ["approvals", "connections", "signIns"];
     case "account.health":
     case "account.removed":
-    case "rule.set":
+    case "rule.saved":
+    case "rule.removed":
+    case "login.access":
+    case "site.signIn":
     case "bot.created":
       return ["connections"];
     case "bot.updated":

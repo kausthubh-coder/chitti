@@ -6,13 +6,14 @@ import { Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { FONTS } from "../lib/theme";
 
-export function Brand({ name, size = 32 }: { name: string; size?: number }) {
+export function Brand({ name, size = 32, alone }: { name: string; size?: number; alone?: boolean }) {
   const mark = BRANDS[name];
   const phone = pluginOfApp(name);
   const plugin = chittiPluginOfApp(name);
   const PluginIcon = plugin?.id === "t3" ? Code2 : ArrowLeftRight;
   return (
     <View
+      importantForAccessibility={alone ? "yes" : "no-hide-descendants"}
       accessibilityLabel={phone ? `${phone.name} on your phone` : (plugin?.name ?? name)}
       style={{
         width: size,

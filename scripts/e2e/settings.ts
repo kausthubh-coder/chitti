@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { saysFor } from "@chitti/core/rules.logic";
 import { labComposio } from "../../apps/server/src/connections/labComposio.ts";
 import { labVault } from "../../apps/server/src/logins/fakeOp.ts";
 import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
@@ -122,7 +123,7 @@ await checkChat(
     await saved(() => assert(uses("school", "plugin.t3")));
     assert.equal(log.state().plugins.t3, true);
     await page.getByRole("combobox", { name: /^Merge a pull request/ }).selectOption({ label: "Never" });
-    await saved(() => assert.equal(log.state().rules["plugin.t3:send"], "never"));
+    await saved(() => assert.equal(saysFor(log.state(), "plugin.t3", "send"), "never"));
     await shot("plugin");
     await school.click();
     await saved(() => assert.equal(uses("school", "plugin.t3"), false));
@@ -131,13 +132,13 @@ await checkChat(
     await button(/^discord\.com/).click();
     await shot("login");
     await page.getByRole("combobox", { name: "school signs in to discord.com" }).selectOption({ label: "Does it" });
-    const rule = () => Object.entries(log.state().rules).find(([key]) => key.startsWith("school:login:"))?.[1];
-    await saved(() => assert.equal(rule(), "allow"));
+    const access = () => Object.entries(log.state().loginAccess).find(([key]) => key.startsWith("school:"))?.[1];
+    await saved(() => assert.equal(access(), "allow"));
     const never = page.getByRole("switch", { name: /^Never sign in here/ });
     await never.click();
-    await saved(() => assert.equal(log.state().rules["site:discord.com:read"], "never"));
+    await saved(() => assert(log.state().sitesOff["discord.com"]));
     await never.click();
-    await saved(() => assert.equal(log.state().rules["site:discord.com:read"], "allow"));
+    await saved(() => assert(!log.state().sitesOff["discord.com"]));
 
     await page.goto(`${base}/passwords`);
     await button(/^google\.com/).click();

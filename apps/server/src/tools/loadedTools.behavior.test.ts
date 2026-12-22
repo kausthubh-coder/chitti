@@ -47,6 +47,7 @@ test("a bot starts with the everyday tools under 8,000 tokens, and the rest wait
       "account_tools",
       "ask_bot",
       "ask_question",
+      "change_rule",
       "close_card",
       "confirm_action",
       "need_you",

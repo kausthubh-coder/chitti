@@ -114,3 +114,20 @@ test("sign-in cards from before need_you replay as hand-off cards, open or answe
   expect(cards.code?.card).toEqual({ ...handOff, reason: "Sign in to Moodle." } as Card);
   expect(cards.captcha?.card).toEqual({ ...handOff, reason: "Tick the box." } as Card);
 });
+
+test("bots saved with a primary mark or a persona replay without them", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  const stored = (event: unknown) => log.append(event as EventBody);
+  stored({ type: "bot.created", bot: { ...bot, primary: true } });
+  stored({ type: "bot.created", bot: { ...bot, id: "inbox" } });
+  stored({ type: "bot.updated", botId: "school", patch: { primary: false, job: "Moodle and email." } });
+  stored({ type: "bot.updated", botId: "inbox", patch: { primary: true } });
+  const voice = { voice: "ember", speed: "faster", language: "es" } as const;
+  stored({ type: "bot.updated", botId: "inbox", patch: { voiceSettings: { ...voice, persona: "Dry and brief." } } });
+  log.close();
+
+  const { bots } = openEventLog(path).state();
+  expect(bots.school?.bot).toEqual({ ...bot, job: "Moodle and email." });
+  expect(bots.inbox?.bot).toEqual({ ...bot, id: "inbox", voiceSettings: voice });
+});

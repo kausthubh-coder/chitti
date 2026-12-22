@@ -1,7 +1,6 @@
 import { APPROVAL_PAGE_SIZE, readApprovalHistory } from "@chitti/core/approvalHistory";
 import { nameOf } from "@chitti/core/bots.logic";
-import { type HistoryEntry, historyEntries } from "@chitti/core/history.logic";
-import { dayWord } from "@chitti/core/routineView.logic";
+import { historyByDay, historyEntries } from "@chitti/core/history.logic";
 import { Fragment, useCallback, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
@@ -15,15 +14,6 @@ const VIEWS = [
 ] as const;
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
-const byDay = (entries: HistoryEntry[], now: number) => {
-  const days = new Map<string, HistoryEntry[]>();
-  for (const entry of entries) {
-    const day = dayWord(entry.at, now);
-    days.set(day, [...(days.get(day) ?? []), entry]);
-  }
-  return [...days];
-};
 
 export function HistoryPage() {
   const { state } = useChitti();
@@ -40,7 +30,7 @@ export function HistoryPage() {
   return (
     <Frame title="History">
       <Segments label="What to show" options={VIEWS} picked={shown} onPick={setShown} />
-      {byDay(entries, now).map(([day, list]) => (
+      {historyByDay(entries, now).map(([day, list]) => (
         <Group key={day} label={day}>
           {list.map((entry) => {
             const result = `${nameOf(state, entry.botId)} · ${entry.result}`;

@@ -25,6 +25,7 @@ import {
   watchStopReason,
 } from "./signals.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { appRule, saved } from "./testRules.ts";
 
 let seq = 0;
 const play = (state: AppState, body: EventBody, at = 1000): AppState =>
@@ -244,15 +245,15 @@ test("a watch reads only while the read rule is Allow; Ask or Never stops it and
   const signal = notification("k", "Uber", "Arriving");
   s = play(s, { type: "signal.matched", signal, hits: routeSignal(s, signal) });
   expect(s.bots.errands!.signals!.pending.length).toBe(1);
-  s = play(s, { type: "rule.set", app: "phone.notifications", group: "read", action: "never" });
+  s = play(s, saved(appRule("phone.notifications", "read", "never")));
   expect(s.bots.errands!.signals!.pending).toEqual([]);
   expect(routeSignal(s, notification("k2", "Uber", "Arriving"))).toEqual([]);
-  s = play(s, { type: "rule.set", app: "phone.notifications", group: "read", action: "ask" });
+  s = play(s, saved(appRule("phone.notifications", "read", "asks")));
   expect(routeSignal(s, notification("k3", "Uber", "Arriving"))).toEqual([]);
-  s = play(s, { type: "rule.set", app: "phone.notifications", group: "read", action: "allow" });
+  s = play(s, saved(appRule("phone.notifications", "read", "does")));
   expect(routeSignal(s, notification("k4", "Uber", "Arriving"))).toEqual([{ botId: "errands", routineIds: ["rides"] }]);
   expect(watchedGmailAccounts(s)).toEqual(["school"]);
-  s = play(s, { type: "rule.set", app: "gmail", group: "read", action: "never" });
+  s = play(s, saved(appRule("gmail", "read", "never")));
   expect(watchedGmailAccounts(s)).toEqual([]);
   expect(routeSignal(s, mail("9", "lee@ncsu.edu", "WebAssign"))).toEqual([]);
 });
@@ -356,19 +357,21 @@ test("the watch editor names what's wrong before anything is sent", () => {
 
 test("a watch that can't run says why, and a read rule says how many watches it stops", () => {
   let s = world();
-  expect(watchStopReason(s, ["phone.notifications"], uber)).toBeNull();
-  expect(watchStopReason(s, [], uber)).toEqual({
+  expect(watchStopReason(s, "errands", ["phone.notifications"], uber)).toBeNull();
+  expect(watchStopReason(s, "errands", [], uber)).toEqual({
     text: "Not running · this bot can't use the Notifications phone plugin",
     app: "phone.notifications",
   });
-  s = play(s, { type: "rule.set", app: "phone.notifications", group: "read", action: "ask" });
-  expect(watchStopReason(s, ["phone.notifications"], uber)).toEqual({
+  s = play(s, saved(appRule("phone.notifications", "read", "asks")));
+  expect(watchStopReason(s, "errands", ["phone.notifications"], uber)).toEqual({
     text: "Not running · Notifications reading is set to Asks you",
     app: "phone.notifications",
   });
-  s = play(s, { type: "rule.set", app: "gmail", group: "read", action: "never" });
-  expect(watchStopReason(s, ["gmail/school"], webAssign)?.text).toBe("Not running · Gmail reading is set to Never");
-  expect(watchStopReason(s, [], { kind: "weekly", time: "07:00", days: [1] })).toBeNull();
+  s = play(s, saved(appRule("gmail", "read", "never")));
+  expect(watchStopReason(s, "errands", ["gmail/school"], webAssign)?.text).toBe(
+    "Not running · Gmail reading is set to Never",
+  );
+  expect(watchStopReason(s, "errands", [], { kind: "weekly", time: "07:00", days: [1] })).toBeNull();
   expect(watchesStoppedBy(s, "phone.notifications")).toBe(1);
   expect(watchesStoppedBy(s, "gmail")).toBe(1);
   expect(watchesStoppedBy(s, "github")).toBe(0);
