@@ -6,7 +6,7 @@ import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
 import { checkChat } from "./chat-fixture.ts";
 
 const read: Record<string, unknown> = {
-  "Jobs can submit applications on LinkedIn without asking": {
+  "You can submit job applications on LinkedIn without asking": {
     rule: { says: "does", botId: "inbox", kinds: ["submit"], where: { type: "domain", domain: "linkedin.com" } },
   },
   "You can pay for anything under $20": { problem: "Paying always asks. No rule can change that." },
@@ -59,7 +59,7 @@ await checkChat(
     await dialog.getByRole("button", { name: "Next" }).click();
     await dialog.getByText("Paying always asks").waitFor();
     assert.deepEqual(rules(), []);
-    await dialog.getByRole("textbox").fill("Jobs can submit applications on LinkedIn without asking");
+    await dialog.getByRole("textbox").fill("You can submit job applications on LinkedIn without asking");
     await shot("2-say-it");
     await dialog.getByRole("button", { name: "Next" }).click();
     await dialog.getByText("inbox can submit forms on any linkedin.com page without asking").waitFor();
@@ -140,7 +140,7 @@ await checkChat(
       {
         type: "approval",
         action: "other",
-        title: "Save this rule?",
+        title: "inbox can post on any x.com page without asking?",
         rows: [["You said", said]],
         ruleChange: { draft, said },
         confirm: "Save",

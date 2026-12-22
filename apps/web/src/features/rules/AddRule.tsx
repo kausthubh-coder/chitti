@@ -58,7 +58,10 @@ function SayRule({ botId, onClose }: { botId: string | null; onClose: () => void
             maxLength={600}
             value={text}
             placeholder="You can submit job applications on LinkedIn without asking"
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              setProblem(null);
+            }}
           />
         </label>
       </Group>
