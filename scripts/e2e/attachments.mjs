@@ -62,16 +62,16 @@ const box = page.getByLabel(`Message ${nameOf(original)}`);
 await box.waitFor();
 await page.getByRole("button", { name: "Add", exact: true }).click();
 const chooser = page.waitForEvent("filechooser");
-await page.getByRole("button", { name: /Attach screenshots/ }).click();
+await page.getByRole("button", { name: "Photos and files" }).click();
 await (await chooser).setFiles(picked);
-await page.locator(".tray li").first().waitFor();
+await page.locator(".up li").first().waitFor();
 await box.evaluate((el, b64) => {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const data = new DataTransfer();
   data.items.add(new File([bytes], "image.png", { type: "image/png" }));
   el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
 }, pasted);
-await page.waitForFunction(() => document.querySelectorAll(".tray li").length === 2);
+await page.waitForFunction(() => document.querySelectorAll(".up li").length === 2);
 const marker = `attachments e2e ${Date.now()}`;
 await box.fill(marker);
 await page.screenshot({ path: join(out, "tray.png") });
@@ -91,9 +91,9 @@ while (!reply && Date.now() < deadline) {
 assert.equal(sent?.attachments?.length, 2, "the message keeps both attachments");
 assert(reply, "the bot's turn received both images");
 await page.waitForFunction(() =>
-  [...document.querySelectorAll(".msg.me .atts img")].slice(-2).every((i) => i.complete && i.naturalWidth > 0),
+  [...document.querySelectorAll(".mrow.me img")].slice(-2).every((i) => i.complete && i.naturalWidth > 0),
 );
-assert.equal(await page.locator(".tray").count(), 0, "the tray empties after send");
+assert.equal(await page.locator(".up").count(), 0, "the tray empties after send");
 await page.screenshot({ path: join(out, "sent.png") });
 console.log(`ok   the bot's turn got 2 images: ${sent.attachments.map((a) => a.path).join(", ")}`);
 

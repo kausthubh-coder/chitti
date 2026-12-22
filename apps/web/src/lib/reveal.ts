@@ -5,9 +5,11 @@ import { client } from "./store";
 let wanted: { botId: string; itemId: string } | null = null;
 const asked = "chitti-reveal";
 
+const isOpen = (itemId: string) => client.getSnapshot().state.cards[itemId]?.status === "open";
+
 export function revealMessage(botId: string, itemId: string) {
   wanted = { botId, itemId };
-  void client.openAt(botId, itemId);
+  if (!isOpen(itemId)) void client.openAt(botId, itemId);
   dispatchEvent(new Event(asked));
 }
 
@@ -26,6 +28,10 @@ function land(itemId: string, showMessage: (itemId: string) => void) {
   requestAnimationFrame(() => {
     jump();
     if (document.getElementById(`m-${itemId}`)) showMessage(itemId);
+    const card = document.getElementById(`request-${itemId}`);
+    if (!card) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
   });
 }
 
@@ -36,7 +42,7 @@ export function useReveal(botId: string, ready: boolean, show: (itemId: string) 
       if (wanted?.botId !== botId) return;
       const { itemId } = wanted;
       const s = client.getSnapshot().state.bots[botId];
-      if (!s || !isLoaded(s, itemId)) return;
+      if (!s || !(isOpen(itemId) || isLoaded(s, itemId))) return;
       wanted = null;
       requestAnimationFrame(() => land(itemId, show));
     };

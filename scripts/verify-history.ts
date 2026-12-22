@@ -181,6 +181,22 @@ function scan(db: Database, replay?: (row: EventRow) => void) {
   return { events, receipts, chatUploads, workspaceUploads, approvalRuns, digest: digest.digest("hex") };
 }
 
+function withoutCloseRecord(bot: AppState["bots"][string], cards: AppState["cards"]) {
+  return {
+    ...bot,
+    items: bot.items.map((item) => {
+      if (item.kind !== "card" || !item.closed) return item;
+      const { closed, ...rest } = item;
+      const card = cards[item.id];
+      if (card) {
+        const { status, why, by, commandId } = card.close ?? {};
+        check(isDeepStrictEqual(closed, { at: card.closedAt, status, why, by, commandId }), "cards");
+      }
+      return rest;
+    }),
+  };
+}
+
 type Generations = Map<string, { fromSeq: number | undefined; toSeq: number | undefined }>;
 
 function compareState(before: AppState, old: AppState, prior: AppState, next: AppState, generations: Generations) {
@@ -189,7 +205,10 @@ function compareState(before: AppState, old: AppState, prior: AppState, next: Ap
     check(isDeepStrictEqual(Object.keys(old.bots), Object.keys(next.bots)), "bots");
     for (const [id, bot] of Object.entries(old.bots)) {
       if (before.bots[id] !== bot || prior.bots[id] !== next.bots[id])
-        check(isDeepStrictEqual(bot, next.bots[id]), "timeline");
+        check(
+          isDeepStrictEqual(withoutCloseRecord(bot, old.cards), withoutCloseRecord(next.bots[id]!, next.cards)),
+          "timeline",
+        );
     }
   }
   if (before.handoffs !== old.handoffs || prior.handoffs !== next.handoffs) {

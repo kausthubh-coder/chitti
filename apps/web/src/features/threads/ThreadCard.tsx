@@ -1,9 +1,9 @@
 import { threadCard } from "@chitti/core/t3Card.logic";
-import { ChevronRight, Code2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
-import { Bubble } from "../../ui/bubbles";
+import { Buttons } from "../chat/Card";
 import { ThreadFacts } from "./ThreadFacts";
 import { useThreadAct } from "./threadApi";
 import "./threadCard.css";
@@ -19,45 +19,22 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
     if (replying) field.current?.focus({ preventScroll: true });
   }, [replying]);
   const thread = state.t3Threads[threadId];
-  if (!thread) return <div className="note">{fallback}</div>;
+  if (!thread) return <p className="ev">{fallback}</p>;
   const view = threadCard(thread, now);
   const open = () => navigate({ name: "bot", botId: thread.botId, thread: threadId });
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
     if (!text.trim() || !(await act("reply", { text: text.trim() }))) return;
     setText("");
     setReplying(false);
   };
   const { ask } = thread;
-  const answers = view.stage === "question" && ask?.question && ask.options ? ask.options : null;
-  const next = view.next;
-  return (
-    <article className={`msg card t3card tone-${view.tone}`} aria-label={`Coding thread ${view.title}: ${view.status}`}>
-      <div className="t3-head">
-        <Code2 className="i s" aria-hidden />
-        <span className="t3-where">
-          Coding in <bdi>{view.project}</bdi>
-        </span>
-        <span className="t3-status">
-          <i aria-hidden />
-          {view.status}
-        </span>
-      </div>
-      <button type="button" className="t t3-title" onClick={open}>
-        <bdi>{view.title}</bdi>
-        <ChevronRight className="i s" aria-hidden />
-      </button>
-      <p className="t3-line" aria-live="polite">
-        {view.line}
-      </p>
-      <ThreadFacts view={view} />
-      <p className="t3-meta">
-        {view.meta.map((part) => (
-          <span key={part}>{part}</span>
-        ))}
-      </p>
-      {replying ? (
-        <form className="t3-reply" onSubmit={send}>
+  const { next, stage } = view;
+  const mayReply = view.tone !== "need" || stage === "waiting";
+  const buttons = () => {
+    if (replying)
+      return (
+        <form className="cfield" onSubmit={send}>
           <textarea
             className="in ta"
             rows={2}
@@ -72,77 +49,89 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
               if (e.key === "Escape") setReplying(false);
             }}
           />
-          <div className="acts">
-            <Bubble type="button" className="btn press" disabled={busy === "reply"} onClick={() => setReplying(false)}>
-              Cancel
-            </Bubble>
-            <Bubble type="submit" className="btn pri press" disabled={!text.trim() || busy === "reply"}>
-              {busy === "reply" ? "Sending…" : "Send"}
-            </Bubble>
-          </div>
+          <Buttons
+            no="Cancel"
+            yes="Send"
+            busy={busy === "reply"}
+            off={!text.trim()}
+            onNo={() => setReplying(false)}
+            onYes={() => void send()}
+          />
         </form>
-      ) : (
-        <div className="acts">
-          {answers?.map((label) => (
-            <Bubble
+      );
+    if (stage === "question" && ask?.question && ask.options) {
+      const { id, question, options } = ask;
+      return (
+        <div className="cops">
+          {options.map((label, i) => (
+            <button
               type="button"
-              className="btn press"
+              className="cop"
               key={label}
               disabled={busy !== null}
-              onClick={() => act("answer", { ask: ask!.id, answers: { [ask!.question!]: label } })}
+              onClick={() => act("answer", { ask: id, answers: { [question]: label } })}
             >
-              {label}
-            </Bubble>
+              <i>{String.fromCharCode(65 + i)}</i>
+              <span>{label}</span>
+            </button>
           ))}
-          {view.stage === "question" && !answers ? (
-            <Bubble type="button" className="btn pri press" onClick={open}>
-              Answer
-            </Bubble>
-          ) : null}
-          {view.stage === "approval" && ask ? (
-            <>
-              <Bubble
-                type="button"
-                className="btn pri press"
-                disabled={busy !== null}
-                onClick={() => act("answer", { ask: ask.id, decision: "accept" })}
-              >
-                Allow
-              </Bubble>
-              <Bubble
-                type="button"
-                className="btn press"
-                disabled={busy !== null}
-                onClick={() => act("answer", { ask: ask.id, decision: "decline" })}
-              >
-                Don't allow
-              </Bubble>
-            </>
-          ) : null}
-          {next ? (
-            <Bubble
-              type="button"
-              className="btn pri press"
-              disabled={busy !== null}
-              onClick={() => act(next.action, {})}
-            >
-              {next.label}
-            </Bubble>
-          ) : null}
-          {view.tone === "need" && view.stage !== "waiting" ? null : (
-            <Bubble type="button" className="btn press" onClick={() => setReplying(true)}>
-              Reply
-            </Bubble>
-          )}
-          {view.canStop ? (
-            <Bubble type="button" className="btn ghost press" disabled={busy !== null} onClick={() => act("stop", {})}>
-              {busy === "stop" ? "Stopping…" : "Stop"}
-            </Bubble>
-          ) : null}
         </div>
-      )}
+      );
+    }
+    if (stage === "question") return <Buttons yes="Answer" onYes={open} />;
+    if (stage === "approval" && ask) {
+      const decide = (decision: "accept" | "decline") => act("answer", { ask: ask.id, decision });
+      return (
+        <Buttons
+          no="Don't allow"
+          yes="Allow"
+          busy={busy !== null}
+          onNo={() => decide("decline")}
+          onYes={() => decide("accept")}
+        />
+      );
+    }
+    const reply = () => setReplying(true);
+    if (next)
+      return (
+        <Buttons
+          no={mayReply ? "Reply" : undefined}
+          yes={next.label}
+          busy={busy === next.action}
+          onNo={reply}
+          onYes={() => act(next.action, {})}
+        />
+      );
+    return mayReply ? (
+      <div className="cbtns one">
+        <button type="button" className="cbtn" onClick={reply}>
+          Reply
+        </button>
+      </div>
+    ) : null;
+  };
+  return (
+    <article className={`acard t3card tone-${view.tone}`} aria-label={`Coding thread ${view.title}: ${view.status}`}>
+      <p className="cwho">
+        Coding in <bdi>{view.project}</bdi> <span className="t3-status">{view.status}</span>
+      </p>
+      <button type="button" className="ct t3-title" onClick={open}>
+        <bdi>{view.title}</bdi>
+        <ChevronRight className="i s" aria-hidden />
+      </button>
+      <p className="cd" aria-live="polite">
+        {view.line}
+      </p>
+      <ThreadFacts view={view} />
+      {view.ago ? <p className="cwho">{view.ago}</p> : null}
+      {buttons()}
+      {view.canStop && !replying ? (
+        <button type="button" className="cmore" disabled={busy !== null} onClick={() => act("stop", {})}>
+          {busy === "stop" ? "Stopping" : "Stop"}
+        </button>
+      ) : null}
       {error ? (
-        <p role="alert" className="err">
+        <p role="alert" className="cwarn">
           {error}
         </p>
       ) : null}

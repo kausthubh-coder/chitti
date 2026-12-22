@@ -91,7 +91,13 @@ function setup(saved: FakeCard[] = [VISA]) {
   const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: dir });
   const confirmPay = () =>
     approvals.tool.run(
-      { action: "pay", title: "Pay $24.50?", site: "https://shop.example.com/checkout", details: [] },
+      {
+        action: "pay",
+        title: "Pay $24.50?",
+        site: "https://shop.example.com/checkout",
+        details: [],
+        payment: { amount: "$24.50", card: "Visa ending 4242" },
+      },
       { botId: "errands", signal: abort.signal },
     );
   const call = (tool: string, input: object = {}) =>

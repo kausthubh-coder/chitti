@@ -96,7 +96,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   const quoteText = touch ? "Take the coastal train." : "coastal train";
   if (touch) {
     await page.locator("#m-trains article").click({ button: "right" });
-    await page.locator(".tbmenu").getByRole("button", { name: "Reply" }).click();
+    await page.locator(".cmenu.mm").getByRole("button", { name: "Reply" }).click();
   } else {
     await page.locator("#m-trains article").evaluate((article) => {
       const walk = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
@@ -115,9 +115,9 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
     await page.getByRole("button", { name: "Add to chat" }).click();
   }
   await page
-    .locator('.comp input[type="file"]')
+    .locator('.crow input[type="file"]')
     .setInputFiles({ name: "seats.txt", mimeType: "text/plain", buffer: Buffer.from("Window seat") });
-  await page.locator(".tray li").waitFor();
+  await page.locator(".up li").waitFor();
   await send.click();
   const missing = (await ids())[0]!;
   assert(missing);
@@ -197,7 +197,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await shot("rejected");
   await review.click();
   assert.equal(await entry.inputValue(), "Keep this rejected message");
-  await page.locator(".saved-draft").getByRole("button", { name: "Review" }).click();
+  await page.locator(".compnote").getByRole("button", { name: "Review" }).click();
   assert.equal(await entry.inputValue(), "A different message");
   assert.equal(await saved(), null);
   await page.evaluate(() => {

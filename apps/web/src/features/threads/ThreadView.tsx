@@ -23,7 +23,7 @@ import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
-import { Card } from "../chat/Cards";
+import { OpenCard } from "../chat/Card";
 import { ThreadAsk } from "./ThreadAsk";
 import { Delta, ThreadFacts } from "./ThreadFacts";
 import { threadPath, useThreadAct, useThreadDetail } from "./threadApi";
@@ -170,19 +170,7 @@ function Thread({
               </button>
             </div>
           ) : null}
-          {mergeCard ? (
-            <Card
-              item={{
-                kind: "card",
-                id: mergeCard.id,
-                botId: mergeCard.botId,
-                card: mergeCard.card,
-                at: mergeCard.postedAt ?? now,
-                answer: null,
-              }}
-              working={false}
-            />
-          ) : null}
+          {mergeCard ? <OpenCard card={mergeCard} /> : null}
         </div>
       </div>
       <footer className="tv-foot">

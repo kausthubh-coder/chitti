@@ -48,12 +48,6 @@ try {
         const base = `http://127.0.0.1:${server.port}`;
         const page = await ctx.newPage();
         const errors: string[] = [];
-        const leaveProfile = async () => {
-          await page.keyboard.press("Escape");
-          await page.locator(".activity-sheet").waitFor({ state: "detached" });
-          await page.keyboard.press("Escape");
-          await page.locator(".bot-profile").waitFor({ state: "detached" });
-        };
         page.on("pageerror", (e) => errors.push(e.message));
         page.setDefaultTimeout(10000);
         await ctx.addInitScript((value) => localStorage.setItem("chitti-theme", value), theme);
@@ -96,41 +90,26 @@ try {
             await page.evaluate(
               () =>
                 document.documentElement.scrollWidth <= innerWidth + 1 &&
-                [...document.querySelectorAll(".permission-actions,.review-scope")].every(
+                [...document.querySelectorAll(".acard,.cfold")].every(
                   (n) => n.getBoundingClientRect().right <= innerWidth + 2,
                 ),
             ),
           );
         };
-        const grant = page.locator("#request-grant .card");
-        const action = (id: string, name: string) =>
-          page.locator(`#request-${id}`).getByRole("button", { name, exact: true });
-        await action("grant", "Always").click();
-        await grant.getByText(/Change this anytime/).waitFor();
-        assert.equal(chitti.log.state().cards.grant?.status, "open");
-        await shot("permanent");
-        await action("grant", "Back").click();
+        const card = (id: string) => page.locator(`#request-${id}`);
+        const action = (id: string, name: string) => card(id).getByRole("button", { name, exact: true });
         await shot("login");
-        await action("grant", "Once").click();
-        await grant.waitFor({ state: "detached" });
+        assert.equal(await card("grant").getByRole("button").count(), 2);
+        await action("grant", "Use it").click();
+        await card("grant").getByText("You said yes").waitFor();
         assert.deepEqual(chitti.log.state().cards.grant?.close?.answer, { type: "login-permission", decision: "once" });
         assert.equal(chitti.log.state().rules["travel:login:rail:read"], undefined);
-        post("again", { ...login, execution: binding(120000) });
-        await action("again", "Always").click();
-        await action("again", "Always allow").click();
-        await page.locator("#request-again .card").waitFor({ state: "detached" });
-        assert.deepEqual(chitti.log.state().cards.again?.close?.answer, {
-          type: "login-permission",
-          decision: "always",
-        });
-        await page.getByRole("button", { name: /: details$/ }).click();
-        await page.getByRole("button", { name: /^Activity/ }).click();
-        await page.getByText(/no saved grant/).waitFor();
-        chitti.log.append({ type: "rule.set", botId, app: "login:rail", group: "read", action: "allow" });
-        await page.getByText(/permission saved/).waitFor();
-        chitti.log.append({ type: "rule.set", botId, app: "login:rail", group: "read", action: "never" });
-        await page.getByText(/no saved grant/).waitFor();
-        await leaveProfile();
+        await shot("login-always");
+        await action("grant", "Always allow travel to use it").click();
+        await card("grant")
+          .getByText(/Allowed from now on/)
+          .waitFor();
+        assert.equal(chitti.log.state().rules["travel:login:rail:read"], "allow");
         post("temporary", {
           type: "phone-access",
           plugin: "contacts",
@@ -138,10 +117,11 @@ try {
           reviewBeforeSend: true,
           execution: binding(120000),
         });
-        await action("temporary", "10 min").waitFor();
-        await shot("temporary");
-        await action("temporary", "No").click();
-        await page.locator("#request-temporary .card").waitFor({ state: "detached" });
+        await action("temporary", "Allow").waitFor();
+        await shot("phone");
+        await action("temporary", "Not now").click();
+        await card("temporary").getByText("You said no").waitFor();
+        assert.equal(await card("temporary").getByRole("button").count(), 0);
         assert.deepEqual(chitti.log.state().cards.temporary?.close?.answer, { type: "access", decision: "no" });
         post("signin", {
           type: "blocked",
@@ -153,8 +133,8 @@ try {
         await page.locator("#request-signin").getByText("then give the tab back").waitFor();
         await action("signin", "Take over").waitFor();
         await shot("signin");
-        await action("signin", "Not now").click();
-        await page.locator("#request-signin .card").waitFor({ state: "detached" });
+        await action("signin", "Skip").click();
+        await card("signin").getByText("You skipped it").waitFor();
         assert.deepEqual(chitti.log.state().cards.signin?.close?.answer, { type: "dismissed" });
         post("review", {
           type: "approval",
@@ -178,11 +158,12 @@ try {
         await action("review", "Send").waitFor();
         assert(await action("review", "Send").isEnabled());
         await shot("review");
-        assert.equal(await action("review", "Always").count(), 0);
-        await action("review", "Expired").waitFor();
-        assert(await action("review", "Expired").isDisabled());
-        await action("review", "Skip").click();
-        await page.locator("#request-review .card").waitFor({ state: "detached" });
+        await card("review")
+          .getByText(/waited too long to use/)
+          .waitFor();
+        assert(await action("review", "Send").isDisabled());
+        await action("review", "Don't send").click();
+        await card("review").getByText("You said no").waitFor();
         post("forms", {
           type: "approval",
           action: "submit",
@@ -195,37 +176,30 @@ try {
           decline: "Deny",
           execution: binding(120000),
         });
-        await action("forms", "Take over").waitFor();
-        await page.locator("#request-forms").getByText("travel.example.test").waitFor();
-        await page.locator("#request-forms").getByText("passport.pdf").waitFor();
-        await action("forms", "Always allow").click();
-        await page
-          .locator("#request-forms")
-          .getByText(/can submit forms on travel.example.test without asking. Payments still ask/)
-          .waitFor();
-        assert.equal(chitti.log.state().cards.forms?.status, "open");
+        await card("forms").getByText("travel.example.test").waitFor();
+        await card("forms").getByText("passport.pdf").waitFor();
+        assert.equal(await card("forms").getByRole("button").count(), 2);
+        await shot("forms");
+        await action("forms", "Allow once").click();
+        await card("forms").getByText("You said yes").waitFor();
+        assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve" });
         assert.equal(chitti.log.state().bots[botId]?.grants?.length ?? 0, 0);
-        const covered = await action("forms", "Always allow").evaluate((button) => {
+        const always = card("forms").getByRole("button", { name: /^Always allow/ });
+        const covered = await always.evaluate((button) => {
           const box = button.getBoundingClientRect();
           const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
           return !button.contains(top) && !top?.contains(button);
         });
-        assert.equal(covered, false, "Always allow sits under the composer or the review pill");
+        assert.equal(covered, false, "Always allow sits under the message field");
         await shot("forms-always");
-        await action("forms", "Back").click();
-        await shot("forms");
-        await action("forms", "Always allow").click();
-        await action("forms", "Always allow").click();
-        await page.locator("#request-forms .card").waitFor({ state: "detached" });
-        assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve", always: true });
+        await always.click();
+        await card("forms")
+          .getByText(/Allowed from now on/)
+          .waitFor();
         assert.deepEqual(
           chitti.log.state().bots[botId]?.grants?.map(({ site, action }) => ({ site, action })),
           [{ site: "https://travel.example.test", action: "submit" }],
         );
-        await page.getByRole("button", { name: /: details$/ }).click();
-        await page.getByRole("button", { name: /^Activity/ }).click();
-        await page.getByText(/always allowed from now on/).waitFor();
-        await leaveProfile();
         post("payment", {
           type: "approval",
           action: "pay",
@@ -237,10 +211,14 @@ try {
           decline: "Deny",
           execution: binding(120000),
         });
-        await action("payment", "Deny").waitFor();
-        assert.equal(await action("payment", "Always allow").count(), 0);
-        await action("payment", "Deny").click();
-        await page.locator("#request-payment .card").waitFor({ state: "detached" });
+        await action("payment", "Allow once").click();
+        await card("payment").getByText("You said yes").waitFor();
+        assert.equal(
+          await card("payment")
+            .getByRole("button", { name: /Always/ })
+            .count(),
+          0,
+        );
         post("choice", {
           type: "question",
           prompt: "Return trip?",
@@ -250,19 +228,16 @@ try {
             { key: "C", label: "Wednesday" },
           ],
         });
-        const options = page.locator("#request-choice .opt");
-        await options.first().focus();
-        await page.keyboard.press("End");
-        assert(await options.last().evaluate((n) => n === document.activeElement));
-        await page.keyboard.press("ArrowUp");
+        await card("choice").locator(".cop").filter({ hasText: "Tuesday" }).focus();
         await page.keyboard.press("Enter");
-        await page.locator("#request-choice .card").waitFor({ state: "detached" });
+        await card("choice").getByText("Return trip?").waitFor();
+        await page.waitForFunction(() => !document.querySelector("#request-choice .cop"));
         assert.deepEqual(chitti.log.state().cards.choice?.close?.answer, { type: "option", key: "B" });
         assert.deepEqual(errors, []);
         console.log(
           "ok",
           prefix,
-          "login, temporary, persistent, explicit confirmation, saved rule vs selected, expiry, refusal, always allow for forms, question navigation",
+          "login, phone access, sign-in, expiry, refusal, always allow after the yes, none for payments, question by keyboard",
         );
       } finally {
         await ctx.close();

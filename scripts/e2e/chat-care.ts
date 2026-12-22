@@ -57,7 +57,7 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
   await unread.waitFor({ state: "detached" });
   await menuItem("Mark as unread");
   await row.click();
-  await page.locator(".newline").waitFor();
+  await page.locator(".chat .tl").getByText("New", { exact: true }).waitFor();
   if (!touch) await unread.waitFor({ state: "detached" });
 
   await line(true);
@@ -77,8 +77,8 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
       const box = node.getBoundingClientRect();
       return box.width && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(".offline");
     });
-    const box = document.querySelector(".chatbar .offline")?.getBoundingClientRect();
-    const who = document.querySelector(".chatbar .who")!.getBoundingClientRect();
+    const box = document.querySelector(".hd .offline")?.getBoundingClientRect();
+    const who = document.querySelector(".hd .who")!.getBoundingClientRect();
     return { rows: visible.length, clear: !box || box.top >= who.bottom - 1 };
   });
   assert.deepEqual(inView, { rows: 1, clear: true });

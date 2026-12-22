@@ -1,5 +1,4 @@
 import { Component, type ReactNode } from "react";
-import { Bubble } from "../../ui/bubbles";
 import { closeScreen } from "./screenStore";
 
 export class ScreenBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -13,24 +12,19 @@ export class ScreenBoundary extends Component<{ children: ReactNode }, { error: 
     if (!this.state.error) return this.props.children;
     return (
       <div className="viewer" data-theme="dark" role="dialog" aria-label="Couldn't show the screen">
-        <div className="vtop">
-          <div className="vwho">
-            <div>
-              <b>Couldn't show the screen</b>
-              <span>{this.state.error}</span>
-            </div>
-          </div>
-          <span className="grow" />
-          <Bubble
+        <div className="vwait">
+          <b>Couldn't show the screen</b>
+          {this.state.error}
+          <button
             type="button"
-            className="btn press"
+            className="cbtn"
             onClick={async () => {
               await closeScreen();
               this.setState({ error: null });
             }}
           >
             Close
-          </Bubble>
+          </button>
         </div>
       </div>
     );

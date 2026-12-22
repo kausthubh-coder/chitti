@@ -1,5 +1,6 @@
 import {
   FIT,
+  fitSize,
   MAX_ZOOM,
   type Point,
   pagePoint,
@@ -39,6 +40,7 @@ export function useViewerZoom({
   setZoom,
   full,
   driving,
+  phone,
   onTap,
   onHover,
   onScroll,
@@ -51,6 +53,7 @@ export function useViewerZoom({
   setZoom: (zoom: Zoom) => void;
   full: boolean;
   driving: boolean;
+  phone: boolean;
   onHover?: (point: Point) => void;
   onTap?: (point: Point, pointerType: string) => void;
   onScroll?: (point: Point, dx: number, dy: number) => void;
@@ -77,14 +80,29 @@ export function useViewerZoom({
     lastTap.current = 0;
   }, [gestureKey]);
 
+  const center = { x: box.width / 2, y: box.height / 2 };
+  const fit = fitSize(page, box);
+  const near = phone && fit.height ? Math.min(MAX_ZOOM, box.height / fit.height) : STEP_ZOOM;
+  const ready = fit.height > 0;
+  const closeUp = useRef(() => {});
+  closeUp.current = () => setZoom(full && phone && near > 1 ? zoomAt(FIT, near, center, page, box) : FIT);
   useEffect(() => {
-    if (!full) {
-      setZoom(FIT);
-      pointers.current.clear();
-      gesture.current = null;
-      lastTap.current = 0;
-    }
-  }, [full, setZoom]);
+    if (ready || !full) closeUp.current();
+    if (full) return;
+    pointers.current.clear();
+    gesture.current = null;
+    lastTap.current = 0;
+  }, [full, ready]);
+  const filled = useRef(near);
+  const refill = useRef(() => {});
+  refill.current = () => {
+    if (full && phone && zoom.scale > 1 && zoom.scale === filled.current)
+      setZoom(near > 1 ? zoomAt(zoom, near, center, page, box) : FIT);
+    filled.current = near;
+  };
+  useEffect(() => {
+    if (near) refill.current();
+  }, [near]);
   const local = (e: { clientX: number; clientY: number }): Point => {
     const rect = stageRef.current?.getBoundingClientRect();
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : { x: 0, y: 0 };
@@ -190,30 +208,10 @@ export function useViewerZoom({
     } else lastTap.current = now;
   };
 
-  const zoomControl = (
-    <fieldset className="vzoom" aria-label="Zoom">
-      <button type="button" aria-pressed={zoom.scale === 1} onClick={() => setZoom(FIT)}>
-        Fit
-      </button>
-      <button
-        type="button"
-        aria-pressed={zoom.scale > 1}
-        onClick={() =>
-          setZoom(
-            zoom.scale >= STEP_ZOOM
-              ? zoomAt(zoom, Math.min(MAX_ZOOM, zoom.scale + 1), { x: box.width / 2, y: box.height / 2 }, page, box)
-              : zoomAt(zoom, STEP_ZOOM, { x: box.width / 2, y: box.height / 2 }, page, box),
-          )
-        }
-      >
-        {zoom.scale > 1 ? `${Math.round(zoom.scale * 10) / 10}×` : "2×"}
-      </button>
-    </fieldset>
-  );
-
   return {
     shownZoom,
-    zoomControl,
+    zoomed: zoom.scale > 1,
+    toggle: () => setZoom(zoom.scale > 1 ? FIT : zoomAt(zoom, Math.max(near, STEP_ZOOM), center, page, box)),
     pointerEvents: {
       onPointerDown,
       onMouseDown: (e: React.MouseEvent) => {

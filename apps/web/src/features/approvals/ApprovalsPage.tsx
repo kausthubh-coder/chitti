@@ -7,7 +7,7 @@ import { ChevronDown } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
-import { ApprovalBody } from "../chat/Cards";
+import { ApprovalBody } from "../chat/Card";
 
 const WEEK = 7 * 24 * 60 * 60_000;
 
@@ -45,7 +45,7 @@ function Row({ record, color, name }: { record: ApprovalRecord; color: string; n
         </span>
       </button>
       {open ? (
-        <div className="msg card hist">
+        <div className="acard">
           <ApprovalBody card={record.card} />
         </div>
       ) : null}

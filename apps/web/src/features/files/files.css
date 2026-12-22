@@ -34,8 +34,7 @@
 .cx .fc.shot:not(.vid) img {
   aspect-ratio: auto 3 / 2;
 }
-.cx .fc img:not([src]),
-.cx .dyn-image img:not([src]) {
+.cx .fc img:not([src]) {
   visibility: hidden;
 }
 .cx .fc.vid img,

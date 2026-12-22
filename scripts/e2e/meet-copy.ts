@@ -89,7 +89,10 @@ try {
           assert.equal(
             await strip
               .getByText("Taking notes in Google Meet")
-              .evaluate((title) => title.scrollWidth <= title.clientWidth),
+              .evaluate(
+                (title) =>
+                  title.getBoundingClientRect().right <= title.closest("section")!.getBoundingClientRect().right,
+              ),
             true,
           );
           const shot = (state: string) =>

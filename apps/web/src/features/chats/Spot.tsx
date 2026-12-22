@@ -6,7 +6,7 @@ import type { BotRow } from "@chitti/core/state.logic";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { useAnswer } from "../chat/Cards";
+import { useAnswer } from "../chat/Card";
 
 const TAP_GUARD_MS = 600;
 const CHOICES_HEIGHT = 100;
@@ -34,6 +34,7 @@ export function Spot({
   const { busy, error, answer } = useAnswer(card);
   const root = useRef<HTMLElement>(null);
   const since = useRef(performance.now());
+  const [sent, setSent] = useState("");
   const [asking, setAsking] = useState(false);
   const [fits, setFits] = useState(true);
   const ask = askOf(card.card, card.botId, state, now);
@@ -79,6 +80,7 @@ export function Spot({
         </span>
         <span className="q">{ask.title}</span>
         {ask.facts ? <span className="facts">{ask.facts}</span> : null}
+        {ask.detail ? <span className="bought ell">{ask.detail}</span> : null}
       </button>
       <button type="button" className="skip" aria-label={`Skip ${name} for now`} onClick={onSkip}>
         Skip
@@ -90,12 +92,13 @@ export function Spot({
               key={key}
               type="button"
               className={yes ? "yes" : undefined}
-              disabled={busy !== null || closed}
-              aria-busy={busy === key}
+              disabled={busy || closed}
+              aria-busy={busy && sent === key}
               onClick={() => {
                 if (performance.now() - since.current < TAP_GUARD_MS) return;
                 onAnswer();
-                void answer(key, value);
+                setSent(key);
+                void answer(value);
               }}
             >
               {label}

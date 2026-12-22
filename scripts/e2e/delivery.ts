@@ -96,10 +96,10 @@ await checkChat("delivery", async ({ page, base, chitti, shot, touch }) => {
   );
   await shot("manual");
   await reply.getByRole("heading", { name: "Train options" }).click({ button: "right" });
-  await page.locator(".tbmenu").getByRole("button", { name: "Copy", exact: true }).click();
+  await page.locator(".cmenu.mm").getByRole("button", { name: "Copy", exact: true }).click();
   assert.equal(await page.getByLabel("Select message text").inputValue(), body);
   await page.keyboard.press("Escape");
-  const entry = page.locator(".comp textarea").first();
+  const entry = page.locator(".fld textarea").first();
   await entry.fill("Compare fares");
   for (const args of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }])
     await entry.dispatchEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter", ...args });
@@ -116,7 +116,7 @@ await checkChat("delivery", async ({ page, base, chitti, shot, touch }) => {
   } else await entry.press("Enter");
   await page.waitForFunction(() => window.replay.dropped);
   await entry.fill("New unsent thought");
-  const sent = page.locator(".chat article.msg.me", { hasText: "Compare fares" });
+  const sent = page.locator(".chat .mrow.me .msg", { hasText: "Compare fares" });
   await sent.waitFor();
   assert.equal(await page.locator(".chat .unsent").count(), 0);
   await shot("arrived");

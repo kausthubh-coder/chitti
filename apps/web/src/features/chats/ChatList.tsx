@@ -16,12 +16,12 @@ import {
 } from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { useUnreadChats } from "../../lib/read";
+import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Film } from "../../ui/bubbles";
 import { Offline } from "../../ui/Offline";
-import { askForRequest } from "../chat/request";
 import { type MenuAt, RowMenu, rowActions } from "./RowMenu";
 import { SearchResults } from "./SearchResults";
 import { Spot } from "./Spot";
@@ -187,7 +187,7 @@ export function ChatList({
 
   const openAsk = (id: string, cardId: string) => {
     navigate({ name: "bot", botId: id });
-    askForRequest(cardId);
+    revealMessage(id, cardId);
   };
   const actionsFor = (b: BotRow) =>
     rowActions(b, unread.has(b.id), hidden, (row, hid) => {
