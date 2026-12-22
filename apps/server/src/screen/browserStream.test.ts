@@ -464,6 +464,23 @@ test("a card whose tab is closed says so and never shows another page, also afte
   ]);
 });
 
+test("with the card's tab closed he can still pick another tab, but only while he drives", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  const viewer = f.watch(1440, "linkedin");
+  await until(() => !!viewer.latest());
+  f.closeTab("a");
+  await Bun.sleep(1100);
+  viewer.input({ type: "tab", targetId: "b" });
+  await Bun.sleep(1100);
+  expect(shown(viewer.frames)).toEqual(["a"]);
+  viewer.input(f.take());
+  await Bun.sleep(50);
+  viewer.input({ type: "tab", targetId: "b" });
+  await until(() => viewer.latest().targetId === "b" && !!viewer.latest().viewId);
+  expect(shown(viewer.frames)).toEqual(["a", "b"]);
+});
+
 test("while he drives a card's tab, a page it opens comes up, and closing that page goes back to the card's tab", async () => {
   using f = fixture();
   f.asks("linkedin", "a");

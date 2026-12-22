@@ -36,19 +36,8 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
-import {
-  ButtonRow,
-  Buttons,
-  CardButton,
-  Choice,
-  Choices,
-  Frame,
-  More,
-  Problem,
-  Quiet,
-  Rows,
-  useAnswer,
-} from "./cardParts";
+import { Rows } from "./CardFacts";
+import { ButtonRow, Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, useAnswer } from "./cardParts";
 
 const STATE_WORD: Record<string, string> = {
   doing: "In progress",

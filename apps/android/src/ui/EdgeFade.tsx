@@ -14,7 +14,7 @@ const COVER = [
 ] as const;
 const DARK_COVER = 0.8;
 
-export function EdgeFade({ edge }: { edge: "top" | "bottom" }) {
+export function EdgeFade({ edge, color }: { edge: "top" | "bottom"; color?: string }) {
   const { c, dark } = useTheme();
   const top = edge === "top";
   return (
@@ -25,7 +25,7 @@ export function EdgeFade({ edge }: { edge: "top" | "bottom" }) {
       <Defs>
         <LinearGradient id={edge} x1="0" y1={top ? "0" : "1"} x2="0" y2={top ? "1" : "0"}>
           {COVER.map(([at, cover]) => (
-            <Stop key={at} offset={at} stopColor={c.bg} stopOpacity={dark ? cover ** DARK_COVER : cover} />
+            <Stop key={at} offset={at} stopColor={color ?? c.bg} stopOpacity={dark ? cover ** DARK_COVER : cover} />
           ))}
         </LinearGradient>
       </Defs>

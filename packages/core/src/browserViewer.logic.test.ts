@@ -57,6 +57,29 @@ test("only the displayed control picture accepts input, and a late image load ca
     { ...click, targetId: "b", viewId: "two", timingId: 2 },
   ]);
 });
+
+test("a closed tab leaves only picking another tab, and only while he drives", () => {
+  const messages: unknown[] = [];
+  const viewer = browserViewer(
+    (message) => messages.push(message),
+    screenTimings(
+      0,
+      () => 0,
+      () => {},
+    ),
+  );
+  const pick = { type: "tab" as const, targetId: "b" };
+  const hold = { epoch: 1, takeoverSeq: 1, claimId: "web" };
+  viewer.reset(true);
+  viewer.input(pick);
+  viewer.hold(hold);
+  viewer.input({ type: "back" });
+  viewer.input(pick);
+  viewer.reset();
+  viewer.input(pick);
+  expect(messages).toEqual([{ type: "hold", ...hold }, pick]);
+});
+
 test("drawing only the newest image returns both receipts once, even across a status reset", () => {
   const sent: unknown[] = [];
   const viewer = browserViewer(

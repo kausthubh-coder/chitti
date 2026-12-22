@@ -21,6 +21,7 @@ export function T({
   style,
   children,
   lines,
+  role,
   onPress,
 }: {
   v?: Variant;
@@ -28,11 +29,12 @@ export function T({
   style?: StyleProp<TextStyle>;
   children: ReactNode;
   lines?: number;
+  role?: "link";
   onPress?: () => void;
 }) {
   const { c } = useTheme();
   return (
-    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines} onPress={onPress}>
+    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines} role={role} onPress={onPress}>
       {children}
     </Text>
   );

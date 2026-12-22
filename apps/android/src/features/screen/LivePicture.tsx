@@ -83,7 +83,7 @@ export function LivePicture({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`See ${name}'s screen`}
-      style={{ marginHorizontal: -16, marginTop: -16, marginBottom: 4 }}
+      style={{ marginHorizontal: -14, marginTop: -14, marginBottom: 2 }}
     >
       <View
         ref={ref}
@@ -93,8 +93,8 @@ export function LivePicture({
           alignItems: "center",
           justifyContent: "center",
           overflow: "hidden",
-          borderTopLeftRadius: 24,
-          borderTopRightRadius: 24,
+          borderTopLeftRadius: 17,
+          borderTopRightRadius: 17,
           backgroundColor: c.sunken,
         }}
       >

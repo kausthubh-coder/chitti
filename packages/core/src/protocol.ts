@@ -2677,7 +2677,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
     type: z.literal("tabs"),
     tabs: z.array(z.object({ id: z.string(), url: z.string(), title: z.string() })),
   }),
-  z.object({ type: z.literal("status"), message: z.string() }),
+  z.object({ type: z.literal("status"), message: z.string(), tabClosed: z.literal(true).optional() }),
   z.object({ type: z.literal("control.lost"), claimId: z.uuid() }),
   z.object({ type: z.literal("keyboard"), open: z.boolean() }),
   z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
