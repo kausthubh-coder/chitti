@@ -375,6 +375,10 @@
   flex: 1;
   font: 600 15px / 20px var(--font);
 }
+.cx .hit .same {
+  flex: none;
+  width: 40px;
+}
 .cx .hit .hitline {
   display: flex;
   align-items: baseline;

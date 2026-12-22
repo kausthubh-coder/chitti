@@ -1,25 +1,27 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { MessageMatches } from "@chitti/core/protocol";
-import { type Rankable, rank } from "@chitti/core/rank.logic";
+import { type Bot, SearchResults as FoundInChats, type SearchHit } from "@chitti/core/protocol";
+import { findNamed, hitLead, type Named } from "@chitti/core/search.logic";
 import { router } from "expo-router";
 import { Settings } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
-import { useApiResult, useChitti, useNow } from "../../lib/store";
+import { fetchChitti, useApiResult, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
 import { sendMessage } from "../chat/outbox";
+import { openFile } from "../files/files";
 import { PLACES } from "../settings/places";
 
 const TYPING_PAUSE_MS = 120;
+const HITS_AT_FIRST = 3;
 
 type Row = ReturnType<typeof useOrderedBots>[number];
-type Result = Rankable & { icon: ReactNode; open: () => void };
+type Result = Named & { meta: string; icon: ReactNode; open: () => void };
 
 function useSettled(text: string) {
   const [settled, setSettled] = useState(text);
@@ -33,19 +35,24 @@ function useSettled(text: string) {
 const loadMatches = async (request: (path: string) => Promise<Response>, path: string) => {
   const response = await request(path);
   if (!response.ok) throw new Error("search failed");
-  return { path, matches: MessageMatches.parse(await response.json()) };
+  return { path, matches: FoundInChats.parse(await response.json()) };
 };
 
-const openChat = (id: string, item?: string) =>
-  router.push({ pathname: "/b/[id]", params: item ? { id, item } : { id } });
+const openChat = (id: string) => router.push({ pathname: "/b/[id]", params: { id } });
+
+function openHit(id: string, hit: SearchHit) {
+  if (hit.kind === "file") return openFile(id, hit.path);
+  void getClient().openAt(id, hit.itemId, fetchChitti);
+  router.push({ pathname: "/b/[id]", params: { id, item: hit.itemId } });
+}
 
 export const chatResults = (bots: Row[], query: string) =>
-  rank(
+  findNamed(
     bots.map((b) => ({
       key: b.id,
       label: botName(b.state.bot),
       meta: b.line,
-      haystack: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.line}`,
+      words: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.line}`,
       icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
       open: () => openChat(b.id),
     })),
@@ -91,24 +98,87 @@ function Hit({ icon, label, onPress, children }: Pick<Result, "icon" | "label"> 
 }
 type HitBody = { onPress: () => void; children: ReactNode };
 
+function ChatHitRows({ bot, hits, now }: { bot: Bot; hits: SearchHit[]; now: number }) {
+  const { c } = useTheme();
+  const [all, setAll] = useState(false);
+  const shown = all ? hits : hits.slice(0, HITS_AT_FIRST);
+  const small = { fontSize: 15, lineHeight: 20 };
+  return (
+    <>
+      {shown.map((hit, index) => {
+        const time = (
+          <T v="meta" color={c.ink3}>
+            {timeLabel(hit.at, now)}
+          </T>
+        );
+        const words = (
+          <T color={c.ink3} lines={2} style={[small, { flex: index ? 1 : undefined }]}>
+            {hitLead(hit)}
+            {hit.parts.map((part, at) =>
+              part.hit ? (
+                <T key={at} color={c.ink} style={[small, { fontFamily: FONTS.semibold }]}>
+                  {part.text}
+                </T>
+              ) : (
+                part.text
+              ),
+            )}
+          </T>
+        );
+        return (
+          <Hit
+            key={hit.kind === "file" ? hit.path : hit.itemId}
+            icon={index ? <View style={{ width: 44 }} /> : <Avatar bot={bot} face="resting" size={44} dot={false} />}
+            label={`${botName(bot)}, ${timeLabel(hit.at, now)}: ${hitLead(hit)}${hit.parts.map(({ text }) => text).join("")}`}
+            onPress={() => openHit(bot.id, hit)}
+          >
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+              {index ? (
+                words
+              ) : (
+                <T v="sub" lines={1} style={{ flex: 1 }}>
+                  {botName(bot)}
+                </T>
+              )}
+              {time}
+            </View>
+            {index ? null : words}
+          </Hit>
+        );
+      })}
+      {hits.length > shown.length ? (
+        <Hit
+          icon={<View style={{ width: 44 }} />}
+          label={`${hits.length - shown.length} more in ${botName(bot)}`}
+          onPress={() => setAll(true)}
+        >
+          <T color={c.ink3} style={small}>
+            {hits.length - shown.length} more in {botName(bot)}
+          </T>
+        </Hit>
+      ) : null}
+    </>
+  );
+}
+
 export function SearchResults({ query, bots, onDone }: { query: string; bots: Row[]; onDone: () => void }) {
   const { c } = useTheme();
   const { state } = useChitti();
   const now = useNow();
   const text = query.trim();
-  const path = `/api/search?q=${encodeURIComponent(useSettled(text))}`;
+  const path = `/api/search?q=${encodeURIComponent(useSettled(query.trimStart()))}`;
   const { data, failed, loading } = useApiResult(path, 0, loadMatches);
   const matches = text.length < 2 ? [] : (data?.matches ?? []);
   const pending = text.length >= 2 && !failed && (loading || data?.path !== path);
   const chats = chatResults(bots, text);
-  const places = rank(
+  const places = findNamed(
     [{ path: "/settings", label: "Settings", words: "plugins accounts theme appearance", Icon: Settings } as const]
       .concat(PLACES as never)
       .map(({ path, label, words, Icon }) => ({
         key: path,
         label,
         meta: "",
-        haystack: `${label} ${words}`,
+        words,
         icon: (
           <View style={{ width: 44, alignItems: "center" }}>
             <Icon size={21} color={c.ink2} strokeWidth={1.75} />
@@ -116,7 +186,7 @@ export function SearchResults({ query, bots, onDone }: { query: string; bots: Ro
         ),
         open: () => router.push(path),
       })),
-    text,
+    query,
   );
   const named = bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
   const rest = named ? text.slice(named.id.length + 1) : "";
@@ -138,34 +208,9 @@ export function SearchResults({ query, bots, onDone }: { query: string; bots: Ro
       ) : null}
       {matches.length ? (
         <Found title="Messages">
-          {matches.map((m) => {
-            const bot = state.bots[m.botId]?.bot;
-            if (!bot) return null;
-            const said = `${m.mine ? "You: " : ""}${m.before}`;
-            return (
-              <Hit
-                key={m.itemId}
-                icon={<Avatar bot={bot} face="resting" size={44} dot={false} />}
-                label={`${botName(bot)}, ${timeLabel(m.at, now)}: ${said}${m.hit}${m.after}`}
-                onPress={() => openChat(m.botId, m.itemId)}
-              >
-                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                  <T v="sub" lines={1} style={{ flex: 1 }}>
-                    {botName(bot)}
-                  </T>
-                  <T v="meta" color={c.ink3}>
-                    {timeLabel(m.at, now)}
-                  </T>
-                </View>
-                <T color={c.ink3} lines={2} style={{ fontSize: 15, lineHeight: 20 }}>
-                  {said}
-                  <T color={c.ink} style={{ fontSize: 15, lineHeight: 20, fontFamily: FONTS.semibold }}>
-                    {m.hit}
-                  </T>
-                  {m.after}
-                </T>
-              </Hit>
-            );
+          {matches.map(({ botId, hits }) => {
+            const bot = state.bots[botId]?.bot;
+            return bot ? <ChatHitRows key={`${botId} ${query}`} bot={bot} hits={hits} now={now} /> : null;
           })}
         </Found>
       ) : null}

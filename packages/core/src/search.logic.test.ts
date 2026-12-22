@@ -1,63 +1,36 @@
 import { expect, test } from "bun:test";
-import type { EventBody } from "./protocol.ts";
-import { searchMessages } from "./search.logic.ts";
-import { applyEvent, emptyState } from "./state.logic.ts";
+import { excerpt, findNamed } from "./search.logic.ts";
 
-function chats(...bodies: EventBody[]) {
-  let state = emptyState();
-  for (const [index, body] of bodies.entries()) state = applyEvent(state, { ...body, seq: index + 1, at: index + 1 });
-  return state;
-}
+const entries = [
+  { key: "infra", label: "infra", words: "infra domains and servers. Pay $12.20 to renew kausthubh.dev?" },
+  { key: "errands", label: "errands", words: "errands books appointments dentist" },
+  { key: "inbox", label: "inbox", words: "inbox gmail tidy unsubscribe. Told them the answer" },
+  { key: "settings", label: "Settings", words: "plugins accounts phone theme appearance" },
+];
+const found = (query: string) => findNamed(entries, query).map((entry) => entry.key);
 
-const bot = (id: string): EventBody => ({
-  type: "bot.created",
-  bot: { id, color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 1 },
-});
-const said = (id: string, botId: string, at: number, text: string): EventBody => ({
-  type: "item.added",
-  item: { kind: "bot", id, botId, at, text, harness: "claude" },
-});
-const asked = (id: string, botId: string, at: number, text: string): EventBody => ({
-  type: "item.added",
-  item: { kind: "user", id, botId, at, text },
+test("bots and settings places match by any word, whole or unfinished, with a name first", () => {
+  expect(found("pay")).toEqual(["infra"]);
+  expect(found("dentist errands")).toEqual(["errands"]);
+  expect(found("inbx")).toEqual([]);
+  expect(found("setings")).toEqual(["settings"]);
+  expect(found("theme")).toEqual(["settings"]);
+  expect(found("gmail")).toEqual(["inbox"]);
 });
 
-test("search finds messages in every chat, newest first, with the words around the match", () => {
-  const state = chats(
-    bot("infra"),
-    bot("school"),
-    said("a", "infra", 10, "Your **domain** kausthubh.dev expires on Thursday, so I set a reminder."),
-    asked("b", "school", 20, "is the DOMAIN of the function closed"),
-    said("c", "school", 30, "Yes."),
+test("the start of a name finds it even when it is a common word, and the never finds theme or them", () => {
+  expect(found("i")).toEqual(["infra", "inbox"]);
+  expect(found("in")).toEqual(["infra", "inbox"]);
+  expect(found("the")).toEqual([]);
+  expect(found("the ")).toEqual([]);
+  expect(found("")).toEqual([]);
+});
+
+test("an excerpt starts near the words that sit closest together and marks each one", () => {
+  const text = `The rent was late. ${"Filler words go here. ".repeat(20)}The landlord raised the rent in May.`;
+  const parts = excerpt(text, "landlord rent", 24, 90);
+  expect(parts.map((part) => (part.hit ? `[${part.text}]` : part.text)).join("")).toBe(
+    "…words go here. The [landlord] raised the [rent] in May.",
   );
-  expect(searchMessages(state, "domain")).toEqual([
-    {
-      botId: "school",
-      itemId: "b",
-      at: 20,
-      mine: true,
-      before: "is the ",
-      hit: "DOMAIN",
-      after: " of the function closed",
-    },
-    {
-      botId: "infra",
-      itemId: "a",
-      at: 10,
-      mine: false,
-      before: "Your ",
-      hit: "domain",
-      after: " kausthubh.dev expires on Thursday, so I set a reminder.",
-    },
-  ]);
-  expect(searchMessages(state, "expires  on thursday").map((m) => [m.before, m.hit])).toEqual([
-    ["…domain kausthubh.dev ", "expires on Thursday"],
-  ]);
-});
-
-test("one letter, a pattern character or no match returns nothing", () => {
-  const state = chats(bot("infra"), said("a", "infra", 10, "Paid (12.20)."));
-  expect(searchMessages(state, "p")).toEqual([]);
-  expect(searchMessages(state, "x.*")).toEqual([]);
-  expect(searchMessages(state, "(12.").map((m) => m.itemId)).toEqual(["a"]);
+  expect(excerpt("Meet José's café", "jose cafe", 24, 90).filter((part) => part.hit)).toHaveLength(2);
 });

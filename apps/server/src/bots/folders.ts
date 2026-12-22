@@ -315,20 +315,22 @@ export function reviewSharedSkill(library: string | null, name: string): SkillRe
   }
 }
 
-const SEARCHED_FILES = 400;
+export const SEARCHED_FILES = 400;
 const SEARCHED_BYTES = 300_000;
 const TEXT_FILE = /\.(?:md|txt|csv|tsv|json|ya?ml|html?|tex|srt|vtt)$/i;
 
+export const isSearchable = ({ file, size }: { file: string; size: number }) =>
+  TEXT_FILE.test(file) && size <= SEARCHED_BYTES;
+
+export const readText = (folder: string, file: string) =>
+  Bun.file(join(folder, file))
+    .text()
+    .catch(() => "");
+
 export async function textFiles(folder: string) {
-  const files = filesIn(folder).filter(({ file, size }) => TEXT_FILE.test(file) && size <= SEARCHED_BYTES);
+  const files = filesIn(folder).filter(isSearchable);
   return Promise.all(
-    files.slice(0, SEARCHED_FILES).map(async ({ file, at }) => ({
-      file,
-      at,
-      text: await Bun.file(join(folder, file))
-        .text()
-        .catch(() => ""),
-    })),
+    files.slice(0, SEARCHED_FILES).map(async ({ file, at }) => ({ file, at, text: await readText(folder, file) })),
   );
 }
 
@@ -336,7 +338,7 @@ const RECENT_FILES = 40;
 const FILES_LOOKED_AT = 5_000;
 const WRITTEN_BY_CHITTI = ["CLAUDE.md", "AGENTS.md", join("notes", "instruction-history")];
 
-function filesIn(folder: string) {
+export function filesIn(folder: string) {
   const found: { file: string; at: number; size: number }[] = [];
   let looked = 0;
   const visit = (dir: string) => {

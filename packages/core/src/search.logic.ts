@@ -1,39 +1,290 @@
-import { isTalk, talkText } from "./chat.logic.ts";
-import { plainMarkdown } from "./markdown.logic.ts";
-import type { AppState, MessageMatch } from "./protocol.ts";
+import type { SearchHit } from "./protocol.ts";
 
-const LEAD = 24;
-const TAIL = 120;
-export const SEARCH_LIMIT = 40;
+export type Searchable = { at: number; text: string; name?: string };
 
-export function searchMessages(state: AppState, query: string, limit = SEARCH_LIMIT): MessageMatch[] {
-  const needle = query.trim().replace(/\s+/g, " ");
-  if (needle.length < 2) return [];
-  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  return Object.values(state.bots)
-    .flatMap(({ bot, items }) =>
-      items.flatMap((item): MessageMatch[] => {
-        if (!isTalk(item) || item.spoken) return [];
-        const text = (item.kind === "bot" ? plainMarkdown(item.text) : talkText(item)).replace(/\s+/g, " ").trim();
-        const found = pattern.exec(text);
-        if (!found) return [];
-        const from = Math.max(0, found.index - LEAD);
-        const start = from ? text.indexOf(" ", from) + 1 : 0;
-        const lead = start > 0 && start <= found.index ? start : from;
-        const end = found.index + found[0].length;
-        return [
+type Word = { word: string; stem: string; group: string | undefined };
+type Wanted = Word & { unfinished: boolean };
+type Indexed<T> = { key: string; doc: T; names: string[]; length: number };
+
+const NAME_WEIGHT = 4;
+const MOST_COUNTED = 63;
+const TYPOS_BELOW = 5;
+const PHRASES_CHECKED = 50;
+const DEAD_KEPT = 2_000;
+
+const COMMON = new Set(
+  "a an and are as at be by did do does for from had has have he his how i in is it its me my of on or our she so that the their them then there they this to us was we were what whats when where which who why will with you your about last week month yesterday today earlier before ago".split(
+    " ",
+  ),
+);
+
+const GROUPS = new Map(
+  [
+    "resume cv",
+    "application apply applied",
+    "email mail gmail inbox mailbox",
+    "homework assignment coursework",
+    "repository repo",
+    "internship intern",
+    "deadline due",
+    "flight airfare",
+    "reservation booking book",
+    "appointment appt",
+    "decide decision choose chose pick picked agree agreed settle",
+    "decline deny reject",
+    "price cost",
+  ].flatMap((group) => group.split(" ").map((word) => [stemOf(word), group] as const)),
+);
+
+function stemOf(word: string): string {
+  if (word.length <= 4) return word.replace(/([^su])s$/, "$1");
+  const base = word
+    .replace(/(?:ies|ied)$/, "y")
+    .replace(/(x|ch|sh|ss)es$/, "$1")
+    .replace(/([^su])s$/, "$1")
+    .replace(/^(.*[aeiouy].*?)(?:ing|(?<!e)ed)$/, "$1")
+    .replace(/([^lsz])\1$/, "$1")
+    .replace(/(.{4})ll$/, "$1l");
+  if (base.length === 3 && base !== word && /^[^aeiou][aeiou][^aeiouwxy]$/.test(base) && !/(.)\1(?:ing|ed)$/.test(word))
+    return `${base}e`;
+  return base.length > 4 ? base.replace(/e$/, "") : base;
+}
+
+const wordOf = (word: string): Word => {
+  const stem = stemOf(word);
+  return { word, stem, group: GROUPS.get(stem) };
+};
+
+const wordsIn = (text: string): string[] =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}|(?<=\p{L})['’](?=\p{L})/gu, "")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function wantedIn(query: string, unfinished: boolean): Wanted[] {
+  const words = wordsIn(query);
+  return words.flatMap((word, index) =>
+    COMMON.has(word) || words.indexOf(word) < index
+      ? []
+      : [
           {
-            botId: bot.id,
-            itemId: item.id,
-            at: item.at,
-            mine: item.kind === "user",
-            before: `${lead ? "…" : ""}${text.slice(lead, found.index)}`,
-            hit: found[0],
-            after: text.slice(end, end + TAIL),
+            ...wordOf(word),
+            unfinished: unfinished && index === words.length - 1 && /[\p{L}\p{N}\p{M}]$/u.test(query),
           },
-        ];
-      }),
-    )
-    .sort((a, b) => b.at - a.at)
-    .slice(0, limit);
+        ],
+  );
+}
+
+function withinTypos(typed: string, word: string, typos: number, unfinished: boolean): boolean {
+  let at = 0;
+  while (at < typed.length && typed[at] === word[at]) at++;
+  if (at === typed.length) return unfinished || word.length - at <= typos;
+  if (!typos) return false;
+  const rest = (skipTyped: number, skipWord: number) =>
+    withinTypos(typed.slice(at + skipTyped), word.slice(at + skipWord), typos - 1, unfinished);
+  return (
+    rest(1, 1) || rest(1, 0) || rest(0, 1) || (typed[at] === word[at + 1] && typed[at + 1] === word[at] && rest(2, 2))
+  );
+}
+
+const typosIn = (word: string) => (word.length < 5 || /\d/.test(word) ? 0 : word.length < 9 ? 1 : 2);
+
+function closeness(wanted: Wanted, found: Word, typos: boolean): number {
+  if (found.word === wanted.word) return 1;
+  if (found.stem === wanted.stem) return 0.9;
+  if (wanted.unfinished && found.word.startsWith(wanted.word)) return 0.7;
+  if (wanted.group && found.group === wanted.group) return 0.5;
+  if (!typos || found.word[0] !== wanted.word[0]) return 0;
+  const allowed = typosIn(wanted.word);
+  if (!allowed || found.word.length < wanted.word.length - allowed) return 0;
+  if (!wanted.unfinished && found.word.length > wanted.word.length + allowed) return 0;
+  return withinTypos(wanted.word, found.word, allowed, wanted.unfinished) ? 0.4 : 0;
+}
+
+export function searchIndex<T extends Searchable>() {
+  let docs: (Indexed<T> | null)[] = [];
+  let live = 0;
+  let totalLength = 0;
+  const keys = new Map<string, number[]>();
+  const words = new Map<string, Word & { found: number[] }>();
+
+  function add(key: string, doc: T) {
+    const id = docs.length;
+    const counts = new Map<string, number>();
+    const names = doc.name ? wordsIn(doc.name) : [];
+    const said = wordsIn(doc.text);
+    for (const word of said) if (!COMMON.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+    for (const word of names) if (!COMMON.has(word)) counts.set(word, (counts.get(word) ?? 0) + NAME_WEIGHT);
+    for (const [word, count] of counts) {
+      const posting = id * (MOST_COUNTED + 1) + Math.min(count, MOST_COUNTED);
+      const known = words.get(word);
+      if (known) known.found.push(posting);
+      else words.set(word, { ...wordOf(word), found: [posting] });
+    }
+    const length = said.length + names.length;
+    docs.push({ key, doc, names, length });
+    live++;
+    totalLength += length;
+    return id;
+  }
+
+  function forgetDead() {
+    const moved = new Map<number, number>();
+    const kept: Indexed<T>[] = [];
+    for (const [id, entry] of docs.entries()) if (entry) moved.set(id, kept.push(entry) - 1);
+    for (const [word, entry] of words) {
+      entry.found = entry.found.flatMap((posting) => {
+        const count = posting % (MOST_COUNTED + 1);
+        const id = moved.get((posting - count) / (MOST_COUNTED + 1));
+        return id === undefined ? [] : [id * (MOST_COUNTED + 1) + count];
+      });
+      if (!entry.found.length) words.delete(word);
+    }
+    for (const [key, ids] of keys)
+      keys.set(
+        key,
+        ids.map((id) => moved.get(id)!),
+      );
+    docs = kept;
+  }
+
+  function put(key: string, next: readonly T[]) {
+    for (const id of keys.get(key) ?? []) {
+      totalLength -= docs[id]!.length;
+      live--;
+      docs[id] = null;
+    }
+    if (next.length)
+      keys.set(
+        key,
+        next.map((doc) => add(key, doc)),
+      );
+    else keys.delete(key);
+    if (docs.length - live > Math.max(DEAD_KEPT, live)) forgetDead();
+  }
+
+  function score(wanted: readonly Wanted[], anyWord: boolean, typos: boolean) {
+    const scores = new Float64Array(docs.length);
+    const matched = new Uint8Array(docs.length);
+    const average = totalLength / live || 1;
+    for (const want of wanted) {
+      const counts = new Float32Array(docs.length);
+      for (const word of words.values()) {
+        const weight = closeness(want, word, typos);
+        if (!weight) continue;
+        for (const posting of word.found) {
+          const count = posting % (MOST_COUNTED + 1);
+          counts[(posting - count) / (MOST_COUNTED + 1)]! += weight * count;
+        }
+      }
+      let found = 0;
+      for (let id = 0; id < counts.length; id++) if (counts[id] && docs[id]) found++;
+      const rarity = Math.log(1 + (live - found + 0.5) / (found + 0.5));
+      for (let id = 0; id < counts.length; id++) {
+        const entry = docs[id];
+        const count = counts[id]!;
+        if (!count || !entry) continue;
+        matched[id]!++;
+        scores[id]! += (rarity * count * 2.2) / (count + 1.2 * (0.25 + (0.75 * entry.length) / average));
+      }
+    }
+    return docs.flatMap((entry, id) =>
+      entry && matched[id]! >= (anyWord ? 1 : wanted.length) ? [{ entry, score: scores[id]! }] : [],
+    );
+  }
+
+  function find(query: string, { limit, anyWord = false }: { limit: number; anyWord?: boolean }): T[] {
+    const typed = wordsIn(query);
+    const wanted = wantedIn(query, !anyWord);
+    const best = (a: Scored, b: Scored) =>
+      Math.round(b.score * 10) - Math.round(a.score * 10) || b.entry.doc.at - a.entry.doc.at;
+    type Scored = ReturnType<typeof score>[number];
+    if (!anyWord && (!wanted.length || (wanted.length === 1 && wanted[0]!.word.length === 1))) {
+      const start = typed.at(-1);
+      if (!start) return [];
+      return docs
+        .flatMap((entry) => (entry?.names.some((name) => name.startsWith(start)) ? [{ entry, score: 0 }] : []))
+        .sort(best)
+        .slice(0, limit)
+        .map(({ entry }) => entry.doc);
+    }
+    const phrase = typed.join(" ");
+    const ranked = (typos: boolean) => {
+      const found = score(wanted, anyWord, typos).sort(best);
+      if (typed.length > 1)
+        for (const hit of found.slice(0, PHRASES_CHECKED))
+          if (wordsIn(hit.entry.doc.text).join(" ").includes(phrase)) hit.score *= 1.5;
+      return found
+        .sort(best)
+        .slice(0, limit)
+        .map(({ entry }) => entry.doc);
+    };
+    const exact = ranked(false);
+    if (exact.length >= Math.min(limit, TYPOS_BELOW) || !wanted.some(({ word }) => typosIn(word))) return exact;
+    return [...new Set([...exact, ...ranked(true)])].slice(0, limit);
+  }
+
+  return { put, find };
+}
+
+export type Named = { key: string; label: string; words: string };
+
+export function findNamed<T extends Named>(entries: readonly T[], query: string, limit = 8): T[] {
+  const index = searchIndex<Searchable & { entry: T }>();
+  for (const [place, entry] of entries.entries())
+    index.put(entry.key, [{ at: -place, name: entry.label, text: entry.words, entry }]);
+  return index.find(query, { limit }).map(({ entry }) => entry);
+}
+
+export function hitLead(hit: SearchHit): string {
+  if (hit.kind === "file") return `${hit.path.split("/").at(-1)}: `;
+  if (hit.kind === "call") return "Call: ";
+  return hit.mine ? "You: " : "";
+}
+
+export type ExcerptPart = { text: string; hit: boolean };
+
+export function excerpt(text: string, query: string, lead: number, chars: number, anyWord = false): ExcerptPart[] {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const wanted = wantedIn(query, !anyWord);
+  const spots = [...flat.matchAll(/[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{N}\p{M}]+)*/gu)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    word: wordOf(wordsIn(match[0])[0] ?? ""),
+  }));
+  const hits = wanted
+    .flatMap((want) => {
+      const exact = spots.filter(({ word }) => closeness(want, word, false));
+      const found = exact.length ? exact : spots.filter(({ word }) => closeness(want, word, true));
+      return found.map(({ start, end }) => ({ start, end, want }));
+    })
+    .sort((a, b) => a.start - b.start);
+  const reach = chars - lead;
+  let first = hits[0];
+  let most = 0;
+  for (const hit of hits) {
+    const near = new Set(
+      hits.filter(({ start, end }) => start >= hit.start && end <= hit.start + reach).map(({ want }) => want),
+    ).size;
+    if (near > most) [first, most] = [hit, near];
+  }
+  const from = Math.max(0, (first?.start ?? 0) - lead);
+  const space = flat.indexOf(" ", from) + 1;
+  const start = flat.length <= chars || !from ? 0 : space && space <= first!.start ? space : from;
+  const end = Math.min(flat.length, start + chars);
+  const parts: ExcerptPart[] = [];
+  const push = (part: string, hit: boolean) => {
+    if (part) parts.push({ text: part, hit });
+  };
+  let at = start;
+  push(start ? "…" : "", false);
+  for (const hit of hits) {
+    if (hit.start < at || hit.end > end) continue;
+    push(flat.slice(at, hit.start), false);
+    push(flat.slice(hit.start, hit.end), true);
+    at = hit.end;
+  }
+  push(flat.slice(at, end) + (end < flat.length ? "…" : ""), false);
+  return parts;
 }
