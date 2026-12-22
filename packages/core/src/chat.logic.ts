@@ -160,6 +160,7 @@ export type Talk = Extract<ChatItem, { kind: "user" | "bot" }>;
 export const isTalk = (item: ChatItem | undefined): item is Talk => item?.kind === "user" || item?.kind === "bot";
 
 export function talkText(item: Talk): string {
+  if (item.kind === "bot" && item.voiceNote) return `Voice note: ${item.text}`;
   if (item.kind !== "user" || !item.attachments?.length) return item.text;
   const names = item.attachments.map((a) => a.path.split("/").at(-1)).join(", ");
   return [item.text, `📎 ${names}`].filter(Boolean).join("\n");
