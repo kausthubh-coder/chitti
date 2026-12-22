@@ -46,8 +46,6 @@ class ChittiRingActivity : Activity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    botId = intent.getStringExtra("bot_id") ?: return finish()
-    callId = intent.getStringExtra("call_id") ?: return finish()
     shown = WeakReference(this)
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true)
@@ -57,12 +55,22 @@ class ChittiRingActivity : Activity() {
       window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    if (intent.getBooleanExtra("answer", false)) {
-      if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return finish()
-      answer()
-      return
-    }
-    setContentView(layout(intent.getStringExtra("reason")))
+    val again = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (again && intent.getBooleanExtra("answer", false)) return finish()
+    ring()
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    ring()
+  }
+
+  private fun ring() {
+    botId = intent.getStringExtra("bot_id") ?: return finish()
+    callId = intent.getStringExtra("call_id") ?: return finish()
+    if (intent.getBooleanExtra("answer", false)) answer()
+    else setContentView(layout(intent.getStringExtra("reason")))
   }
 
   override fun onDestroy() {
