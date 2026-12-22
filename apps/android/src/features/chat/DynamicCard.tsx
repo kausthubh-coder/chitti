@@ -1,3 +1,4 @@
+import { isBooked } from "@chitti/core/bookings.logic";
 import { timeText } from "@chitti/core/dates.logic";
 import {
   answerLines,
@@ -28,7 +29,7 @@ import {
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import { placesPath } from "@chitti/core/places.logic";
-import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import type { Booked, CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -97,12 +98,9 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
   );
 }
 
-function Display({ block, botId }: { block: Exclude<CardDisplay, { type: "places" }>; botId: string }) {
+function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type: "places" }>; botId: string }) {
   const { c } = useTheme();
   switch (block.type) {
-    case "booking":
-    case "flight":
-      return <BookedFace block={block} />;
     case "text":
       return <Markdown text={block.text} color={c.ink} botId={botId} />;
     case "facts":
@@ -517,6 +515,8 @@ function Blocks({ card, botId, itemId, edge }: BlocksProps) {
         top={edge === "both" && i === 0}
         bottom={edge !== "none" && i === blocks.length - 1}
       />
+    ) : isBooked(block) ? (
+      <BookedFace key={i} block={block} divided={i > 0 && isBooked(blocks[i - 1]!)} />
     ) : (
       <Display key={i} block={block} botId={botId} />
     ),

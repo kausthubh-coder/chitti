@@ -58,11 +58,11 @@ function Route({ block }: { block: FlightBlock }) {
   );
 }
 
-export function BookedFace({ block }: { block: Booked }) {
+export function BookedFace({ block, divided = false }: { block: Booked; divided?: boolean }) {
   const { c } = useTheme();
   const status = bookedStatus(block);
   return (
-    <View style={{ gap: 10 }}>
+    <View style={[{ gap: 10 }, divided && { paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line }]}>
       <View>
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: 12 }}>
           <T v="sub" style={{ flex: 1 }}>
