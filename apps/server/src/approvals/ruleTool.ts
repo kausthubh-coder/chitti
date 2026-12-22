@@ -118,7 +118,6 @@ export function showRulesTool({ log, newId }: { log: EventLog; newId: () => stri
   return defineTool({
     name: "show_rules",
     managerOnly: true,
-    loaded: true,
     description:
       "Show Kausthubh the rules about what you do without asking as a short list in the chat that he can tap to change. Use it when he asks what you can do without asking, or to see your rules. After it, say in a sentence what always asks, and don't repeat the list.",
     input: z.strictObject({ every_bot: z.boolean().default(false).describe("true when he asks about all his bots") }),
