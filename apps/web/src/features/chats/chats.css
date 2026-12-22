@@ -97,7 +97,7 @@
   padding: 32px 16px 16px;
 }
 .cx .stext {
-  align-self: center;
+  padding-top: 4px;
   min-width: 0;
   text-align: left;
 }
@@ -126,6 +126,7 @@
 }
 .cx .spot .q {
   margin-top: 1px;
+  color: var(--ink);
   font: 650 16px / 21px var(--font);
   text-wrap: pretty;
 }
@@ -138,9 +139,12 @@
   color: var(--ink2);
   white-space: pre-line;
 }
+.cx.phone .stext {
+  padding-top: 8px;
+}
 .cx .spot .skip {
   position: absolute;
-  top: 22px;
+  top: 26px;
   right: 0;
   height: 28px;
   padding: 0 10px;
@@ -149,7 +153,7 @@
   color: var(--ink2);
 }
 .cx.phone .spot .skip {
-  top: 26px;
+  top: 33px;
   right: 6px;
   height: 32px;
 }
@@ -661,10 +665,10 @@
   margin-top: 1px;
   color: var(--ink3);
 }
-.cx .hit:is(.chat, .best) {
+.cx .hit:is(.named, .best) {
   padding: 14px 12px 10px;
 }
-.cx.phone .hit:is(.chat, .best) {
+.cx.phone .hit:is(.named, .best) {
   padding-inline: 16px;
 }
 .cx .hit b {

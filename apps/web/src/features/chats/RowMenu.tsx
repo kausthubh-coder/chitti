@@ -3,7 +3,7 @@ import { unreadMark } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Eye, EyeOff, Mail, MailOpen, Pin, PinOff, Square } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { Pane } from "../../ui/bubbles";
@@ -71,6 +71,7 @@ export function RowMenu({
   onClose: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
   const [refusal, setRefusal] = useState("");
   const { bot } = row.state;
   const close = () => {
@@ -125,10 +126,7 @@ export function RowMenu({
         className="menuscrim"
         aria-hidden="true"
         onPointerDown={close}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          close();
-        }}
+        onContextMenu={(event) => event.preventDefault()}
       />
       <Pane
         ref={menu}
@@ -138,6 +136,12 @@ export function RowMenu({
         role="menu"
         aria-label={botName(bot)}
         onKeyDown={onKeyDown}
+        onPointerDown={() => {
+          pressed.current = true;
+        }}
+        onClickCapture={(event: MouseEvent) => {
+          if (event.detail && !pressed.current) event.stopPropagation();
+        }}
       >
         {item(actions.pin.icon, actions.pin.label, actions.pin.run)}
         {refusal ? (

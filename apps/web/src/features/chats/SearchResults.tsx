@@ -121,7 +121,7 @@ export function SearchResults({
   const chats: (Named & { row: BotRow })[] = bots.map((b) => ({
     key: b.id,
     label: botName(b.state.bot),
-    words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
+    words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)}`,
     row: b,
   }));
   const places = [
@@ -151,7 +151,7 @@ export function SearchResults({
   };
   const bestBot = best && bot(best.botId);
   const row = (key: string, icon: ReactNode, title: string, line: string, run: () => void) => (
-    <button key={key} type="button" className="hit chat" onClick={run}>
+    <button key={key} type="button" className="hit named" onClick={run}>
       {icon}
       <span className="grow">
         <b className="ell">{title}</b>

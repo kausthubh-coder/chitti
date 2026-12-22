@@ -1194,7 +1194,7 @@ export function botRows(state: AppState) {
 
 export type BotRow = ReturnType<typeof botRows>[number];
 
-function cardLine(card: Card): string {
+export function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;

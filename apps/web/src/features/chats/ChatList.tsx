@@ -1,6 +1,7 @@
+import { askTitle } from "@chitti/core/ask.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
-import { cardAsked, timeLabel } from "@chitti/core/chat.logic";
+import { timeLabel } from "@chitti/core/chat.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Pin, Search, Settings, SquarePen, X } from "lucide-react";
@@ -30,7 +31,7 @@ import { type Order, useSettledOrder } from "./useSettledOrder";
 import "./chats.css";
 
 const LONG_PRESS_MS = 420;
-const DRIFT_PX = 10;
+const DRIFT_PX = 8;
 
 function useRowGestures(openMenu: (at: MenuAt) => void) {
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -113,7 +114,7 @@ function Peek({ row, away, onTop }: { row: BotRow | undefined; away: boolean; on
     return () => clearTimeout(timer);
   }, [id]);
   if (!row || !card) return null;
-  const asked = cardAsked(card.card);
+  const asked = askTitle(card.card);
   return (
     <button
       type="button"
@@ -270,7 +271,7 @@ export function ChatList({
                 {pins.map((b) => (
                   <div key={b.id} data-row={b.id} data-kind="pin" className="pinwrap">
                     <button className="pin" {...chatProps(b)}>
-                      {b.card ? <span className="says ell">{cardAsked(b.card.card)}</span> : null}
+                      {b.card ? <span className="says ell">{askTitle(b.card.card)}</span> : null}
                       <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 84 : 64} />
                       <span className="pinname">
                         {unread.has(b.id) ? <i className="unread" /> : null}

@@ -1,6 +1,7 @@
 import { approvalOrigin, approvalScreen, siteLabel } from "./approval.logic.ts";
-import { cardAsked, needsFingerprint } from "./chat.logic.ts";
+import { needsFingerprint } from "./chat.logic.ts";
 import type { ApprovalCard, AppState, Card, CardAnswer } from "./protocol.ts";
+import { cardLine } from "./state.logic.ts";
 import { screenHolder } from "./today.logic.ts";
 
 export type AskAnswer = { key: string; label: string; yes: boolean; answer: CardAnswer; fingerprint: boolean };
@@ -47,8 +48,10 @@ function onlyInChat(card: ApprovalCard, botId: string, state: AppState, now: num
   );
 }
 
+export const askTitle = (card: Card) => (card.type === "blocked" ? card.reason : cardLine(card));
+
 export function askOf(card: Card, botId: string, state: AppState, now: number): Ask {
-  const title = cardAsked(card);
+  const title = askTitle(card);
   if (card.type === "question")
     return {
       title,
