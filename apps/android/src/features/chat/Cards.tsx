@@ -67,7 +67,7 @@ export async function confirmWithFingerprint(reason: string) {
   return result.success;
 }
 
-function useAnswer(item: CardItem) {
+export function useAnswer(item: CardItem) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const answer = async (key: string, value: CardAnswer) => {

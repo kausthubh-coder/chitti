@@ -16,6 +16,7 @@ import { notificationDeviceId } from "../features/notifications/notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
 import { pickRoute, type RouteReach, routeSwitch } from "./routePicker.logic";
+import { forgetList, savedList, saveList } from "./savedList";
 import {
   automaticRoute,
   enrollmentServer,
@@ -31,6 +32,8 @@ const { publicServer, tailscaleServer } = appConfig.expo.extra;
 const routeServers = { tailscale: tailscaleServer, cloudflare: publicServer };
 const routeFor = (base: string | null): DeviceRoute | null =>
   base === tailscaleServer ? "tailscale" : base === publicServer ? "cloudflare" : null;
+
+const macAt = (base: string | null) => (routeFor(base) ? "home" : (base ?? ""));
 
 let server = savedServer();
 const onPhone = () => ChittiNotifications?.phonePull();
@@ -58,6 +61,7 @@ function connectionFor(base: string | null) {
 
 function clientFor(base: string | null): ChittiClient {
   return createClient({
+    saved: connectRequired ? null : savedList(macAt(base)),
     ...connectionFor(base),
     newId: randomUUID,
     onPhone,
@@ -77,10 +81,23 @@ const readOnScreen = () => {
   const seq = client.getSnapshot().state.seq;
   if (chatOnScreen && seq > 0 && visible()) ChittiNotifications?.markRead(chatOnScreen, seq);
 };
-let stopReading = client.subscribe(readOnScreen);
+const LIST_SAVED_EVERY_MS = 10_000;
+let saving: ReturnType<typeof setTimeout> | null = null;
+function keepList() {
+  if (saving) clearTimeout(saving);
+  saving = null;
+  const { state, hasState } = client.getSnapshot();
+  if (hasState) saveList(macAt(server), state);
+}
+const onClient = () => {
+  readOnScreen();
+  if (client.getSnapshot().hasState) saving ??= setTimeout(keepList, LIST_SAVED_EVERY_MS);
+};
+let stopReading = client.subscribe(onClient);
 
 AppState.addEventListener("change", (s) => {
   tellChat();
+  if (s === "background") keepList();
   if (s !== "active") return;
   if (connectRequired !== needsEnrolment(server)) resetConnection();
   readOnScreen();
@@ -99,20 +116,25 @@ export function setChatOnScreen(botId: string | null) {
 export const getClient = () => client;
 export const getServer = () => server ?? "";
 export const serverChosen = () => server !== null;
-export const currentMac = () => (routeFor(server) ? "home" : getServer());
+export const currentMac = () => macAt(server);
 
 export const needsDeviceLogin = () => connectRequired;
 export const needsCodeFor = (base: string) => needsEnrolment(base);
 export const fetchChitti = (path: string, init?: RequestInit) => fetchFrom(getServer(), path, init);
 
 function resetConnection() {
+  if (saving) clearTimeout(saving);
+  saving = null;
   client.close();
   stopReading();
   connectRequired = needsEnrolment(server);
   client = clientFor(server);
   tellChat();
-  stopReading = client.subscribe(readOnScreen);
-  if (connectRequired) ChittiNotifications?.clear();
+  stopReading = client.subscribe(onClient);
+  if (connectRequired) {
+    ChittiNotifications?.clear();
+    forgetList();
+  }
   for (const listener of listeners) listener();
 }
 

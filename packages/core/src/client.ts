@@ -49,6 +49,7 @@ export type ClientSocket = {
 
 export type ClientOptions = {
   url: string | null;
+  saved?: AppState | null;
   socket?: (url: string) => ClientSocket;
   openSocket?: (url: string, signal: AbortSignal) => Promise<ClientSocket>;
   newId?: () => string;
@@ -103,7 +104,7 @@ export function createClient(options: ClientOptions) {
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
   let snapshot: ClientSnapshot = {
-    state: emptyState(),
+    state: options.saved ?? emptyState(),
     live: {},
     status: "connecting",
     hasState: false,
@@ -175,7 +176,7 @@ export function createClient(options: ClientOptions) {
     ws.send(
       JSON.stringify({
         type: "hello",
-        after: snapshot.state.seq,
+        after: snapshot.hasState ? snapshot.state.seq : 0,
         catchup: true,
         cardLedger: true,
         chatsOnOpen: true,

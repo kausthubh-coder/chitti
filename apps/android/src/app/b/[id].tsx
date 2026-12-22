@@ -49,6 +49,7 @@ import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { readAt, recordRead } from "../../features/chats/read";
+import { useUnskipped } from "../../features/chats/saved";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
@@ -445,6 +446,7 @@ export default function Chat() {
     const y = cardSpots.current.get(noticeItem)?.y ?? positions.current.get(noticeItem);
     if (y !== undefined) latestLand.current(noticeItem, y);
   }, [noticeItem, partial]);
+  useUnskipped(openRequests(state.cards, id)[0]?.id);
   const requestKey = s ? openRequests(state.cards, id).length : 0;
   useEffect(() => {
     void requestKey;

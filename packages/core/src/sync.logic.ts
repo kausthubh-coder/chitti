@@ -28,6 +28,11 @@ export function summaryState(state: AppState, open?: string): AppState {
   return { ...state, bots };
 }
 
+export function listToKeep(state: AppState): AppState {
+  const cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.status === "open"));
+  return { ...summaryState(state), cards, memory: {}, activity: [] };
+}
+
 export function withChat(state: AppState, chat: BotState): AppState {
   if (!state.bots[chat.bot.id]) return state;
   return { ...state, bots: { ...state.bots, [chat.bot.id]: chat } };
