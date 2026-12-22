@@ -28,8 +28,9 @@ const server = startHttp({
 });
 const request = (path: string) => fetch(new URL(path, server.url));
 
-async function search(query: string) {
-  return SearchResults.parse(await (await request(`/api/search?q=${encodeURIComponent(query)}`)).json());
+async function search(query: string, botId?: string) {
+  const asked = new URLSearchParams({ q: query, ...(botId ? { bot: botId } : {}) });
+  return SearchResults.parse(await (await request(`/api/search?${asked}`)).json());
 }
 const placeOf = (hit: SearchHit) => (hit.kind === "file" ? hit.path : hit.itemId);
 const places = async (query: string) => (await search(query)).map(({ botId, hits }) => [botId, ...hits.map(placeOf)]);
@@ -231,6 +232,19 @@ test("search follows new messages, answers, files and deleted bots as they happe
   expect(await search("lisbon")).toEqual([]);
 });
 
+test("a bot's name in the question looks in its chat first, and one chat can be searched alone", async () => {
+  chitti.log.append(
+    said("infra", "passport-infra", 400, "Your passport scan is in the vault").body,
+    said("errands", "passport-errands", 401, "The passport photo is booked").body,
+  );
+  const chats = async (query: string, botId?: string) => (await search(query, botId)).map((found) => found.botId);
+  expect(await chats("passport")).toEqual(["errands", "infra"]);
+  expect(await chats("what did infra say about the passport")).toEqual(["infra"]);
+  expect(await chats("school passport")).toEqual([]);
+  expect(await chats("passport", "infra")).toEqual(["infra"]);
+  expect(await chats("passport", "school")).toEqual([]);
+});
+
 test("opening an old result brings it into the chat with what was around it, and it stays when new events arrive", async () => {
   const client = createClient({ url: `ws://${server.url.host}/ws`, socket: (url) => new WebSocket(url) as never });
   const items = () => client.getSnapshot().state.bots.errands?.items ?? [];
@@ -262,4 +276,18 @@ test("opening an old result brings it into the chat with what was around it, and
   expect(items().some(({ id }) => id === "old-dentist")).toBe(false);
   client.close();
   expect((await request("/api/bots/errands/past?item=nope")).status).toBe(404);
+});
+
+test("opening an old call loads what was around it and says that messages in between are missing", async () => {
+  const client = createClient({ url: `ws://${server.url.host}/ws`, socket: (url) => new WebSocket(url) as never });
+  const ids = () => (client.getSnapshot().state.bots.errands?.items ?? []).map(({ id }) => id);
+  client.onChat("errands");
+  const deadline = Date.now() + 5_000;
+  while (ids().length < ITEMS_KEPT && Date.now() < deadline) await Bun.sleep(10);
+  expect(ids()).toContain("early-call");
+  expect(ids()).not.toContain("past-gap");
+  await client.openAt("errands", "early-call", request);
+  expect(ids().slice(0, 2)).toEqual(["old-dentist", "early-call"]);
+  expect(ids().filter((id) => id === "past-gap")).toHaveLength(1);
+  client.close();
 });

@@ -53,7 +53,7 @@ import { SignInCard } from "./SignInCard";
 
 type CardItem = ChatItemOf<"card">;
 
-function useAnswer(item: CardItem) {
+export function useAnswer(item: CardItem) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
@@ -321,7 +321,7 @@ function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
   return (
     <div className="msg card tko">
       <span className="tko-h">
-        {bot ? <Avatar bot={bot} face="need" size={22} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face="need" size={22} /> : null}
         <b>{nameOf(state, item.botId)}</b>
         {site ? <span>· {site}</span> : null}
       </span>

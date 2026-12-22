@@ -1,6 +1,7 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, isPinned, jobLine, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
+import { botKey } from "@chitti/core/hidden.logic";
 import { type Bot, type BotState, type Command, JOB_MAX } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
@@ -32,8 +33,7 @@ import { calls } from "../call/callSession";
 import { onCall, useCallSession } from "../call/useCall";
 import { ActivitySheet, useWorkActivity } from "../chat/Activity";
 import { findInChat } from "../chat/FindChat";
-import { setHidden, useHidden } from "../chats/hidden";
-import { botKey } from "../chats/hidden.logic";
+import { setHidden, useHidden } from "../chats/saved";
 import { Routines } from "../routines/Routines";
 import { watch } from "../screen/screenStore";
 import { BotAccess, BotPermissions } from "./BotAccess";
@@ -372,7 +372,7 @@ function Hero({ s, onJob }: { s: BotState; onJob: () => void }) {
   const job = jobLine(bot.job);
   return (
     <div className="bp-hero">
-      <Avatar bot={bot} face={avatarFace(s, summary)} size={120} dot={false} playful />
+      <Avatar bot={bot} face={avatarFace(s, summary)} size={120} playful />
       {renaming ? (
         <Rename botId={bot.id} current={bot.name ?? ""} onDone={() => setRenaming(false)} />
       ) : (

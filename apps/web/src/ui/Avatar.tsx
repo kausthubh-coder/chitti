@@ -1,9 +1,9 @@
 import { type Accessory, type AccessoryMark, accessoryMarks } from "@chitti/core/accessories.logic";
-import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace, showsDot } from "@chitti/core/avatar.logic";
+import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace } from "@chitti/core/avatar.logic";
 import { SMALL_FACE } from "@chitti/core/faceDraw.logic";
 import { poseOf } from "@chitti/core/facePoses";
 import type { Bot } from "@chitti/core/protocol";
-import { createContext, type PointerEvent, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type PointerEvent, useContext, useLayoutEffect, useRef, useState } from "react";
 import { faceAttributes, LiveFace, wornPlace } from "./liveFace";
 
 export const AvatarOnline = createContext(true);
@@ -57,7 +57,6 @@ export function BlobFace({
   voice,
   playful = false,
   accessory,
-  children,
 }: {
   blob: number;
   color: string;
@@ -66,7 +65,6 @@ export function BlobFace({
   size: number;
   voice?: () => number;
   playful?: boolean;
-  children?: ReactNode;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const live = useRef<LiveFace | null>(null);
@@ -138,7 +136,7 @@ export function BlobFace({
             >
               {accessoryMarks(worn, blob, color, size < SMALL_FACE).map((mark) => (
                 <path
-                  key={mark.d}
+                  key={`${mark.d}${mark.fill}`}
                   d={mark.d}
                   fill={paint(mark.fill)}
                   stroke={paint(mark.stroke)}
@@ -150,7 +148,6 @@ export function BlobFace({
           ) : null}
         </g>
       </svg>
-      {children}
     </span>
   );
 }
@@ -159,14 +156,12 @@ export function Avatar({
   bot,
   face,
   size = 40,
-  dot = true,
   voice,
   playful,
 }: {
   bot: Bot;
   face: AvatarFace;
   size?: number;
-  dot?: boolean;
   voice?: () => number;
   playful?: boolean;
 }) {
@@ -180,8 +175,6 @@ export function Avatar({
       size={size}
       voice={shown === "offline" ? undefined : voice}
       playful={playful}
-    >
-      {dot && showsDot(shown) ? <i className="st need" /> : null}
-    </BlobFace>
+    />
   );
 }

@@ -1,5 +1,5 @@
 import { ACCESSORIES, type Accessory, type AccessoryMark, accessoryMarks } from "@chitti/core/accessories.logic";
-import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace, showsDot } from "@chitti/core/avatar.logic";
+import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace } from "@chitti/core/avatar.logic";
 import { SMALL_FACE } from "@chitti/core/faceDraw.logic";
 import type { FacePlayer } from "@chitti/core/facePlayer.logic";
 import type { Bot, BotColor } from "@chitti/core/protocol";
@@ -102,22 +102,16 @@ export function Avatar({
   bot,
   face,
   size = 40,
-  dot = true,
-  ring,
   playful,
 }: {
   bot: Bot;
   face: AvatarFace;
   size?: number;
-  dot?: boolean;
-  ring?: string;
   playful?: boolean;
 }) {
-  const { c } = useTheme();
   const client = useClient();
   const online = useSyncExternalStore(client.subscribe, () => client.getSnapshot().status !== "offline");
   const shown = shownFace(face, online);
-  const dotSize = Math.max(10, size * 0.28);
   return (
     <View style={{ width: size, height: size, zIndex: playful ? 1 : undefined }} accessible={false}>
       <BlobFace
@@ -128,21 +122,6 @@ export function Avatar({
         size={size}
         playful={playful}
       />
-      {dot && showsDot(shown) ? (
-        <View
-          style={{
-            position: "absolute",
-            right: -1,
-            bottom: -1,
-            width: dotSize,
-            height: dotSize,
-            borderRadius: dotSize / 2,
-            backgroundColor: c.need,
-            borderWidth: 2.5,
-            borderColor: ring ?? c.bg,
-          }}
-        />
-      ) : null}
     </View>
   );
 }
