@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 
 const INSTRUCTION_FILES = [
+  "AGENTS.md",
   "CLAUDE.md",
   "CLAUDE.local.md",
   join(".claude", "CLAUDE.md"),

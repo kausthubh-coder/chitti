@@ -109,7 +109,7 @@ try {
         await pane.getByRole("status").filter({ hasText: "Saved" }).waitFor();
         await shot("job");
         await back();
-        await button("Follow my courses., edit its job").waitFor();
+        await button(/^Follow my courses\..*edit its job$/).waitFor();
         assert.equal(school().job, "Follow my courses.\nAsk before submitting work.");
       }
       await shot("details");
