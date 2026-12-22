@@ -65,7 +65,7 @@ Other model limits:
 | --- | --- |
 | SendsWhatHePressed, ChangedDraftSendsNothing | In `ReadBackAndSend`, replace `draft = yes` with `TRUE` |
 | SendsOnce | Let `ReadBackAndSend` leave `run` at `"send"` |
-| OnlyHisYesSends | Drop `card = "answered"` from `Claim` |
+| OnlyHisYesSends | Drop `card = "answered"` from `Claim`, and in `ReadBackAndSend` test `draft # "other"` instead of `draft = yes`. Either guard alone still holds the rule. |
 | NoticeSendsOnlyWhatItShowed | In `SendFromNotice`, answer with `page` |
 | NoticeWaitsWhileHeEdits | Drop `~editing` from `SendFromNotice` |
 
