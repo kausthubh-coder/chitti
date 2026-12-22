@@ -153,7 +153,6 @@ export function whereChoices(where: RuleWhere): { value: string; label: string; 
   });
 }
 
-<<<<<<< HEAD
 export function placeChoices(state: AppState, connected: ConnectionApp[], first: RuleWhere) {
   const accounts = accountRows(connected);
   const several = (app: string) => accounts.filter((row) => row.app.key === app).length > 1;
@@ -169,17 +168,11 @@ export function placeChoices(state: AppState, connected: ConnectionApp[], first:
   return all.filter(({ value }, at) => all.findIndex((other) => other.value === value) === at);
 }
 
-const USUALLY: Record<RuleSays, (kinds: string) => string> = {
-  does: (kinds) => `${kinds}: goes ahead.`,
-  asks: (kinds) => `${kinds}: asks you.`,
-  never: (kinds) => `${kinds}: never.`,
-=======
 const ACCOUNT_VERBS: Partial<Record<RuleKind, string[]>> = {
   read: ["read"],
   edit: ["draft", "edit"],
   send: ["send"],
   delete: ["delete"],
->>>>>>> origin/t3/permission-rules-web
 };
 const PHONE_VERBS: typeof ACCOUNT_VERBS = { ...ACCOUNT_VERBS, edit: ["make changes"] };
 
