@@ -666,6 +666,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s8-2"><span class="n">8.2</span>Take over and give back</h3>
 <ol class="steps">
 <li>Tap a blocked card's live screen, or the screen button in the chat. The full-screen viewer opens and you watch.</li>
+<li>A card's picture and its Take over stay on the tab the card is about (<code>card.tab</code>), whatever the bot's other jobs open. IF that tab is closed, THEN it says so and shows no other page. The screen button in the chat follows the tab the bot is on.</li>
 <li>Pinch, double-tap or Fit / 2× zooms the picture on your side. The bot's browser doesn't change.</li>
 <li>Tap Take over, in the viewer or on the card. The card's button opens the viewer already in control.</li>
 <li>On a phone the viewer opens on the whole page. WHEN the bot named the field or button it's stuck on (<code>control</code> in <code>need_you</code>), it opens with that in view at a size you can read. <code>screen/controlSpot.ts</code> finds it on the page. IF it finds none, or more than one, THEN you see the whole page.</li>
@@ -766,7 +767,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Give back includes the event number from Take over. A delayed reply with an older number cannot end a newer take-over.</li>
 <li><code>waitForScreen</code> in <code>leases/leases.ts</code> queues calls in arrival order, per bot for Chrome and across bots for the Mac’s apps. Stop, or turning the access off, ends a waiting call.</li>
 <li>The usage database keeps one row per screen call: bot, tool, how it ended and how long it took. No page data.</li>
-<li><code>need_you</code> is the only way a bot hands you a step on a screen: a captcha, a Duo check, a passkey. It posts one card, waits up to 25 minutes for you to act, and returns to the same call.</li>
+<li><code>need_you</code> is the only way a bot hands you a step on a screen: a captcha, a Duo check, a passkey. It posts one card, waits up to 25 minutes for you to act, and returns to the same call. It records the exact tab. WHEN several tabs could be meant, it posts nothing and gives the bot the list to choose from.</li>
 <li>When two workers call it for the same screen and target, they wait on one card. Separate sign-in links stay separate. If the card times out, Chitti shows no other for that page for 30 minutes, or until you write, answer or take over. If you press Not now, it shows no other for 12 hours, or until you write. Both hold after a restart.</li>
 <li>If the app restarts while you have the screen, opening it gives you control again. If another device is using it, this one only watches until you press Take over.</li>
 <li>The card keeps showing the live page while the viewer is small.</li>

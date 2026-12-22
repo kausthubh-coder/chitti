@@ -134,6 +134,18 @@ try {
   check(kept.secretHidden && kept.markedForCodex, "a card field in a tab that was already open is hidden");
   check(kept.value === "4000 0000 0000 0002", "that tab keeps the form he had half filled");
   check((await look(chrome, "/open?open")).secretHidden, "a web component in a tab that was already open is hidden");
+  for (let restart = 1; restart <= 3; restart++) {
+    const next = createBrowsers({ home, headless: true });
+    const started = Date.now();
+    const adopted = await next.chromeFor("school");
+    check(
+      adopted.pid === before.pid && Date.now() - started < 5000,
+      `after restart ${restart} Chitti hides fields again without getting stuck`,
+    );
+    const again = await look(adopted, "/light?open");
+    check(again.secretHidden && again.value === "4000 0000 0000 0002", "and the card field stays hidden and filled");
+    await next.close(["school"]);
+  }
   for (const path of Object.keys(pages)) {
     await chrome.open(`${base}${path}`);
     await Bun.sleep(900);

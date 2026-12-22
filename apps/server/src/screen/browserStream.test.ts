@@ -19,6 +19,7 @@ function fixture() {
   const resource = "browser:school";
   const tabs = ["a", "b"].map((id) => ({ id, title: id, url: `https://example.test/${id}` }));
   const sent: { tab: string; type: string; x?: number; y?: number }[] = [];
+  let active = "a";
   let screenshot = "first";
   let open = 0;
   let max = 0;
@@ -32,7 +33,7 @@ function fixture() {
   const paused = Promise.withResolvers<void>();
   const chrome = {
     pages: async () => tabs,
-    activePage: async () => tabs[0],
+    activePage: async () => tabs.find((tab) => tab.id === active) ?? null,
     connect: async ({ id }: { id: string }) => {
       open++;
       max = Math.max(max, open);
@@ -67,17 +68,24 @@ function fixture() {
     giveBack: () => {},
   });
   const views: Array<ReturnType<typeof streams.watch>> = [];
-  const watch = (width = 1440) => {
+  const watch = (width = 1440, cardId?: string) => {
     const frames: Frame[] = [];
+    const said: string[] = [];
     const lost: string[] = [];
     const keyboard: boolean[] = [];
-    const viewer = streams.watch("school", width, (message) => {
-      if (message.type === "frame") frames.push(message);
-      if (message.type === "keyboard") keyboard.push(message.open);
-      if (message.type === "control.lost") lost.push(message.claimId);
-    });
+    const viewer = streams.watch(
+      "school",
+      width,
+      (message) => {
+        if (message.type === "frame") frames.push(message);
+        if (message.type === "keyboard") keyboard.push(message.open);
+        if (message.type === "control.lost") lost.push(message.claimId);
+        if (message.type === "status") said.push(message.message);
+      },
+      cardId,
+    );
     views.push(viewer);
-    return { ...viewer, frames, lost, keyboard, latest: () => frames.at(-1)! };
+    return { ...viewer, frames, lost, keyboard, said, latest: () => frames.at(-1)! };
   };
   const take = () => {
     log.append(
@@ -143,6 +151,38 @@ function fixture() {
             waiter: { kind: "none" },
           },
         },
+      );
+    },
+    asks(cardId: string, tab: string) {
+      if (!log.state().bots.school)
+        log.append({
+          type: "bot.created",
+          bot: { id: "school", color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+        });
+      log.append({
+        type: "item.added",
+        item: {
+          kind: "card",
+          id: cardId,
+          botId: "school",
+          at: Date.now(),
+          card: { type: "blocked", reason: "Sign in", screen: "tab", target: "example.test", tab },
+          answer: null,
+          waiter: { kind: "none" },
+        },
+      });
+    },
+    activate(tab: string) {
+      active = tab;
+    },
+    openTab(id: string) {
+      tabs.push({ id, title: id, url: `https://example.test/${id}` });
+      active = id;
+    },
+    closeTab(id: string) {
+      tabs.splice(
+        tabs.findIndex((tab) => tab.id === id),
+        1,
       );
     },
     moveDuringNextCapture(to: object | null) {
@@ -370,4 +410,95 @@ test("the page's text focus opens and closes the keyboard only for the device th
   f.focusText(false);
   expect(phone.keyboard).toEqual([true, false]);
   expect(laptop.keyboard).toEqual([]);
+});
+
+const shown = (frames: Frame[]) => [...new Set(frames.map((frame) => frame.targetId))];
+const click = (frame: Frame) => ({
+  type: "click" as const,
+  x: 0.5,
+  y: 0.5,
+  viewId: frame.viewId,
+  targetId: frame.targetId,
+});
+
+test("TheCardShowsItsOwnTab: a card about one tab keeps showing and driving it while another job's tab is active or opens", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  f.activate("b");
+  const picture = f.watch(640, "linkedin");
+  const viewer = f.watch(1440, "linkedin");
+  await until(() => !!picture.latest() && !!viewer.latest());
+  f.openTab("c");
+  await Bun.sleep(1100);
+  f.openTab("d");
+  viewer.input(f.take());
+  await until(() => !!viewer.latest().viewId);
+  viewer.input(click(viewer.latest()));
+  await until(() => f.sent.length > 0);
+  expect([shown(picture.frames), shown(viewer.frames), f.sent[0]!.tab]).toEqual([["a"], ["a"], "a"]);
+});
+
+test("two open cards on two tabs each show their own, and the bot's screen still follows the tab it is on", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  f.asks("greenhouse", "b");
+  f.activate("b");
+  const [linkedin, greenhouse, bot] = [f.watch(640, "linkedin"), f.watch(640, "greenhouse"), f.watch()];
+  await until(() => [linkedin, greenhouse, bot].every((view) => view.latest()));
+  expect([linkedin, greenhouse, bot].map((view) => shown(view.frames))).toEqual([["a"], ["b"], ["b"]]);
+});
+
+test("a card whose tab is closed says so and never shows another page, also after he takes over", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  f.activate("b");
+  const viewer = f.watch(1440, "linkedin");
+  await until(() => !!viewer.latest());
+  f.closeTab("a");
+  await Bun.sleep(1100);
+  viewer.input(f.take());
+  await Bun.sleep(50);
+  expect([shown(viewer.frames), new Set(viewer.said)]).toEqual([
+    ["a"],
+    new Set(["The tab this card is about is closed."]),
+  ]);
+});
+
+test("while he drives a card's tab, a page it opens comes up, and closing that page goes back to the card's tab", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  const viewer = f.watch(1440, "linkedin");
+  await until(() => !!viewer.latest());
+  viewer.input(f.take());
+  await until(() => !!viewer.latest().viewId);
+  f.openTab("popup");
+  await Bun.sleep(1100);
+  expect(viewer.latest().targetId).toBe("popup");
+  f.closeTab("popup");
+  await Bun.sleep(1100);
+  expect(viewer.latest().targetId).toBe("a");
+});
+
+test("taking over from one card and then from another moves control, and the first card goes back to its own tab", async () => {
+  using f = fixture();
+  f.asks("linkedin", "a");
+  f.asks("greenhouse", "b");
+  const linkedin = f.watch(1440, "linkedin");
+  const greenhouse = f.watch(1440, "greenhouse");
+  await until(() => !!linkedin.latest() && !!greenhouse.latest());
+  const first = f.take();
+  linkedin.input(first);
+  await until(() => !!linkedin.latest().viewId);
+  const old = linkedin.latest();
+  greenhouse.input({ ...first, claimId: crypto.randomUUID() });
+  await until(() => !!greenhouse.latest().viewId);
+  linkedin.input(click(old));
+  greenhouse.input(click(greenhouse.latest()));
+  await until(() => f.sent.length > 0);
+  await Bun.sleep(1100);
+  expect([linkedin.lost, new Set(f.sent.map(({ tab }) => tab)), linkedin.latest().viewId]).toEqual([
+    [first.claimId],
+    new Set(["b"]),
+    undefined,
+  ]);
 });

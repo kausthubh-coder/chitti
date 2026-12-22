@@ -142,7 +142,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     const hidden = Keyboard.addListener("keyboardDidHide", () => keys.current?.blur());
     return () => hidden.remove();
   }, []);
-  const stream = useBrowserStream(bot.id, 1440, true, isDriving ? view.control : undefined, {
+  const stream = useBrowserStream(bot.id, view.itemId, 1440, true, isDriving ? view.control : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
