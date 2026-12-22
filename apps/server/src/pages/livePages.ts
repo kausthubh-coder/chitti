@@ -97,7 +97,11 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
   const storedAt = (page: LivePage) => join(folderOf(page.id), `${page.version}.html`);
   const pageOf = (pageId: string): LivePageState | undefined => log.state().pages?.[pageId];
   const saving = new Set<string>();
-  const frame = loadFrame();
+  let loading: ReturnType<typeof loadFrame> | undefined;
+  const frame = () => {
+    loading ??= loadFrame();
+    return loading;
+  };
 
   const unsubscribe = log.subscribe((event, before) => {
     const gone =
@@ -241,7 +245,7 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
           .text()
           .catch(() => null));
       if (!bot || !body) return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
-      const { css, script } = await frame;
+      const { css, script } = await frame();
       const theme = PAGE_THEMES.find((name) => name === wanted) ?? null;
       const { title } = page;
       const status = pageStatus(page, Date.now());
