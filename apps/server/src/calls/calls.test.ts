@@ -13,6 +13,7 @@ import { reserveTestPort } from "../testFixtures.ts";
 import { phoneOn } from "./callFixture.ts";
 import { elevenLabsKey } from "./elevenLabsKey.ts";
 import { FakeVoice } from "./fakeVoice.ts";
+import { LONGEST_WAIT_MS } from "./floor.logic.ts";
 import type { Voice } from "./voice.ts";
 import { createVoices } from "./voices.ts";
 
@@ -192,6 +193,80 @@ test("he calls a bot: it greets him, a request it hands off reaches the manager 
   expect(harnesses.claude.heard).toHaveLength(1);
 });
 
+async function asksFor(voice: FakeVoice, phone: Phone, text: string) {
+  await says(voice, phone, text);
+  voice.emit({ type: "handoff", request: text });
+}
+
+function keepSending(frame: (n: number) => void) {
+  let n = 0;
+  const timer = setInterval(() => frame(n++), 60);
+  return () => clearInterval(timer);
+}
+
+test("a result is said over steady noise in the room", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  const stop = keepSending(() => phone.noise(900));
+  await asksFor(voice, phone, "When is PS4 due?");
+  await c.until(replied);
+  await until(() => voice.said.some((line) => line.includes("When is PS4 due?")), "the result over the noise");
+  stop();
+}, 15_000);
+
+test("a result is said within the longest wait while people keep talking near him", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  const stop = keepSending((n) => (n % 10 === 9 ? phone.quiet() : phone.talk()));
+  await asksFor(voice, phone, "When is PS4 due?");
+  await c.until(replied);
+  const readyAt = Date.now();
+  while (!voice.said.some((line) => line.includes("When is PS4 due?"))) {
+    expect(Date.now() - readyAt).toBeLessThan(LONGEST_WAIT_MS + 500);
+    await settle(20);
+  }
+  stop();
+}, 20_000);
+
+test("a result cut off by other people talking is said again, and one he talks back to isn't", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  voice.soundMs = 4_000;
+  await asksFor(voice, phone, "When is PS4 due?");
+  await c.until(replied);
+  const tellings = () => voice.said.filter((line) => line.includes("When is PS4 due?")).length;
+  await until(() => tellings() === 1 && phone.state() === "speaking", "the result");
+  phone.talk();
+  voice.emit({ type: "flush" });
+  voice.hears("Pass me the salt, Ravi.");
+  await until(() => tellings() === 2 && phone.state() === "speaking", "the result again");
+  phone.talk();
+  voice.emit({ type: "flush" });
+  voice.hears("Wait, which class?");
+  voice.speaks("Physics.");
+  await settle(3_500);
+  expect(tellings()).toBe(2);
+}, 20_000);
+
+test("a voice that stays silent instead of saying the result is asked again", async () => {
+  const { port, voice } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  let silent = true;
+  voice.onSay = (text) => {
+    if (!silent) return text;
+    silent = false;
+    return null;
+  };
+  await asksFor(voice, phone, "When is PS4 due?");
+  await c.until(replied);
+  await until(() => lines(c.state()).some(([role, text]) => role === "bot" && text!.includes("When is PS4 due?")));
+  expect(voice.said.filter((line) => line.includes("When is PS4 due?"))).toHaveLength(2);
+}, 15_000);
+
 test("small talk stays on the call, and the manager reads it before its next turn", async () => {
   const { port, voice, harnesses } = boot();
   const c = await withBot(port);
@@ -208,6 +283,23 @@ test("small talk stays on the call, and the manager reads it before its next tur
   c.send({ type: "chat.send", botId: "school", text: "Anything new?" });
   await c.until(() => harnesses.claude.heard.length === 2);
   expect(harnesses.claude.heard[1]).toContain("Kausthubh: How's it going?\nYou: Good. Quiet morning.");
+});
+
+test("what he says to other people never becomes a request, not with the next one and not at hangup", async () => {
+  const { port, voice, harnesses } = boot();
+  const c = await withBot(port);
+  const { callId, phone } = await calling(port, voice);
+  await says(voice, phone, "Mom, I'm on the phone.");
+  voice.emit({ type: "aside" });
+  await asksFor(voice, phone, "When is PS4 due?");
+  await c.until(replied);
+  await says(voice, phone, "Two coffees, please.");
+  voice.emit({ type: "aside" });
+  c.send({ type: "call.end", botId: "school", callId });
+  await c.until((s) => callOf(s, "school").status === "ended");
+  await settle(100);
+  expect(asked(c.state())).toEqual(["When is PS4 due?"]);
+  expect(harnesses.claude.heard).toHaveLength(1);
 });
 
 test("a handoff that beats the transcript waits for his whole sentence", async () => {

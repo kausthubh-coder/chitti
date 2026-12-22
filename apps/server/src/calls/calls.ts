@@ -30,6 +30,7 @@ import {
   spokenDecision,
   withoutScreen,
 } from "./calls.logic.ts";
+import { hearRoom, mayTell, mostlyHeard, newRoom, type Room } from "./floor.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
 import { LOUD, loudness, pcmMs } from "./pcm.logic.ts";
 import type { Blocked, Voice, VoiceBlocked, VoiceEvent, VoiceLine } from "./voice.ts";
@@ -55,6 +56,7 @@ export type CallClient = {
 
 type Utterance = { text: string; final: boolean; handed: boolean; answered: boolean };
 type Saying = { text: string; exact: boolean; reply?: true } | { cardId: string };
+type Owed = { what: Saying; readyAt: number; tries: number; afterCut: boolean };
 type Cue = { cardId: string; question: string; asked: boolean; endsAt: number | null };
 
 type Active = {
@@ -87,8 +89,12 @@ type Active = {
   pending: string[];
   outcome: { turnId: string; text: string } | null;
   asked: boolean;
-  toSay: Saying[];
-  saying: { until: number; what: Saying } | null;
+  toSay: Owed[];
+  saying: { until: number; owed: Owed } | null;
+  telling: Owed | null;
+  room: Room;
+  heardHimAt: number | null;
+  shut: { until: number; pcm: Int16Array[] } | null;
   talkingBack: boolean;
   hushed: boolean;
   readingReply: boolean;
@@ -103,6 +109,8 @@ export type Calls = ReturnType<typeof createCalls>;
 const PAUSE_MS = 700;
 const TRANSCRIPT_MS = 1_200;
 const SAID_BY_MS = 6_000;
+const SHUT_MS = 2_500;
+const MOST_TELLS = 2;
 const MIC_HELD_MS = 20_000;
 const AWAY_MS = 30_000;
 const MOST_TRIES = 6;
@@ -181,29 +189,81 @@ export function createCalls(deps: CallsDeps) {
       );
   }
 
+  const owe = (what: Saying): Owed => ({ what, readyAt: Date.now(), tries: 0, afterCut: false });
+  const isReply = ({ what }: Owed) => "reply" in what;
+
   function say(a: Active, saying: Saying) {
-    a.toSay.push(saying);
+    a.toSay.push(owe(saying));
     sayNext(a);
+  }
+
+  function repliesTogether(a: Active): Owed {
+    const first = a.toSay.shift()!;
+    if (!isReply(first)) return first;
+    const all = [first];
+    while (a.toSay[0] && isReply(a.toSay[0])) all.push(a.toSay.shift()!);
+    if (all.length === 1) return first;
+    const said = all.map(({ what }) => ("text" in what ? what : { text: "", exact: false }));
+    return {
+      ...first,
+      tries: Math.max(...all.map((owed) => owed.tries)),
+      what: { text: said.map((each) => each.text).join("\n"), exact: said.some((each) => each.exact), reply: true },
+    };
+  }
+
+  function unheard(a: Active) {
+    const silent = a.saying;
+    if (!silent || silent.until > Date.now()) return false;
+    a.saying = null;
+    a.telling = null;
+    if (!isReply(silent.owed) || !("text" in silent.owed.what)) return false;
+    const again = { ...silent.owed, tries: silent.owed.tries + 1, what: { ...silent.owed.what, exact: true } };
+    a.toSay.unshift(again);
+    if (again.tries >= MOST_TELLS * 2) a.toSay.shift();
+    if (again.tries !== MOST_TELLS) return false;
+    hangUpVoice(a);
+    void comeBack(a, "Sorry, I dropped for a second.");
+    return true;
   }
 
   function sayNext(a: Active) {
     if (a.sayTimer) clearTimeout(a.sayTimer);
     a.sayTimer = null;
+    if (!a.line || !a.client || !active.has(a.callId) || unheard(a)) return;
     const next = a.toSay[0];
-    if (!next || !a.line || !a.client || !active.has(a.callId)) return;
-    const busy = a.outlet.speaking() || talking(a) || (a.saying && a.saying.until > Date.now());
-    if (busy) {
-      a.sayTimer = setTimeout(() => sayNext(a), 150);
+    const now = Date.now();
+    const him = { loudAt: a.heardHimAt, unanswered: a.utterances.some((u) => !u.answered && !u.handed) };
+    if (a.saying || (next && (a.outlet.speaking() || !mayTell(now, next, him)))) {
+      a.sayTimer = setTimeout(() => sayNext(a), 100);
       return;
     }
-    a.toSay.shift();
-    const words = "cardId" in next ? askAbout(a, next.cardId) : next;
+    if (!next) return;
+    const owed = repliesTogether(a);
+    const words = "cardId" in owed.what ? askAbout(a, owed.what.cardId) : owed.what;
     if (!words) return sayNext(a);
-    a.saying = { until: Date.now() + SAID_BY_MS, what: next };
+    const overHim = him.loudAt !== null && now - him.loudAt < PAUSE_MS;
+    if (isReply(owed) && (overHim || owed.tries > 0)) a.shut = { until: now + SHUT_MS, pcm: a.shut?.pcm ?? [] };
+    a.saying = { until: now + SAID_BY_MS, owed };
+    a.telling = isReply(owed) ? owed : null;
     a.hushed = false;
-    a.readingReply = "reply" in next;
+    a.readingReply = isReply(owed);
     a.line.say(words.text, words.exact);
-    if (a.toSay.length) a.sayTimer = setTimeout(() => sayNext(a), 150);
+    a.sayTimer = setTimeout(() => sayNext(a), 100);
+  }
+
+  function openEars(a: Active) {
+    const shut = a.shut;
+    a.shut = null;
+    for (const pcm of shut?.pcm ?? []) a.line?.hear(pcm);
+  }
+
+  function cutOff(a: Active) {
+    const heard = a.outlet.flush();
+    if (a.telling && !a.saying && !mostlyHeard(heard))
+      a.toSay.unshift({ ...a.telling, readyAt: Date.now(), afterCut: true });
+    if (!a.saying) a.telling = null;
+    emit(a, { type: "flush" });
+    sayNext(a);
   }
 
   function askAbout(a: Active, cardId: string) {
@@ -234,12 +294,14 @@ export function createCalls(deps: CallsDeps) {
   }
 
   function quieted(a: Active, end: number | null) {
+    openEars(a);
+    if (end !== null && !a.saying) a.telling = null;
     if (a.cue && a.cue.endsAt === null) {
       if (end === null) a.cue = null;
       else if (a.cue.asked) a.cue.endsAt = end;
     }
     showState(a);
-    sayNext(a);
+    if (end !== null) sayNext(a);
   }
 
   function answersCue(a: Active, text: string): { cardId: string; decision: "yes" | "no" } | null {
@@ -346,12 +408,13 @@ export function createCalls(deps: CallsDeps) {
         if (!a.hushed || loudness(event.pcm) < LOUD) a.outlet.push(event.pcm);
         return;
       case "flush":
-        a.outlet.flush();
-        emit(a, { type: "flush" });
+        a.heardHimAt = Date.now();
+        cutOff(a);
         return;
       case "caption":
         if (event.role === "you") return hisCaption(a, event.text.trim());
         for (const u of a.utterances) if (u.final) u.answered = true;
+        a.toSay = a.toSay.filter((owed) => !owed.afterCut);
         emit(a, event);
         return;
       case "said": {
@@ -366,6 +429,9 @@ export function createCalls(deps: CallsDeps) {
       }
       case "handoff":
         a.handing = a.handing.then(() => handOff(a, event.request));
+        return;
+      case "aside":
+        for (const u of a.utterances) if (u.final) u.handed = true;
         return;
       case "closed":
         a.line = null;
@@ -399,11 +465,13 @@ export function createCalls(deps: CallsDeps) {
   }
 
   function askAgain(a: Active) {
-    const unsaid = a.saying && a.saying.until > Date.now() ? a.saying.what : null;
-    if (a.cue) a.toSay.unshift({ cardId: a.cue.cardId });
-    else if (unsaid && ("cardId" in unsaid || unsaid.reply)) a.toSay.unshift(unsaid);
+    const unsaid = a.saying?.owed;
+    if (a.cue) a.toSay.unshift(owe({ cardId: a.cue.cardId }));
+    else if (unsaid && ("cardId" in unsaid.what || unsaid.what.reply)) a.toSay.unshift(unsaid);
     a.cue = null;
     a.saying = null;
+    a.telling = null;
+    a.shut = null;
   }
 
   function hangUpVoice(a: Active) {
@@ -422,7 +490,7 @@ export function createCalls(deps: CallsDeps) {
     const opened = await openVoice(a);
     if (opened === "off") finish(a, "failed", NO_VOICE);
     if (opened !== "open") return false;
-    a.toSay.unshift({ text: words, exact: true });
+    a.toSay.unshift(owe({ text: words, exact: true }));
     sayNext(a);
     return true;
   }
@@ -524,6 +592,10 @@ export function createCalls(deps: CallsDeps) {
       asked: false,
       toSay: [],
       saying: null,
+      telling: null,
+      room: newRoom(),
+      heardHimAt: null,
+      shut: null,
       talkingBack: false,
       hushed: false,
       readingReply: false,
@@ -647,7 +719,12 @@ export function createCalls(deps: CallsDeps) {
             if (is) a.hushed = false;
             showState(a);
           }
-          a.line?.hear(pcm);
+          const { room, loud } = hearRoom(a.room, pcm);
+          a.room = room;
+          if (loud) a.heardHimAt = now;
+          if (a.shut && now >= a.shut.until) openEars(a);
+          if (a.shut) a.shut.pcm.push(pcm);
+          else a.line?.hear(pcm);
           a.mic.push(pcm);
           let held = a.mic.reduce((sum, chunk) => sum + chunk.length, 0);
           while (pcmMs(held) > (is || !a.line ? MIC_HELD_MS : PAUSE_MS)) held -= a.mic.shift()!.length;
@@ -658,9 +735,12 @@ export function createCalls(deps: CallsDeps) {
         },
         cut() {
           if (a.client !== client) return;
+          a.saying = null;
+          a.telling = null;
           a.outlet.flush();
           a.hushed = true;
           emit(a, { type: "flush" });
+          sayNext(a);
         },
         hold(on: boolean) {
           if (a.client !== client || !active.has(callId) || a.held === on) return;
@@ -741,7 +821,7 @@ export function createCalls(deps: CallsDeps) {
       const a = byBot(botId);
       if (!a || !isLive(a)) return;
       a.cue = null;
-      a.toSay = a.toSay.filter((next) => !("cardId" in next));
+      a.toSay = a.toSay.filter(({ what }) => !("cardId" in what));
       a.pending.push(scrubSpeech(text));
       a.line?.note(`He typed this in chat and it's already being handled: ${scrubSpeech(text)}`);
     },

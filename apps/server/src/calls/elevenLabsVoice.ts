@@ -1,11 +1,16 @@
 import { z } from "zod";
 import type { SecretStore } from "../logins/keychain.ts";
-import { fromBytes, toBytes } from "./pcm.logic.ts";
+import { hearRoom, newRoom } from "./floor.logic.ts";
+import { fromBytes, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
 import { type Blocked, type Voice, VoiceBlocked } from "./voice.ts";
 
 export const API = "https://api.elevenlabs.io";
 const HAND_OFF = "hand_off";
+const SILENCE = "skip_turn";
+const QUIET = "[quiet]";
 const FROM_APP = "[Chitti]";
+const PAUSE_MS = 250;
+const PAUSE_ADDED_MS = 700;
 
 export const AGENT = {
   conversation_config: {
@@ -33,6 +38,7 @@ export const AGENT = {
       prompt: {
         prompt: "Each call brings its own instructions.",
         llm: "claude-haiku-5-5",
+        reasoning_effort: "none",
         tools: [
           {
             type: "client",
@@ -40,22 +46,20 @@ export const AGENT = {
             description:
               "Hand off one request from him: work, a look-up, a change, or any fact you don't have. The result comes later as a message.",
             expects_response: true,
-            pre_tool_speech: "off",
+            pre_tool_speech: "force",
             parameters: {
               type: "object",
               required: ["request"],
               properties: { request: { type: "string", description: "Everything he asked for, in plain words." } },
             },
           },
-        ],
-        built_in_tools: {
-          skip_turn: {
+          {
             type: "system",
-            name: "skip_turn",
-            description: "Stay silent when he hasn't said anything to you.",
+            name: SILENCE,
+            description: "Say nothing this turn: you already said you're on it.",
             params: { system_tool_type: "skip_turn" },
           },
-        },
+        ],
       },
     },
   },
@@ -73,8 +77,6 @@ export const AGENT = {
 
 const SPEEDS = { slower: 0.85, normal: 1, faster: 1.15 };
 
-const NAME = `Chitti calls ${Bun.hash(JSON.stringify(AGENT)).toString(36)}`;
-
 const Voices = z.object({
   voices: z.array(
     z.object({
@@ -87,13 +89,21 @@ const Voices = z.object({
 const HOW = [
   `Messages that start with ${FROM_APP} come from the app, not from him. Never mention them.`,
   `"${FROM_APP} Say exactly" means say that line word for word and nothing else. "${FROM_APP} Tell him" means tell him that in your own voice, with every fact, and add nothing.`,
-  `Hand off with the ${HAND_OFF} tool.`,
+  `Hand off with the ${HAND_OFF} tool. Your one short line comes first, in the same reply, then the tool. After ${HAND_OFF} answers, call ${SILENCE} and say nothing.`,
+  `This is an open line, so you sometimes hear him talk to people near him, or them talking. Answer everything he says to you: questions, work, small talk, thanks, and sentences with pauses in them. "Tell Sam I'm late" and "ask Ana for the file" are work for you. Only when the words are clearly for or from someone else, the whole reply is the one word ${QUIET} and nothing else: he speaks to another person by name, orders something, talks about what's around him, or a stranger, a TV or an announcement speaks. When it could be for you, answer. Never say that something wasn't for you.`,
 ].join("\n");
 
 const Event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("conversation_initiation_metadata") }),
   z.object({ type: z.literal("ping"), ping_event: z.object({ event_id: z.number() }) }),
-  z.object({ type: z.literal("audio"), audio_event: z.object({ audio_base_64: z.string(), event_id: z.number() }) }),
+  z.object({
+    type: z.literal("audio"),
+    audio_event: z.object({
+      audio_base_64: z.string(),
+      event_id: z.number(),
+      alignment: z.object({ chars: z.array(z.string()) }).nullish(),
+    }),
+  }),
   z.object({ type: z.literal("interruption"), interruption_event: z.object({ event_id: z.number() }) }),
   z.object({
     type: z.literal("tentative_user_transcript"),
@@ -123,6 +133,8 @@ const Event = z.discriminatedUnion("type", [
   }),
 ]);
 
+const nothing = (text: string) => /^\W*(?:quiet|silence)?\W*$/i.test(text);
+
 export function why(status: number, body: string): Blocked {
   if (/quota|credit|limit_exceeded|payment/i.test(body) || status === 402) return { why: "is out of credits" };
   if (status === 401 || status === 403) return { why: "didn't accept the key" };
@@ -141,7 +153,8 @@ function voiceFor(name: string, voices: z.infer<typeof Voices>["voices"]) {
   return [...voices.slice(first), ...voices.slice(0, first)].find((voice) => !voice.sharing?.live_moderation_enabled);
 }
 
-export function elevenLabsVoice(key: SecretStore, api = API): Voice {
+export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGENT): Voice {
+  const name = `Chitti calls ${Bun.hash(JSON.stringify(agent)).toString(36)}`;
   let ready: { key: string; agentId: string; voices: z.infer<typeof Voices>["voices"] } | null = null;
 
   async function request<T>(secret: string, path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
@@ -159,17 +172,17 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
     const [{ agents }, { voices }] = await Promise.all([
       request(
         secret,
-        `/v1/convai/agents?search=${encodeURIComponent(NAME)}`,
+        `/v1/convai/agents?search=${encodeURIComponent(name)}`,
         z.object({ agents: z.array(z.object({ agent_id: z.string(), name: z.string() })) }),
       ),
       request(secret, "/v1/voices", Voices),
     ]);
     const agentId =
-      agents.find((agent) => agent.name === NAME)?.agent_id ??
+      agents.find((found) => found.name === name)?.agent_id ??
       (
         await request(secret, "/v1/convai/agents/create", z.object({ agent_id: z.string() }), {
-          name: NAME,
-          ...AGENT,
+          name,
+          ...agent,
         })
       ).agent_id;
     ready = { key: secret, agentId, voices: voices.sort((a, b) => (a.voice_id < b.voice_id ? -1 : 1)) };
@@ -198,6 +211,11 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
       let over = false;
       let silentAfter = -1;
       let bot = "";
+      let voiced = "";
+      let lineEnds: number | null = null;
+      let muted = false;
+      let room = newRoom();
+      let pause: Int16Array[] | null = null;
       let problem: Blocked | null = null;
       const send = (message: unknown) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
@@ -205,6 +223,19 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
       const finishBot = () => {
         if (bot) on({ type: "said", role: "bot", text: bot });
         bot = "";
+      };
+      const newTurn = () => {
+        voiced = "";
+        lineEnds = null;
+        muted = false;
+      };
+      const hear = (pcm: Int16Array) => send({ user_audio_chunk: Buffer.from(toBytes(pcm)).toString("base64") });
+      const addPause = (quiet: Int16Array[]) => {
+        for (let added = 0, i = 0; added < samplesIn(PAUSE_ADDED_MS); i++) {
+          const pcm = quiet[i % quiet.length]!;
+          hear(pcm);
+          added += pcm.length;
+        }
       };
       const close = () => {
         over = true;
@@ -237,9 +268,14 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
             return;
           case "ping":
             return send({ type: "pong", event_id: event.ping_event.event_id });
-          case "audio":
-            if (event.audio_event.event_id <= silentAfter) return;
-            return on({ type: "audio", pcm: fromBytes(Buffer.from(event.audio_event.audio_base_64, "base64")) });
+          case "audio": {
+            const { audio_base_64, event_id, alignment } = event.audio_event;
+            const chars = alignment?.chars.join("") ?? "";
+            if (chars && lineEnds !== null && voiced.length >= lineEnds) muted = true;
+            voiced += chars;
+            if (event_id <= silentAfter || muted || voiced.startsWith("[")) return;
+            return on({ type: "audio", pcm: fromBytes(Buffer.from(audio_base_64, "base64")) });
+          }
           case "interruption":
             silentAfter = event.interruption_event.event_id;
             return on({ type: "flush" });
@@ -251,9 +287,12 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
             });
           case "user_transcript":
             finishBot();
+            newTurn();
             return on({ type: "said", role: "you", text: event.user_transcription_event.user_transcript });
           case "agent_response":
+            if (lineEnds !== null) return;
             finishBot();
+            if (nothing(event.agent_response_event.agent_response)) return on({ type: "aside" });
             bot = event.agent_response_event.agent_response;
             return on({ type: "caption", role: "bot", text: bot });
           case "agent_response_correction":
@@ -268,10 +307,13 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
               type: "client_tool_result",
               tool_call_id,
               result: known
-                ? "Handed off. The result isn't here yet. Say in a few words that you're on it."
+                ? bot
+                  ? `Started. He already heard you say so. Call ${SILENCE} now and say nothing. The result comes later as a message.`
+                  : "Started. Say in a few words that you're on it. The result comes later as a message."
                 : `There's no ${tool_name}.`,
               is_error: !known,
             });
+            if (known && bot) lineEnds = bot.trim().length;
             if (known) on({ type: "handoff", request: String(parameters.request) });
             return;
           }
@@ -288,9 +330,22 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
       };
       await started.promise;
       return {
-        hear: (pcm) => send({ user_audio_chunk: Buffer.from(toBytes(pcm)).toString("base64") }),
-        say: (text, exact) =>
-          send({ type: "user_message", text: `${FROM_APP} ${exact ? "Say exactly" : "Tell him"}: ${text}` }),
+        hear: (pcm) => {
+          hear(pcm);
+          const heard = hearRoom(room, pcm);
+          room = heard.room;
+          if (heard.loud) pause = [];
+          else if (pause) {
+            pause.push(pcm);
+            if (pcmMs(pause.reduce((sum, quiet) => sum + quiet.length, 0)) < PAUSE_MS) return;
+            addPause(pause);
+            pause = null;
+          }
+        },
+        say: (text, exact) => {
+          newTurn();
+          send({ type: "user_message", text: `${FROM_APP} ${exact ? "Say exactly" : "Tell him"}: ${text}` });
+        },
         note: (text) => send({ type: "contextual_update", text }),
         close,
       };

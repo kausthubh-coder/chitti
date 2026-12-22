@@ -949,7 +949,13 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </ol>
 <ul class="rules">
 <li>IF you talk over the bot or tap the sound bars, THEN it stops. The full text stays in chat.</li>
-<li>IF a result arrives while you are talking, THEN the voice waits until you pause.</li>
+<li>IF a result arrives while you are talking, THEN the voice waits for a gap of half a second. After 6 seconds a shorter gap is enough, and after 10 seconds it speaks anyway (<code>calls/floor.logic.ts</code>).</li>
+<li>Steady noise in the room, such as a fan or music, doesn't count as talking.</li>
+<li>IF other people talk over a result, THEN the bot says it again after 2.5 quiet seconds. IF you answer it instead, THEN it doesn't.</li>
+<li>IF the voice says nothing within 6 seconds of getting a result, THEN Chitti asks it again, and then opens a new line.</li>
+<li>Two results that are ready together are told together.</li>
+<li>IF you talk to someone next to you, THEN the bot stays quiet and those words never become a request.</li>
+<li>With ElevenLabs, 250 ms after you stop, Chitti sends the next 700 ms of quiet at once, so the voice knows sooner that you finished.</li>
 <li>IF a voice drops in the middle of a call, THEN the next one takes over. It says one short line, and your words reach the bot once.</li>
 <li>IF no voice is ready, THEN the call doesn't start. The card says so and opens Settings → Calls, which shows why for each voice.</li>
 <li>IF your device puts the call on hold for a phone call, THEN the voice hangs up. When you're back it says "I'm back" and anything you missed.</li>
