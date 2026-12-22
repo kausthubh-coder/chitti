@@ -116,6 +116,7 @@ import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
+import { type Speak, voiceNoteTool } from "./voiceNotes/voiceNotes.ts";
 
 const MODEL_NAMES: Record<string, string> = { claude: "Opus", codex: "Astra" };
 
@@ -128,6 +129,7 @@ export type AppOptions = {
   openHarness?: OpenHarness;
   manager?: "opus" | "astra";
   voices?: Voices | null;
+  speakVoiceNote?: Speak;
   callAwayMs?: number;
   callKey?: ElevenLabsKeyStore | null;
   callRingMs?: number;
@@ -538,6 +540,13 @@ export function createChitti(options: AppOptions) {
       showRulesTool({ log, newId }),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
+      voiceNoteTool({
+        log,
+        botsHome: options.home,
+        newId,
+        privateTurn: runner.privateTurn,
+        speak: options.speakVoiceNote,
+      }),
       searchTool(log, (botId) => botFolder(options.home, botId)),
       rememberTool(log),
       ...managerTools({
@@ -627,7 +636,7 @@ export function createChitti(options: AppOptions) {
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
     if (event.type === "bot.updated" && event.patch.voiceSettings) calls.voiceChanged(event.botId);
-    if (event.type === "item.added" && event.item.kind === "bot") calls.botSaid(event.item);
+    if (event.type === "item.added" && event.item.kind === "bot" && !event.item.voiceNote) calls.botSaid(event.item);
     if (event.type === "item.added" && event.item.kind === "error") calls.problem(event.item.botId);
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "steps.updated")
       calls.activity(event.botId);
