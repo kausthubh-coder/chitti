@@ -69,6 +69,10 @@ export const calls = {
   dismiss: () => {
     if (snapshot().phase === "error") publish(IDLE);
   },
+  interrupt: (generation: number) => {
+    feel.toggle();
+    ChittiNotifications?.interruptCall(generation);
+  },
   mute: (generation: number, muted: boolean) => {
     feel.toggle();
     ChittiNotifications?.setCallMuted(generation, muted);

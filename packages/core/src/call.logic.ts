@@ -1,18 +1,23 @@
 import type { CallLine, CallSpeaker, ChatItemOf } from "./protocol.ts";
 
-const minutes = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
-};
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+export const callOver = (item: ChatItemOf<"call">) => item.status !== "ringing" && item.status !== "live";
+
+export function callLength(item: ChatItemOf<"call">): string {
+  return clock(item.answeredAt && item.endedAt ? item.endedAt - item.answeredAt : 0);
+}
 
 export function callTitle(item: ChatItemOf<"call">, name: string): string {
-  const length = item.answeredAt && item.endedAt ? minutes(item.endedAt - item.answeredAt) : "0 s";
   if (item.status === "ringing") return item.from === "bot" ? `${name} is calling` : "Calling…";
   if (item.status === "live") return "On a call";
   if (item.status === "missed") return "Missed call";
   if (item.status === "declined") return "Declined call";
   if (item.status === "failed") return "Call didn't connect";
-  return `Call · ${length}`;
+  return `Voice call · ${callLength(item)}`;
 }
 
 export function spokenItem(
@@ -55,19 +60,25 @@ export function callPlace(
   return call.full ? "full" : "chat";
 }
 
-export type CaptionLine = { role: CallSpeaker; text: string; live: boolean };
+export type CallVoiceState = "listening" | "hearing" | "thinking" | "speaking";
 
-export function captionLines(
-  lines: CallLine[],
-  captions: Partial<Record<CallSpeaker, string>>,
-): { earlier: CaptionLine | null; now: CaptionLine | null } {
-  const last = (role: CallSpeaker) => lines.findLast((l) => l.role === role)?.text ?? "";
-  const current: CallSpeaker = captions.bot ? "bot" : captions.you ? "you" : (lines.at(-1)?.role ?? "bot");
-  const other: CallSpeaker = current === "bot" ? "you" : "bot";
-  const nowText = captions[current] || last(current);
-  const earlierText = last(other);
-  return {
-    earlier: earlierText ? { role: other, text: earlierText, live: false } : null,
-    now: nowText ? { role: current, text: nowText, live: Boolean(captions[current]) } : null,
-  };
+export function callVoiceLabel(voice: CallVoiceState, muted: boolean): string {
+  if (muted) return "Muted";
+  if (voice === "hearing") return "Listening to you";
+  if (voice === "thinking") return "Thinking";
+  if (voice === "speaking") return "Speaking";
+  return "Listening";
+}
+
+export type CallCaptions = Partial<Record<CallSpeaker, string | null>>;
+export type TranscriptLine = { role: CallSpeaker; text: string; live: boolean };
+
+export function transcript(lines: CallLine[], captions: CallCaptions): TranscriptLine[] {
+  const said = lines.filter((l) => !l.typed).map(({ role, text }) => ({ role, text, live: false }));
+  const last = said.at(-1);
+  const live = (["you", "bot"] as const).flatMap((role) => {
+    const text = captions[role];
+    return text && !(last?.role === role && last.text === text) ? [{ role, text, live: true }] : [];
+  });
+  return [...said, ...live];
 }

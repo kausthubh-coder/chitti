@@ -1,14 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Browser, chromium, firefox } from "playwright-core";
+import type { ChatItemOf } from "@chitti/core/protocol";
+import { type Browser, chromium, firefox, type Locator } from "playwright-core";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { seedLab } from "../seed/lab.ts";
 import { FakeVoice } from "./fakeVoice.ts";
-import type { VoiceEvent } from "./voice.ts";
+import { LOUD, loudness } from "./pcm.logic.ts";
+import { createVoices } from "./voices.ts";
 
 const port = Number(process.env.PORT);
 if (!port || port === 4870) throw new Error("Use the worktree PORT from setup.");
@@ -17,19 +19,38 @@ if (!process.env.CHITTI_HOME || process.env.CHITTI_HOME.includes("/.chitti/"))
 const evidence = resolve(".agents/reports/call-view");
 mkdirSync(evidence, { recursive: true });
 
+const SAID = "Submit it now, and add the cover page from the same folder.";
+
 class ScriptedVoice extends FakeVoice {
-  say: ((event: VoiceEvent) => void) | null = null;
-  override async start(...args: Parameters<FakeVoice["start"]>) {
-    this.say = args[1];
-    return super.start(...args);
+  private quiet: ReturnType<typeof setTimeout> | undefined;
+  override async open(...args: Parameters<FakeVoice["open"]>) {
+    const line = await super.open(...args);
+    return {
+      ...line,
+      hear: (pcm: Int16Array) => {
+        line.hear(pcm);
+        if (loudness(pcm) < LOUD) return;
+        if (!this.quiet) this.emit({ type: "caption", role: "you", text: "Submit it now, and add" });
+        clearTimeout(this.quiet);
+        this.quiet = setTimeout(() => {
+          this.quiet = undefined;
+          this.hears(SAID);
+          this.emit({ type: "handoff", request: SAID });
+        }, 500);
+      },
+    };
   }
 }
-const voice = new ScriptedVoice();
+const codex = new FakeVoice();
+codex.out = { why: "is at its limit", until: Date.now() + 5 * 86_400_000 };
+const voice = new ScriptedVoice("elevenlabs", "ElevenLabs");
+voice.soundMs = 2_000;
+const spare = new ScriptedVoice("spare", "Spare voice");
 const app = createChitti({
   home: resolve(process.env.CHITTI_HOME, `call-view-proof-${Date.now()}`),
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   harnesses: { codex: new FakeHarness("codex", 10), claude: new FakeHarness("claude", 10) },
-  voice,
+  voices: createVoices(() => [codex, voice, spare]),
 });
 seedLab(app.log);
 const server = startHttp({
@@ -42,49 +63,25 @@ const server = startHttp({
 });
 const web = `http://127.0.0.1:${port}`;
 
-const fakeCall = () => {
+const fakeMic = () => {
   const ctx = new AudioContext();
-  const voiceTone = ctx.createOscillator();
-  const swell = ctx.createGain();
-  const wobble = ctx.createOscillator();
-  const depth = ctx.createGain();
-  wobble.frequency.value = 3;
-  depth.gain.value = 0.5;
-  wobble.connect(depth).connect(swell.gain);
-  swell.gain.value = 0.5;
-  voiceTone.frequency.value = 180;
+  const tone = ctx.createOscillator();
+  const gate = ctx.createGain();
+  gate.gain.value = 0;
+  tone.frequency.value = 180;
   const out = ctx.createMediaStreamDestination();
-  voiceTone.connect(swell).connect(out);
-  voiceTone.start();
-  wobble.start();
-  class FakePeer extends EventTarget {
-    connectionState = "new";
-    iceGatheringState = "complete";
-    localDescription: RTCSessionDescriptionInit | null = null;
-    onconnectionstatechange: (() => void) | null = null;
-    ontrack: ((event: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
-    addTrack() {}
-    createDataChannel() {
-      return {};
-    }
-    async createOffer() {
-      return { type: "offer", sdp: "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=fake\r\n" };
-    }
-    async setLocalDescription(d: RTCSessionDescriptionInit) {
-      this.localDescription = d;
-    }
-    async setRemoteDescription() {
-      setTimeout(() => {
-        ctx.resume();
-        this.ontrack?.({ streams: [out.stream], track: out.stream.getAudioTracks()[0]! });
-        this.connectionState = "connected";
-        this.onconnectionstatechange?.();
-      }, 150);
-    }
-    close() {}
-  }
-  Object.assign(window, { RTCPeerConnection: FakePeer });
-  const mic = async () => new MediaStream();
+  tone.connect(gate).connect(out);
+  tone.start();
+  Object.assign(window, {
+    __talk: (ms: number) => {
+      gate.gain.setValueAtTime(0.5, ctx.currentTime);
+      gate.gain.setValueAtTime(0, ctx.currentTime + ms / 1000);
+    },
+  });
+  const mic = async () => {
+    await ctx.resume();
+    return out.stream;
+  };
   if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = mic;
   else Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: mic } });
 };
@@ -94,168 +91,182 @@ function check(value: unknown, label: string): asserts value {
   console.log(`ok: ${label}`);
 }
 
-function motionFrames(video: string, name: string, at: number) {
-  const times = [0, 0.08, 0.16, 0.24, 0.36, 0.5];
-  const frames = times.map((t) => `${evidence}/${name}-${Math.round(t * 1000)}ms.png`);
-  for (const [i, t] of times.entries())
-    execFileSync("ffmpeg", [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-y",
-      "-ss",
-      String(at + t),
-      "-i",
-      video,
-      "-frames:v",
-      "1",
-      frames[i]!,
-    ]);
-  execFileSync("ffmpeg", [
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-y",
-    ...frames.flatMap((f) => ["-i", f]),
-    "-filter_complex",
-    `${frames.map((_, i) => `[${i}]`).join("")}hstack=inputs=${frames.length}`,
-    `${evidence}/${name}-frames.png`,
-  ]);
-}
-
 async function drive(browser: Browser, engine: string, width: number, dark: boolean) {
   const tag = `${engine}-${width}-${dark ? "dark" : "light"}`;
-  const viewport = { width, height: width < 600 ? 844 : 900 };
-  const filmed = width === 390 && !dark;
+  const phone = width < 600;
+  const viewport = { width, height: phone ? 844 : 900 };
+  const filmed = phone && !dark;
   const context = await browser.newContext({
     viewport,
     colorScheme: dark ? "dark" : "light",
     ...(filmed ? { recordVideo: { dir: `${evidence}/video-${engine}`, size: viewport } } : {}),
   });
   if (dark) await context.addInitScript(() => localStorage.setItem("chitti-theme", "dark"));
-  await context.addInitScript(fakeCall);
+  await context.addInitScript(fakeMic);
   const page = await context.newPage();
-  const filmStart = Date.now();
-  const marks: Record<string, number> = {};
-  const mark = (name: string) => (marks[name] = (Date.now() - filmStart) / 1000);
   page.on("pageerror", (e) => console.log(`page error (${tag}):`, e.message));
   page.on("console", (m) => m.type() === "error" && console.log(`console (${tag}):`, m.text()));
+  const shot = (name: string) => page.screenshot({ path: `${evidence}/${tag}-${name}.png` });
+  const card = page.locator(".callcard");
+  const button = (name: string | RegExp) => card.getByRole("button", { name, exact: true });
+  const timer = page.getByRole("button", { name: /^On a call with school/ });
+  const loud = (over: number) =>
+    page.waitForFunction(
+      (least) => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) > least,
+      over,
+    );
+  const quiet = () =>
+    page.waitForFunction(
+      () => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) < 0.01,
+    );
+  const drag = async (target: Locator, x: number, y: number) => {
+    const box = (await target.boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + x, from.y + y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const go = (path: string) =>
+    page.evaluate((to) => {
+      history.pushState(null, "", to);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, path);
+  const callsWith = (botId: string) =>
+    app.log.state().bots[botId]!.items.filter((i): i is ChatItemOf<"call"> => i.kind === "call");
+
   await page.goto(`${web}/b/school`);
+  const shownBefore = await page.locator(".callitem").count();
   await page.getByRole("button", { name: "Call school", exact: true }).click();
-  const full = page.getByRole("dialog", { name: "Call with school" });
-  await full.waitFor();
-  await page
-    .waitForFunction(() => /\d+:\d\d/.test(document.querySelector('[role="dialog"]')?.textContent ?? ""), null, {
-      timeout: 8000,
-    })
-    .catch(async (error) => {
-      await page.screenshot({ path: `${evidence}/${tag}-stuck.png` });
-      console.log(await page.locator("body").textContent());
-      throw error;
-    });
-  check(true, `${tag}: a new call opens full screen and goes live`);
-  voice.say?.({
-    type: "said",
-    role: "bot",
-    text: "Quick one: the deadline moved to Friday. All five answers are done. Submit now or wait?",
+  await card.waitFor();
+  await timer.waitFor({ timeout: 8000 }).catch(async (error) => {
+    await shot("stuck");
+    console.log(await page.locator("body").textContent());
+    throw error;
   });
-  voice.say?.({ type: "said", role: "you", text: "Submit it now, and add the cover page from the same folder." });
-  voice.say?.({ type: "step", step: { kind: "browse", title: "Opening Econ 201 on Moodle" } });
-  voice.say?.({ type: "caption", role: "bot", text: "Got it, adding the cover page. Approve the submit when" });
-  await page.getByText("Got it, adding the cover page").first().waitFor();
-  await page.waitForTimeout(1200);
-  check(
-    await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Call with school"),
-    `${tag}: focus moves into the call`,
-  );
-  await page.screenshot({ path: `${evidence}/${tag}-1-full.png` });
+  check(true, `${tag}: the card drops in and the header shows the timer`);
+  check((await page.locator(".callitem").count()) === shownBefore, `${tag}: the chat has no call bubble yet`);
+  if (!phone) await button("Transcript").click();
+  await card.getByText("Hey, it's school.").waitFor();
+  await page.evaluate(() => (window as unknown as { __talk: (ms: number) => void }).__talk(1500));
+  await card.getByText("Submit it now, and add", { exact: false }).waitFor();
+  await card.getByText(SAID).waitFor();
+  check(true, `${tag}: his words show while he talks and stay in the transcript`);
+  await page.locator(".callbars.speaking").waitFor({ timeout: 10_000 });
+  await loud(0.2);
+  check(true, `${tag}: the bot's reply plays`);
+  await shot("1-talking");
 
-  mark("minimize");
-  await page.keyboard.press("Escape");
-  const strip = page.getByRole("region", { name: "Call with school" });
-  await strip.waitFor();
-  await full.waitFor({ state: "detached" });
+  check((await card.getByText(/limit until|ElevenLabs/).count()) === 0, `${tag}: which voice is on stays hidden`);
+  await button("Call settings").click();
+  await card.getByRole("region", { name: "Call settings" }).waitFor();
+  check((await card.getByText(/limit until|ElevenLabs/).count()) === 0, `${tag}: and settings open with it folded`);
+  await button("How it's running").click();
+  await card.getByText(/^ElevenLabs speaks/).waitFor();
+  await card.getByText(/^Codex is at its limit until/).waitFor();
   await page.waitForTimeout(300);
-  check(true, `${tag}: Escape minimizes the call into the chat`);
-  check(
-    await strip.evaluate((el) => {
-      const row = el.closest(".comp")?.querySelector(".row");
-      if (!row) return false;
-      const box = el.getBoundingClientRect();
-      const input = row.getBoundingClientRect();
-      return (
-        box.bottom <= input.top &&
-        box.top >= 0 &&
-        input.bottom <= window.innerHeight &&
-        box.left >= 0 &&
-        box.right <= window.innerWidth
-      );
-    }),
-    `${tag}: the live call is visible above the composer`,
-  );
-  check(
-    await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Full screen call"),
-    `${tag}: focus lands on the strip's full screen button`,
-  );
-  check(await page.getByText("Got it, adding the cover page").first().isVisible(), `${tag}: captions stay in the chat`);
-  await page.keyboard.press("m");
-  check(
-    (await strip.getByRole("button", { name: "Mute" }).getAttribute("aria-pressed")) === "true",
-    `${tag}: M mutes from the strip`,
-  );
-  await page.screenshot({ path: `${evidence}/${tag}-2-chat-muted.png` });
-  await page.keyboard.press("m");
-  check(
-    (await strip.getByRole("button", { name: "Mute" }).getAttribute("aria-pressed")) === "false",
-    `${tag}: M again unmutes`,
-  );
-  await page.screenshot({ path: `${evidence}/${tag}-2-chat.png` });
+  await shot("2-running");
+  await button("Call settings").click();
+  if (!phone) await button("Transcript").click();
 
-  if (width < 600) {
-    const name = await page.getByRole("button", { name: "school: details" }).locator(".names").boundingBox();
-    check(!!name && name.y >= 0, `${tag}: the minimized call keeps the whole bot name visible`);
+  voice.speaks("Here is something long.");
+  await loud(0.2);
+  const cutAt = Date.now();
+  await button("Stop talking").click();
+  await quiet();
+  check(Date.now() - cutAt < 500, `${tag}: a tap on the bars silences it in ${Date.now() - cutAt} ms`);
+  voice.dies("stopped answering");
+  await card.getByText("The line dropped. You're still on.").waitFor();
+  await shot("3-switched");
+  await button("Call settings").click();
+  await button("How it's running").click();
+  await card.getByText(/^Spare voice speaks/).waitFor();
+  check(true, `${tag}: another voice takes over in the same call`);
+  await button("Call settings").click();
+
+  if (phone) {
+    const body = card.locator(".callbody");
+    const tall = (await body.boundingBox())!.height;
+    await drag(button("Hide transcript"), 0, -100);
+    const shorter = (await body.boundingBox())!.height;
+    check(Math.abs(tall - shorter - 100) < 4, `${tag}: the handle resizes the transcript (${tall} to ${shorter})`);
+    await shot("4-shorter");
+    await drag(button("Hide transcript"), 0, -shorter);
+    await button("Show transcript").waitFor();
+    check(await page.locator(".callscrim").isHidden(), `${tag}: dragging it up folds the transcript away`);
+    await button("Show transcript").click();
+    await page.locator(".callscrim").waitFor();
+    await page.keyboard.press("Escape");
+    await button("Show transcript").waitFor();
+    check(true, `${tag}: Escape folds it too, and the call goes on`);
+  } else {
+    const from = (await card.boundingBox())!;
+    await drag(card.locator(".callface"), -200, 120);
+    const to = (await card.boundingBox())!;
+    check(
+      Math.abs(to.x - from.x + 200) < 2 && Math.abs(to.y - from.y - 120) < 2,
+      `${tag}: the card goes where it's dragged`,
+    );
+    const face = (await card.locator(".callface").boundingBox())!;
+    await drag(
+      card.locator(".callface"),
+      width - 2 - face.x - face.width / 2,
+      viewport.height - 2 - face.y - face.height / 2,
+    );
+    const kept = (await card.boundingBox())!;
+    check(
+      kept.x > width / 2 && kept.x + kept.width <= width && kept.y + kept.height <= viewport.height,
+      `${tag}: and stays inside the window`,
+    );
+    await button("Transcript").focus();
   }
-  const message = page.getByRole("textbox", { name: "Message school", exact: true });
-  await message.fill("One\nTwo\nThree\nFour");
-  const draftBox = await message.boundingBox();
-  const bar = await strip.boundingBox();
-  check(
-    !!draftBox && !!bar && bar.y >= 0 && bar.y + bar.height <= draftBox.y,
-    `${tag}: a multiline draft keeps the call above the message`,
-  );
-  await message.fill("");
-  mark("expand");
-  await strip.getByRole("button", { name: "Full screen call" }).click();
-  await full.waitFor();
-  await page.waitForTimeout(800);
-  check(true, `${tag}: the strip opens the call full screen again`);
-  await page.getByRole("button", { name: "Show the chat" }).click();
-  await strip.waitFor();
-  await full.waitFor({ state: "detached" });
-  check(true, `${tag}: Chat on the full screen also minimizes`);
-
-  await page.evaluate(() => {
-    history.pushState(null, "", "/b/inbox");
-    dispatchEvent(new PopStateEvent("popstate"));
-  });
-  const back = page.getByRole("button", { name: /school · .*Return to call/ });
-  await back.waitFor();
+  await page.keyboard.press("m");
+  check((await button("Mute").getAttribute("aria-pressed")) === "true", `${tag}: M mutes`);
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${evidence}/${tag}-3-elsewhere.png` });
-  check(true, `${tag}: another chat shows a bar back to the call`);
-  await back.click();
-  await full.waitFor();
-  check(page.url().endsWith("/b/school"), `${tag}: the bar returns to the call full screen`);
+  await shot("5-muted");
+  await page.keyboard.press("m");
+  check((await button("Mute").getAttribute("aria-pressed")) === "false", `${tag}: M again unmutes`);
 
-  await page.keyboard.press("Escape");
-  await full.waitFor({ state: "detached" });
-  await strip.getByRole("button", { name: "End call" }).click();
-  await page.locator(".callitem").last().waitFor();
-  await strip.waitFor({ state: "detached" });
-  check(true, `${tag}: End in the strip hangs up`);
-  const items = app.log.state().bots.school!.items.filter((i) => i.kind === "call");
-  check(items.at(-1)?.kind === "call" && items.at(-1)?.status === "ended", `${tag}: the server shows the call ended`);
-  if (width === 1440 && !dark) {
+  await go("/b/inbox");
+  if (phone) {
+    const back = page.getByRole("button", { name: /school · .*Return to call/ });
+    await back.waitFor();
+    await shot("6-elsewhere");
+    await back.click();
+    await timer.waitFor();
+    check(page.url().endsWith("/b/school"), `${tag}: the green bar returns to the call`);
+    await go("/b/inbox");
+  } else {
+    await page.getByRole("button", { name: "Call inbox", exact: true }).waitFor();
+    check(await card.isVisible(), `${tag}: the card stays over another chat`);
+  }
+  await page.getByRole("button", { name: "Call inbox", exact: true }).click();
+  await card.getByText("You're on a call with school. End it and call inbox?").waitFor();
+  await page.waitForTimeout(300);
+  await shot("7-second");
+  await button("Stay").click();
+  check(callsWith("school").at(-1)?.status === "live", `${tag}: Stay keeps the call`);
+  await page.getByRole("button", { name: "Call inbox", exact: true }).click();
+  await button("End and call").click();
+  await page.getByRole("button", { name: /^On a call with inbox/ }).waitFor();
+  check(callsWith("school").at(-1)?.status === "ended", `${tag}: End and call hangs up the first one`);
+  await button("End call").click();
+  await card.waitFor({ state: "detached" });
+  check(callsWith("inbox").at(-1)?.status === "ended", `${tag}: the red X ends the call on the server`);
+
+  await go("/b/school");
+  const after = page.locator(".callitem").last();
+  await after.getByText("Voice call", { exact: true }).waitFor();
+  check(
+    (await page.locator(".callitem").count()) === shownBefore + 1,
+    `${tag}: one Voice call card is left in the chat`,
+  );
+  await after.getByRole("button", { name: "Transcript" }).click();
+  await after.locator(".mine", { hasText: SAID }).waitFor();
+  await after.scrollIntoViewIfNeeded();
+  await shot("8-after");
+
+  if (!phone && !dark) {
     const grant = await page.evaluateHandle(() => {
       const stream = new AudioContext().createMediaStreamDestination().stream;
       let allow: () => void;
@@ -267,16 +278,13 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
       };
     });
     await page.getByRole("button", { name: "Call school", exact: true }).click();
-    await full.getByRole("button", { name: "End call" }).click();
+    await button("End call").click();
     check((await grant.evaluate((allow) => allow())) === "ended", `${tag}: a late microphone grant stops after End`);
   }
   const video = filmed ? await page.video()?.path() : null;
   await context.close();
-  if (video) {
-    motionFrames(video, `${engine}-minimize`, marks.minimize!);
-    motionFrames(video, `${engine}-expand`, marks.expand!);
+  if (video)
     execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", video, `${evidence}/${engine}-call.mp4`]);
-  }
 }
 
 try {

@@ -1,7 +1,5 @@
 package dev.kausthubh.chitti.notifications
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -9,13 +7,11 @@ internal object VoiceLevel {
   const val FLOOR_DB = -50.0
   const val CEILING_DB = -14.0
 
-  fun ofPcm16(data: ByteBuffer): Double {
-    val samples = data.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
-    val count = samples.remaining()
+  fun of(samples: ShortArray, count: Int): Double {
     if (count == 0) return 0.0
     var sum = 0.0
     for (i in 0 until count) {
-      val sample = samples.get(i) / 32768.0
+      val sample = samples[i] / 32768.0
       sum += sample * sample
     }
     return fromRms(sqrt(sum / count))

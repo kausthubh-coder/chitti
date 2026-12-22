@@ -6,7 +6,6 @@ import { needsHim } from "@chitti/core/chat.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
   browserResource,
-  type Caption,
   CHAT_ORIGIN,
   type Command,
   type EventBody,
@@ -24,20 +23,14 @@ import { createApprovals } from "./approvals/approvals.ts";
 import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
-import {
-  botFolder,
-  botSkillNames,
-  ensureBotFolder,
-  installedSkillInvocation,
-  listSharedSkills,
-  reviewSharedSkill,
-} from "./bots/folders.ts";
+import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
-import { createCalls } from "./calls/calls.ts";
+import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
-import type { Voice } from "./calls/voice.ts";
+import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
+import type { Voices } from "./calls/voices.ts";
 import { CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
 import { assignmentLabel, closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
@@ -109,6 +102,8 @@ import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
 
+const MODEL_NAMES: Record<string, string> = { claude: "Opus", codex: "Astra" };
+
 export type AppOptions = {
   home: string;
   hostName?: string;
@@ -117,9 +112,10 @@ export type AppOptions = {
   harnesses: Record<string, Harness>;
   openHarness?: OpenHarness;
   manager?: "opus" | "astra";
-  voice?: Voice | null;
+  voices?: Voices | null;
+  callAwayMs?: number;
+  callKey?: ElevenLabsKeyStore | null;
   callRingMs?: number;
-  callWrapUpMs?: number;
   sharedSkills?: string | null;
   accounts?: Accounts | null;
   enrolledDevices?: () => WebDevice[];
@@ -200,7 +196,6 @@ export function createChitti(options: AppOptions) {
     }
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
-  const captionListeners = new Set<(caption: Caption) => void>();
   const viewListeners = new Set<(views: RestView[]) => void>();
   const viewsChanged = (...views: RestView[]) => {
     for (const listener of viewListeners) listener(views);
@@ -413,20 +408,19 @@ export function createChitti(options: AppOptions) {
   const gmailTimer = options.watchGmail ? setInterval(() => gmail.check(), GMAIL_EVERY_MS) : null;
   const calls = createCalls({
     log,
-    voice: options.voice ?? null,
+    voices: options.voices ?? null,
     newId,
-    thread: runner.voiceThread,
-    trail: (botId) => runner.trail(botId),
-    caption: (caption) => {
-      for (const listener of captionListeners) listener(caption);
+    tell: (botId, text, itemId, origin) => {
+      const s = log.state().bots[botId];
+      if (s) runner.send(botId, itemId ? forModel(s, text, itemId) : text, itemId, [], false, undefined, origin);
     },
-    tellManager: (botId, text, origin, voiceRequestId) =>
-      runner.send(botId, text, null, [], false, undefined, origin, voiceRequestId),
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
+    privateTurn: (botId) => runner.privateTurn(botId),
+    modelOf: (botId) => MODEL_NAMES[runner.managerHarness(botId) ?? ""] ?? null,
     report: options.report,
     ringMs: options.callRingMs,
-    wrapUpMs: options.callWrapUpMs,
+    awayMs: options.callAwayMs,
   });
   const phone = createPhone({
     log,
@@ -608,26 +602,16 @@ export function createChitti(options: AppOptions) {
       const bot = log.state().bots[event.type === "bot.created" ? event.bot.id : event.botId]?.bot;
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
-    if (event.type === "item.added" && event.item.kind === "bot" && !event.item.spoken)
-      calls.managerUpdate(
-        event.item.botId,
-        event.item.id,
-        event.item.privateToChat ? "A private update is in chat." : event.item.text,
-        runner.voiceSource(event.item.botId),
-      );
-    if (event.type === "item.added" && event.item.kind === "error")
-      calls.managerUpdate(event.item.botId, event.item.id, "I hit a problem. Please check the details in chat.");
+    if (event.type === "bot.updated" && event.patch.voiceSettings) calls.voiceChanged(event.botId);
+    if (event.type === "item.added" && event.item.kind === "bot") calls.botSaid(event.item);
+    if (event.type === "item.added" && event.item.kind === "error") calls.problem(event.item.botId);
+    if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "steps.updated")
+      calls.activity(event.botId);
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) {
       if (needsHim(event.item.card)) runner.markPrivateTurn(event.item.botId);
       calls.cardShown(event.item);
     }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
-    if (event.type === "work.started") {
-      const notice = runner.workerNotice(event.botId);
-      if (notice) calls.workerStarted(event.botId, notice.requestId, notice.messageId, event.workId);
-    }
-    if (event.type === "work.ended")
-      calls.workerFinished(event.botId, event.workId, event.status === "completed" && !!event.report);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);
     if (event.type === "turn.ended") {
       browsers.setBusy(event.botId, false);
@@ -684,7 +668,6 @@ export function createChitti(options: AppOptions) {
   ): Receipt {
     if (command.type === "assist.context") {
       const assist = assistContext(log.state(), command);
-      if (assist.botId && !log.state().bots[assist.botId]?.bot.paused) void calls.prepare(assist.botId);
       return { commandId, ok: true, assist };
     }
     if (command.type === "turn.stop" || command.type === "chat.send") {
@@ -693,16 +676,17 @@ export function createChitti(options: AppOptions) {
     }
     if (command.type === "chat.send") {
       const text = withoutScreen(command.text);
-      if (text !== command.text || calls.liveWith(command.botId)) {
-        if (scrubSpeech(text) !== text) {
-          calls.interruptDecision(command.botId);
+      if (text !== command.text) {
+        if (scrubSpeech(text) !== text)
           return { commandId, ok: false, error: "Use the private sign-in form for passwords and codes." };
-        }
         command = { ...command, text };
       }
     }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
-    if (command.type === "chat.send") runner.postSaidSoFar(command.botId);
+    if (command.type === "chat.send") {
+      runner.postSaidSoFar(command.botId);
+      calls.typed(command.botId, command.text);
+    }
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       if (command.type === "bot.update" && command.patch.voiceSettings) {
@@ -798,23 +782,11 @@ export function createChitti(options: AppOptions) {
         const added = result.events.find((e) => e.type === "item.added");
         const itemId = added?.type === "item.added" ? added.item.id : null;
         const s = log.state().bots[command.botId];
-        calls.interruptDecision(command.botId);
         if (stopsMeeting) {
           meetings.stop(command.botId);
           if (timings && itemId) return { commandId, ok: true, itemId };
           break;
         }
-        if (
-          s &&
-          calls.liveWith(command.botId) &&
-          !installedSkillInvocation(botFolder(options.home, command.botId), command.text.trim())
-        )
-          calls.typed(
-            command.botId,
-            added?.type === "item.added" && added.item.kind === "user" && added.item.privateToChat
-              ? "A private reply is in chat."
-              : command.text.trim(),
-          );
         if (result.events.some((event) => event.type === "queue.changed")) runner.pickUp(command.botId);
         else if (s)
           runner.send(
@@ -958,16 +930,14 @@ export function createChitti(options: AppOptions) {
     takeNotes,
     subscriptions,
     readMemoryImport: memoryImports.read,
-    call: (...args: Parameters<typeof calls.call>) =>
+    call: async (...args: Parameters<typeof calls.call>) =>
       log.state().bots[args[0]]?.bot.paused
-        ? Promise.resolve({ ok: false as const, error: "Resume this bot before calling it." })
+        ? { ok: false as const, error: "Resume this bot before calling it." }
         : calls.call(...args),
-    answerCall: (callId: string, sdp: string) => calls.answer(callId, sdp),
-    callConnected: (callId: string) => calls.connected(callId),
-    onCaption(listener: (caption: Caption) => void) {
-      captionListeners.add(listener);
-      return () => captionListeners.delete(listener);
-    },
+    callVoices: calls.voices,
+    answerCall: (callId: string) => calls.answer(callId),
+    callKey: options.callKey ?? null,
+    joinCall: (callId: string, client: CallClient) => calls.join(callId, client),
     onViewsChanged(listener: (views: RestView[]) => void) {
       viewListeners.add(listener);
       return () => viewListeners.delete(listener);

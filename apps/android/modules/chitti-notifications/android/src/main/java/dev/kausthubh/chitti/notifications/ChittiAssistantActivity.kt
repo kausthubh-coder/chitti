@@ -29,9 +29,9 @@ class ChittiAssistantActivity : ReactActivity() {
     DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    open = this
     super.onCreate(null)
     Log.i(ChittiCalls.TIMING, "sheet created")
-    ChittiCalls.prewarm(this)
     feedback = AssistantFeedback(this)
     WindowCompat.setDecorFitsSystemWindows(window, false)
     window.statusBarColor = Color.TRANSPARENT
@@ -97,14 +97,30 @@ class ChittiAssistantActivity : ReactActivity() {
   }
 
   override fun onPause() {
-    speech.endBriefVoice(this)
+    speech.sheetHidden(this)
     silence()
     super.onPause()
+  }
+
+  internal fun keepScreenOn(on: Boolean) {
+    val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+    if (on) window.addFlags(flag) else window.clearFlags(flag)
+  }
+
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) finish()
   }
 
   override fun onDestroy() {
     tts?.shutdown()
     feedback.release()
+    if (open === this) open = null
     super.onDestroy()
+  }
+
+  companion object {
+    @Volatile internal var open: ChittiAssistantActivity? = null
+      private set
   }
 }

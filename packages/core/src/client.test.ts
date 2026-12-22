@@ -539,6 +539,7 @@ test("a screen fed by Chitti's REST views refreshes when the Mac says it changed
     usage: 0,
     devices: 0,
     subscriptions: 0,
+    callKey: 0,
   });
   first.receive({ type: "changed", views: ["approvals", "usage"] });
   expect(client.getSnapshot().views).toEqual({
@@ -548,6 +549,7 @@ test("a screen fed by Chitti's REST views refreshes when the Mac says it changed
     usage: 1,
     devices: 0,
     subscriptions: 0,
+    callKey: 0,
   });
   first.close();
   await new Promise((r) => setTimeout(r, 5));
@@ -559,6 +561,7 @@ test("a screen fed by Chitti's REST views refreshes when the Mac says it changed
     usage: 2,
     devices: 1,
     subscriptions: 1,
+    callKey: 1,
   });
   client.close();
 });

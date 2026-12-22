@@ -2,6 +2,7 @@ import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approva
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { callOver } from "@chitti/core/call.logic";
 import {
   activity,
   firstUnread,
@@ -453,7 +454,7 @@ export default function Chat() {
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   for (const [index, item] of s.items.entries()) {
     if (index < from) continue;
-    if (isTalk(item) && item.spoken) continue;
+    if ((isTalk(item) && item.spoken) || (item.kind === "call" && !item.assistant && !callOver(item))) continue;
     const place = placed[index]!;
     if (place.stamp)
       out.push(

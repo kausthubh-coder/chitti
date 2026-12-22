@@ -60,7 +60,6 @@ export function Composer({
   name,
   working,
   draft,
-  callBar,
   activityBar,
   onFind,
 }: {
@@ -70,7 +69,6 @@ export function Composer({
   name: string;
   working: boolean;
   draft: DraftStore;
-  callBar: ReactNode;
   activityBar?: ReactNode;
   onFind?: (() => void) | undefined;
 }) {
@@ -302,7 +300,6 @@ export function Composer({
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
-      {callBar}
       {activityBar}
       {skillMenuOpen ? (
         <SkillMenu

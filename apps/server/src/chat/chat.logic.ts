@@ -1,6 +1,6 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
 import { type Attachment, type BotState, type Card, HUMAN, type Quote } from "@chitti/core/protocol";
-import { privateUpdate, relayOnly, scrubSpeech } from "../calls/calls.logic.ts";
+import { relayOnly, scrubSpeech } from "../calls/calls.logic.ts";
 
 export const WAKING_REACTIONS = ["❓", "👎"];
 
@@ -81,7 +81,7 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
   const recent =
     call?.kind === "call"
       ? call.lines
-          .filter((l) => !l.typed && !privateUpdate(l.text) && !relayOnly(l.text))
+          .filter((l) => !l.typed && l.text !== "[removed]" && !relayOnly(l.text))
           .slice(-4)
           .map((l) => ({ role: l.role, text: l.text.slice(0, 500) }))
       : [];

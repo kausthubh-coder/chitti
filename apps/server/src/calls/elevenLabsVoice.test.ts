@@ -1,0 +1,169 @@
+import { afterEach, expect, test } from "bun:test";
+import type { SecretStore } from "../logins/keychain.ts";
+import { AGENT, elevenLabsVoice } from "./elevenLabsVoice.ts";
+import { tone } from "./fakeVoice.ts";
+import { toBytes } from "./pcm.logic.ts";
+import type { VoiceEvent } from "./voice.ts";
+
+const KEY = "fixture-key";
+const servers: { stop: (now: boolean) => void }[] = [];
+afterEach(() => {
+  for (const server of servers.splice(0)) server.stop(true);
+});
+
+const store = (value: string | null) => ({ read: async () => value }) as unknown as SecretStore;
+const base64 = (pcm: Int16Array) => Buffer.from(toBytes(pcm)).toString("base64");
+
+async function until(check: () => unknown, what: string) {
+  const deadline = Date.now() + 5_000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(5);
+  }
+}
+
+function elevenLabs(broken?: { status: number; body: string }) {
+  const agents: { agent_id: string; name: string }[] = [];
+  const created: Record<string, unknown>[] = [];
+  const got: Record<string, unknown>[] = [];
+  const far = { send: (_: unknown) => {}, close: (_reason = "") => {} };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req, srv) {
+      const { pathname, searchParams } = new URL(req.url);
+      if (pathname === "/signed") return srv.upgrade(req) ? undefined : new Response(null, { status: 400 });
+      if (broken) return new Response(broken.body, { status: broken.status });
+      if (req.headers.get("xi-api-key") !== KEY) return new Response("bad key", { status: 401 });
+      if (pathname === "/v1/voices") return Response.json({ voices: [{ voice_id: "v2" }, { voice_id: "v1" }] });
+      if (pathname === "/v1/convai/agents")
+        return Response.json({ agents: agents.filter((a) => a.name.includes(searchParams.get("search")!)) });
+      if (pathname === "/v1/convai/agents/create") {
+        const body = await req.json();
+        created.push(body);
+        agents.push({ agent_id: `agent${created.length}`, name: body.name });
+        return Response.json({ agent_id: `agent${created.length}` });
+      }
+      if (pathname === "/v1/convai/conversation/get-signed-url" && searchParams.get("agent_id") === "agent1")
+        return Response.json({ signed_url: `ws://127.0.0.1:${srv.port}/signed` });
+      return new Response(null, { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        far.send = (message) => ws.send(JSON.stringify(message));
+        far.close = (reason = "") => ws.close(1002, reason);
+      },
+      message(_ws, raw) {
+        const message = JSON.parse(String(raw));
+        got.push(message);
+        if (message.type === "conversation_initiation_client_data")
+          far.send({ type: "conversation_initiation_metadata" });
+      },
+    },
+  });
+  servers.push(server);
+  return { api: `http://127.0.0.1:${server.port}`, created, got, far };
+}
+
+const brief = {
+  callId: "c1",
+  botId: "school",
+  voice: "school",
+  speed: "faster",
+  language: "es",
+  prompt: "You are school.",
+} as const;
+
+test("an ElevenLabs call sets up one private agent, speaks as the bot and hands work to Chitti", async () => {
+  const { api, created, got, far } = elevenLabs();
+  const voice = elevenLabsVoice(store(KEY), api);
+  expect(await voice.blocked()).toBeNull();
+  const events: VoiceEvent[] = [];
+  const line = await voice.open(brief, (event) => events.push(event));
+  expect(created).toEqual([{ name: expect.stringMatching(/^Chitti calls /), ...AGENT }]);
+  expect(got[0]).toEqual({
+    type: "conversation_initiation_client_data",
+    conversation_config_override: {
+      agent: { prompt: { prompt: expect.stringMatching(/^You are school\.\n\n/) }, language: "es" },
+      tts: { speed: 1.15, voice_id: expect.stringMatching(/^v[12]$/) },
+    },
+  });
+
+  far.send({ type: "ping", ping_event: { event_id: 7 } });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Move my lab." } });
+  far.send({
+    type: "client_tool_call",
+    client_tool_call: { tool_name: "hand_off", tool_call_id: "t1", parameters: { request: "Move his lab." } },
+  });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "On it." } });
+  far.send({ type: "audio", audio_event: { audio_base_64: base64(tone(20)), event_id: 1 } });
+  far.send({ type: "agent_response_complete" });
+  await until(() => events.at(-1)?.type === "said" && events.length === 5, "the reply");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Move my lab." },
+    { type: "handoff", request: "Move his lab." },
+    { type: "caption", role: "bot", text: "On it." },
+    { type: "audio", pcm: tone(20) },
+    { type: "said", role: "bot", text: "On it." },
+  ]);
+
+  line.hear(tone(20));
+  line.say("Moved to Tuesday.", false);
+  line.note("He typed something.");
+  await until(() => got.length === 6, "the replies");
+  expect(got.slice(1)).toEqual([
+    { type: "pong", event_id: 7 },
+    { type: "client_tool_result", tool_call_id: "t1", result: expect.any(String), is_error: false },
+    { user_audio_chunk: base64(tone(20)) },
+    { type: "user_message", text: "[Chitti] Tell him: Moved to Tuesday." },
+    { type: "contextual_update", text: "He typed something." },
+  ]);
+
+  line.close();
+  await voice.open(brief, () => {});
+  await elevenLabsVoice(store(KEY), api).open(brief, () => {});
+  expect(created).toHaveLength(1);
+});
+
+test("talking over it drops the sound it had already sent, and the record keeps only what he heard", async () => {
+  const { api, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  const sound = (event_id: number) =>
+    far.send({ type: "audio", audio_event: { audio_base_64: base64(tone(20)), event_id } });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "It moved to Tuesday at noon." } });
+  sound(1);
+  far.send({ type: "interruption", interruption_event: { event_id: 2 } });
+  sound(2);
+  far.send({
+    type: "agent_response_correction",
+    agent_response_correction_event: { corrected_agent_response: "It moved to..." },
+  });
+  sound(3);
+  await until(() => events.filter((e) => e.type === "audio").length === 2, "the next sound");
+  expect(events.map((e) => (e.type === "said" ? e.text : e.type))).toEqual([
+    "caption",
+    "audio",
+    "flush",
+    "It moved to...",
+    "audio",
+  ]);
+});
+
+test("no key, a refused key, no credits and a dropped line each say why, and never name the key", async () => {
+  expect(await elevenLabsVoice(store(null), "http://127.0.0.1:1").blocked()).toEqual({ why: "has no key" });
+  const opening = (key: string, api: string) =>
+    elevenLabsVoice(store(key), api)
+      .open(brief, () => {})
+      .catch((error) => error.blocked);
+  expect(await opening("wrong", elevenLabs().api)).toEqual({ why: "didn't accept the key" });
+  expect(await opening(KEY, elevenLabs({ status: 401, body: '{"status":"quota_exceeded"}' }).api)).toEqual({
+    why: "is out of credits",
+  });
+  const { api, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  far.close("This request exceeds your quota limit.");
+  await until(() => events.length, "the line to close");
+  expect(events).toEqual([{ type: "closed", blocked: { why: "is out of credits" } }]);
+});

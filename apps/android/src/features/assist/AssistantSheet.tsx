@@ -1,4 +1,3 @@
-import { captionLines } from "@chitti/core/call.logic";
 import type { AssistResult, Bot } from "@chitti/core/protocol";
 import {
   ArrowUp,
@@ -32,6 +31,7 @@ import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } 
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
 import { useChitti, useClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
+import { CallActivity } from "../call/CallActivity";
 import { calls, onCall, useCall } from "../call/callStore";
 import { assistantTarget, assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
@@ -84,7 +84,7 @@ export function AssistantSheet({
 }) {
   const { c, dark } = useTheme();
   const { bottom } = useSafeAreaInsets();
-  const { state, captions, hasState } = useChitti();
+  const { state, hasState } = useChitti();
   const client = useClient();
   const call = useCall();
   const [picked, setPicked] = useState<string>();
@@ -140,18 +140,24 @@ export function AssistantSheet({
   const matchingCall =
     bot && call.botId === bot.id ? state.bots[bot.id]?.items.find((item) => item.id === call.callId) : undefined;
   const callItem = matchingCall?.kind === "call" ? matchingCall : undefined;
-  const liveCaption = callItem ? captionLines(callItem.lines, captions[callItem.id] ?? {}) : undefined;
+  const spokenLines = callItem?.lines.filter((line) => !line.typed) ?? [];
   const reply =
     turn && turn.botId === bot?.id
       ? state.bots[turn.botId]?.items.findLast((item) => item.kind === "bot" && !turn.previous.has(item.id))
       : undefined;
-  const said = liveCaption?.now;
+  const spokenAnswer = spokenLines.findLast((line) => line.role === "bot");
+  const readAloud =
+    callItem &&
+    state.bots[callItem.botId]?.items.findLast(
+      (item) => item.kind === "bot" && item.at > Math.max(callItem.at, spokenAnswer?.at ?? 0),
+    );
   const response =
     localCaption?.bot ??
     (reply?.kind === "bot" ? reply.text : undefined) ??
-    (said?.role === "bot" ? said.text : liveCaption?.earlier?.role === "bot" ? liveCaption.earlier.text : undefined);
-  const spokenInput =
-    said?.role === "you" ? said.text : liveCaption?.earlier?.role === "you" ? liveCaption.earlier.text : undefined;
+    (callItem ? call.saying : null) ??
+    (readAloud?.kind === "bot" ? readAloud.text : undefined) ??
+    spokenAnswer?.text;
+  const spokenInput = (callItem ? call.heard : null) ?? spokenLines.findLast((line) => line.role === "you")?.text;
   const requestText = localCaption?.you ?? turn?.text ?? spokenInput;
   const wheel = useAssistantWheel(ordered.length, selected, (index) => {
     const next = ordered[index];
@@ -202,15 +208,23 @@ export function AssistantSheet({
     const timer = setTimeout(() => setDelayedBot(waiting), 5000);
     return () => clearTimeout(timer);
   }, [waiting, delayedBot]);
-  const display = voiceDisplay(activity, name, myCall ? call.phase : "idle", !!waiting && delayedBot === waiting);
+  const display = voiceDisplay(
+    activity,
+    name,
+    myCall ? call.phase : "idle",
+    !!waiting && delayedBot === waiting,
+    call.voice,
+  );
   const accent =
-    activity === "hearing" || activity === "ready"
-      ? c.ok
-      : activity === "speaking"
-        ? color
-        : display.mode === "micDelay" || display.mode === "networkDelay"
-          ? c.need
-          : c.ink2;
+    display.mode === "thinking"
+      ? color
+      : activity === "hearing" || activity === "ready"
+        ? c.ok
+        : activity === "speaking"
+          ? color
+          : display.mode === "micDelay" || display.mode === "networkDelay"
+            ? c.need
+            : c.ink2;
   useEffect(() => {
     if (!id || !requestId) return;
     void Native?.assistantVoice(requestId, id, voiceContext);
@@ -537,7 +551,7 @@ export function AssistantSheet({
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => void undo(calendar)}
-                    style={[styles.resultButton, { backgroundColor: c.bubble }]}
+                    style={[styles.resultButton, { flex: 1, backgroundColor: c.bubble }]}
                   >
                     <Undo2 size={16} color={c.ink} />
                     <Text style={[styles.buttonText, textColor]}>Undo</Text>
@@ -547,7 +561,7 @@ export function AssistantSheet({
                     onPress={async () => {
                       if (!(await Native?.assistantCalendarOpen(calendar.id))) setNotice("Couldn't open Calendar.");
                     }}
-                    style={[styles.resultButton, { borderWidth: 1, borderColor: c.line2 }]}
+                    style={[styles.resultButton, { flex: 1, borderWidth: 1, borderColor: c.line2 }]}
                   >
                     <ArrowUpRight size={16} color={c.ink} />
                     <Text style={[styles.buttonText, textColor]}>Open Calendar</Text>
@@ -633,9 +647,12 @@ export function AssistantSheet({
             </Text>
           </Pressable>
         ) : null}
-        {!showWheel && (notice || error || voiceFailed) ? (
+        {!showWheel && callItem && myCall && call.phase === "live" ? (
+          <CallActivity key={callItem.id} call={callItem} running={call.running} inSheet compact />
+        ) : null}
+        {!showWheel && (notice || error || voiceFailed || (myCall && call.notice)) ? (
           <Text style={[styles.prompt, { color: c.ink3, marginLeft: 4 }]}>
-            {notice ?? error ?? call.error ?? "Couldn’t connect to voice."}
+            {notice ?? error ?? call.error ?? call.notice ?? "Couldn’t connect to voice."}
           </Text>
         ) : null}
         <View
@@ -855,7 +872,6 @@ const styles = StyleSheet.create({
   },
   resultButton: {
     height: 44,
-    flex: 1,
     borderRadius: 22,
     flexDirection: "row",
     justifyContent: "center",

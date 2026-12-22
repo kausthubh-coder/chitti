@@ -48,3 +48,15 @@ test("a single peak travels out from the middle, with the edges tapering and sil
 test("the Pixel launcher is identified by its visible name in the sharing chip", () => {
   expect(assistSource({ package: "com.google.android.apps.nexuslauncher", text: "" })).toBe("Home screen");
 });
+
+test("while the bot works on what he said, the sheet says Thinking until he talks or it answers", () => {
+  for (const voice of ["listening", "hearing"] as const)
+    expect(voiceDisplay("ready", "engineer", "live", false, voice).label).toBe("Listening");
+  expect(voiceDisplay("ready", "engineer", "live", false, "thinking")).toEqual({
+    mode: "thinking",
+    label: "Thinking",
+    description: "engineer is thinking",
+  });
+  expect(voiceDisplay("hearing", "engineer", "live", false, "thinking").label).toBe("You");
+  expect(voiceDisplay("speaking", "engineer", "live", false, "thinking").label).toBe("engineer");
+});

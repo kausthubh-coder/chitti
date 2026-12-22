@@ -8,8 +8,8 @@ import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import "./voice.css";
-import { useCallSession } from "../call/CallLayer";
 import { calls } from "../call/callSession";
+import { onCall, useCallSession } from "../call/useCall";
 
 const SHOWN = 5;
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -100,7 +100,7 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
   if (!s) return null;
   const name = botName(s.bot);
   const list = conversations(s.items, name, data?.createdSeq === createdSeq ? data?.records : []);
-  const busy = session.phase === "connecting" || session.phase === "live";
+  const busy = onCall(session);
   const here = busy && session.botId === botId;
   const canCall = !busy && status === "online";
   const shown = all ? list : list.slice(0, SHOWN);
@@ -112,7 +112,7 @@ export function CallHistory({ botId, createdSeq }: { botId: string; createdSeq?:
           type="button"
           className="vh-return"
           onClick={() => {
-            calls.minimize(false);
+            calls.show("transcript");
             navigate({ name: "bot", botId });
           }}
         >

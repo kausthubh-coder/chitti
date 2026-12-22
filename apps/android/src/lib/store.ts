@@ -353,6 +353,7 @@ export function useNow(everyMs = 30_000) {
 
 const restViews: Partial<Record<string, RestView>> = {
   "/api/approvals": "approvals",
+  "/api/calls/key": "callKey",
   "/api/connections": "connections",
   "/api/sign-ins": "signIns",
   "/api/usage": "usage",

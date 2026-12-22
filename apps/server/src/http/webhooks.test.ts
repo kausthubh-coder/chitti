@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { alertFor } from "@chitti/core/notify.logic";
 import { type AppState, RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
+import { phoneOn } from "../calls/callFixture.ts";
 import { FakeVoice } from "../calls/fakeVoice.ts";
+import { createVoices } from "../calls/voices.ts";
 import { UNANSWERED } from "../cards/cards.ts";
 import { composioRequest, toolkitLists, toolResult } from "../connections/composio.fixture.ts";
 import { httpComposio } from "../connections/composio.ts";
@@ -85,7 +87,7 @@ function setup(
       harnesses: { claude: harness },
       webhookOrigin: origin,
       accounts,
-      voice,
+      voices: voice && createVoices(() => [voice]),
       signalBatchMs: 0,
       webhookKey: durable ? undefined : async () => key,
     });
@@ -127,7 +129,7 @@ function setup(
       expect(response.status).toBe(200);
       return RoutineRuns.parse(await response.json()).runs;
     };
-    return { chitti, close, request, post, command, configure, history, home };
+    return { chitti, close, request, post, command, configure, history, home, port: server.port! };
   }
 
   async function addRoutine(app: ReturnType<typeof start>, title = "Review repo activity") {
@@ -1066,8 +1068,8 @@ test("webhook approval requires an explicit card answer during a live call", asy
   };
   const app = await setup(new FakeHarness("claude", 5), false, githubFixture, voice).boot();
   await app.command({ type: "bot.update", botId: "infra", patch: { apps: ["github/main"] } });
-  const offer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=browser offer\r\n";
-  expect(await (await app.post("/api/calls", { botId: "infra", sdp: offer })).json()).toMatchObject({ ok: true });
+  const started = await (await app.post("/api/calls", { botId: "infra" })).json();
+  expect(started).toMatchObject({ ok: true });
   const { card, result } = await proposeWebhook(app);
   const state = app.chitti.log.state();
   const item = state.bots.infra!.items.find((entry) => entry.kind === "card" && entry.id === card.id);
@@ -1075,13 +1077,19 @@ test("webhook approval requires an explicit card answer during a live call", asy
   expect(alertFor(state, "infra", item)?.actions).toEqual([
     { type: "open", label: "Review in chat", path: "/b/infra" },
   ]);
-  voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes, go ahead." });
+  const phone = await phoneOn(app.port, started.callId);
+  for (let i = 0; i < 500 && voice.said.length < 2; i++) await Bun.sleep(10);
+  for (let i = 0; i < 500 && phone.state() !== "listening"; i++) await Bun.sleep(10);
+  phone.talk();
+  await Bun.sleep(20);
+  voice.hears("Yes, go ahead.");
+  await Bun.sleep(20);
   expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
   const answer = { type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } };
   expect(await (await app.command({ ...answer, via: "call" })).json()).toMatchObject({ ok: false });
   const shortcut = await app.post("/api/commands", { commandId: `notif-${randomUUID()}`, command: answer });
   expect(await shortcut.json()).toMatchObject({ ok: false });
-  expect(voice.notes).toContainEqual(expect.stringContaining("open the card there"));
+  expect(voice.said.at(-1)).toEndWith("It's on your screen.");
   expect(app.chitti.log.state().cards[card.id]?.status).toBe("open");
   expect(calls).toEqual([]);
   expect(await (await app.command(answer)).json()).toMatchObject({ ok: true });

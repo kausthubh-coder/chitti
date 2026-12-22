@@ -16,7 +16,7 @@
 
 ## Public device sign-in
 
-Run `bun run build` then `bun scripts/e2e/devices.ts --native`. Expect a refused challenge while the request is pending, then HTTPS sign-in after approval, chat, the screen page and socket, call signaling, notification action after token expiry, and revocation. The proof uses an isolated HTTPS proxy, a generated P-256 key and fake voice.
+Run `bun run build` then `bun scripts/e2e/devices.ts --native`. Expect a refused challenge while the request is pending, then HTTPS sign-in after approval, chat, the screen page and socket, a call with spoken words and audio back, notification action after token expiry, and revocation. The proof uses an isolated HTTPS proxy, a generated P-256 key and fake speech.
 
 For phone coverage, use a debug build pointed at a trusted local HTTPS proxy as described in `apps/android/README.md`. Open the emulator with T3's device tools. Redeem a code from web Settings → Devices → Add an Android phone, compare the six digits, and approve the request in web Settings. Send a chat and open the live browser screen. Close the app before answering a notification, then confirm the card was answered on the web. Remove the device in web Settings and reopen the app. Confirm the sign-in screen says "This phone was removed". Capture each state under `.agents/reports/` with the enrollment code hidden.
 

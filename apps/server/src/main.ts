@@ -3,8 +3,11 @@ import { join } from "node:path";
 import type { Subscription } from "@chitti/core/protocol";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { type Chitti, createChitti } from "./app.ts";
-import type { Voice } from "./calls/voice.ts";
-import { voiceOf } from "./calls/voiceOf.ts";
+import { codexVoice } from "./calls/codexVoice.ts";
+import { elevenLabsKey } from "./calls/elevenLabsKey.ts";
+import { elevenLabsVoice } from "./calls/elevenLabsVoice.ts";
+import { type Voice, VoiceBlocked } from "./calls/voice.ts";
+import { createVoices } from "./calls/voices.ts";
 import { loadConfig } from "./config.ts";
 import { composioFromSecrets } from "./connections/composio.ts";
 import { watchAccounts } from "./connections/health.ts";
@@ -43,16 +46,35 @@ const botsCodex =
   config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"), homedir(), undefined, denyRead);
 if (botsCodex && !botsCodex.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
-const codexVoices = new Map<string, Voice>();
 const openHarness = ({ id, harness, folder }: Subscription) => {
   if (!botsCodex) return new FakeHarness(harness, 400);
   if (harness === "claude") return new ClaudeHarness(report, botsCodex.cuaRepl, folder, denyRead);
   const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder, denyRead) : botsCodex;
-  const codex = new CodexHarness(report, undefined, home);
-  codexVoices.set(id, codex.voice());
-  return codex;
+  return new CodexHarness(report, undefined, home);
 };
 const harnesses: Record<string, Harness> = {};
+const elevenLabsSecret = keychainSecret(config.elevenLabsItem, "Chitti ElevenLabs key");
+const elevenLabs = elevenLabsVoice(elevenLabsSecret);
+const claudeVoice: Voice = {
+  name: "claude",
+  label: "Claude",
+  cost: null,
+  blocked: async () => ({ why: "voice isn't available yet" }),
+  open: async () => {
+    throw new VoiceBlocked({ why: "voice isn't available yet" });
+  },
+};
+const codexVoices = new WeakMap<CodexHarness, Voice>();
+const callVoices = () => {
+  const logins = subscriptionsOf(chitti.log.state()).flatMap(({ id, name }) => {
+    const codex = harnesses[id];
+    if (!(codex instanceof CodexHarness)) return [];
+    const voice = codexVoices.get(codex) ?? codexVoice(name, codex);
+    codexVoices.set(codex, voice);
+    return [voice];
+  });
+  return [...logins, claudeVoice, elevenLabs];
+};
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
   ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
@@ -66,7 +88,8 @@ const chitti: Chitti = createChitti({
   harnesses,
   openHarness,
   manager: config.manager,
-  voice: botsCodex ? voiceOf(() => codexVoices.get(chitti.runner.codexLogin() ?? "") ?? null) : null,
+  voices: botsCodex ? createVoices(callVoices, report) : null,
+  callKey: elevenLabsKey(elevenLabsSecret),
   sharedSkills: config.sharedSkills,
   accounts,
   enrolledDevices: () => devices?.list() ?? [],

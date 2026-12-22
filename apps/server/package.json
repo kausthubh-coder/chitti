@@ -10,6 +10,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.310",
     "@chitti/core": "workspace:*",
+    "@roamhq/wrtc": "0.10.0",
     "@simplewebauthn/server": "14.1.0",
     "jose": "6.2.13",
     "tldts": "^7.4.19",

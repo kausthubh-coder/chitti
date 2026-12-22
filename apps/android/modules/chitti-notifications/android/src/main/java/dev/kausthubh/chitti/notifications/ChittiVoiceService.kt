@@ -18,7 +18,6 @@ import android.service.voice.VoiceInteractionSessionService
 class ChittiVoiceService : VoiceInteractionService() {
   override fun onReady() {
     super.onReady()
-    ChittiCalls.prewarm(this)
   }
 
   override fun onLaunchVoiceAssistFromKeyguard() = showSession(null, 0)
@@ -45,7 +44,6 @@ private class ChittiVoiceSession(private val app: Context) : VoiceInteractionSes
 
   override fun onShow(args: Bundle?, showFlags: Int) {
     Log.i(ChittiCalls.TIMING, "gesture")
-    ChittiCalls.prewarm(app)
     reset()
     showing = true
     if (keyguard.isKeyguardLocked) return launch()

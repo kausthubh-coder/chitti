@@ -92,12 +92,21 @@ export type ScreenAccess = z.infer<typeof ScreenAccessShape>;
 export const DEFAULT_SCREEN_ACCESS: ScreenAccess = { browser: true, mac: true, downloads: "allow" };
 
 export const CALL_VOICES = ["cove", "juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol"] as const;
+export const CALL_SPEEDS = ["slower", "normal", "faster"] as const;
+export const CALL_LANGUAGES = ["en", "es", "fr", "de", "it", "pt", "hi", "ta", "ja", "ko", "zh"] as const;
 export const VoiceSettings = z.object({
   voice: z.enum(["auto", ...CALL_VOICES]),
   persona: z.string().trim().max(800),
+  speed: z.enum(CALL_SPEEDS).default("normal"),
+  language: z.enum(["auto", ...CALL_LANGUAGES]).default("auto"),
 });
 export type VoiceSettings = z.infer<typeof VoiceSettings>;
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { voice: "auto", persona: "" };
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  voice: "auto",
+  persona: "",
+  speed: "normal",
+  language: "auto",
+};
 
 export const CodingMode = z.enum(["approval-required", "auto-accept-edits", "auto", "full-access"]);
 export type CodingMode = z.infer<typeof CodingMode>;
@@ -840,16 +849,6 @@ export type Handoff = z.infer<typeof Handoff>;
 
 export const T3Thread = z.object({
   runId: z.string().optional(),
-  activity: z
-    .object({
-      callId: z.string(),
-      checkedAt: z.number(),
-      stale: z.boolean().optional(),
-      model: z.string().optional(),
-      waitingOnThread: z.boolean().optional(),
-      subagents: z.array(z.object({ id: z.string(), model: z.string().optional(), status: z.string() })).optional(),
-    })
-    .optional(),
   id: z.string(),
   botId: z.string(),
   title: z.string(),
@@ -2041,24 +2040,75 @@ export const Live = z.object({
 });
 export type Live = z.infer<typeof Live>;
 
-export const Caption = z.object({ botId: z.string(), callId: z.string(), role: CallSpeaker, text: z.string() });
-export type Caption = z.infer<typeof Caption>;
-
 export const CallOffer = z
   .object({
     botId: BotId,
-    sdp: z.string().min(10).max(20_000),
     assistant: z.object({ context: AssistContext.nullable() }).optional(),
   })
   .strict();
 export type CallOffer = z.infer<typeof CallOffer>;
 
-export const CallConnected = z.object({});
+export const CallReply = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), callId: z.string() }),
+  z.object({ ok: z.literal(false), error: z.string(), noVoice: z.boolean().optional() }),
+]);
+export type CallReply = z.infer<typeof CallReply>;
 
-export const CallAnswer = z.object({ sdp: z.string().min(10).max(20000) }).strict();
-export type CallAnswer = z.infer<typeof CallAnswer>;
+export const CallRunning = z.object({
+  voice: z.string(),
+  skipped: z.array(z.object({ voice: z.string(), why: z.string(), until: z.number().optional() })),
+  model: z.string().nullable(),
+  firstSoundMs: z.number().nullable(),
+});
+export type CallRunning = z.infer<typeof CallRunning>;
 
-export type CallReply = { ok: true; callId: string; sdp: string } | { ok: false; error: string };
+export const CallEvent = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("state"),
+    state: z.enum(["listening", "hearing", "thinking", "speaking"]),
+    activity: z.string().optional(),
+  }),
+  z.object({ type: z.literal("caption"), role: CallSpeaker, text: z.string() }),
+  z.object({ type: z.literal("flush") }),
+  z.object({ type: z.literal("running"), running: CallRunning }),
+  z.object({ type: z.literal("switched"), text: z.string() }),
+  z.object({
+    type: z.literal("ended"),
+    status: z.string(),
+    error: z.string().optional(),
+    noVoice: z.boolean().optional(),
+  }),
+]);
+export type CallEvent = z.infer<typeof CallEvent>;
+
+export const ElevenLabsKey = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .regex(/^[\w-]{20,200}$/),
+  })
+  .strict();
+export const CallKeyView = z.object({
+  saved: z.boolean(),
+  voices: z.array(
+    z.object({
+      voice: z.string(),
+      cost: z.string().nullable(),
+      why: z.string().nullable(),
+      until: z.number().optional(),
+    }),
+  ),
+});
+export type CallKeyView = z.infer<typeof CallKeyView>;
+
+export const CALL_POSITION_BYTES = 4;
+export const CallSignal = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("played"), ms: z.number().nonnegative() }),
+  z.object({ type: z.literal("cut") }),
+  z.object({ type: z.literal("hold"), on: z.boolean() }),
+]);
+export type CallSignal = z.infer<typeof CallSignal>;
 
 export const TimingClient = z.enum(["web", "android"]);
 export type TimingClient = z.infer<typeof TimingClient>;
@@ -2230,7 +2280,7 @@ export const NoticesMessage = z.object({
 });
 export type NoticesMessage = z.infer<typeof NoticesMessage>;
 
-export const RestView = z.enum(["approvals", "connections", "signIns", "usage", "devices", "subscriptions"]);
+export const RestView = z.enum(["approvals", "connections", "signIns", "usage", "devices", "subscriptions", "callKey"]);
 export type RestView = z.infer<typeof RestView>;
 
 export const ClientMessage = z.discriminatedUnion("type", [
@@ -2263,7 +2313,6 @@ export type ServerMessage =
   | { type: "changed"; views: RestView[] }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
-  | { type: "caption"; caption: Caption }
   | { type: "phone" }
   | { type: "notify"; data: Record<string, string> }
   | z.infer<typeof NoticeMessage>

@@ -3,7 +3,7 @@ package dev.kausthubh.chitti.notifications
 import kotlin.random.Random
 
 internal class CallLifetime {
-  enum class Attach { OPEN_PEER, KEEP_PEER }
+  enum class Attach { OPEN_LINK, KEEP_LINK }
   private enum class Owner { NONE, SHEET, STARTING_CALL, CONTINUING_ASSISTANT, SERVICE }
   class Deadline(val ms: Long, val message: String)
 
@@ -34,18 +34,13 @@ internal class CallLifetime {
 
   fun serviceReady(id: Int): Attach? {
     if (!awaitingService(id)) return null
-    val next = if (owner == Owner.STARTING_CALL) Attach.OPEN_PEER else Attach.KEEP_PEER
+    val next = if (owner == Owner.STARTING_CALL) Attach.OPEN_LINK else Attach.KEEP_LINK
     owner = Owner.SERVICE
     return next
   }
 
   fun connected(id: Int) {
     if (id == generation) deadline = null
-  }
-
-  @Synchronized
-  fun postPeerChange(id: Int, post: () -> Unit) {
-    if (id == generation) post()
   }
 
   fun disconnected(id: Int): Boolean {

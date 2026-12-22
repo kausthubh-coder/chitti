@@ -1,7 +1,6 @@
 import { stripSecrets } from "./assist.logic.ts";
 import { botName } from "./bots.logic.ts";
 import { DOING } from "./chat.logic.ts";
-import { botMayUsePlugin, pluginOn, pluginRuleFor } from "./plugins.logic.ts";
 import type { AppState, ChatItemOf, Step, WorkState } from "./protocol.ts";
 
 type Row = {
@@ -18,9 +17,6 @@ const safe = (text?: string) =>
   text && stripSecrets(text) === text && !/https?:|@|[\r\n]|\b(password|token|secret|pin|otp)\b/i.test(text)
     ? text
     : undefined;
-const shortId = (id: string) => `#${id.slice(-8)}`;
-const terminal = (status: string) =>
-  ["completed", "failed", "interrupted", "cancelled", "rolled_back"].includes(status);
 function statusText(status: string) {
   switch (status) {
     case "queued":
@@ -79,21 +75,12 @@ export function callActivity(
   const stopped = s.turn?.stopped;
   const paused = s.bot.paused;
   const works = s.works ?? [];
-  const step = s.items.findLast(
-    (i): i is ChatItemOf<"steps"> =>
-      i.kind === "steps" &&
-      i.open &&
-      i.at >= call.at &&
-      !works.some((w) => w.id === i.id) &&
-      !s.call?.results?.some((r) => r.id === i.id),
-  );
-  const kind = step?.steps.at(-1)?.kind;
-  if (blocked || paused || stopped || (s.turn && !works.length) || kind) {
+  if (blocked || paused || stopped) {
     rows.push({
       id: "bot",
-      title: stopped ? "Stopped" : blocked ? "Needs you" : paused ? "Paused" : actionText(kind),
+      title: stopped ? "Stopped" : blocked ? "Needs you" : "Paused",
       subtitle: name,
-      tone: stopped ? "stopped" : blocked || paused ? "attention" : "busy",
+      tone: stopped ? "stopped" : "attention",
     });
   }
   const queue = s.queue?.filter((m) => !m.call || m.call.id === call.id).length;
@@ -109,62 +96,9 @@ export function callActivity(
       tone: stopped ? "stopped" : paused ? "waiting" : "busy",
     });
   }
-  if (pluginOn(state, "t3") && botMayUsePlugin(s.bot.apps, "t3") && pluginRuleFor(state, "t3", "read") === "allow") {
-    for (const thread of Object.values(state.t3Threads)) {
-      const a = thread.activity;
-      if (thread.botId !== call.botId || a?.callId !== call.id) continue;
-      const age = now - a.checkedAt;
-      const ended = terminal(thread.status) && !thread.waiting;
-      if (ended && age > 15000) continue;
-      const stale = a.stale || (!ended && age > 30000);
-      const waiting = a.waitingOnThread && !ended;
-      const status = stale
-        ? "Status stale"
-        : waiting
-          ? "Waiting on thread"
-          : thread.waiting
-            ? "Needs input"
-            : statusText(thread.status);
-      const watching = !s.turn && !works.length && !paused && !blocked && !kind && !queue && status === "Running";
-      const project = safe(thread.project.split("/").filter(Boolean).at(-1));
-      const children = stale || ended ? [] : (a.subagents ?? []);
-      rows.push({
-        id: `t3:${thread.id}`,
-        title: diagnostic
-          ? join(watching ? "Waiting on T3" : `T3 ${status.toLowerCase()}`, project)
-          : join(status, project),
-        subtitle: diagnostic
-          ? join(
-              shortId(thread.id),
-              !stale ? safe(a.model) : undefined,
-              children.length ? `${children.length} subagent${children.length === 1 ? "" : "s"}` : undefined,
-            )
-          : name,
-        details: diagnostic
-          ? [
-              join(`Thread ${shortId(thread.id)}`, status),
-              ...children.map((child) =>
-                join(`T3 subagent ${shortId(child.id)}`, statusText(child.status), safe(child.model)),
-              ),
-            ]
-          : children.map((child, index) => join(`Task ${index + 1}`, statusText(child.status))),
-        tone:
-          stale || (thread.waiting && !waiting)
-            ? "attention"
-            : ended
-              ? thread.status === "completed"
-                ? "done"
-                : "stopped"
-              : waiting || thread.status === "queued" || watching
-                ? "waiting"
-                : "busy",
-      });
-    }
-  }
   const results = s.call.results?.filter((r) => now - r.at <= 15000) ?? [];
   for (const result of results) {
-    if (!result.assignment && result.status === "completed" && (rows.length || results.some((r) => r.assignment)))
-      continue;
+    if (!result.assignment && result.status === "completed") continue;
     if (
       !result.assignment &&
       result.status === "interrupted" &&

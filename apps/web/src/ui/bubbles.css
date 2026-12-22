@@ -20,10 +20,10 @@ html .bubli-root {
   --bubli-scrim: var(--scrim);
 }
 
-.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .callstrip .ctl, .names, .field) {
+.cx :is(.fab, .namepill, .mic, .btn, .search, .names, .field) {
   position: relative;
 }
-.cx :is(.fab, .namepill, .mic, .btn, .search, .callctl .k, .callstrip .ctl, .names, .field)[data-bubli-state="bubble"],
+.cx :is(.fab, .namepill, .mic, .btn, .search, .names, .field)[data-bubli-state="bubble"],
 .cx :is(.fab, .namepill, .mic, .btn, .search, .names):hover:not(:disabled)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--bubble-drop);

@@ -168,12 +168,12 @@ export function VoiceStrip({
   const Icon = mode === "speaking" ? Volume2 : mode === "micDelay" ? MicOff : mode === "networkDelay" ? WifiOff : Mic;
   return (
     <View accessible accessibilityLabel={description} accessibilityLiveRegion="polite" style={styles.strip}>
-      {mode !== "pending" && <Icon size={18} strokeWidth={2.2} color={color} />}
+      {mode !== "pending" && mode !== "thinking" && <Icon size={18} strokeWidth={2.2} color={color} />}
       <Text numberOfLines={1} style={[styles.label, { color: mode === "pending" ? c.ink2 : c.ink }]}>
         {label}
       </Text>
       {mode !== "micDelay" && mode !== "networkDelay" && (
-        <Pills meter={meter} color={color} pending={mode === "pending"} />
+        <Pills meter={meter} color={color} pending={mode === "pending" || mode === "thinking"} />
       )}
     </View>
   );

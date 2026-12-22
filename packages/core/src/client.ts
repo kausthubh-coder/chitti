@@ -1,7 +1,6 @@
 import { createPromptDrafts } from "./promptDrafts.ts";
 import type {
   AppState,
-  CallSpeaker,
   ChittiEvent,
   Command,
   Live,
@@ -21,12 +20,9 @@ import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
 
-export type Captions = Record<string, Partial<Record<CallSpeaker, string>>>;
-
 export type ClientSnapshot = {
   state: AppState;
   live: Record<string, Live>;
-  captions: Captions;
   status: ConnectionStatus;
   hasState: boolean;
   via: "catchup" | "live";
@@ -79,19 +75,15 @@ export async function approvals(before?: number, request: (path: string) => Prom
 }
 
 function withEvents(from: ClientSnapshot, events: ChittiEvent[]): Partial<ClientSnapshot> {
-  let { state, live, captions } = from;
+  let { state, live } = from;
   for (const event of events) {
     if (event.type === "item.added" && live[event.item.id]) {
       live = { ...live };
       delete live[event.item.id];
     }
-    if (event.type === "call.said")
-      captions = { ...captions, [event.callId]: { ...captions[event.callId], [event.role]: "" } };
-    if (event.type === "call.ended")
-      captions = Object.fromEntries(Object.entries(captions).filter(([id]) => id !== event.callId));
     state = applyEvent(state, event);
   }
-  return { state, live, captions };
+  return { state, live };
 }
 
 export const PRESENCE_RENEW_MS = 30_000;
@@ -113,7 +105,6 @@ export function createClient(options: ClientOptions) {
   let snapshot: ClientSnapshot = {
     state: emptyState(),
     live: {},
-    captions: {},
     status: "connecting",
     hasState: false,
     via: "catchup",
@@ -244,7 +235,7 @@ export function createClient(options: ClientOptions) {
       if (message.type === "snapshot" || message.type === "catchup") {
         if (message.type === "snapshot") {
           asked = null;
-          set({ state: message.state, live: {}, captions: {}, hasState: true, via: "catchup" });
+          set({ state: message.state, live: {}, hasState: true, via: "catchup" });
         } else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
         askChat();
         timingReady = message.timings === true;
@@ -264,9 +255,6 @@ export function createClient(options: ClientOptions) {
         if (message.live.text === null) delete live[message.live.itemId];
         else live[message.live.itemId] = message.live as Live;
         set({ live });
-      } else if (message.type === "caption") {
-        const { callId, role, text } = message.caption;
-        set({ captions: { ...snapshot.captions, [callId]: { ...snapshot.captions[callId], [role]: text } } });
       } else if (message.type === "phone") {
         options.onPhone?.();
       } else if (message.type === "notice") {
@@ -393,7 +381,7 @@ export function createClient(options: ClientOptions) {
       }
       attempt = 0;
       timingReady = false;
-      set({ status: "connecting", live: {}, captions: {} });
+      set({ status: "connecting", live: {} });
       connect();
     },
     close() {

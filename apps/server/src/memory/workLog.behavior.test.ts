@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { Command, type Fact, TEAM } from "@chitti/core/protocol";
 import { botTools } from "../bots/botTools.ts";
 import { catchUp, seenNow } from "../bots/session.logic.ts";
-import { contextItems } from "../calls/calls.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { memoryBlock, recall, taskMemory } from "./memory.logic.ts";
@@ -244,7 +243,6 @@ test("work log references are bounded, grounded, private, and distinct from curr
   command({ type: "bot.update", botId: "office", patch: { memoryFrom: ["travel"] } });
   const since = log.state().seq;
   command({ type: "fact.update", factId: item.id, patch: { pinned: true } });
-  expect(contextItems(log.state(), "travel")[0]?.text).toContain("Past report from");
   expect(memoryBlock(log.state(), "travel")).toContain("Historical report");
   expect(memoryBlock(log.state(), "office")).not.toContain("Historical report");
   expect(catchUp(log.state(), "office", { ...seenNow(log.state(), "office", when), seq: since }, when)).not.toContain(
@@ -271,9 +269,5 @@ test("other bots can update their facts while reports are being extracted", asyn
   );
   expect(await read(later())).toBe(1);
   expect(recall(log.state(), "travel", "*", 2, false, when, "work")[0]?.text).toBe(result);
-  for (let i = 0; i < 45; i++) say("bot", "A private update.", true);
-  const spoken = contextItems(log.state(), "travel").map((i) => i.text);
-  expect(spoken).toContain(result);
-  expect(spoken.join("\n")).not.toContain("private update");
   log.close();
 });

@@ -6,6 +6,7 @@ import { useContext } from "react";
 import { Alert, Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { CallKey } from "../../features/call/CallKey";
 import { TheMac, ThisPhone } from "../../features/devices/TheMac";
 import { feel } from "../../lib/haptics";
 import { serverChosen } from "../../lib/store";
@@ -130,6 +131,7 @@ export default function Settings() {
           </SettingRow>
         </Panel>
       </Section>
+      {serverChosen() ? <CallKey /> : null}
       <TheMac />
       <ThisPhone />
       <AppVersion />
