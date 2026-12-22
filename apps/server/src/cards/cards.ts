@@ -226,22 +226,37 @@ export function createCards(
     name: "ask_question",
     loaded: true,
     description:
-      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Returns right away; his pick arrives later as a new message.",
+      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Ask like you'd text a coworker: one short question. A draft, letter or anything long goes in body, never in the question. Returns right away; his pick arrives later as a new message.",
     input: z.object({
       decision_id,
-      question: z.string().describe("Short question, e.g. 'Unsubscribe from which?'"),
+      question: z
+        .string()
+        .trim()
+        .min(1)
+        .max(120, "Keep the question under 120 characters. Put the long text in body.")
+        .describe("One short question, e.g. 'Unsubscribe from which?' or 'Send this cover letter?'"),
+      body: z
+        .string()
+        .trim()
+        .min(1)
+        .max(12000)
+        .optional()
+        .describe("The text he has to read before he picks, word for word in Markdown: a draft, a letter, an answer"),
       options: z
-        .array(z.string())
+        .array(z.string().trim().min(1).max(80, "Keep each option under 80 characters. Put the long text in body."))
         .min(2)
         .max(5)
-        .describe("2 to 5 short options; include a 'keep things as they are' option when it makes sense"),
+        .describe(
+          "2 to 5 answers in his words, like 'Send it as written'; include a 'keep things as they are' option when it makes sense",
+        ),
     }),
-    async run({ question, options, decision_id }, ctx) {
+    async run({ question, body, options, decision_id }, ctx) {
       show(
         ctx.botId,
         {
           type: "question",
           prompt: question,
+          ...(body ? { body } : {}),
           options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
         },
         decision_id,

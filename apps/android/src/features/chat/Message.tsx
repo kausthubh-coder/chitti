@@ -16,7 +16,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
-import { BUBBLE_PADDING, bubbleWidth, useTheme } from "../../lib/theme";
+import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
@@ -28,7 +28,7 @@ const TIMES_MAX = 72;
 
 export type BubbleRect = { x: number; y: number; width: number; height: number };
 
-export function Bubble({ item }: { item: Talk }) {
+export function Bubble({ item, last }: { item: Talk; last: boolean }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
   const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
@@ -46,7 +46,7 @@ export function Bubble({ item }: { item: Talk }) {
         style={{
           paddingHorizontal: BUBBLE_PADDING,
           paddingVertical: 8,
-          borderRadius: 18,
+          ...bubbleCorners(mine, last),
           backgroundColor: mine ? c.me : c.bubble,
         }}
       >
@@ -115,6 +115,7 @@ export const Message = memo(function Message({
   flash,
   hidden,
   first,
+  last,
   receipt,
   onReply,
   onHold,
@@ -126,6 +127,7 @@ export const Message = memo(function Message({
   flash: boolean;
   hidden: boolean;
   first: boolean;
+  last: boolean;
   receipt: Receipt["label"] | null;
   onReply: (id: string) => void;
   onHold: (id: string, rect: BubbleRect) => void;
@@ -252,7 +254,7 @@ export const Message = memo(function Message({
               onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
               style={{ maxWidth: bubbleWidth(screen.width), opacity: hidden ? 0 : 1 }}
             >
-              <Bubble item={item} />
+              <Bubble item={item} last={last} />
               <Animated.View
                 pointerEvents="none"
                 style={[

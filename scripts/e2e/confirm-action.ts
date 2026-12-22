@@ -444,7 +444,7 @@ async function signIns() {
   const picker = phone.locator(`#request-${permission.id}`);
   await picker.getByText(account.email).click();
   await picker.getByRole("button", { name: "Use it", exact: true }).click();
-  const alwaysUse = picker.getByRole("button", { name: /^Always allow/ });
+  const alwaysUse = phone.locator(`#reply-${permission.id}`).getByRole("button", { name: "Always allow this" });
   await alwaysUse.waitFor();
   await phone.screenshot({ path: join(out, "pick-login-always-390-light.png") });
   await alwaysUse.click();
@@ -553,7 +553,7 @@ async function payments() {
     assert(pay.card.shot, "The pay card has no screenshot.");
     assert.equal(shop.orders.length, 0, "It paid before the answer.");
     await shoot(`pay${path.replace("/", "-")}`, pay.id);
-    const always = wide.locator(`#request-${pay.id}`).getByRole("button", { name: "Always allow", exact: true });
+    const always = wide.locator(`#reply-${pay.id}`).getByRole("button", { name: "Always allow this" });
     assert.equal(await always.count(), 0, "A payment can't be always allowed.");
     await press(pay.id, "Pay $24.50");
     await settled("the order");

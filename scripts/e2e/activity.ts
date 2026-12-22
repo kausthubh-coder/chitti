@@ -62,7 +62,7 @@ try {
         const input = page.locator(".fld textarea");
         await input.fill("split: Compare the morning trains | Find a return after 5");
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        const line = page.locator(".live-line");
+        const line = page.locator("button.live-line");
         await line.waitFor();
         const works = () => chitti.log.state().bots[botId]!.works ?? [];
         while (works().length < 2) await Bun.sleep(100);
@@ -96,7 +96,7 @@ try {
         });
         const question = page.locator("#request-choice");
         await question.locator(".cop").filter({ hasText: "Riverside" }).click();
-        await page.locator(".cfold").getByText("Riverside").waitFor();
+        await page.locator(".msg.me").getByText("Riverside").waitFor();
         await line.waitFor({ state: "detached", timeout: 17000 });
         assert.deepEqual(errors, []);
         console.log("ok", prefix, "two helpers under the working line, one stopped, a question answered");

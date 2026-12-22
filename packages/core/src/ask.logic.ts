@@ -79,7 +79,7 @@ export function askOf(card: Card, botId: string, state: AppState, now: number): 
     return {
       title,
       facts: "",
-      detail: "",
+      detail: card.body ?? "",
       answers: card.options.map(({ key, label }) => ({
         key,
         label,

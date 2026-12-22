@@ -10,8 +10,8 @@ import {
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
-import { needsFingerprint } from "@chitti/core/chat.logic";
-import type { OpenAsk } from "@chitti/core/chatRows.logic";
+import { cardAsked, needsFingerprint } from "@chitti/core/chat.logic";
+import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
 import {
   type ApprovalCard,
@@ -21,17 +21,16 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { draftOf } from "@chitti/core/ruleEdit.logic";
-import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
+import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
-import { Check, ChevronDown, Clock, CreditCard, Smartphone, X } from "lucide-react-native";
+import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
-import { Clipboard, Linking, Pressable, View } from "react-native";
+import { Clipboard, Linking, Pressable, useWindowDimensions, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, useApiResult, useChitti } from "../../lib/store";
-import { FONTS, useTheme } from "../../lib/theme";
+import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -52,7 +51,7 @@ import {
   Rows,
   useAnswer,
 } from "./cardParts";
-import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import { DynamicForm } from "./DynamicCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 
 type CardItem = ChatItemOf<"card">;
@@ -212,11 +211,13 @@ function CardButtons({ asked }: { asked: CardState }) {
 }
 
 function Question({ asked, card }: { asked: CardState; card: Extract<CardState["card"], { type: "question" }> }) {
+  const { c } = useTheme();
   const { busy, error, answer } = useAnswer(asked);
   const [picked, setPicked] = useState<string | null>(null);
   return (
     <>
       <T v="sub">{card.prompt}</T>
+      {card.body ? <Markdown text={card.body} color={c.ink} botId={asked.botId} /> : null}
       <Problem error={refused(error)} />
       <Choices last label={card.prompt}>
         {card.options.map((option, i) => (
@@ -623,155 +624,164 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
   );
 }
 
-const UNDER = { paddingLeft: 41, paddingRight: 14, paddingBottom: 12, gap: 10 };
+type RowOf<T extends ChatRow["type"]> = Extract<ChatRow, { type: T }>;
+
+function UnderLink({ children, off, onPress }: { children: string; off?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      disabled={off}
+      onPress={onPress}
+      accessibilityRole="button"
+      hitSlop={{ top: 8, bottom: 14, left: 12, right: 12 }}
+      style={({ pressed }) => ({ marginTop: 5, marginHorizontal: 4, opacity: pressed ? 0.6 : 1 })}
+    >
+      <T v="msgMeta" color={c.ink} style={{ fontFamily: FONTS.medium }}>
+        {children}
+      </T>
+    </Pressable>
+  );
+}
 
 function Always({ item }: { item: CardItem }) {
   const { state } = useChitti();
-  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [changing, setChanging] = useState(false);
   const offer = alwaysOffer(state, state.cards[item.id]);
-  if (saved)
-    return (
-      <View style={UNDER}>
-        <Quiet small>Allowed from now on. You can change it in Settings, under Rules.</Quiet>
-      </View>
-    );
   if (!offer) return null;
   const command = { type: "card.always", botId: item.botId, itemId: item.id } as const;
   return (
-    <View style={UNDER}>
-      <More
-        left
+    <>
+      <UnderLink
+        off={busy}
         onPress={async () => {
-          if (offer.kind === "rule" && !(await confirmWithFingerprint(offer.label))) return;
           feel.commit();
+          if (offer.kind === "rule") return setChanging(true);
+          setBusy(true);
           const receipt = await getClient().send(command);
-          if (receipt.ok) setSaved(true);
-          else setError(receipt.error);
+          setBusy(false);
+          if (!receipt.ok) setError(receipt.error);
         }}
       >
-        {error || offer.label}
-      </More>
-      {offer.kind === "rule" ? (
-        <More left onPress={() => setChanging(true)}>
-          Change it first
-        </More>
-      ) : null}
+        {error || "Always allow this"}
+      </UnderLink>
       {changing && offer.kind === "rule" ? (
         <RuleSheet
           title="Always allow"
           start={offer.rule}
           command={(rule) => ({ ...command, rule })}
           onClose={() => setChanging(false)}
-          onSaved={() => setSaved(true)}
         />
       ) : null}
-    </View>
-  );
-}
-
-function RuleUsed({ card }: { card: ApprovalCard }) {
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const rule = card.allowedBy && "rule" in card.allowedBy ? state.rules[card.allowedBy.rule] : undefined;
-  if (!rule) return null;
-  return (
-    <>
-      <More left onPress={() => setOpen(true)}>
-        Change this rule
-      </More>
-      {open ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-const TONE = { yes: Check, no: X, late: Clock };
-
-export function SettledCard({ items, newest }: { items: CardItem[]; newest: boolean }) {
-  const { c } = useTheme();
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [item] = items;
-  const name = item ? nameOf(state, item.botId) : "";
-  const result = item && settled(item, name);
-  if (!item || !result) return null;
-  const several = items.length > 1;
-  const opens = several || item.card.type === "approval" || item.card.type === "dynamic";
-  const asked = several ? groupTitle(items, name) : result.asked;
-  const Icon = TONE[result.tone];
+function Late({ item }: { item: CardItem }) {
   return (
-    <View
+    <UnderLink
+      onPress={() =>
+        getClient().send({ type: "chat.send", botId: item.botId, text: `Ask me again: ${cardAsked(item.card)}` })
+      }
+    >
+      No answer in time. Ask me again
+    </UnderLink>
+  );
+}
+
+const FOLDS_AFTER = 70;
+
+function SaidBubble({ text, mine, last }: { text: string; mine: boolean; last: boolean }) {
+  const { c } = useTheme();
+  const screen = useWindowDimensions();
+  const [open, setOpen] = useState(false);
+  const long = text.length > FOLDS_AFTER || text.includes("\n");
+  return (
+    <Pressable
+      disabled={!long}
+      onPress={() => {
+        feel.toggle();
+        setOpen(!open);
+      }}
+      accessibilityRole={long ? "button" : "text"}
+      accessibilityState={long ? { expanded: open } : undefined}
       style={{
-        alignSelf: "flex-start",
-        maxWidth: "92%",
-        marginTop: 6,
-        borderRadius: 18,
-        backgroundColor: c.card,
-        borderWidth: 1,
-        borderColor: c.line,
+        maxWidth: bubbleWidth(screen.width),
+        paddingHorizontal: BUBBLE_PADDING,
+        paddingVertical: 8,
+        backgroundColor: mine ? c.me : c.bubble,
+        ...bubbleCorners(mine, last),
       }}
     >
+      <T v="msg" color={mine ? c.onMe : c.ink} lines={open ? undefined : 2}>
+        {text}
+      </T>
+    </Pressable>
+  );
+}
+
+export function AskedBubble({ row }: { row: RowOf<"asked"> }) {
+  return (
+    <View style={{ alignItems: "flex-start", marginTop: row.first ? 4 : -4 }}>
+      <SaidBubble text={row.text} mine={false} last={row.last} />
+      {row.late ? <Late item={row.item} /> : null}
+    </View>
+  );
+}
+
+export function ReplyBubble({ row }: { row: RowOf<"reply"> }) {
+  return (
+    <View style={{ alignItems: "flex-end", marginTop: row.first ? 4 : -4 }}>
+      <SaidBubble text={row.text} mine last={row.last} />
+      {row.newest && row.items.length === 1 ? <Always item={row.items[0]!} /> : null}
+    </View>
+  );
+}
+
+export function ThingCard({ row }: { row: RowOf<"thing"> }) {
+  const { c } = useTheme();
+  const [open, setOpen] = useState(false);
+  const things = row.items.flatMap(({ card, ...item }) => (card.type === "approval" ? [{ ...item, card }] : []));
+  return (
+    <Frame label={things.map(({ card }) => thingTitle(card)).join(", ")}>
       <Pressable
-        disabled={!opens}
         onPress={() => {
           feel.toggle();
           setOpen(!open);
         }}
-        accessibilityRole={opens ? "button" : "text"}
-        accessibilityLabel={`${asked}. ${result.text}`}
-        accessibilityState={opens ? { expanded: open } : undefined}
-        style={{ flexDirection: "row", gap: 9, paddingHorizontal: 14, paddingVertical: 12 }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={12}
+        style={{ flexDirection: "row", gap: 9 }}
       >
-        <Icon size={18} color={result.tone === "yes" ? c.good : c.ink3} strokeWidth={2.1} style={{ marginTop: 1 }} />
-        <View style={{ flexShrink: 1 }}>
-          <T color={c.ink3} style={{ fontSize: 15, lineHeight: 20 }}>
-            {asked}
-          </T>
-          <T style={{ fontSize: 15, lineHeight: 20 }}>{result.text}</T>
-        </View>
-        {opens ? (
-          <ChevronDown
-            size={16}
-            color={c.ink3}
-            strokeWidth={2.1}
-            style={{ marginTop: 2, transform: [{ rotate: open ? "180deg" : "0deg" }] }}
-          />
-        ) : null}
-      </Pressable>
-      {open ? (
-        <View style={UNDER}>
-          {items.map((each) => (
-            <View key={each.id} style={{ gap: 6 }}>
-              {several ? (
-                <T style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 }}>{settledTitle(each)}</T>
-              ) : null}
-              {each.card.type === "approval" ? (
-                <>
-                  <ApprovalBody card={each.card} />
-                  <WrittenAnswers card={each.card} botId={each.botId} written={hisWording(each.answer)} />
-                </>
-              ) : null}
-              {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
-              {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
+        <View style={{ flex: 1, gap: 8 }}>
+          {things.map(({ id, card }) => (
+            <View key={id}>
+              <T style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>{thingTitle(card)}</T>
+              <T v="meta" color={c.ink2} lines={1} style={{ fontSize: 14, lineHeight: 19 }}>
+                {thingLine(card)}
+              </T>
             </View>
           ))}
         </View>
-      ) : null}
-      {newest || open ? items.map((each) => <Always key={each.id} item={each} />) : null}
-      {(newest || open) && result.tone === "late" ? (
-        <View style={UNDER}>
-          <More
-            left
-            onPress={() =>
-              getClient().send({ type: "chat.send", botId: item.botId, text: `Ask me again: ${settledTitle(item)}` })
-            }
-          >
-            Ask me again
-          </More>
-        </View>
-      ) : null}
-    </View>
+        <ChevronDown
+          size={16}
+          color={c.ink3}
+          strokeWidth={2.1}
+          style={{ marginTop: 2, transform: [{ rotate: open ? "180deg" : "0deg" }] }}
+        />
+      </Pressable>
+      {open
+        ? things.map(({ id, botId, card, answer }) => (
+            <View key={id} style={{ gap: 6 }}>
+              <ApprovalBody card={card} />
+              <WrittenAnswers card={card} botId={botId} written={hisWording(answer)} />
+            </View>
+          ))
+        : null}
+      {row.late ? <Late item={row.items[0]!} /> : null}
+    </Frame>
   );
 }
 
