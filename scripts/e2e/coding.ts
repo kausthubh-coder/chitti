@@ -108,7 +108,7 @@ await checkChat(
     const width = touch ? 390 : 1440;
     const height = touch ? 844 : 900;
     log.append({ type: "plugin.set", plugin: "t3", on: true });
-    assert(chitti.dispatch("coder", { type: "bot.create", id: "coder", about: "Runs coding work", apps: [] }).ok);
+    assert(chitti.dispatch("coder", { type: "bot.create", id: "coder", job: "Runs coding work", apps: [] }).ok);
     assert(!log.state().bots.coder?.bot.apps.includes("plugin.t3"));
     for (const [id, , part] of states)
       log.append({

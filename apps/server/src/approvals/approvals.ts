@@ -3,6 +3,7 @@ import { isWebSite } from "@chitti/core/approval.logic";
 import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
+import { pageOf } from "../bots/workers.logic.ts";
 import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
 import { postDecided } from "../cards/ledger.ts";
@@ -34,6 +35,7 @@ export function createApprovals(deps: {
   newId: () => string;
   botsHome: string;
   shoot?: Shoot;
+  claim?: (botId: string, page: string) => string | null;
 }) {
   const { log, cards, newId } = deps;
 
@@ -154,6 +156,10 @@ export function createApprovals(deps: {
     async run({ why, action, title, site, details, preview, email, file }, ctx) {
       const where = grantSite(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
+      const page = pageOf(site);
+      const owner = page && deps.claim?.(ctx.botId, page);
+      if (owner)
+        return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
       const { id, card, granted } = await review(

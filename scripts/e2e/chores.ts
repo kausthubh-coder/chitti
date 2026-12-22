@@ -208,7 +208,7 @@ try {
   dispatch({
     type: "bot.create",
     id: botId,
-    about: "Helps with my CHEM 101 lab: supplies, schedules and notes.",
+    job: "Helps with my CHEM 101 lab: supplies, schedules and notes.",
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });

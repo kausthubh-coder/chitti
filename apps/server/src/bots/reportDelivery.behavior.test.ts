@@ -32,7 +32,7 @@ function fixture(report?: (message: string) => void) {
     await app.close();
     rmSync(home, { recursive: true, force: true });
   });
-  expect(app.dispatch("created", { type: "bot.create", id: "orders", about: "", apps: [] }).ok).toBe(true);
+  expect(app.dispatch("created", { type: "bot.create", id: "orders", job: "", apps: [] }).ok).toBe(true);
   const state = () => app.log.state().bots.orders!;
   return { app, manager, worker, home, state };
 }
@@ -59,7 +59,7 @@ test("an unaccepted worker report is new when it reaches the manager after the c
   try {
     expect(app.dispatch("begin", { type: "chat.send", botId: "orders", text: "Check the order" }).ok).toBe(true);
     await started.promise;
-    await app.runner.work("orders", { task: "Inspect the receipt", model: "sol" });
+    await app.runner.work("orders", { brief: "Inspect the receipt" });
     await until(() => rejected === 1);
   } finally {
     finish.resolve();
@@ -98,7 +98,7 @@ for (const temporary of [true, false]) {
         };
         return result;
       };
-      await app.runner.work("orders", { task: "Check the receipt", model: "sol" });
+      await app.runner.work("orders", { brief: "Check the receipt" });
       await until(() => failures.length > 0);
       if (temporary) restore?.();
       await until(() => !state().turn && !state().queue?.length);

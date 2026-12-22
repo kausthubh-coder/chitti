@@ -280,7 +280,7 @@ async function tabTo(page: Page, card: Locator, name: string) {
 
 await checkChat("card-blocks-polish", async ({ chitti, page, base, shot, touch }) => {
   const botId = "travel";
-  assert(chitti.dispatch(botId, { type: "bot.create", id: botId, about: "Plan trips", apps: [] }).ok);
+  assert(chitti.dispatch(botId, { type: "bot.create", id: botId, job: "Plan trips", apps: [] }).ok);
   const post = (id: string, card: DynamicCard, ago: number) =>
     chitti.log.append({
       type: "item.added",

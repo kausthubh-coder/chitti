@@ -1,6 +1,6 @@
 import { botSetup, newBotDraft, selectPeers, toggleChoice } from "@chitti/core/botSetup.logic";
 import { nameOf, newBotAppearance, primaryBot } from "@chitti/core/bots.logic";
-import type { ConnectionsView } from "@chitti/core/protocol";
+import { type ConnectionsView, JOB_MAX } from "@chitti/core/protocol";
 import { router, useIsFocused } from "expo-router";
 import { Check, ChevronRight, Layers, MessagesSquare, Plug, Plus, Star } from "lucide-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
@@ -139,7 +139,7 @@ export default function NewBot() {
     ...newBotAppearance(state),
     primary: hasState && peers.length === 0,
   }));
-  const { about, selected, handoffFrom, color, blob } = draft;
+  const { job, selected, handoffFrom, color, blob } = draft;
   const conflict = !!(draft.primary && primary);
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -287,17 +287,17 @@ export default function NewBot() {
       />
       <View style={{ gap: 8 }}>
         <T v="cap" color={c.ink3} style={{ paddingHorizontal: 4 }}>
-          What it's for
+          Job
         </T>
         <TextInput
-          value={about}
-          onChangeText={(about) => change({ about })}
-          maxLength={400}
+          value={job}
+          onChangeText={(job) => change({ job })}
+          maxLength={JOB_MAX}
           placeholder="Track subscriptions and bills. Cancel anything I stop using, after asking."
           placeholderTextColor={c.ink3}
           multiline
           style={field}
-          accessibilityLabel="What it's for"
+          accessibilityLabel="Job"
         />
       </View>
       {asking ? (

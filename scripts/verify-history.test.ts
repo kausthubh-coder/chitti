@@ -24,7 +24,7 @@ const snapshot = join(dir, "private-history %#.sqlite");
 const reducers = { applyEvent, emptyState, EventBody, historyEntries, HISTORY_EVENTS };
 const botId = "private-test";
 const at = 1787225000000;
-const bot: Bot = {
+const bot: Omit<Bot, "job"> & { about: string } = {
   id: botId,
   color: "blue",
   blob: 0,

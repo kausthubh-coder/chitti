@@ -1,5 +1,5 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { type Bot, SearchResults as FoundInChats, type SearchHit } from "@chitti/core/protocol";
 import { findNamed, hitLead, type Named } from "@chitti/core/search.logic";
@@ -52,7 +52,7 @@ export const chatResults = (bots: Row[], query: string) =>
       key: b.id,
       label: botName(b.state.bot),
       meta: b.line,
-      words: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.line}`,
+      words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
       icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
       open: () => openChat(b.id),
     })),

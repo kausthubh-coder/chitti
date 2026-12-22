@@ -19,7 +19,7 @@ function pushRig(now: () => number = Date.now) {
       name: "Postie",
       color: "orange",
       blob: 2,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],
@@ -175,7 +175,7 @@ test("a card records its first confirmed hourly reminder across phones and resta
   for (const id of ["inbox", "school"]) {
     log.append({
       type: "bot.created",
-      bot: { id, color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: now },
+      bot: { id, color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: now },
     });
   }
   for (const id of ["test-phone-one", "test-phone-two"]) {
@@ -343,7 +343,7 @@ test("NoRepeatAfterRestart: a restart never buzzes again for an old message; the
   const before = openEventLog(join(home, "events.sqlite"));
   before.append({
     type: "bot.created",
-    bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "inbox", color: "orange", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   before.append({
     type: "device.registered",
@@ -392,7 +392,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "infra", color: "teal", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "infra", color: "teal", blob: 1, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   log.append({
     type: "device.registered",
@@ -467,7 +467,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "infra", name: "Ops", color: "teal", blob: 1, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "infra", name: "Ops", color: "teal", blob: 1, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   log.append({
     type: "device.registered",
@@ -524,7 +524,7 @@ test("a card closing for any reason takes its alert off his phone; a browser til
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   log.append({
     type: "device.registered",
@@ -565,7 +565,7 @@ test("the live card sends the latest step once per debounce window and skips unc
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   log.append({
     type: "device.registered",

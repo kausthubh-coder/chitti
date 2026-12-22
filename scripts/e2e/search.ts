@@ -13,7 +13,7 @@ await checkChat(
   async ({ page, chitti, home, base, shot, touch }) => {
     const { log } = chitti;
     for (const id of ["errands", "school"])
-      assert(chitti.dispatch(id, { type: "bot.create", id, about: "", apps: [] }).ok);
+      assert(chitti.dispatch(id, { type: "bot.create", id, job: "", apps: [] }).ok);
     const at = (hour: number, body: EventBody) => ({ at: start + hour * HOUR, body });
     const said = (hour: number, id: string, text: string) =>
       at(hour, {

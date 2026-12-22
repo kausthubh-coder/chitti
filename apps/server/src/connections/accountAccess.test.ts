@@ -34,7 +34,7 @@ function setup(apps = original) {
     await stopAccountSignIns(services);
     log.close();
   });
-  expect(command({ type: "bot.create", id: botId, name: "Mail", about: "", apps }).ok).toBe(true);
+  expect(command({ type: "bot.create", id: botId, name: "Mail", job: "", apps }).ok).toBe(true);
   const { gateway, close } = runsApprovedCalls(log, cards, [
     ...gatewayTools(log, cards, accounts, newId),
     ...managerTools({
@@ -314,7 +314,7 @@ test.each(["name", "grants", "rules", "stop", "remove", "delete and reuse ID"])(
     if (change === "remove") expect(await removeAccount(f.services, "gmail", "school")).toEqual({ ok: true });
     if (change === "delete and reuse ID") {
       f.command({ type: "bot.delete", botId });
-      f.command({ type: "bot.create", id: botId, about: "", apps: original });
+      f.command({ type: "bot.create", id: botId, job: "", apps: original });
     }
     expect(f.answer(item.id).ok).toBe(false);
     await result;

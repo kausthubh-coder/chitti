@@ -24,7 +24,7 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
     }, down);
   const said = (text: string) =>
     chitti.log.state().bots.travel!.items.filter((item) => item.kind === "user" && item.text === text).length;
-  assert(chitti.dispatch("travel-made", { type: "bot.create", id: "travel", about: "Plan a trip", apps: [] }).ok);
+  assert(chitti.dispatch("travel-made", { type: "bot.create", id: "travel", job: "Plan a trip", apps: [] }).ok);
   const post = (id: string, text: string) =>
     chitti.log.append({
       type: "item.added",

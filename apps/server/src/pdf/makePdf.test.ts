@@ -52,7 +52,7 @@ function setup(render?: typeof renderPdf, timeoutMs?: number) {
       name: "Jobs",
       color: "blue",
       blob: 0,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],

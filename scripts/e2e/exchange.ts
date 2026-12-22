@@ -5,7 +5,7 @@ await checkChat("exchange", async ({ page, chitti, base, shot }) => {
   const { log } = chitti;
   log.append({ type: "plugin.set", plugin: "handoff", on: true });
   for (const id of ["travel", "budget", "calendar"])
-    assert(chitti.dispatch(id, { type: "bot.create", id, about: "Plan travel", apps: ["plugin.handoff"] }).ok);
+    assert(chitti.dispatch(id, { type: "bot.create", id, job: "Plan travel", apps: ["plugin.handoff"] }).ok);
   const ask = (
     id: string,
     from: string,

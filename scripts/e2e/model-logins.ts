@@ -106,7 +106,7 @@ try {
   await app.close({ restarting: true });
   await server!.stop(true);
   app = start();
-  send({ type: "bot.create", id: botId, about: "Keeps the lab's stock count.", apps: [] });
+  send({ type: "bot.create", id: botId, job: "Keeps the lab's stock count.", apps: [] });
   await app.runner.refreshLimits();
   const { subscriptions } = await app.subscriptions.view();
   for (const { id, plan, signedIn, windows } of subscriptions)

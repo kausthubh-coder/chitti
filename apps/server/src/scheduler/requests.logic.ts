@@ -5,12 +5,7 @@ export function queueRoutine(state: AppState, routine: Routine, sourceId: string
   const bot = state.bots[botId];
   if (!bot || bot.bot.paused) return null;
   if (bot.queue?.some((entry) => entry.routine?.routineId === routineId)) return null;
-  if (
-    bot.turn?.origin?.type === "routine" &&
-    bot.turn.origin.routineId === routineId &&
-    Object.values(state.activeRoutineRuns ?? {}).some((run) => run.routineId === routineId)
-  )
-    return null;
+  if (Object.values(state.activeRoutineRuns ?? {}).some((run) => run.routineId === routineId)) return null;
   const report = sourceId.startsWith("manual:")
     ? "When you're done, tell Kausthubh in one or two short sentences what you did."
     : "If the check succeeded and there's nothing to report, reply with exactly [quiet] unless Kausthubh asked for an update every time. Otherwise tell him what you did or what went wrong in one or two short sentences.";

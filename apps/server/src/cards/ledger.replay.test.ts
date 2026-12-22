@@ -27,7 +27,7 @@ function boot(home?: string, options?: Pick<Partial<AppOptions>, "harnesses" | "
   const app = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses, ...options });
   apps.push(app);
   if (!app.log.state().bots.school)
-    expect(app.dispatch("create", { type: "bot.create", id: "school", about: "", apps: [] }).ok).toBe(true);
+    expect(app.dispatch("create", { type: "bot.create", id: "school", job: "", apps: [] }).ok).toBe(true);
   return { app, home, harnesses };
 }
 

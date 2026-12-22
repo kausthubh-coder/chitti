@@ -121,7 +121,7 @@ test("an empty snapshot is ready to use once the server sends it", () => {
 const eventsFrom = (first: number, bodies: EventBody[]): ChittiEvent[] =>
   bodies.map((body, i) => ({ ...body, seq: first + i, at: 1000 + first + i }) as ChittiEvent);
 
-const writer: Bot = { id: "writer", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 };
+const writer: Bot = { id: "writer", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 };
 const say = (id: string, kind: "user" | "bot", text: string): EventBody => ({
   type: "item.added",
   item:

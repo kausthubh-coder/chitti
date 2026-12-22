@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { HarnessName, Subscription } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
-import { type Access, BLOCKED_RETRY_MS, selectCrew, selectWorker } from "./crew.logic.ts";
+import { type Access, BLOCKED_RETRY_MS, selectCoder, selectCrew, selectHelper } from "./crew.logic.ts";
 import type { WorkerKind } from "./workers.logic.ts";
 
 const now = 1_000_000_000;
@@ -146,28 +146,38 @@ test.each(cases)("$name", ({ limits, cooldown, signedOut, installed: logins = in
   expect({ manager: manager?.id ?? null, workers: [...workers], retryAt }).toEqual(expected);
 });
 
-test("judgment stays off Sol, with live headroom and explicit preferences deciding between Opus and Astra", () => {
+const used = (harness: HarnessName, resetsAt: number): Limits => ({ ...full(harness, resetsAt), blocked: false });
+
+test("a helper runs on Sol, moves when that plan is nearly used up, and follows his choice", () => {
   const both = ["sol", "opus"] as const;
-  const high = { ...full("claude", claudeReset), blocked: false };
-  expect(selectWorker(both, undefined, "design", {}, now)).toBe("opus");
-  expect(selectWorker(both, "sol", "design", {}, now)).toBe("opus");
-  expect(selectWorker(both, undefined, "engineering", { claude: high }, now)).toBe("astra");
-  expect(selectWorker(both, "opus", "judgment", { claude: high }, now)).toBe("opus");
-  expect(selectWorker(both, undefined, "engineering", { claude: high }, claudeReset)).toBe("opus");
-  expect(selectWorker(["sol"], "opus", "design", {}, now)).toBe("astra");
-  expect(selectWorker(["sol"], undefined, "judgment", {}, now)).toBe("astra");
-  expect(
-    selectWorker(both, undefined, "execution", { codex: { ...full("codex", codexReset), blocked: false } }, now),
-  ).toBe("opus");
-  expect(selectWorker(both, undefined, "computer", {}, now)).toBe("sol");
-  expect(selectWorker([], undefined, "engineering", {}, now)).toBeNull();
+  expect(selectHelper(both, {}, now)).toBe("sol");
+  expect(selectHelper(both, { codex: used("codex", codexReset) }, now)).toBe("opus");
+  expect(selectHelper(both, { codex: used("codex", codexReset) }, codexReset)).toBe("sol");
+  expect(selectHelper(both, { codex: used("codex", codexReset), claude: used("claude", claudeReset) }, now)).toBe(
+    "sol",
+  );
+  expect(selectHelper(["opus"], {}, now)).toBe("opus");
+  expect(selectHelper([], {}, now)).toBeNull();
+  expect(selectHelper(both, {}, now, "opus")).toBe("opus");
+  expect(selectHelper(both, { claude: used("claude", claudeReset) }, now, "opus")).toBe("sol");
+  expect(selectHelper(both, {}, now, "astra")).toBe("astra");
+  expect(selectHelper(["opus"], {}, now, "astra")).toBe("opus");
+});
+
+test("coding threads run on Opus, with Astra when that plan is nearly used up, out or his choice", () => {
+  const both = ["sol", "opus"] as const;
+  expect(selectCoder(both, {}, now)).toBe("opus");
+  expect(selectCoder(both, { claude: used("claude", claudeReset) }, now)).toBe("astra");
+  expect(selectCoder(both, { claude: used("claude", claudeReset) }, claudeReset)).toBe("opus");
+  expect(selectCoder(["sol"], {}, now)).toBe("astra");
+  expect(selectCoder(both, {}, now, "astra")).toBe("astra");
+  expect(selectCoder([], {}, now)).toBeNull();
 });
 
 test("Astra-first only changes manager preference while both subscriptions are ready", () => {
   const crew = selectCrew(installed, {}, now, "astra");
   expect(crew).toMatchObject({ manager: { id: "codex" }, workers: ["sol", "opus"], retryAt: null });
-  expect(selectWorker(crew.workers, undefined, "computer", {}, now)).toBe("sol");
-  expect(selectWorker(crew.workers, undefined, "execution", {}, now)).toBe("sol");
+  expect(selectHelper(crew.workers, {}, now)).toBe("sol");
   expect(selectCrew(installed, accessTo({ codex: full("codex", codexReset) }), now, "astra").manager?.id).toBe(
     "claude",
   );

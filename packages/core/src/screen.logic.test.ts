@@ -64,7 +64,7 @@ test("swipes scroll by the page distance left after panning each axis", () => {
 });
 
 const school = (items: ChatItem[], turn = true): BotState => ({
-  bot: { id: "school", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+  bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   items,
   turn: turn ? { id: "t1", harness: "claude", startedAt: 10 } : null,
   harness: "claude",

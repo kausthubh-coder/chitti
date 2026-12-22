@@ -4,6 +4,7 @@ import {
   AddAccountRequest,
   type ApprovalCard,
   type AppState,
+  Bot,
   type BotState,
   Command,
   type Receipt,
@@ -133,7 +134,6 @@ function approvalTitle(command: Command, state: AppState) {
       return `Create bot ${command.id}?`;
     case "bot.update": {
       const labels: Record<string, string> = {
-        about: "description",
         paused: "pause setting",
       };
       return `Change ${name}’s ${
@@ -205,7 +205,7 @@ export function managerTools(deps: {
         const { read, command, connect: connection } = input;
         if (read) {
           const reads: Record<z.infer<typeof Read>, () => unknown> = {
-            bots: () => Object.values(state.bots).map((s) => (s.bot.id === botId ? s.bot : botMetadata(s))),
+            bots: () => Object.values(state.bots).map((s) => (s.bot.id === botId ? Bot.parse(s.bot) : botMetadata(s))),
             routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),

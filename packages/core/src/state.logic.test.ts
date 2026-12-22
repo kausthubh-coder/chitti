@@ -9,7 +9,7 @@ const bot: Bot = {
   id: "inbox",
   color: "orange",
   blob: 2,
-  about: "Keeps Gmail tidy.",
+  job: "Keeps Gmail tidy.",
   task: "",
   apps: [],
   skills: [],

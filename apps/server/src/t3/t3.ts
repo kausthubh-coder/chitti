@@ -86,7 +86,7 @@ export function createT3(
     log: EventLog;
     tell: (botId: string, text: string, origin: RunOrigin) => void;
     report?: (line: string) => void;
-    engineeringModel?: (botId: string, requested?: "astra") => "opus" | "astra" | "sol" | null;
+    codingModel?: (botId: string, requested?: "astra") => "opus" | "astra" | null;
   },
 ) {
   const { log } = deps;
@@ -202,7 +202,7 @@ export function createT3(
       if (!provider || !model) throw new Error("Chitti's T3 model setting needs a provider and a model.");
       return { provider, model, options: [] };
     }
-    const kind = deps.engineeringModel ? deps.engineeringModel(botId, requested) : (requested ?? "opus");
+    const kind = deps.codingModel ? deps.codingModel(botId, requested) : (requested ?? "opus");
     if (!kind) throw new Error("Both model plans are at their limits right now. No thread was started.");
     return kind === "astra" ? ASTRA : OPUS;
   }

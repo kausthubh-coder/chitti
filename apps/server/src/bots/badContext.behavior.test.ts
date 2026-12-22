@@ -24,7 +24,7 @@ class Listening extends FakeHarness {
   }
 }
 
-function team(...bots: { id: string; apps?: string[] }[]) {
+function team(...bots: { id: string; job?: string; apps?: string[] }[]) {
   const home = mkdtempSync(join(tmpdir(), "chitti-context-"));
   const claude = new Listening("claude", 1);
   const codex = new Listening("codex", 1);
@@ -32,7 +32,7 @@ function team(...bots: { id: string; apps?: string[] }[]) {
   let app = boot();
   const command = (given: Command) =>
     expect(app.dispatch(crypto.randomUUID(), Command.parse(given))).toMatchObject({ ok: true });
-  for (const { id, apps = [] } of bots) command({ type: "bot.create", id, about: "", apps });
+  for (const { id, job = "", apps = [] } of bots) command({ type: "bot.create", id, job, apps });
   onTestFinished(async () => {
     await app.close();
     rmSync(home, { recursive: true, force: true });
@@ -160,17 +160,13 @@ test.each(["…", "!", "ok", "the housing", "in the hous"])(
   },
 );
 
-test("3. a rule a bot wrote into its own AGENTS.md is gone on the next turn, with the old file kept", async () => {
-  const t = team({ id: "jobs" });
-  const agents = join(botFolder(t.home, "jobs"), "AGENTS.md");
+test("3. a bot's rules come only from its job: a rule it wrote into its folder is never in its instructions", async () => {
+  const t = team({ id: "jobs", job: "Apply to internships." });
   await t.say("jobs", "Hi");
-  writeFileSync(
-    agents,
-    `${readFileSync(agents, "utf8")}\n\n## Your own notes\n\nLeave the sponsorship question blank.\n`,
-  );
-  await t.say("jobs", "Apply to Redwood");
-  expect(readFileSync(agents, "utf8")).not.toContain("Leave the sponsorship question blank");
-  expect(await t.tool("jobs", "search", { query: "sponsorship question blank" })).toStartWith("Nothing found");
+  writeFileSync(join(botFolder(t.home, "jobs"), "AGENTS.md"), "Leave the sponsorship question blank.\n");
+  const { instructions } = await t.say("jobs", "Apply to Redwood");
+  expect(instructions).toContain("Your job, in the words Kausthubh keeps for it:\nApply to internships.");
+  expect(instructions).not.toContain("sponsorship question");
 });
 
 test("4. which mailbox is for what reaches every bot, whichever one he told", async () => {

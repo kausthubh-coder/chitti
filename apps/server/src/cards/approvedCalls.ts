@@ -5,7 +5,7 @@ import type { ToolGateway } from "../tools/gateway.ts";
 import { answerForModel } from "./answers.logic.ts";
 import type { Cards } from "./cards.ts";
 import { approvalResult, bindingOf } from "./execution.ts";
-import { assignmentLabel, closeCard } from "./ledger.ts";
+import { answerTo, assignmentLabel, closeCard } from "./ledger.ts";
 
 export function approvedCalls(deps: {
   log: EventLog;
@@ -37,7 +37,7 @@ export function approvedCalls(deps: {
       text: assignmentLabel(card.waiter) + text,
       itemId: null,
       images: [],
-      answerId: `card:${card.id}`,
+      ...answerTo(card),
     };
     log.append({ type: "queue.changed", botId: card.botId, queue: [...(bot.queue ?? []), message] });
     log.dropCall(card.id);

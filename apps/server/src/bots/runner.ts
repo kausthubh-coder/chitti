@@ -1,8 +1,10 @@
 import { homedir } from "node:os";
 import { nameOf } from "@chitti/core/bots.logic";
+import { routineOf, routineThread, startedByHim } from "@chitti/core/origin.logic";
 import {
   type Bot,
   CHAT_ORIGIN,
+  DESKTOP,
   type EventBody,
   type HarnessName,
   type Live,
@@ -32,15 +34,17 @@ import {
   type Access,
   BLOCKED_RETRY_MS,
   blockedAt,
+  type Crew,
   failureFrom,
   limitEndsAt,
   readyAt,
+  selectCoder,
   selectCrew,
-  selectWorker,
+  selectHelper,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
-import { managerInstructions, workerInstructions } from "./instructions.logic.ts";
-import { openWork, SUMMARY_RULES, sessionRecord, type Tab } from "./record.logic.ts";
+import { jobText, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { openWork, routineBriefing, SUMMARY_RULES, sessionRecord, type Tab } from "./record.logic.ts";
 import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
   changedInstructions,
@@ -59,9 +63,9 @@ import {
   freeWorker,
   MAIN_WORKER,
   MANAGER_THREAD,
+  pagesIn,
   WORKER_HARNESS,
   type WorkerKind,
-  type WorkType,
   workerKind,
   workerLabel,
   workerTag,
@@ -100,27 +104,25 @@ type Trail = {
 };
 
 type Manager = {
+  thread: string;
   privateToChat?: boolean;
   messageId?: string;
   postSaidSoFar?: () => void;
-  voiceRequestId?: string;
-  replayVoiceRequestId?: string;
   subscription: Subscription;
   session: string | null;
   controller: AbortController;
   reports: Set<{ text: string; reportId?: string; accepted?: boolean }>;
-  computer?: boolean;
+  claims: Set<string>;
   updates?: Set<QueuedMessage>;
   steering?: Promise<void>;
   reportId?: string;
-  heardHim?: true;
-  steeredItemIds?: string[];
+  steppedAside?: true;
   routineRunIds?: readonly string[];
 };
 
 type Worker = {
-  voiceRequestId?: string;
   id: string;
+  origin: RunOrigin;
   name: string;
   kind: WorkerKind;
   task: string;
@@ -130,7 +132,7 @@ type Worker = {
   quiet: boolean;
   moved?: true;
   revision: number;
-  resources: Set<string>;
+  claims: Set<string>;
   briefs: Set<string>;
 };
 
@@ -144,7 +146,7 @@ type Busy = {
   tokens: number;
   manager: Manager | null;
   workers: Map<string, Worker>;
-  workerResources: Map<string, Set<string>>;
+  workerClaims: Map<string, Set<string>>;
   shown: boolean;
   routineRunIds: Set<string>;
   ranRoutine?: true;
@@ -168,15 +170,7 @@ export type SignalTurn = {
 
 export type Message = string | SignalTurn;
 
-export type WorkRequest = {
-  task: string;
-  label?: string;
-  worker?: string;
-  model?: WorkerKind;
-  workType?: WorkType;
-  independent?: boolean;
-  resources?: string[];
-};
+export type WorkRequest = { brief: string; helper?: string; label?: string };
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -195,14 +189,12 @@ export function originKey(origin: RunOrigin): string {
   }
 }
 
-function canContinue(turn: Busy, origin: RunOrigin): boolean {
-  const attended = turn.origin.type === "chat" || turn.origin.type === "card";
-  return (
-    originKey(turn.origin) === originKey(origin) ||
-    (attended && (origin.type === "chat" || origin.type === "card")) ||
-    (turn.workers.size > 0 && origin.type === "chat")
-  );
+function threadFor(origin: RunOrigin): string {
+  const routineId = routineOf(origin);
+  return routineId ? routineThread(routineId) : MANAGER_THREAD;
 }
+
+const forMainSession = (origin: RunOrigin) => startedByHim(origin) && threadFor(origin) === MANAGER_THREAD;
 
 function routineOrigin(routine: RunRequest): RunOrigin {
   return { type: "routine", routineId: routine.routineId, title: routine.title };
@@ -242,15 +234,16 @@ export function createRunner(deps: RunnerDeps) {
     const preferred = botId ? log.state().bots[botId]?.bot.models?.manager : undefined;
     return selectCrew(available, current, now, preferred ?? deps.manager);
   };
-  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, able?: readonly WorkerKind[]) => {
-    const { workers, logins } = crew(botId);
-    const limits = {
-      claude: logins.claude && accessOf(logins.claude.id).limits,
-      codex: logins.codex && accessOf(logins.codex.id).limits,
-    };
-    const preference = type && log.state().bots[botId]?.bot.models?.[type];
-    return selectWorker(able ?? workers, requested, type, limits, Date.now(), preference);
-  };
+  const usageOf = ({ logins }: Pick<Crew, "logins">) => ({
+    claude: logins.claude && accessOf(logins.claude.id).limits,
+    codex: logins.codex && accessOf(logins.codex.id).limits,
+  });
+  const modelsOf = (botId: string) => log.state().bots[botId]?.bot.models;
+  function codingModel(botId: string, requested?: "astra") {
+    const ready = crew(botId);
+    if (requested && ready.logins.codex) return requested;
+    return selectCoder(ready.workers, usageOf(ready), Date.now(), modelsOf(botId)?.engineering);
+  }
   const managerComputer = (subscription: string, bot: Bot) =>
     harnesses[subscription]?.computerUse === true && bot.screenAccess?.mac !== false;
   const sessions = deps.sessions ?? sessionsInMemory();
@@ -260,7 +253,6 @@ export function createRunner(deps: RunnerDeps) {
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
   const managerWaits = new Map<string, ManagerWait>();
   const deferredSignals = new Map<string, SignalTurn>();
-  const signalsWithSteeredMessages = new WeakSet<SignalTurn>();
   const privateNextTurn = new Set<string>();
   let closed = false;
   const compacting = new Map<string, { controller: AbortController; done: Promise<void> }>();
@@ -316,7 +308,6 @@ export function createRunner(deps: RunnerDeps) {
     workerReport = false,
     routine?: RunRequest,
     origin: RunOrigin = CHAT_ORIGIN,
-    voiceRequestId?: string,
   ) {
     setQueue(botId, [
       ...queued(botId),
@@ -325,7 +316,6 @@ export function createRunner(deps: RunnerDeps) {
         itemId,
         images,
         ...(origin.type === "chat" ? {} : { origin }),
-        ...(voiceRequestId ? { voiceRequestId } : {}),
         ...(workerReport ? { workerReport: true as const } : {}),
         ...(routine ? { routine } : {}),
       },
@@ -337,6 +327,32 @@ export function createRunner(deps: RunnerDeps) {
   function setCutOff(botId: string, tasks: string[]) {
     if (!log.state().bots[botId] || (!tasks.length && !cutOff(botId).length)) return;
     log.append({ type: "cutoff.changed", botId, tasks });
+  }
+
+  function hasOpenRun(botId: string, b: Busy): boolean {
+    const open = (ids?: string[]) => ids?.some((id) => b.routineRunIds.has(id)) ?? false;
+    return (
+      b.workers.size > 0 ||
+      (b.signalTurn !== undefined && deferredSignals.get(botId) === b.signalTurn) ||
+      queued(botId).some((message) => open(message.routineRunIds)) ||
+      held(botId).some((report) => typeof report !== "string" && open(report.routineRunIds))
+    );
+  }
+
+  function canContinue(botId: string, b: Busy, origin: RunOrigin): boolean {
+    return (
+      originKey(b.origin) === originKey(origin) ||
+      (startedByHim(origin) && (startedByHim(b.origin) || hasOpenRun(botId, b)))
+    );
+  }
+
+  const isTakenOver = (botId: string) =>
+    Object.values(log.state().cards).some((card) => card.botId === botId && card.status === "open" && card.heldBy);
+
+  function stepAside(botId: string, manager: Manager) {
+    if (manager.steppedAside || manager.controller.signal.aborted || isTakenOver(botId)) return;
+    manager.steppedAside = true;
+    manager.controller.abort();
   }
 
   const held = (botId: string): WorkerReport[] => log.state().bots[botId]?.reports ?? [];
@@ -360,7 +376,6 @@ export function createRunner(deps: RunnerDeps) {
     workerReport = false,
     routine?: RunRequest,
     origin: RunOrigin = CHAT_ORIGIN,
-    voiceRequestId?: string,
     reportId?: string,
   ) {
     const compaction = compacting.get(botId);
@@ -370,31 +385,27 @@ export function createRunner(deps: RunnerDeps) {
     }
     const active = busy.get(botId);
     const manager = active?.manager;
-    if (
-      reportId &&
-      (!manager || isPaused(botId) || (active && !canContinue(active, origin) && origin.type !== "chat"))
-    ) {
+    const joins =
+      active &&
+      (!manager || manager.thread === threadFor(origin)) &&
+      (canContinue(botId, active, origin) || (manager && origin.type === "chat"));
+    if (reportId && (!manager || isPaused(botId) || !joins)) {
       drain(botId);
       return;
     }
     if (isPaused(botId) || (routine && active)) {
-      if (typeof message === "string")
-        queue(botId, message, itemId, images, workerReport, routine, origin, voiceRequestId);
+      if (typeof message === "string") queue(botId, message, itemId, images, workerReport, routine, origin);
       return;
     }
     if (typeof message !== "string" && active) return;
-    if (typeof message === "string" && active && !canContinue(active, origin) && !(manager && origin.type === "chat")) {
-      queue(botId, message, itemId, images, workerReport, routine, origin, voiceRequestId);
+    if (typeof message === "string" && active && !joins) {
+      queue(botId, message, itemId, images, workerReport, routine, origin);
       drain(botId);
       return;
     }
     if (manager) {
       if (typeof message !== "string") return;
-      const afterReport = !workerReport && !!voiceRequestId && (!!manager.reportId || manager.reports.size > 0);
-      if (afterReport) queue(botId, message, itemId, images, false, routine, origin, voiceRequestId);
-      const text = afterReport
-        ? "A new voice request is queued. Pause further actions. Finish just the verified result of this report now. The next request will arrive separately."
-        : message;
+      const text = message;
       const source = itemId ? log.state().bots[botId]?.items.findLast((i) => i.id === itemId) : null;
       const canSteer =
         !manager.controller.signal.aborted &&
@@ -409,11 +420,7 @@ export function createRunner(deps: RunnerDeps) {
       )
         manager.privateToChat = true;
       const input =
-        canSteer &&
-        manager.updates &&
-        !workerReport &&
-        !voiceRequestId &&
-        (source?.kind === "user" || origin.type === "handoff")
+        canSteer && manager.updates && !workerReport && (source?.kind === "user" || origin.type === "handoff")
           ? { text, itemId, images }
           : null;
       if (input) manager.updates?.add(input);
@@ -429,7 +436,7 @@ export function createRunner(deps: RunnerDeps) {
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
             ? await harnesses[manager.subscription.id]!.steer(manager.session!, update, images).catch(() => false)
             : false;
-        if (closed || afterReport || (input && !manager.updates?.has(input))) return;
+        if (closed || (input && !manager.updates?.has(input))) return;
         if (input && !accepted) manager.updates?.delete(input);
         const steered = accepted && (!manager.controller.signal.aborted || steeredInto?.stopped === true);
         if (steered) {
@@ -438,12 +445,9 @@ export function createRunner(deps: RunnerDeps) {
             if (reportId) beginReport(botId, reportId);
           }
           if (manager.reportId && input?.itemId) retainCorrection(botId, manager.reportId, input);
-          manager.heardHim = true;
-          if (voiceRequestId) manager.voiceRequestId = voiceRequestId;
-          if (source?.kind === "user") manager.steeredItemIds = [...(manager.steeredItemIds ?? []), source.id];
         }
         if (!steered && (!report || manager.reports.delete(report))) {
-          if (!reportId) queue(botId, text, itemId, images, workerReport, routine, origin, voiceRequestId);
+          if (!reportId) queue(botId, text, itemId, images, workerReport, routine, origin);
           drain(botId);
         }
       } finally {
@@ -453,25 +457,12 @@ export function createRunner(deps: RunnerDeps) {
       return;
     }
     if (managerWaits.has(botId) || !crew(botId).manager) {
-      if (typeof message === "string")
-        queue(botId, message, itemId, images, workerReport, routine, origin, voiceRequestId);
+      if (typeof message === "string") queue(botId, message, itemId, images, workerReport, routine, origin);
       else deferredSignals.set(botId, message);
       drain(botId);
       return;
     }
-    startManager(
-      botId,
-      message,
-      itemId,
-      images,
-      undefined,
-      false,
-      workerReport,
-      routine,
-      undefined,
-      origin,
-      voiceRequestId,
-    );
+    startManager(botId, message, itemId, images, undefined, false, workerReport, routine, undefined, origin);
   }
 
   function acknowledgeAnswer(botId: string, answerId: string) {
@@ -481,11 +472,20 @@ export function createRunner(deps: RunnerDeps) {
     setQueue(botId, queue);
   }
 
-  function managerSession(botId: string, { id, harness }: Pick<Subscription, "id" | "harness">): string | null {
+  function managerSession(
+    botId: string,
+    thread: string,
+    { id, harness }: Pick<Subscription, "id" | "harness">,
+  ): string | null {
     const s = log.state().bots[botId];
-    return harness === "codex"
-      ? (s?.threads?.[MANAGER_THREAD]?.sessions[id] ?? null)
+    return harness === "codex" || thread !== MANAGER_THREAD
+      ? (s?.threads?.[thread]?.sessions[id] ?? null)
       : (s?.sessions[id]?.session ?? null);
+  }
+
+  function forgetThread(botId: string, thread: string) {
+    for (const login of Object.keys(log.state().bots[botId]?.threads?.[thread]?.sessions ?? {}))
+      keepThread(botId, thread, login, null);
   }
 
   type Gap = { since?: number; except?: ReadonlySet<string | null> };
@@ -551,16 +551,22 @@ export function createRunner(deps: RunnerDeps) {
     const pausedNow = isPaused(botId);
     const signal = pausedNow ? undefined : deferredSignals.get(botId);
     const retryingSignal = Boolean(signal && b?.signalTurn === signal);
-    const ready = waiting.findIndex(
+    const held = b && hasOpenRun(botId, b);
+    const ready = waiting.filter(
       (message) =>
-        (!message.routine || message.routineRunIds || (!b?.workers.size && !retryingSignal)) &&
-        (!b || (!b.workers.size && !retryingSignal) || canContinue(b, queuedOrigin(message, b.origin))) &&
+        (!held ||
+          message.routineRunIds ||
+          (!message.routine && canContinue(botId, b, queuedOrigin(message, b.origin)))) &&
         (message.answerRetry?.at ?? 0) <= now &&
         selected.manager,
     );
-    const next = pausedNow || ready < 0 ? undefined : waiting[ready];
+    const his = ready.find((message) => forMainSession(queuedOrigin(message, b?.origin)));
+    const next = pausedNow ? undefined : (his ?? ready[0]);
     const answerId = next?.answerId;
-    if (b?.manager) return;
+    if (b?.manager) {
+      if (next && next === his && b.manager.thread !== MANAGER_THREAD) stepAside(botId, b.manager);
+      return;
+    }
     if ((!next && !signal) || !selected.manager) {
       settle(botId);
       if (!pausedNow) {
@@ -573,18 +579,13 @@ export function createRunner(deps: RunnerDeps) {
           },
           signal ? (selected.retryAt ?? Infinity) : Infinity,
         );
-        if (due.length || signal) {
+        if (!selected.manager && (due.length || signal)) {
           waitForManager(
             botId,
             retryAt < Infinity ? retryAt : null,
             due.some(
               (message) =>
-                message.itemId !== null ||
-                message.answerId ||
-                message.origin?.type === "card" ||
-                message.workerReport ||
-                message.voiceRequestId ||
-                message.voiceCallId,
+                message.itemId !== null || message.answerId || message.origin?.type === "card" || message.workerReport,
             ),
           );
         } else if (retryAt < Infinity) {
@@ -607,17 +608,16 @@ export function createRunner(deps: RunnerDeps) {
       void compaction.done.then(() => drain(botId));
       return;
     }
-    if (b && !b.workers.size && !waiting.some((message) => message.routineRunIds) && !retryingSignal)
-      endRoutineRuns(botId, b);
+    if (b && !held) endRoutineRuns(botId, b);
     if (next) {
       const origin = queuedOrigin(next, b?.origin);
-      if (b && !canContinue(b, origin)) {
+      if (b && !next.routineRunIds && !canContinue(botId, b, origin)) {
         settle(botId);
         if (!busy.has(botId)) drain(botId);
         return;
       }
       if (next.reportId) beginReport(botId, next.reportId);
-      else if (!answerId) setQueue(botId, waiting.toSpliced(ready, 1));
+      else if (!answerId) setQueue(botId, waiting.toSpliced(waiting.indexOf(next), 1));
       const corrections = next.reportUpdates ?? [];
       if (corrections.some((entry) => entry.privateToChat)) privateNextTurn.add(botId);
       startManager(
@@ -631,7 +631,6 @@ export function createRunner(deps: RunnerDeps) {
         next.routine,
         next.routineRunIds,
         origin,
-        next.voiceRequestId,
         next.reportId,
       );
     } else if (signal && !b?.workers.size) {
@@ -692,7 +691,6 @@ export function createRunner(deps: RunnerDeps) {
     routine?: RunRequest,
     reportRunIds?: string[],
     origin: RunOrigin = CHAT_ORIGIN,
-    voiceRequestId?: string,
     reportId?: string,
   ) {
     const crashed = (error: unknown) =>
@@ -722,7 +720,6 @@ export function createRunner(deps: RunnerDeps) {
       routine,
       reportRunIds,
       origin,
-      voiceRequestId,
       reportId,
     )
       .catch((error) => {
@@ -788,8 +785,11 @@ export function createRunner(deps: RunnerDeps) {
   function enter(botId: string, subscription: Subscription, origin: RunOrigin, quiet = false): Busy {
     const current = busy.get(botId);
     if (current) {
-      if (current.subscription.id !== subscription.id) {
+      const movesSession =
+        threadFor(current.origin) !== threadFor(origin) || startedByHim(current.origin) !== startedByHim(origin);
+      if (current.subscription.id !== subscription.id || movesSession) {
         current.subscription = subscription;
+        if (movesSession) current.origin = origin;
         if (current.shown) turnStarted(botId, current);
       }
       if (!quiet) show(botId, current);
@@ -803,7 +803,7 @@ export function createRunner(deps: RunnerDeps) {
       tokens: 0,
       manager: null,
       workers: new Map(),
-      workerResources: new Map(),
+      workerClaims: new Map(),
       shown: false,
       routineRunIds: new Set(),
       postedForRuns: new Set(),
@@ -858,15 +858,7 @@ export function createRunner(deps: RunnerDeps) {
 
   function settle(botId: string) {
     const b = busy.get(botId);
-    if (!b || b.manager || b.workers.size) return;
-    if (
-      (b.signalTurn && deferredSignals.get(botId) === b.signalTurn) ||
-      queued(botId).some((message) => message.routineRunIds?.some((id) => b.routineRunIds.has(id))) ||
-      held(botId).some(
-        (report) => typeof report !== "string" && report.routineRunIds?.some((id) => b.routineRunIds.has(id)),
-      )
-    )
-      return;
+    if (!b || b.manager || hasOpenRun(botId, b)) return;
     endRoutineRuns(botId, b);
     busy.delete(botId);
     deps.leases.releaseAll(botId);
@@ -1001,7 +993,6 @@ export function createRunner(deps: RunnerDeps) {
     routine?: RunRequest,
     reportRunIds?: string[],
     origin: RunOrigin = CHAT_ORIGIN,
-    voiceRequestId?: string,
     reportId?: string,
   ): Promise<undefined | "deferred" | "unconfirmed"> {
     const s = log.state().bots[botId];
@@ -1022,7 +1013,6 @@ export function createRunner(deps: RunnerDeps) {
           {
             text: message,
             origin,
-            ...(voiceRequestId ? { voiceRequestId } : {}),
             itemId,
             images,
             ...(retrying ? { resume: true as const } : {}),
@@ -1036,7 +1026,6 @@ export function createRunner(deps: RunnerDeps) {
     }
     const subscription = selected.manager;
     const { id: login, harness } = subscription;
-    const session = fresh ? null : managerSession(botId, subscription);
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const included = new Set([itemId, ...(pendingAnswer?.reportUpdates?.map((entry) => entry.itemId) ?? [])]);
     const source = itemId ? s.items.findLast((item) => item.id === itemId && item.kind === "user") : null;
@@ -1047,6 +1036,7 @@ export function createRunner(deps: RunnerDeps) {
     const signalBrowser = signalTurn && openBrowser ? await openBrowser() : null;
     const owner = busy.get(botId)?.manager;
     if (closed || (reserved ? owner !== reserved || reserved.controller.signal.aborted : owner)) {
+      if (signalTurn && reserved?.steppedAside && !closed) deferredSignals.set(botId, signalTurn);
       releaseReservation();
       return;
     }
@@ -1054,23 +1044,24 @@ export function createRunner(deps: RunnerDeps) {
     const built = typeof message === "string" ? message : message.text(retrying || fresh);
     if (built === null) {
       releaseReservation();
-      if (signalTurn && signalsWithSteeredMessages.delete(signalTurn))
-        queue(
-          botId,
-          "Kausthubh wrote during the failed turn. Use search without a query to read it, and reply to Kausthubh.",
-          null,
-          [],
-        );
       return;
     }
     const skill = source?.kind === "user" ? installedSkillInvocation(cwd, source.text) : null;
     const text = skill
       ? `Read and follow \`.agents/skills/${skill.name}/SKILL.md\`. Use the text after \`${skill.command}\` in Kausthubh's message as the task.\n\n${built}`
       : built;
-    const label = signalTurn?.label() ?? (routine ? { routine: routine.title } : null);
-    const b = enter(botId, subscription, signalTurn?.origin() ?? origin, signalTurn !== null);
+    const from = signalTurn?.origin() ?? origin;
+    const thread = threadFor(from);
+    const routineId = routineOf(from);
+    const ownRoutine = routineId ? log.state().routines[routineId] : undefined;
+    const routineTitle = routine?.title ?? ownRoutine?.title;
+    const label = signalTurn?.label() ?? (routineTitle ? { routine: routineTitle } : null);
+    const startsRun = !reserved && !reportRunIds?.length && (signalTurn ? !previousRuns.length : routine !== undefined);
+    if (startsRun) forgetThread(botId, thread);
+    const session = fresh ? null : managerSession(botId, thread, subscription);
+    const b = enter(botId, subscription, from, signalTurn !== null);
     if (!reserved) b.stopped = false;
-    if (routine && !reserved && !reportRunIds?.length) {
+    if (routine && startsRun) {
       const id = deps.newId();
       log.append({ type: "routine.run.started", id, botId, ...routine });
       b.routineRunIds.add(id);
@@ -1080,10 +1071,11 @@ export function createRunner(deps: RunnerDeps) {
     if (signalTurn) b.signalTurn = signalTurn;
     const routineRunIds =
       signalTurn?.runIds() ??
-      (routine ? [...b.routineRunIds] : (reportRunIds ?? []).filter((id) => b.routineRunIds.has(id)));
+      (startsRun ? [...b.routineRunIds] : (reportRunIds ?? []).filter((id) => b.routineRunIds.has(id)));
     if (b.shown && log.state().bots[botId]?.turn?.stopped) turnStarted(botId, b);
     const privateCarry = privateNextTurn.delete(botId);
     const manager: Manager = {
+      thread,
       privateToChat:
         reserved?.privateToChat ||
         !!answerId ||
@@ -1092,17 +1084,15 @@ export function createRunner(deps: RunnerDeps) {
         (source?.kind === "user" && source.privateToChat === true) ||
         privateCarry,
       updates:
-        !signalTurn && !routine && !answerId && !voiceRequestId && (origin.type === "chat" || origin.type === "handoff")
+        !signalTurn && !routine && !answerId && (origin.type === "chat" || origin.type === "handoff")
           ? new Set()
           : undefined,
       reportId,
-      steeredItemIds: reserved?.steeredItemIds,
-      voiceRequestId,
-      replayVoiceRequestId: voiceRequestId,
       subscription,
       session,
       controller: reserved?.controller ?? new AbortController(),
       reports: new Set(),
+      claims: reserved?.claims ?? new Set(),
       routineRunIds,
     };
     b.manager = manager;
@@ -1140,7 +1130,7 @@ export function createRunner(deps: RunnerDeps) {
           text: message,
           ...(manager.privateToChat ? { privateToChat: true as const } : {}),
           harness,
-          ...(manager.heardHim ? {} : (label ?? {})),
+          ...(label ?? {}),
         },
       });
       deps.live({ botId, itemId: messageId, text: null });
@@ -1153,19 +1143,23 @@ export function createRunner(deps: RunnerDeps) {
     let firstStream: { id: string; timing: ReplyTiming } | null = null;
 
     const browser = signalTurn ? signalBrowser : openBrowser ? await openBrowser() : null;
-    const computer =
-      managerComputer(login, s.bot) && ![...b.workers.values()].some((worker) => worker.resources.has("desktop"));
-    manager.computer = computer;
+    const computer = managerComputer(login, s.bot);
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
     const standing = managerInstructions(currentBot, cwd, managerComputer(login, currentBot));
-    const role = currentBot.instructions ?? "";
+    const role = currentBot.job;
     const told = session ? sessions.told(sessionKey(login, session)) : null;
-    const lastTold = sessions.last(botId, MANAGER_THREAD);
+    const lastTold = sessions.last(botId, thread);
     const missed = !session || (lastTold !== null && lastTold.session !== sessionKey(login, session));
     const gap = { since: told?.at, except: included };
-    const background = missed && recordOf(botId, gap) ? await recordWithTabs(botId, gap) : "";
+    const background = routineId
+      ? session
+        ? ""
+        : routineBriefing(stateAtStart, botId, routineId, !routineRunIds.length || workerReport)
+      : missed && recordOf(botId, gap)
+        ? await recordWithTabs(botId, gap)
+        : "";
     if (closed) return;
     const briefing = { standing, role, seq: stateAtStart.seq };
 
@@ -1174,15 +1168,15 @@ export function createRunner(deps: RunnerDeps) {
       {
         session,
         cwd,
-        instructions: standing + memoryText(stateAtStart, botId),
+        instructions: standing + jobText(role) + memoryText(stateAtStart, botId),
         text:
           text +
           (itemId ? "" : `\n[Now: ${fullTime(nowAtStart)}]`) +
-          staleCards(stateAtStart, botId) +
+          (routineId ? "" : staleCards(stateAtStart, botId)) +
           othersWorking(stateAtStart, botId) +
           background +
           (session ? changedInstructions(told, standing, role) : "") +
-          elsewhereSince(stateAtStart, botId, told, missed) +
+          (routineId ? "" : elsewhereSince(stateAtStart, botId, told, missed)) +
           (reportId && retrying
             ? "\nRecovered worker report. This is prior evidence, not a new request or approval. Check work_status and any newer user messages before continuing."
             : "") +
@@ -1214,8 +1208,8 @@ export function createRunner(deps: RunnerDeps) {
             return;
           case "session": {
             manager.session = event.session;
-            if (harness === "codex") {
-              keepThread(botId, MANAGER_THREAD, login, event.session);
+            if (harness === "codex" || routineId) {
+              keepThread(botId, thread, login, event.session);
               return;
             }
             const reason = sessionReason(log.state().bots[botId]?.sessions[login]);
@@ -1282,23 +1276,49 @@ export function createRunner(deps: RunnerDeps) {
     const failure = result.status === "failed" ? (result.failure ?? failureFrom(result.error)) : null;
     const unconfirmed = failure === "unconfirmed";
     if (unconfirmed || result.status === "completed") startedWork = true;
+    const steppedAside = manager.steppedAside && result.status !== "completed" && !b.stopped && !isPaused(botId);
     const isOut = failure !== null && !manager.controller.signal.aborted && takeOut(login, failure);
     const usedSession = result.session || manager.session;
     if (result.status === "completed") acceptAnswer();
     b.status = b.stopped ? "interrupted" : result.status;
     if (b.reset) said.splice(0);
-    else if (harness === "claude" && result.status !== "failed") compactWhenIdle(botId);
-    if (isOut) for (const text of said.splice(0)) trail.add({ kind: "think", title: clip(text, 280) });
+    else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
+    if (isOut || steppedAside) for (const text of said.splice(0)) trail.add({ kind: "think", title: clip(text, 280) });
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
     trail.close();
     if (usedSession && !b.reset && (startedWork || result.status !== "failed"))
-      tellSession(botId, MANAGER_THREAD, login, usedSession, briefing);
+      tellSession(botId, thread, login, usedSession, briefing);
     const usage = context as Context | null;
-    if (usage && harness === "claude" && log.state().bots[botId]?.sessions[login])
+    if (usage && harness === "claude" && !routineId && log.state().bots[botId]?.sessions[login])
       log.append({ type: "session.usage", botId, harness, subscription: login, ...usage });
 
+    if (steppedAside) {
+      if (signalTurn) {
+        signalTurn.putBack(true, true);
+        deferredSignals.set(botId, signalTurn);
+        return "deferred";
+      }
+      const waits = queued(botId).some((entry) =>
+        reportId ? entry.reportId === reportId : answerId && entry.answerId === answerId,
+      );
+      if (!waits)
+        setQueue(botId, [
+          ...queued(botId),
+          {
+            text: built,
+            itemId,
+            images,
+            origin: from,
+            resume: true,
+            ...(workerReport ? { workerReport: true as const } : {}),
+            ...(routine ? { routine } : {}),
+            ...(routineRunIds.length ? { routineRunIds: [...routineRunIds] } : {}),
+          },
+        ]);
+      return "deferred";
+    }
     if (b.stopped || result.status === "interrupted") {
       if (!closed && !manager.controller.signal.aborted && !isPaused(botId)) finishReports(botId, [reportId]);
       if (!accepted) signalTurn?.putBack(true, !b.stopped);
@@ -1317,24 +1337,22 @@ export function createRunner(deps: RunnerDeps) {
     }
     if (manager.controller.signal.aborted || closed) return;
     for (const report of manager.reports)
-      if (!report.reportId) queue(botId, report.text, null, [], true, undefined, b.origin);
+      if (!report.reportId) queue(botId, report.text, null, [], true, undefined, from);
     manager.reports.clear();
     const retry = (newSession: boolean, continueRequest: boolean) => {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
-      if (signalTurn && manager.steeredItemIds?.length) signalsWithSteeredMessages.add(signalTurn);
       signalTurn?.putBack(true, true);
       const updates = [...(manager.updates ?? [])];
       if (reportId) for (const input of updates) retainCorrection(botId, reportId, input);
       manager.updates?.clear();
       const reservation: Manager = {
-        steeredItemIds: [
-          ...new Set([...(manager.steeredItemIds ?? []), ...updates.flatMap((u) => (u.itemId ? [u.itemId] : []))]),
-        ],
+        thread,
         subscription,
         session: null,
         controller: manager.controller,
         privateToChat: manager.privateToChat,
         reports: new Set(),
+        claims: manager.claims,
       };
       b.manager = reservation;
       return runManager(
@@ -1354,8 +1372,7 @@ export function createRunner(deps: RunnerDeps) {
         workerReport,
         routine,
         routineRunIds,
-        b.origin,
-        manager.replayVoiceRequestId,
+        from,
         reportId,
       );
     };
@@ -1436,13 +1453,13 @@ export function createRunner(deps: RunnerDeps) {
     const controller = new AbortController();
     const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
     const standing = managerInstructions(s.bot, cwd, managerComputer(login, s.bot));
-    const briefing = { standing, role: s.bot.instructions ?? "", seq: log.state().seq };
+    const briefing = { standing, role: s.bot.job, seq: log.state().seq };
     const done = claude
       .run(
         {
           session: session.session,
           cwd,
-          instructions: standing + memoryText(log.state(), botId),
+          instructions: standing + jobText(s.bot.job) + memoryText(log.state(), botId),
           model: "opus",
           text: `/compact ${SUMMARY_RULES}`,
           images: [],
@@ -1491,80 +1508,67 @@ export function createRunner(deps: RunnerDeps) {
     return { subscription: codex[0].id, sessions: Object.fromEntries(codex.map(({ id, session }) => [id, session])) };
   }
 
-  async function work(botId: string, request: WorkRequest): Promise<string> {
-    const { task } = request;
-    const named = request.worker?.trim().toLowerCase() || null;
+  function claim(botId: string, helper: string | undefined, thing: string): string | null {
+    const b = busy.get(botId);
+    if (!b) return null;
+    const mine = helper ? b.workers.get(helper) : b.manager;
+    const owner = [...b.workers.values()].find((worker) => worker !== mine && worker.claims.has(thing));
+    if (owner) return workerLabel(owner.name);
+    if (helper && b.manager?.claims.has(thing)) return "The manager";
+    mine?.claims.add(thing);
+    return null;
+  }
+
+  async function work(botId: string, { brief, helper, label }: WorkRequest): Promise<string> {
+    const named = helper?.trim().toLowerCase() || null;
     const b0 = busy.get(botId);
     if (closed || b0?.stopped || isPaused(botId)) return "This turn is stopped or paused. No work started.";
     const running = b0?.workers.get(named ?? "");
-    const resources = new Set(request.resources?.map((value) => value.trim().toLowerCase()).filter(Boolean));
-    if (named && !running) {
-      for (const key of b0?.workerResources.get(named) ?? []) resources.add(key);
-    }
-    const desktop = resources.has("desktop") || running?.resources.has("desktop");
-    if (desktop && log.state().bots[botId]?.bot.screenAccess?.mac === false)
-      return "Mac app access is off for this bot. No desktop work started. Continue any independent steps.";
-    if (desktop && b0?.manager?.computer)
-      return "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.";
-    const controlsMac = (kind: WorkerKind) => {
-      const login = crew(botId).logins[WORKER_HARNESS[kind]];
-      return login !== undefined && harnesses[login.id]?.computerUse === true;
-    };
-    if (desktop && running && !controlsMac(running.kind))
-      return "That worker has no Mac controls. Its assignment is unchanged. Give the desktop step to a separate worker.";
+    const claims = new Set(pagesIn(brief));
+    if (named && !running) for (const thing of b0?.workerClaims.get(named) ?? []) claims.add(thing);
     for (const worker of b0?.workers.values() ?? []) {
       if (worker === running) continue;
       if (
-        (!running && worker.briefs.has(task.trim())) ||
-        worker.task.trim() === task.trim() ||
-        [...resources].some((key) => worker.resources.has(key))
-      ) {
-        return `${worker.name} already has this assignment or a shared resource. No new work started. Send changes to that worker or wait for its report.`;
-      }
+        (!running && worker.briefs.has(brief.trim())) ||
+        worker.task.trim() === brief.trim() ||
+        [...claims].some((thing) => worker.claims.has(thing))
+      )
+        return `${workerLabel(worker.name)} is already on this. No new work started. Continue with helper "${worker.name}" or wait for its report.`;
     }
+    for (const thing of [...claims, DESKTOP]) b0?.manager?.claims.delete(thing);
     if (named && running) {
       if (running.controller.signal.aborted) return `${named} is stopping. Wait for it to finish before reassigning.`;
-      log.append({ type: "work.updated", botId, workId: running.id, update: task });
-      for (const key of resources) running.resources.add(key);
-      running.briefs.add(task.trim());
-      running.task += `\nUpdate: ${task}`;
+      log.append({ type: "work.updated", botId, workId: running.id, update: brief });
+      for (const thing of claims) running.claims.add(thing);
+      running.briefs.add(brief.trim());
+      running.task += `\nUpdate: ${brief}`;
       running.revision++;
-      if (b0?.manager?.voiceRequestId) running.voiceRequestId = b0.manager.voiceRequestId;
       const previous = running.controller;
       running.controller = new AbortController();
       previous.abort();
-      running.trail.add({ kind: "think", title: `Updated: ${clip(task, 70)}` });
+      running.trail.add({ kind: "think", title: `Updated: ${clip(brief, 70)}` });
       return `Updated ${workerLabel(named)}'s assignment to revision ${running.revision}. It will continue after the previous attempt exits.`;
     }
-    const requested = named ? workerKind(named) : request.model;
-    if (requested === null) return `There's no worker named "${named}". Use the name returned by work.`;
-    if (request.model && request.model !== requested)
-      return `${named} is a ${requested} worker. Leave out model to follow up with it.`;
+    const kept = named ? workerKind(named) : null;
+    if (named && !kept) return `There's no helper named "${named}". Use the name returned by work.`;
     const selected = crew(botId);
-    const workers = desktop ? selected.workers.filter(controlsMac) : selected.workers;
-    if (desktop && selected.workers.length && !workers.length)
-      return "No available worker has Mac controls. No desktop work started. Continue any independent steps.";
-    const kind = chooseWorker(botId, request.workType, requested, workers);
+    if (kept && !selected.logins[WORKER_HARNESS[kept]])
+      return `${workerLabel(named!)} is unavailable. Give the full remaining brief without a helper name.`;
+    const kind = kept ?? selectHelper(selected.workers, usageOf(selected), Date.now(), modelsOf(botId)?.helpers);
     if (!kind) return unavailable(selected.retryAt);
-    if (named && kind !== requested)
-      return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const reserved = new Set(b0?.workerResources.keys());
+    const reserved = new Set(b0?.workerClaims.keys());
     for (const card of Object.values(log.state().cards)) {
       if (card.botId === botId && card.status === "open" && card.waiter.kind === "message" && card.waiter.worker)
         reserved.add(card.waiter.worker);
     }
-    const name = freeWorker(kind, busyNames, request.independent, named, reserved);
-    if (!name) {
-      const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
-      return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
-    }
+    const name = freeWorker(kind, busyNames, named, reserved);
     const b = b0 ?? enter(botId, selected.manager!, CHAT_ORIGIN);
-    startWorker(botId, b, name, kind, task, Boolean(named), resources, request.label);
+    startWorker(botId, b, name, kind, brief, Boolean(named), claims, label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
-    return `${workerLabel(name)} is on it. Its report comes back to you automatically as ${workerTag(name)}.${others} To revise this assignment call work with worker "${name}". If only waiting, end this turn now with [quiet]. Never poll or restart it.`;
+    return `${workerLabel(name)} is on it. Its report comes back to you automatically as ${workerTag(name)}.${others} To change or continue this job call work with helper "${name}". If only waiting, end this turn now with [quiet]. Never poll or restart it.`;
   }
 
   function startWorker(
@@ -1574,7 +1578,7 @@ export function createRunner(deps: RunnerDeps) {
     kind: WorkerKind,
     task: string,
     followUp: boolean,
-    resources: Set<string>,
+    claims: Set<string>,
     label?: string,
   ) {
     if (followUp) {
@@ -1591,7 +1595,7 @@ export function createRunner(deps: RunnerDeps) {
     const id = deps.newId();
     const worker: Worker = {
       id,
-      voiceRequestId: b.manager?.voiceRequestId,
+      origin: b.origin,
       name,
       kind,
       task,
@@ -1599,12 +1603,12 @@ export function createRunner(deps: RunnerDeps) {
       controller: new AbortController(),
       trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
-      resources,
+      claims,
       briefs: new Set([task.trim()]),
       revision: 0,
     };
     b.workers.set(name, worker);
-    b.workerResources.set(name, resources);
+    b.workerClaims.set(name, claims);
     worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
     log.append({
       type: "work.started",
@@ -1647,12 +1651,11 @@ export function createRunner(deps: RunnerDeps) {
           if (pausing) finishedAnyway(botId, worker.task);
           const ids = routineRunIds.filter((id) => b.routineRunIds.has(id));
           const report =
-            ids.length || b.origin.type !== "chat" || worker.voiceRequestId
+            ids.length || worker.origin.type !== "chat"
               ? {
                   text: done.report,
-                  ...(worker.voiceRequestId ? { voiceRequestId: worker.voiceRequestId } : {}),
                   ...(ids.length ? { routineRunIds: ids } : {}),
-                  origin: b.origin,
+                  origin: worker.origin,
                 }
               : done.report;
           log.append(done.event, { type: "reports.changed", botId, reports: [...held(botId), report] });
@@ -1701,11 +1704,9 @@ export function createRunner(deps: RunnerDeps) {
       const ids = typeof report === "string" ? undefined : report.routineRunIds;
       const origin =
         typeof report === "string" ? CHAT_ORIGIN : (report.origin ?? busy.get(botId)?.origin ?? CHAT_ORIGIN);
-      const voiceRequestId = typeof report === "string" ? undefined : report.voiceRequestId;
       const previous = messages.at(-1);
       if (
         previous &&
-        previous.voiceRequestId === voiceRequestId &&
         originKey(queuedOrigin(previous)) === originKey(origin) &&
         previous.routineRunIds?.join(",") === ids?.join(",")
       )
@@ -1716,7 +1717,6 @@ export function createRunner(deps: RunnerDeps) {
           itemId: null,
           images: [],
           workerReport: true,
-          ...(voiceRequestId ? { voiceRequestId } : {}),
           reportId: deps.newId(),
           origin,
           ...(ids ? { routineRunIds: ids } : {}),
@@ -1741,13 +1741,8 @@ export function createRunner(deps: RunnerDeps) {
     reports[reports.length - 1]!.text += note;
     queueReports(botId, reports);
     const first = reports[0]!;
-    if (
-      reports.length === 1 &&
-      !first.routineRunIds &&
-      busy.get(botId)?.manager &&
-      first.voiceRequestId === busy.get(botId)?.manager?.voiceRequestId
-    )
-      void send(botId, first.text, null, [], true, undefined, first.origin, first.voiceRequestId, first.reportId);
+    if (reports.length === 1 && !first.routineRunIds && busy.get(botId)?.manager)
+      void send(botId, first.text, null, [], true, undefined, first.origin, first.reportId);
     else drain(botId);
     return true;
   }
@@ -1807,7 +1802,7 @@ export function createRunner(deps: RunnerDeps) {
       deps.browser && s.bot.screenAccess?.browser !== false ? await deps.browser(botId).catch(() => null) : null;
     const currentBot = log.state().bots[botId]?.bot ?? s.bot;
     const standing = workerInstructions(currentBot, cwd, worker.name, computer);
-    const role = currentBot.instructions ?? "";
+    const role = currentBot.job;
     const seq = log.state().seq;
     const previous = followUp && !worker.session ? s.recentWork?.findLast((w) => w.worker === worker.name) : undefined;
     const note = worker.session
@@ -1829,7 +1824,7 @@ export function createRunner(deps: RunnerDeps) {
             session: worker.session,
             model: worker.kind,
             cwd,
-            instructions: standing + memoryText(log.state(), botId),
+            instructions: standing + jobText(role) + memoryText(log.state(), botId),
             text: worker.task + note + recovery,
             images: [],
             tools: deps.tools(botId, "worker", worker.name),
@@ -1963,7 +1958,10 @@ export function createRunner(deps: RunnerDeps) {
     access: (id: string) => ({ ...accessOf(id) }),
     using: (id: string) =>
       [...busy.values()].some((b) => b.subscription.id === id || b.workers.size > 0) || compacting.size > 0,
-    origin: (botId: string) => busy.get(botId)?.origin ?? CHAT_ORIGIN,
+    origin(botId: string, worker?: string): RunOrigin {
+      const active = busy.get(botId);
+      return (worker ? active?.workers.get(worker)?.origin : undefined) ?? active?.origin ?? CHAT_ORIGIN;
+    },
     runRoutine(botId: string, routine: RunRequest, text: string) {
       return send(botId, text, null, [], false, routine, routineOrigin(routine));
     },
@@ -1973,7 +1971,8 @@ export function createRunner(deps: RunnerDeps) {
       const worker = [...(busy.get(botId)?.workers.values() ?? [])].find((w) => w.id === id && w.revision === revision);
       return worker?.name;
     },
-    engineeringModel: (botId: string, requested?: "astra") => chooseWorker(botId, "engineering", requested),
+    claim,
+    codingModel,
     trail: (botId: string) => stepTrail(botId, "worker"),
     forget(botId: string) {
       privateNextTurn.delete(botId);

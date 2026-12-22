@@ -41,7 +41,7 @@ const shown = (hit: SearchHit) => hit.parts.map(({ text, hit }) => (hit ? `[${te
 
 const bot = (id: string): EventBody => ({
   type: "bot.created",
-  bot: { id, color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 1 },
+  bot: { id, color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 1 },
 });
 const said = (botId: string, id: string, day: number, text: string, more: object = {}) => ({
   at: start + day * DAY,

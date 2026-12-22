@@ -426,7 +426,7 @@ test("an authenticated app reports waits through its socket and Usage uses the v
   const { port } = boot(async () => ({ user: "tester", route: "access" }));
   const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, timing: { client: "android", now: () => 10 } });
   try {
-    const loaded = await client.send({ type: "bot.create", id: "school", about: "", apps: [] });
+    const loaded = await client.send({ type: "bot.create", id: "school", job: "", apps: [] });
     expect(loaded.ok).toBe(true);
     client.reportTiming({ span: "screen", ms: 25 }, { span: "screen.input", ms: 42 });
     client.reconnectNow(true);
@@ -454,7 +454,7 @@ test("health lists a bot the runner is working on even before its turn shows, so
   const { port, chitti } = boot();
   chitti.log.append({
     type: "bot.created",
-    bot: { id: "errands", color: "green", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "errands", color: "green", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   const health = async () => (await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()) as { busy: string[] };
   expect((await health()).busy).toEqual([]);
@@ -467,7 +467,7 @@ test("health lists a bot the runner is working on even before its turn shows, so
 
 test("LegacyClientClearsCard (review): catch-up and live both clear cards for a client without ledger support", async () => {
   const { port, chitti } = boot();
-  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", about: "", apps: [] });
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", job: "", apps: [] });
   for (const id of ["first", "second"])
     chitti.log.append({
       type: "item.added",
@@ -545,8 +545,7 @@ function approvalItem(id: string, botId = "writer", at = 100): ChatItemOf<"card"
 test("approval history keeps pruned and legacy decisions and pages past only recorded approval answers", async () => {
   const { port, chitti } = boot();
   const { log } = chitti;
-  for (const id of ["writer", "school"])
-    chitti.dispatch(`create-${id}`, { type: "bot.create", id, about: "", apps: [] });
+  for (const id of ["writer", "school"]) chitti.dispatch(`create-${id}`, { type: "bot.create", id, job: "", apps: [] });
 
   const old = approvalItem("old");
   const legacy = approvalItem("legacy", "school", 900);
@@ -655,7 +654,7 @@ test("approval history requires the same identity as app state", async () => {
 
 test("approval history defaults to 50 records and caps a request at 100", async () => {
   const { port, chitti } = boot();
-  chitti.dispatch("create-history", { type: "bot.create", id: "writer", about: "", apps: [] });
+  chitti.dispatch("create-history", { type: "bot.create", id: "writer", job: "", apps: [] });
   for (let i = 1; i <= 105; i++) {
     const itemId = `page-${i}`;
     chitti.log.append(
@@ -681,7 +680,7 @@ test("approval history defaults to 50 records and caps a request at 100", async 
 
 test("HTTP notification commands cannot answer a group and Android chat can answer it over WebSocket", async () => {
   const { port, chitti } = boot();
-  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", about: "", apps: [] });
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", job: "", apps: [] });
   chitti.dispatch("pause-writer", { type: "bot.update", botId: "writer", patch: { paused: true } });
   chitti.log.append(
     { type: "item.added", item: approvalItem("first") },

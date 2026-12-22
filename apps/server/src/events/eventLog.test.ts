@@ -9,7 +9,7 @@ const bot: Bot = {
   id: "school",
   color: "blue",
   blob: 0,
-  about: "Moodle.",
+  job: "Moodle.",
   task: "",
   apps: [],
   skills: [],

@@ -21,7 +21,7 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "inbox", color: "orange", blob: 2, about: "", task: "", apps, skills: [], createdAt: 0 },
+    bot: { id: "inbox", color: "orange", blob: 2, job: "", task: "", apps, skills: [], createdAt: 0 },
   });
   const calls: string[] = [];
   let draft = DRAFT;

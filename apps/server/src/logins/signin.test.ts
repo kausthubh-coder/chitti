@@ -53,7 +53,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   });
   for (const id of ["school", "inbox"])
     log.commit(crypto.randomUUID(), (s) =>
-      decide(s, { type: "bot.create", id, about: "", apps: [] }, 1, () => crypto.randomUUID()),
+      decide(s, { type: "bot.create", id, job: "", apps: [] }, 1, () => crypto.randomUUID()),
     );
   const cards = createCards(log, () => crypto.randomUUID(), 1000);
   const answer = (botId: string, itemId: string, value: CardAnswer) =>
