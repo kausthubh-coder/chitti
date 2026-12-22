@@ -32,6 +32,8 @@ export function withChat(state: AppState, chat: BotState): AppState {
   return { ...state, bots: { ...state.bots, [chat.bot.id]: chat } };
 }
 
+export const PAST_GAP = "past-gap";
+
 export type Past = { botId: string; itemId: string; items: ChatItem[] };
 
 export function withPast(state: AppState, past: Past | null): AppState {
@@ -45,7 +47,7 @@ export function withPast(state: AppState, past: Past | null): AppState {
   const isEarlierCall = (item: ChatItem) => item.kind === "call" && item.at < first;
   const gap: ChatItem = {
     kind: "note",
-    id: "past-gap",
+    id: PAST_GAP,
     botId: past.botId,
     at: past.items.at(-1)?.at ?? 0,
     text: "Some messages in between aren't shown",

@@ -16,6 +16,7 @@ import {
   watchTileShows,
 } from "@chitti/core/chat.logic";
 import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
+import { PAST_GAP } from "@chitti/core/sync.logic";
 import { screenHolder } from "@chitti/core/today.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -507,7 +508,9 @@ export default function Chat() {
   const placed = placeItems(s.items, now);
   const sent = receipt(s);
   const noticeIndex = noticeItem ? s.items.findIndex(({ id }) => id === noticeItem) : -1;
-  const from = Math.max(0, Math.min(s.items.length - shown, noticeIndex < 0 ? Infinity : noticeIndex - 5));
+  const latestPage = s.items.length - shown;
+  const gapIndex = s.items.findIndex(({ id }) => id === PAST_GAP);
+  const from = gapIndex < 0 ? Math.max(0, Math.min(latestPage, noticeIndex < 0 ? Infinity : noticeIndex - 5)) : 0;
   const land = (itemId: string, y: number) => {
     if (itemId !== noticeItem || Date.now() > landUntil.current) return;
     stuck.current = false;
@@ -524,7 +527,7 @@ export default function Chat() {
   for (const group of groupView.groups)
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   for (const [index, item] of s.items.entries()) {
-    if (index < from) continue;
+    if (index < from || (gapIndex >= 0 && index > gapIndex && index < latestPage)) continue;
     if ((isTalk(item) && item.spoken) || (item.kind === "call" && !item.assistant && !callOver(item))) continue;
     const place = placed[index]!;
     if (place.stamp)
