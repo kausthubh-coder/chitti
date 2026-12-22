@@ -54,6 +54,7 @@ export type CallsDeps = {
   ringMs?: number;
   awayMs?: number;
   joinMs?: number;
+  resumeMs?: number;
 };
 
 export type CallClient = {
@@ -86,6 +87,7 @@ export function createCalls(deps: CallsDeps) {
   const judging = new Set<AbortController>();
   const inbox: { r: Running; input: CallInput }[] = [];
   let working = false;
+  void deps.voices?.choices();
 
   const world = (r: Running | null, botId: string): World => ({
     now: Date.now(),
@@ -217,8 +219,10 @@ export function createCalls(deps: CallsDeps) {
       return;
     }
     if (event.type === "flush") return send(r, { type: "talked-over", attempt, heard: r.outlet.flush() });
-    if (event.type === "closed")
+    if (event.type === "closed") {
+      r.line = null;
       deps.report?.(`Voice for ${r.call.facts.botId} dropped mid-call: ${event.blocked.detail || event.blocked.why}`);
+    }
     send(r, { type: "voice", attempt, event });
   }
 
@@ -434,14 +438,13 @@ export function createCalls(deps: CallsDeps) {
           assistant: false,
           screen: undefined,
         };
-        run(resumedCall(state, facts, Date.now()));
+        run(resumedCall(state, facts, Date.now(), deps.resumeMs));
       }
     },
 
     close() {
       for (const limit of judging) limit.abort();
-      for (const r of [...running.values()])
-        send(r, r.call.phase.at === "live" ? { type: "suspended" } : { type: "hung-up", by: "restart" });
+      for (const r of [...running.values()]) send(r, { type: "suspended" });
     },
   };
 }

@@ -72,7 +72,9 @@ export function createVoices(
   }
 
   async function ready(): Promise<Choice[]> {
+    const isBack = ({ blocked }: Choice) => !!blocked?.until && blocked.until <= now();
     if (!known || now() - known.at > KEPT_MS || known.choices.every(({ blocked }) => blocked)) return choices();
+    if (known.choices.some(isBack)) return choices();
     if (now() - known.at > FRESH_MS) void choices();
     return known.choices;
   }

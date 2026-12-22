@@ -218,7 +218,7 @@ export const connecting = (attempt: number): Phase => ({
   line: { at: "opening", attempt, opener: null, dropped: false },
 });
 
-export function resumedCall(state: AppState, facts: Facts, now: number): Call {
+export function resumedCall(state: AppState, facts: Facts, now: number, resumeMs = RESUME_MS): Call {
   const items = state.bots[facts.botId]!.items;
   const record = items.find((i): i is ChatItemOf<"call"> => i.kind === "call" && i.id === facts.callId)!;
   const call = newCall(
@@ -226,7 +226,7 @@ export function resumedCall(state: AppState, facts: Facts, now: number): Call {
     {
       at: "live",
       line: { at: "waiting", until: 0, opener: { text: `${DROPPED} I'm back.`, exact: true }, dropped: true },
-      device: { at: "away", until: now + RESUME_MS, afterRestart: true },
+      device: { at: "away", until: now + resumeMs, afterRestart: true },
     },
     record.at,
   );
