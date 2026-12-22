@@ -273,6 +273,8 @@ export function decide(
         ),
       ];
     }
+    case "chat.read":
+      return bot(command.botId).readAt === command.readAt ? [] : [command];
     case "chat.react": {
       const item = bot(command.botId).items.find((i) => i.id === command.itemId);
       if (!isTalk(item)) throw new Rejected("That message is gone.");

@@ -85,7 +85,6 @@ export type RunnerDeps = {
   newId: () => string;
   live: (live: Live | { botId: string; itemId: string; text: null }) => void;
   report?: (line: string) => void;
-  watching?: (botId: string) => boolean;
   onLimits?: (subscription: string, limits: Limits) => void;
   availability?: Pick<Ledger, "availability" | "saveAvailability">;
   sessions?: Sessions;
@@ -823,10 +822,7 @@ export function createRunner(deps: RunnerDeps) {
     if (!b.routineRunIds.size) return;
     b.ranRoutine = true;
     const outcome = result ?? { status: "skipped", reason: "The bot was interrupted." };
-    const failure =
-      outcome.status === "failed" && b.failureItemId
-        ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
-        : undefined;
+    const failure = outcome.status === "failed" && b.failureItemId ? { itemId: b.failureItemId } : undefined;
     log.append(
       ...[...b.routineRunIds].map((id) => ({
         type: "routine.run.ended" as const,
@@ -862,10 +858,7 @@ export function createRunner(deps: RunnerDeps) {
     endRoutineRuns(botId, b);
     busy.delete(botId);
     deps.leases.releaseAll(botId);
-    const failure =
-      b.status === "failed" && b.failureItemId && !b.stopped
-        ? { itemId: b.failureItemId, quiet: deps.watching?.(botId) ?? false }
-        : undefined;
+    const failure = b.status === "failed" && b.failureItemId && !b.stopped ? { itemId: b.failureItemId } : undefined;
     log.append({
       type: "turn.ended",
       botId,
@@ -1892,9 +1885,7 @@ export function createRunner(deps: RunnerDeps) {
     if (worker.quiet) result = { ...result, status: "interrupted" };
     b.tokens += tokens;
     const failure =
-      result.status === "failed" && !worker.controller.signal.aborted && !b.stopped
-        ? { itemId: worker.id, quiet: deps.watching?.(botId) ?? false }
-        : undefined;
+      result.status === "failed" && !worker.controller.signal.aborted && !b.stopped ? { itemId: worker.id } : undefined;
     const event: WorkerDone["event"] = {
       type: "work.ended",
       botId,

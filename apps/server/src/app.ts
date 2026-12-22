@@ -73,7 +73,7 @@ import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
-import { createPresence } from "./push/presence.ts";
+import { createNotices } from "./push/notices.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
@@ -129,6 +129,7 @@ export type AppOptions = {
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  noticeGraceMs?: number;
   answerRetryMs?: number;
   t3Db?: string;
   t3?: T3Options | null;
@@ -283,12 +284,11 @@ export function createChitti(options: AppOptions) {
   );
   for (const [resource, lease] of Object.entries(log.state().leases))
     if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
-  const presence = createPresence();
+  const notices = createNotices(log, options.noticeGraceMs);
   const gate = pluginGate(log, cards, newId);
   openHarnesses(log, options.harnesses, options.openHarness);
   const runner = createRunner({
     manager: options.manager,
-    watching: presence.watching,
     async browserHost(botId) {
       const chrome = await browsers.peek(botId);
       if (!chrome) return null;
@@ -856,7 +856,7 @@ export function createChitti(options: AppOptions) {
     watchMac: macViewers.watch,
     gateway,
     phone,
-    presence,
+    notices,
     signals,
     webhooks,
     routineWebhooks,
@@ -947,6 +947,7 @@ export function createChitti(options: AppOptions) {
     async close({ restarting = false } = {}) {
       await stopAccountSignIns(connectionServices);
       if (gmailTimer) clearInterval(gmailTimer);
+      notices.stop();
       signals.close();
       search.close();
       routineHistory.close();

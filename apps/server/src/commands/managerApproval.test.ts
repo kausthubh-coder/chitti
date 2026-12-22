@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assetPath } from "@chitti/core/dynamicCard.logic";
-import { alertFor } from "@chitti/core/notify.logic";
+import { noticesOf } from "@chitti/core/notices.logic";
 import type { Command } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { createChitti } from "../app.ts";
@@ -105,8 +105,8 @@ test("Chitti settings approval asks for review on Android and during a call", as
   const item = await app.card();
   if (item.card.type !== "approval") throw new Error("Expected an approval card");
   expect(item.card.title).toBe("Change target’s job?");
-  const alert = alertFor(app.state(), "helper", item)!;
-  expect(alert.actions).toContainEqual({ type: "open", label: "Review in chat", path: "/b/helper" });
+  const alert = noticesOf(app.state(), "ledger", Date.now(), 0).bots.find(({ botId }) => botId === "helper")!;
+  expect(alert.actions).toContainEqual({ label: "Review in chat", path: "/b/helper" });
   const command = { type: "card.answer", botId: "helper", itemId: item.id, answer: { type: "approve" } } as const;
   const http = await fetch(new URL("/api/commands", app.serve()), {
     method: "POST",
@@ -119,7 +119,7 @@ test("Chitti settings approval asks for review on Android and during a call", as
   expect(app.state().cards[item.id]?.status).toBe("open");
   const offered = {
     androidApprovesWithoutOpeningCard: alert.actions.some(
-      (action) => action.type === "answer" && action.answer.type === "approve",
+      (action) => "answer" in action && action.answer.type === "approve",
     ),
     voiceAsksForYesOrNo: sayYesCard(item.card),
   };

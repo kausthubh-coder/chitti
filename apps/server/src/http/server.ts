@@ -3,8 +3,6 @@ import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { isTestDevice } from "@chitti/core/devices.logic";
-import { latestNotices } from "@chitti/core/notices.logic";
-import { messageNotice } from "@chitti/core/notify.logic";
 import {
   AddAccountRequest,
   BrowserClientMessage,
@@ -24,7 +22,6 @@ import {
   ForgetPasskeyRequest,
   NATIVE_DEVICE_HEADER,
   NewLogin,
-  noticeData,
   OnePasswordToken,
   PhoneResult,
   PhoneSignals,
@@ -286,7 +283,7 @@ export function startHttp(opts: {
     const read = ClientMessage.safeParse(json);
     if (!read.success) {
       const { type, commandId } = (json ?? {}) as { type?: unknown; commandId?: unknown };
-      if (type === "timings") return;
+      if (type === "timings" || type === "presence") return;
       if (type === "command" && typeof commandId === "string" && commandId.length >= 8)
         send(ws, { type: "receipt", receipt: { commandId, ok: false, error: "Chitti couldn't use that change." } });
       else ws.close(1003, "bad message");
@@ -320,7 +317,7 @@ export function startHttp(opts: {
           events: compactCatchup(missed).map((event) => (parsed.cardLedger ? event : legacyClose(event))),
           ...capability,
         });
-      if (parsed.notices) send(ws, latestNotices(state, chitti.log.noticeLedgerId));
+      if (parsed.notices === true) send(ws, chitti.notices.current());
       if (ws.data.ready) return;
       ws.data.ready = true;
       let last = state.seq;
@@ -344,16 +341,8 @@ export function startHttp(opts: {
         chitti.onLive((live) => send(ws, { type: "live", live })),
         chitti.onViewsChanged((views) => send(ws, { type: "changed", views })),
         chitti.phone.onWake(() => send(ws, { type: "phone" })),
-        chitti.presence.onNotify((notice, deviceId) => {
-          if (deviceId && parsed.notices?.deviceId !== deviceId) return;
-          if (parsed.notices) send(ws, { type: "notice", notice });
-          else if (notice.kind === "message") send(ws, { type: "notify", data: noticeData(notice) });
-        }),
+        ...(parsed.notices === true ? [chitti.notices.onChange((notices) => send(ws, notices))] : []),
       );
-      return;
-    }
-    if (parsed.type === "presence") {
-      chitti.presence.set(ws.data, parsed.botId);
       return;
     }
     if (parsed.type === "chat") {
@@ -655,20 +644,8 @@ export function startHttp(opts: {
           })
         : new Response("no open card with a screen", { status: 404 });
     }
-    const notice = /^\/api\/bots\/([a-z][a-z0-9-]*)\/messages\/([^/]+)\/notice$/.exec(url.pathname);
-    if (notice && req.method === "GET") {
-      const found = messageNotice(chitti.log.state(), notice[1]!, notice[2]!);
-      return found
-        ? Response.json(
-            {
-              ...found,
-              seq: chitti.log.itemSeq(notice[1]!, notice[2]!),
-              watching: chitti.presence.watching(notice[1]!),
-            },
-            { headers: NO_STORE },
-          )
-        : Response.json({ error: "no such message" }, { status: 404, headers: NO_STORE });
-    }
+    if (url.pathname === "/api/notices" && req.method === "GET")
+      return Response.json(chitti.notices.current(), { headers: NO_STORE });
     const botFile = BOT_FILE_PATH.exec(url.pathname);
     if (botFile && (req.method === "GET" || req.method === "HEAD"))
       return chitti.files.read(
@@ -1284,7 +1261,6 @@ export function startHttp(opts: {
           ws.data.tcp?.destroy();
         } else if (ws.data.kind === "call") ws.data.line?.leave();
         else {
-          chitti.presence.set(ws.data, null);
           for (const off of ws.data.unsubscribe) off();
         }
       },

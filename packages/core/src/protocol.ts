@@ -1224,7 +1224,7 @@ export const RoutineRunCause = z.object({
   type: z.enum(["schedule", "email", "phone", "webhook"]),
   sourceId: z.string(),
 });
-const RunFailure = z.object({ itemId: z.string(), quiet: z.boolean() });
+const RunFailure = z.object({ itemId: z.string() });
 
 const FailedRunDetails = z.object({
   id: z.string(),
@@ -1472,13 +1472,8 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
   z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
+  z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number() }),
   z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
-  z.object({
-    type: z.literal("notice.resolved"),
-    key: z.string(),
-    noticeSeq: z.number().int(),
-    outcome: z.enum(["released", "suppressed"]),
-  }),
   z.object({
     type: z.literal("turn.started"),
     botId: z.string(),
@@ -1843,6 +1838,7 @@ export const Command = z.discriminatedUnion("type", [
     replyTo: z.string().optional(),
     quoteText: z.string().min(1).max(2000).optional(),
   }),
+  z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number().nonnegative() }),
   z.object({
     type: z.literal("card.answer"),
     botId: z.string(),
@@ -2143,26 +2139,62 @@ export const TimingReport = z.object({
 });
 export type TimingReport = z.infer<typeof TimingReport>;
 
-export const Notice = z.object({
-  key: z.string(),
-  seq: z.number().int().nonnegative(),
-  op: z.enum(["show", "update", "close"]),
-  kind: z.enum(["alert", "live", "message", "call"]),
-  loud: z.boolean(),
-  data: z.record(z.string(), z.string()),
+export const NoticeFace = z.object({
+  shape: z.string(),
+  color: z.string(),
+  values: z.array(z.number()),
+  follows: z.enum(["eyes", "brow", "head", "body"]),
+  marks: z.array(
+    z.object({
+      d: z.string(),
+      fill: z.string().optional(),
+      stroke: z.string().optional(),
+      width: z.number().optional(),
+      opacity: z.number().optional(),
+    }),
+  ),
 });
-export type Notice = z.infer<typeof Notice>;
+export type NoticeFace = z.infer<typeof NoticeFace>;
 
-export function noticeData({ key, seq, op, loud, data }: Notice) {
-  return { ...data, key, seq: String(seq), op, loud: String(loud) };
-}
+export const NoticeAnswer = z.object({ label: z.string(), itemId: z.string(), answer: CardAnswer });
+export const NoticeAction = z.union([z.object({ label: z.string(), path: z.string() }), NoticeAnswer]);
+export type NoticeAction = z.infer<typeof NoticeAction>;
 
-export const NoticeMessage = z.object({ type: z.literal("notice"), notice: Notice });
+export const BotNotice = z.object({
+  botId: BotId,
+  name: z.string(),
+  face: NoticeFace,
+  at: z.number(),
+  loudAt: z.number(),
+  needsHim: z.boolean(),
+  short: z.string(),
+  path: z.string(),
+  lines: z.array(z.object({ from: z.enum(["bot", "you"]), text: z.string(), at: z.number() })),
+  actions: z.array(NoticeAction),
+  choices: z.array(NoticeAnswer),
+  reply: z.boolean(),
+  count: z.number().int(),
+});
+export type BotNotice = z.infer<typeof BotNotice>;
+
+export const LiveNotice = z.object({
+  title: z.string(),
+  text: z.string(),
+  lines: z.array(z.string()),
+  chip: z.string(),
+  path: z.string(),
+  startedAt: z.number(),
+  since: z.number(),
+  stops: z.array(z.object({ label: z.string(), botId: BotId })),
+});
+export type LiveNotice = z.infer<typeof LiveNotice>;
+
 export const NoticesMessage = z.object({
   type: z.literal("notices"),
   ledgerId: z.string(),
   asOf: z.number().int().nonnegative(),
-  latest: z.array(Notice),
+  bots: z.array(BotNotice),
+  live: LiveNotice.nullable(),
 });
 export type NoticesMessage = z.infer<typeof NoticesMessage>;
 
@@ -2177,11 +2209,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
     cardLedger: z.literal(true).optional(),
     chatsOnOpen: z.literal(true).optional(),
     open: BotId.optional(),
-    notices: z.object({ deviceId: z.string().optional() }).optional(),
+    notices: z.unknown().optional(),
     timings: z.literal(true).optional(),
   }),
   z.object({ type: z.literal("command"), commandId: z.string().min(8), command: Command }),
-  z.object({ type: z.literal("presence"), botId: BotId.nullable() }),
   z.object({ type: z.literal("chat"), botId: BotId }),
   TimingReport,
 ]);
@@ -2200,8 +2231,6 @@ export type ServerMessage =
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }
   | { type: "phone" }
-  | { type: "notify"; data: Record<string, string> }
-  | z.infer<typeof NoticeMessage>
   | NoticesMessage;
 
 export type BotState = {
@@ -2223,6 +2252,8 @@ export type BotState = {
   recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string; error?: string })[];
   threads?: Record<string, ThreadState>;
   heardAt?: number;
+  readAt?: number;
+  finished?: { at: number; loud: boolean };
   resetAt?: number;
   queue?: QueuedMessage[];
   managerNotice?: string;

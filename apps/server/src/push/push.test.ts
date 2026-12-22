@@ -1,317 +1,175 @@
+import { Database } from "bun:sqlite";
 import { expect, jest, onTestFinished, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LIVE_AFTER_MS, noticesOf, REMIND_AFTER_MS } from "@chitti/core/notices.logic";
 import type { Card } from "@chitti/core/protocol";
-import { noticeData } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { type EventLog, openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { createPresence, PRESENCE_TTL_MS } from "./presence.ts";
+import type { Delivery } from "./fcm.ts";
+import { createNotices } from "./notices.ts";
 import { startPush } from "./push.ts";
 
-function pushRig(now: () => number = Date.now) {
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
-  log.append({
-    type: "bot.created",
-    bot: {
-      id: "inbox",
-      name: "Postie",
-      color: "orange",
-      blob: 2,
-      job: "",
-      task: "",
-      apps: [],
-      skills: [],
-      createdAt: 0,
-    },
-  });
-  log.append({
-    type: "device.registered",
-    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
-  });
-  const sent: Record<string, string>[] = [];
-  const overSocket: Record<string, string>[] = [];
-  const presence = createPresence(now);
-  presence.onNotify((notice) => {
-    if (notice.kind === "message") overSocket.push(noticeData(notice));
-  });
+function feed(log: EventLog, graceMs = 1) {
+  const notices = createNotices(log, graceMs);
+  onTestFinished(notices.stop);
+  return notices;
+}
+
+const ask: Card = {
+  type: "question",
+  prompt: "Which folder?",
+  options: [
+    { key: "a", label: "Promos" },
+    { key: "b", label: "Work" },
+  ],
+};
+
+function pushRig({ path = join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"), graceMs = 1 } = {}) {
+  const log = openEventLog(path);
+  const notices = createNotices(log, graceMs);
+  if (!log.state().bots.inbox) {
+    log.append({
+      type: "bot.created",
+      bot: {
+        id: "inbox",
+        name: "Postie",
+        color: "orange",
+        blob: 2,
+        job: "",
+        task: "",
+        apps: [],
+        skills: [],
+        createdAt: 0,
+      },
+    });
+    log.append({
+      type: "device.registered",
+      device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
+    });
+  }
+  const sent: { data: Record<string, string>; delivery: Delivery }[] = [];
+  const results: ("sent" | "failed")[] = [];
   const push = startPush(
     log,
+    notices,
     {
       project: "test",
-      send: async (_token, data) => {
-        sent.push(data);
-        return "sent";
+      send: async (_token, data, delivery) => {
+        sent.push({ data, delivery });
+        return results.shift() ?? "sent";
       },
     },
     () => {},
-    presence,
-    1,
+    5,
   );
-  const messages = () => sent.filter((d) => d.chitti_kind === "message");
-  const alerts = () => sent.filter((d) => d.chitti_kind === "alert").map((d) => d.item_id);
-  const said = (id: string, text: string, replyTo?: { id: string; from: string; text: string }) =>
+  const stop = () => {
+    push.stop();
+    notices.stop();
+    log.close();
+  };
+  onTestFinished(() => {
+    try {
+      stop();
+    } catch {}
+  });
+  const alerts = () => sent.filter(({ data }) => data.bot_id).map(({ data }) => `${data.bot_id} ${data.short}`);
+  const said = (id: string, text: string) =>
     log.append({
       type: "item.added",
-      item: {
-        kind: "bot",
-        id,
-        botId: "inbox",
-        at: Date.now(),
-        text,
-        harness: "claude",
-        ...(replyTo ? { replyTo } : {}),
-      },
+      item: { kind: "bot", id, botId: "inbox", at: Date.now(), text, harness: "claude" },
     });
+  const card = (id: string, c: Card = ask, at = Date.now()) =>
+    log.append({ type: "item.added", item: { kind: "card", id, botId: "inbox", at, answer: null, card: c } });
   const turn = (turnId: string) => log.append({ type: "turn.started", botId: "inbox", turnId, harness: "claude" });
   const ended = (turnId: string, status: "completed" | "interrupted" = "completed") =>
     log.append({ type: "turn.ended", botId: "inbox", turnId, status });
-  const done = () => {
-    push.stop();
-    log.close();
-  };
-  return { log, presence, messages, alerts, overSocket, said, turn, ended, done };
+  const read = () => log.append({ type: "chat.read", botId: "inbox", readAt: Date.now() });
+  return { path, log, notices, sent, results, alerts, said, card, turn, ended, read, stop };
 }
 
-const addedSeq = (log: EventLog, itemId: string) =>
-  log.since(0).find((e) => e.type === "item.added" && e.item.id === itemId)!.seq;
+const settled = () => Bun.sleep(80);
 
-const message = (log: EventLog, itemId: string) => ({
-  chitti_kind: "message",
-  updated_at: expect.any(String),
-  bot_id: "inbox",
-  item_id: itemId,
-  bot_name: "Postie",
-  seq: String(addedSeq(log, itemId)),
-  key: "message:inbox",
-  ledger_id: log.noticeLedgerId,
-  op: "show",
-  loud: "true",
-});
-
-test("AwayHearsDone: a bot finishing its work while he's away buzzes his phone once, saying only who and which message", async () => {
+test("AwayHearsDone: a bot finishing while he's away buzzes his phone once, when the turn ends, saying only who", async () => {
   const rig = pushRig();
-  rig.log.append({ type: "item.added", item: { kind: "user", id: "u1", botId: "inbox", at: 1, text: "Clear promos" } });
+  await settled();
+  rig.sent.length = 0;
   rig.turn("t1");
-  rig.log.append({ type: "reaction.set", botId: "inbox", itemId: "u1", by: "inbox", emoji: "👍" });
   rig.said("m1", "On it.");
   rig.said("m2", "Cleared 40 promos from Amazon and Target.");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([]);
+  await settled();
+  expect(rig.sent).toEqual([]);
   rig.ended("t1");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
-  expect(rig.overSocket).toEqual([message(rig.log, "m2")]);
-  expect(JSON.stringify(rig.messages())).not.toContain("Cleared");
-  rig.done();
-});
-
-test("OneNotificationPerItem: a reply to his message buzzes once, when the turn ends, not also when it lands", async () => {
-  const rig = pushRig();
-  rig.turn("t1");
-  rig.said("m1", "Cleared 40.", { id: "u1", from: "you", text: "Clear promos" });
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([]);
-  rig.ended("t1");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
-  rig.done();
-});
-
-test("OneBuzzPerTurn: a turn that leaves a card waiting on him buzzes once, for the card, not again for its message", async () => {
-  const rig = pushRig();
-  rig.turn("t1");
-  rig.log.append({
-    type: "item.added",
-    item: {
-      kind: "card",
-      id: "c1",
-      botId: "inbox",
-      at: Date.now(),
-      answer: null,
-      card: { type: "question", prompt: "Unsubscribe from which?", options: [{ key: "a", label: "Gap" }] },
-    },
-  });
-  rig.said("m1", "The question is up for him.");
-  rig.ended("t1");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([]);
-  expect(rig.alerts()).toEqual(["c1"]);
-  rig.done();
-});
-
-test("a webhook setup card sends its own alert to the registered phones", async () => {
-  const rig = pushRig();
-  onTestFinished(rig.done);
-  rig.log.append({
-    type: "device.registered",
-    device: { id: "android-5678", name: "Other phone", platform: "android", pushToken: "other-token", at: 0 },
-  });
-  rig.log.append({
-    type: "item.added",
-    item: {
-      kind: "card",
-      id: "setup",
-      botId: "inbox",
-      at: Date.now(),
-      answer: null,
-      card: {
-        type: "webhook-secret",
-        routineId: "routine",
-        webhookId: "hook",
-        url: "https://chitti.test/webhooks/hook",
-      },
-    },
-  });
-  await Bun.sleep(10);
-  expect(rig.alerts()).toEqual(["setup", "setup"]);
-});
-
-test("a card records its first confirmed hourly reminder across phones and restarts", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "chitti-reminder-")), "e.sqlite");
-  const log = openEventLog(path);
-  const now = Date.now();
-  for (const id of ["inbox", "school"]) {
-    log.append({
-      type: "bot.created",
-      bot: { id, color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: now },
-    });
-  }
-  for (const id of ["test-phone-one", "test-phone-two"]) {
-    log.append({
-      type: "device.registered",
-      device: { id, name: id, platform: "android", pushToken: id, at: now },
-    });
-  }
-  for (const id of ["confirmed", "failed", "watching", "closed"]) {
-    log.append({
-      type: "item.added",
-      item: {
-        kind: "card",
-        id,
-        botId: id === "watching" ? "school" : "inbox",
-        at: now - 3_600_000,
-        answer: id === "closed" ? { type: "option", key: "a" } : null,
-        card: {
-          type: "question",
-          prompt: "Which folder?",
-          options: [
-            { key: "a", label: "Promos" },
-            { key: "b", label: "Work" },
-          ],
-        },
-      },
-    });
-    for (const phone of ["test-phone-one", "test-phone-two"]) log.scheduleAlertReminder(id, phone, now);
-  }
-  expect(log.state().cards.confirmed?.remindedAt).toBeUndefined();
-  const sent: Record<string, string>[] = [];
-  const projected = Promise.withResolvers<void>();
-  log.subscribe((event) => {
-    if (event.type === "card.reminded") projected.resolve();
-  });
-  const presence = createPresence();
-  presence.set({}, "school");
-  const push = startPush(
-    log,
+  await settled();
+  expect(rig.sent).toEqual([
     {
-      project: "test",
-      send: async (_, data) => {
-        sent.push(data);
-        return data.item_id === "failed" ? "failed" : "sent";
+      data: {
+        chitti_kind: "notices",
+        ledger_id: rig.log.noticeLedgerId,
+        bot_id: "inbox",
+        bot_name: "Postie",
+        short: "sent you a message",
+        loud_at: expect.stringMatching(/^\d+$/),
+        path: "/b/inbox",
+        face: expect.stringContaining('"shape"'),
       },
+      delivery: { priority: "HIGH", ttl: "86400s" },
     },
-    undefined,
-    presence,
-  );
-  try {
-    await projected.promise;
-    const reminders = sent.filter((data) => data.key?.startsWith("reminder:"));
-    expect(reminders.map((data) => data.item_id).sort()).toEqual(["confirmed", "confirmed", "failed", "failed"]);
-    const timestamp = Number(reminders.find((data) => data.item_id === "confirmed")?.updated_at);
-    expect(log.state().cards.confirmed?.remindedAt).toBe(timestamp);
-    expect(["failed", "watching", "closed"].map((id) => log.state().cards[id]?.remindedAt)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    expect(log.ofTypes(["card.reminded"], 0)).toHaveLength(1);
-    const reopened = openEventLog(path);
-    try {
-      expect(reopened.state().cards.confirmed?.remindedAt).toBe(timestamp);
-    } finally {
-      reopened.close();
-    }
-  } finally {
-    push.stop();
-    log.close();
-  }
+  ]);
 });
 
-test("OnlyMessagesNotify: a turn that only posted a card, or only answered another bot, adds no message buzz", async () => {
-  const rig = pushRig();
-  rig.turn("t1");
-  rig.log.append({
-    type: "item.added",
-    item: {
-      kind: "card",
-      id: "c1",
-      botId: "inbox",
-      at: Date.now(),
-      answer: null,
-      card: { type: "question", prompt: "Which folder?", options: [{ key: "a", label: "Promos" }] },
-    },
-  });
-  rig.ended("t1");
-  rig.turn("t2");
-  rig.log.append({ type: "handoff.answered", handoffId: "h1", text: "Booked it." });
-  rig.ended("t2");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([]);
-  rig.done();
-});
-
-test("NoBuzzWhileWatching: no buzz while any app has that bot's chat on screen; leaving the chat turns buzzes back on", async () => {
-  const rig = pushRig();
-  const web = {};
-  const phone = {};
-  rig.presence.set(web, "inbox");
-  rig.presence.set(phone, "school");
+test("a message he already read, or reads during the grace, never reaches the phone; one he reads later clears quietly", async () => {
+  const rig = pushRig({ graceMs: 100 });
   rig.turn("t1");
   rig.said("m1", "Done.");
+  rig.read();
   rig.ended("t1");
-  await Bun.sleep(10);
-  rig.presence.set(web, null);
   rig.turn("t2");
+  await Bun.sleep(5);
   rig.said("m2", "Done again.");
   rig.ended("t2");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
-  rig.done();
+  await Bun.sleep(60);
+  rig.read();
+  await Bun.sleep(150);
+  expect(rig.alerts()).toEqual([]);
+  rig.card("c1");
+  await Bun.sleep(250);
+  expect(rig.alerts()).toEqual(["inbox needs you"]);
+  rig.sent.length = 0;
+  rig.read();
+  await settled();
+  expect(rig.sent).toEqual([
+    {
+      data: { chitti_kind: "notices", ledger_id: rig.log.noticeLedgerId },
+      delivery: { priority: "NORMAL", ttl: "86400s", collapse_key: "chitti-notices" },
+    },
+  ]);
 });
 
-test("StaleWatchExpires: a laptop that sleeps with the chat open stops hiding finished work once it misses its renewals", async () => {
-  let clock = 1_000_000;
-  const rig = pushRig(() => clock);
-  const laptop = {};
-  const phone = {};
-  rig.presence.set(laptop, "inbox");
-  rig.presence.set(phone, "inbox");
-  clock += PRESENCE_TTL_MS - 1_000;
-  rig.presence.set(phone, "inbox");
+test("OneBuzzPerTurn: a turn that leaves a card waiting buzzes for the card, and closing the card for any reason clears it", async () => {
+  const rig = pushRig();
   rig.turn("t1");
-  rig.said("m1", "Done.");
+  rig.said("m1", "Two folders match.");
+  rig.card("c1");
   rig.ended("t1");
-  await Bun.sleep(10);
-  rig.presence.set(phone, null);
-  clock += 2_000;
-  rig.turn("t2");
-  rig.said("m2", "Done again.");
-  rig.ended("t2");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message(rig.log, "m2")]);
-  rig.done();
+  await settled();
+  expect(rig.alerts()).toEqual(["inbox needs you"]);
+  rig.read();
+  rig.log.append({ type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "dismissed" } });
+  await settled();
+  expect(rig.notices.current().bots).toEqual([]);
+  expect(rig.sent.at(-1)?.delivery.priority).toBe("NORMAL");
+});
+
+test("ClosedAlertNeverShows: a card that closes inside the grace is never sent, and a browser tile never was", async () => {
+  const rig = pushRig({ graceMs: 100 });
+  rig.card("c1");
+  rig.card("w1", { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" });
+  rig.log.append({ type: "card.answered", botId: "inbox", itemId: "c1", answer: { type: "dismissed" } });
+  await Bun.sleep(250);
+  expect(rig.alerts()).toEqual([]);
 });
 
 test("NoPushOnStop: a turn he stopped never buzzes, even if the bot got a word out first", async () => {
@@ -321,24 +179,48 @@ test("NoPushOnStop: a turn he stopped never buzzes, even if the bot got a word o
   rig.log.append({ type: "turn.stopped", botId: "inbox", turnId: "t1" });
   rig.said("m2", "Stopped.");
   rig.ended("t1", "interrupted");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([]);
-  rig.done();
+  await settled();
+  expect(rig.alerts()).toEqual([]);
 });
 
-test("AwayHearsDone: a turn he stopped and then wrote to again buzzes for what it said, even before the Stop", async () => {
+test("a restart sends what is still unread again, so nothing is lost while the server was down", async () => {
   const rig = pushRig();
-  rig.turn("t1");
-  rig.said("m1", "Found the flight: $212 on Delta.");
-  rig.log.append({ type: "turn.stopped", botId: "inbox", turnId: "t1" });
-  rig.turn("t1");
-  rig.ended("t1");
-  await Bun.sleep(10);
-  expect(rig.messages()).toEqual([message(rig.log, "m1")]);
-  rig.done();
+  rig.read();
+  await Bun.sleep(5);
+  rig.card("c1");
+  rig.stop();
+  const again = pushRig({ path: rig.path });
+  await settled();
+  expect(again.alerts()).toEqual(["inbox needs you"]);
+  expect(again.notices.current().bots.map(({ lines }) => lines.map(({ text }) => text))).toEqual([["Which folder?"]]);
 });
 
-test("NoRepeatAfterRestart: a restart never buzzes again for an old message; the bot it resumes buzzes once for its new one", async () => {
+test("the first start with shared reading marks old chats read, so an update never replays them", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite");
+  const log = openEventLog(path);
+  log.append({
+    type: "bot.created",
+    bot: { id: "inbox", color: "orange", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  log.append({ type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" });
+  log.append({
+    type: "item.added",
+    item: { kind: "bot", id: "old", botId: "inbox", at: Date.now(), text: "Done.", harness: "claude" },
+  });
+  log.append({ type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" });
+  log.close();
+  const old = new Database(path);
+  old.run("CREATE TABLE alert_delivery (id INTEGER PRIMARY KEY)");
+  old.close();
+  for (const reads of [1, 1]) {
+    const reopened = openEventLog(path);
+    expect(reopened.ofTypes(["chat.read"], 0)).toHaveLength(reads);
+    expect(noticesOf(reopened.state(), "ledger", Date.now(), 0).bots).toEqual([]);
+    reopened.close();
+  }
+});
+
+test("NoRepeatAfterRestart: the bot a restart resumes buzzes once, for its new message", async () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-push-restart-"));
   const before = openEventLog(join(home, "events.sqlite"));
   before.append({
@@ -352,40 +234,121 @@ test("NoRepeatAfterRestart: a restart never buzzes again for an old message; the
   before.append({ type: "turn.started", botId: "inbox", turnId: "t1", harness: "claude" });
   before.append({
     type: "item.added",
-    item: { kind: "bot", id: "old-1", botId: "inbox", at: 1, text: "Done.", harness: "claude" },
-  });
-  before.append({ type: "turn.ended", botId: "inbox", turnId: "t1", status: "completed" });
-  before.append({ type: "turn.started", botId: "inbox", turnId: "t2", harness: "claude" });
-  before.append({
-    type: "item.added",
-    item: { kind: "bot", id: "old-2", botId: "inbox", at: 2, text: "Halfway.", harness: "claude" },
+    item: { kind: "bot", id: "old", botId: "inbox", at: 2, text: "Halfway.", harness: "claude" },
   });
   before.close();
-
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
-  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
+  const chitti = createChitti({ home, toolsBaseUrl: "http://127.0.0.1:1", harnesses, noticeGraceMs: 1 });
   const sent: Record<string, string>[] = [];
-  const push = startPush(
-    chitti.log,
-    {
-      project: "test",
-      send: async (_token, data) => {
-        sent.push(data);
-        return "sent";
-      },
+  const push = startPush(chitti.log, chitti.notices, {
+    project: "test",
+    send: async (_token, data) => {
+      sent.push(data);
+      return "sent";
     },
-    () => {},
-    chitti.presence,
-    1,
-  );
+  });
+  onTestFinished(async () => {
+    push.stop();
+    await chitti.close();
+  });
   const deadline = Date.now() + 5_000;
   while (chitti.log.state().bots.inbox!.turn && Date.now() < deadline) await Bun.sleep(20);
-  await Bun.sleep(20);
-  const resumed = chitti.log.state().bots.inbox!.items.findLast((i) => i.kind === "bot")!;
-  expect(resumed.id).not.toStartWith("old-");
-  expect(sent.filter((d) => d.chitti_kind === "message").map((d) => d.item_id)).toEqual([resumed.id]);
-  push.stop();
-  await chitti.close();
+  await settled();
+  expect(sent.filter((data) => data.bot_id)).toHaveLength(1);
+  const [notice] = chitti.notices.current().bots;
+  const latest = chitti.log.state().bots.inbox!.items.findLast(({ kind }) => kind === "bot");
+  expect(latest?.id).not.toBe("old");
+  expect(notice?.lines.at(-1)?.at).toBe(latest!.at);
+});
+
+test("a card waiting an hour asks once more across restarts, and an answered one never does", async () => {
+  const rig = pushRig();
+  const hourAgo = Date.now() - REMIND_AFTER_MS;
+  rig.card("open", ask, hourAgo);
+  rig.card("answered", ask, hourAgo);
+  rig.log.append({ type: "card.answered", botId: "inbox", itemId: "answered", answer: { type: "option", key: "a" } });
+  await settled();
+  const { cards } = rig.log.state();
+  expect(cards.open?.remindedAt).toBeGreaterThanOrEqual(hourAgo + REMIND_AFTER_MS);
+  expect(cards.answered?.remindedAt).toBeUndefined();
+  expect(rig.notices.current().bots[0]?.lines.at(-1)?.text).toBe("I still need your answer. It's been an hour.");
+  rig.stop();
+  const again = pushRig({ path: rig.path });
+  await settled();
+  expect(again.log.ofTypes(["card.reminded"], 0)).toHaveLength(1);
+});
+
+test("a push Google refuses is tried again, unless he read the chat meanwhile", async () => {
+  const rig = pushRig();
+  await settled();
+  rig.sent.length = 0;
+  rig.results.push("failed", "failed");
+  rig.card("c1");
+  await Bun.sleep(150);
+  expect(rig.alerts()).toEqual(["inbox needs you", "inbox needs you", "inbox needs you"]);
+  rig.sent.length = 0;
+  await Bun.sleep(50);
+  expect(rig.sent).toEqual([]);
+});
+
+test("PhonesAreIndependent: a phone Google can't reach is retried alone", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
+  const notices = feed(log);
+  log.append({
+    type: "bot.created",
+    bot: { id: "inbox", color: "orange", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  for (const id of ["bad", "good"])
+    log.append({ type: "device.registered", device: { id, name: id, platform: "android", pushToken: id, at: 0 } });
+  const tries: string[] = [];
+  const send = async (token: string, data: Record<string, string>) => {
+    if (!data.bot_id) return "sent" as const;
+    tries.push(token);
+    return token === "bad" && tries.length < 5 ? ("failed" as const) : ("sent" as const);
+  };
+  const push = startPush(log, notices, { project: "test", send }, () => {}, 5);
+  onTestFinished(push.stop);
+  log.append({
+    type: "item.added",
+    item: { kind: "card", id: "c1", botId: "inbox", at: Date.now(), answer: null, card: ask },
+  });
+  await Bun.sleep(250);
+  expect(tries.filter((token) => token === "good")).toHaveLength(1);
+  expect(tries.filter((token) => token === "bad")).toHaveLength(4);
+});
+
+test("live work reaches the phone after a minute, at most every ten seconds, and goes at once when the job ends", () => {
+  jest.useFakeTimers();
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+  const rig = pushRig();
+  const live = () => rig.notices.current().live?.text;
+  jest.advanceTimersByTime(100);
+  const from = Date.now();
+  rig.sent.length = 0;
+  rig.turn("t1");
+  jest.advanceTimersByTime(LIVE_AFTER_MS - 100);
+  expect([rig.sent.length, live()]).toEqual([0, undefined]);
+  jest.advanceTimersByTime(200);
+  expect([rig.sent.length, live()]).toEqual([1, "Thinking it over"]);
+  const step = (id: string, kind: "browse" | "search") =>
+    rig.log.append({
+      type: "item.added",
+      item: { kind: "steps", id, botId: "inbox", at: Date.now(), open: true, steps: [{ kind, title: "" }] },
+    });
+  step("s1", "browse");
+  jest.advanceTimersByTime(1_000);
+  step("s2", "search");
+  jest.advanceTimersByTime(1_000);
+  expect(rig.sent).toHaveLength(1);
+  jest.advanceTimersByTime(10_000);
+  expect([rig.sent.length, live()]).toEqual([2, "Looking things up"]);
+  rig.ended("t1", "interrupted");
+  jest.advanceTimersByTime(100);
+  expect([rig.sent.length, live()]).toEqual([3, undefined]);
+  expect(rig.sent.every(({ delivery }) => delivery.priority === "NORMAL")).toBe(true);
+  expect(Date.now()).toBeGreaterThan(from);
 });
 
 test("a bot calling rings his phone with its reason and look; answering or hanging up stops the ring", async () => {
@@ -399,7 +362,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
     device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
   });
   const sent: Record<string, string>[] = [];
-  const push = startPush(log, {
+  const push = startPush(log, feed(log), {
     project: "test",
     send: async (_token, data) => {
       sent.push(data);
@@ -422,25 +385,18 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
     {
       chitti_kind: "call",
       ledger_id: log.noticeLedgerId,
-      key: "call:c2",
       seq: "4",
-      op: "show",
-      loud: "true",
       updated_at: expect.any(String),
       call_id: "c2",
       bot_id: "infra",
-      bot_color: "teal",
-      bot_blob: "1",
+      face: expect.stringContaining('"color":"#289f9f"'),
       title: "infra",
       body: "Your site's down. I can roll back.",
       path: "/b/infra",
     },
     {
       ledger_id: log.noticeLedgerId,
-      key: "call:c2",
       seq: "5",
-      op: "close",
-      loud: "false",
       chitti_kind: "call-answered",
       updated_at: expect.any(String),
       call_id: "c2",
@@ -448,10 +404,7 @@ test("a bot calling rings his phone with its reason and look; answering or hangi
     },
     {
       ledger_id: log.noticeLedgerId,
-      key: "call:c2",
       seq: "6",
-      op: "close",
-      loud: "false",
       chitti_kind: "call-ended",
       updated_at: expect.any(String),
       call_id: "c2",
@@ -474,7 +427,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
     device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
   });
   const sent: Record<string, string>[] = [];
-  const push = startPush(log, {
+  const push = startPush(log, feed(log), {
     project: "test",
     send: async (_token, data) => {
       sent.push(data);
@@ -491,10 +444,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
     {
       chitti_kind: "call-ended",
       ledger_id: log.noticeLedgerId,
-      key: "call:c1",
       seq: "4",
-      op: "close",
-      loud: "false",
       updated_at: expect.any(String),
       call_id: "c1",
       bot_id: "infra",
@@ -505,10 +455,7 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
     },
     {
       ledger_id: log.noticeLedgerId,
-      key: "call:c2",
       seq: "6",
-      op: "close",
-      loud: "false",
       chitti_kind: "call-ended",
       updated_at: expect.any(String),
       call_id: "c2",
@@ -518,94 +465,6 @@ test("a bot call he doesn't pick up leaves a missed call on his phone; one he de
   ]);
   push.stop();
   log.close();
-});
-
-test("a card closing for any reason takes its alert off his phone; a browser tile never alerted, so it sends nothing", async () => {
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
-  log.append({
-    type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
-  });
-  log.append({
-    type: "device.registered",
-    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
-  });
-  const sent: Record<string, string>[] = [];
-  const push = startPush(
-    log,
-    {
-      project: "test",
-      send: async (_token, data) => {
-        sent.push(data);
-        return "sent";
-      },
-    },
-    undefined,
-    undefined,
-    1,
-  );
-  const card = (id: string, card: Card) =>
-    log.append({ type: "item.added", item: { kind: "card", id, botId: "school", at: 1, card, answer: null } });
-  card("b1", { type: "blocked", reason: "Type your Cengage password.", screen: "tab", target: null });
-  card("w1", { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" });
-  await Bun.sleep(10);
-  log.append({ type: "card.answered", botId: "school", itemId: "b1", answer: { type: "dismissed" } });
-  log.append({ type: "card.answered", botId: "school", itemId: "w1", answer: { type: "dismissed" } });
-  await Bun.sleep(10);
-  expect(sent.filter((d) => d.chitti_kind?.startsWith("alert")).map((d) => [d.chitti_kind, d.item_id])).toEqual([
-    ["alert", "b1"],
-    ["alert-closed", "b1"],
-  ]);
-  push.stop();
-  log.close();
-});
-
-test("the live card sends the latest step once per debounce window and skips unchanged cards", () => {
-  jest.useFakeTimers();
-  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
-  log.append({
-    type: "bot.created",
-    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
-  });
-  log.append({
-    type: "device.registered",
-    device: { id: "android-1234", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
-  });
-  const sent: Record<string, string>[] = [];
-  const push = startPush(log, {
-    project: "test",
-    send: async (_token, data) => {
-      sent.push(data);
-      return "sent";
-    },
-  });
-  onTestFinished(() => {
-    push.stop();
-    log.close();
-    jest.useRealTimers();
-  });
-  const activity = () =>
-    sent.filter((d) => d.chitti_kind === "activity").map((d) => [d.title, d.text, d.chip, d.face_0]);
-  log.append({ type: "turn.started", botId: "school", turnId: "t1", harness: "claude" });
-  log.append({
-    type: "item.added",
-    item: { kind: "steps", id: "s1", botId: "school", at: Date.now() + 1000, open: true, steps: [] },
-  });
-  log.append({
-    type: "steps.updated",
-    botId: "school",
-    itemId: "s1",
-    open: true,
-    steps: [{ kind: "browse", title: "Finding Problem Set 4 on Moodle" }],
-  });
-  jest.advanceTimersByTime(2499);
-  expect(activity()).toEqual([]);
-  jest.advanceTimersByTime(1);
-  const delivered = [["school is working", "Finding Problem Set 4 on Moodle…", "school", "blue\t0\twork"]];
-  expect(activity()).toEqual(delivered);
-  log.append({ type: "bot.updated", botId: "school", patch: { task: "" } });
-  jest.advanceTimersByTime(2500);
-  expect(activity()).toEqual(delivered);
 });
 
 test("a token FCM calls unregistered removes its device, and it stays removed after a restart", async () => {
@@ -627,7 +486,7 @@ test("a token FCM calls unregistered removes its device, and it stays removed af
       return token === "dead-tok" ? ("unregistered" as const) : ("sent" as const);
     },
   };
-  const push = startPush(log, fcm);
+  const push = startPush(log, feed(log), fcm);
   await push.wakePhone();
   expect(tried).toEqual(["live-tok", "dead-tok"]);
   expect(Object.keys(log.state().devices)).toEqual(["android-real-phone"]);
@@ -635,7 +494,7 @@ test("a token FCM calls unregistered removes its device, and it stays removed af
   log.close();
 
   const reopened = openEventLog(path);
-  const again = startPush(reopened, fcm);
+  const again = startPush(reopened, feed(reopened), fcm);
   tried.length = 0;
   await again.wakePhone();
   expect(tried).toEqual(["live-tok"]);
@@ -647,7 +506,7 @@ test("a phone that registered a fresh token while the old one was failing keeps 
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-push-")), "e.sqlite"));
   const device = { id: "android-real-phone", name: "Pixel 9", platform: "android" as const, at: 1 };
   log.append({ type: "device.registered", device: { ...device, pushToken: "old-tok" } });
-  const push = startPush(log, {
+  const push = startPush(log, feed(log), {
     project: "test",
     send: async () => {
       log.append({ type: "device.registered", device: { ...device, pushToken: "new-tok", at: 2 } });

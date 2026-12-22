@@ -3,11 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@chitti/core/client";
-import { PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
-import type { AppState, Notice, NoticesMessage } from "@chitti/core/protocol";
-import { noticeData } from "@chitti/core/protocol";
+import { type AppState, NoticesMessage } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
-import { closeCard, postCard } from "../cards/ledger.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
 import { startHttp } from "../http/server.ts";
@@ -20,17 +17,13 @@ afterEach(async () => {
   for (const stop of running.splice(0)) await stop();
 });
 
-function boot(
-  harnesses: Parameters<typeof createChitti>[0]["harnesses"] = {
-    codex: new FakeHarness("codex", 5, 0),
-    claude: new FakeHarness("claude", 5, 0),
-  },
-  graceMs = 25,
-) {
+type Harnesses = Parameters<typeof createChitti>[0]["harnesses"];
+
+async function boot(harnesses: Harnesses, noticeGraceMs = 25) {
   const home = mkdtempSync(join(tmpdir(), "chitti-away-"));
   const reservation = reserveTestPort();
   const port = reservation.port;
-  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses });
+  const chitti = createChitti({ home, toolsBaseUrl: `http://127.0.0.1:${port}`, harnesses, noticeGraceMs });
   reservation.stop();
   const server = startHttp({
     port,
@@ -41,259 +34,75 @@ function boot(
     whoIs: trustLocal,
   });
   const pushed: Record<string, string>[] = [];
-  const push = startPush(
-    chitti.log,
-    {
-      project: "test",
-      send: async (_token, data) => {
-        pushed.push(data);
-        return "sent";
-      },
+  const push = startPush(chitti.log, chitti.notices, {
+    project: "test",
+    send: async (_token, data) => {
+      if (data.bot_id) pushed.push(data);
+      return "sent";
     },
-    () => {},
-    chitti.presence,
-    graceMs,
-  );
+  });
   running.push(async () => {
     push.stop();
     server.stop(true);
     await chitti.close();
   });
-  return { port, chitti, pushed };
+  const web = app(port);
+  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
+  await web.client.send({
+    type: "device.register",
+    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
+  });
+  const tray = async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/notices`);
+    return NoticesMessage.parse(await response.json()).bots;
+  };
+  return { port, chitti, pushed, web, tray };
 }
 
-function app(port: number, visible?: () => boolean) {
-  const told: Record<string, string>[] = [];
-  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, visible, onNotify: (data) => told.push(data) });
+function app(port: number, onNotices?: (notices: NoticesMessage) => void) {
+  const client = createClient({ url: `ws://127.0.0.1:${port}/ws`, onNotices });
   running.push(async () => client.close());
   const until = async (ok: (s: AppState) => boolean) => {
     const deadline = Date.now() + 5_000;
     while (!ok(client.getSnapshot().state) && Date.now() < deadline) await Bun.sleep(10);
     expect(ok(client.getSnapshot().state)).toBe(true);
   };
-  return { client, told, until };
+  const idle = (text: string) =>
+    until(({ bots }) => !bots.inbox!.turn && bots.inbox!.items.some((i) => i.kind === "bot" && i.text.includes(text)));
+  return { client, until, idle };
 }
 
-const lastBot = (s: AppState, botId: string) => s.bots[botId]?.items.findLast((i) => i.kind === "bot");
-
-test("with his web chat open nothing buzzes; once he leaves it, the phone hears the bot finished and reads its words from the Mac", async () => {
-  const { port, pushed, chitti } = boot();
-  const web = app(port);
-  const phone = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  await phone.client.send({
-    type: "device.register",
-    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
-  });
+test("a chat read on the web never buzzes the phone; away, the phone gets the words from the Mac, and reading clears them there", async () => {
+  const { port, pushed, web, tray } = await boot({ claude: new FakeHarness("claude", 5, 0) }, 150);
+  const synced: NoticesMessage[] = [];
+  app(port, (notices) => synced.push(notices));
   web.client.onChat("inbox");
-  await Bun.sleep(50);
-
+  const off = web.client.subscribe(() => web.client.chatSeen("inbox"));
   await web.client.send({ type: "chat.send", botId: "inbox", text: "Clear the promos" });
-  await web.until((s) => Boolean(lastBot(s, "inbox")) && !s.bots.inbox!.turn);
-  await Bun.sleep(50);
-  expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([]);
-  expect(phone.told).toEqual([]);
-
-  web.client.onChat(null);
-  await Bun.sleep(50);
-  await phone.client.send({ type: "chat.send", botId: "inbox", text: "Now the newsletters" });
-  await web.until((s) => lastBot(s, "inbox")?.text.includes("newsletters") === true && !s.bots.inbox!.turn);
-  await Bun.sleep(50);
-  const finished = lastBot(web.client.getSnapshot().state, "inbox")!;
-  const itemAdded = (itemId: string) =>
-    chitti.log.since(0).find((e) => e.type === "item.added" && e.item.id === itemId)!.seq;
-  const expected = {
-    chitti_kind: "message",
-    updated_at: expect.any(String),
-    bot_id: "inbox",
-    item_id: finished.id,
-    bot_name: "inbox",
-    seq: String(itemAdded(finished.id)),
-    key: "message:inbox",
-    op: "show",
-    loud: "true",
-    ledger_id: chitti.log.noticeLedgerId,
-  };
-  expect(pushed.filter((d) => d.chitti_kind === "message")).toEqual([expected]);
-  expect(phone.told).toEqual([expected]);
-  expect(web.told).toEqual([expected]);
-
-  const notice = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
-  expect(await notice.json()).toEqual({
-    title: "inbox",
-    body: "Got it: Now the newsletters",
-    face: expect.stringMatching(/\tdone$/),
-    seq: itemAdded(finished.id),
-    watching: false,
-  });
-  web.client.onChat("inbox");
-  await Bun.sleep(50);
-  const watched = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/${finished.id}/notice`);
-  expect(((await watched.json()) as { watching: boolean }).watching).toBe(true);
-  const missing = await fetch(`http://127.0.0.1:${port}/api/bots/inbox/messages/nope/notice`);
-  expect(missing.status).toBe(404);
-});
-
-test("a message that looks like a code or password reaches the phone only as a nudge to open the chat", async () => {
-  const { port } = boot();
-  const web = app(port);
-  await web.client.send({ type: "bot.create", id: "school", job: "", apps: [] });
-  await web.client.send({ type: "chat.send", botId: "school", text: "Your Moodle verification code is 482913" });
-  await web.until((s) => Boolean(lastBot(s, "school")) && !s.bots.school!.turn);
-  const item = lastBot(web.client.getSnapshot().state, "school")!;
-  const notice = await fetch(`http://127.0.0.1:${port}/api/bots/school/messages/${item.id}/notice`);
-  const body = (await notice.json()) as { body: string };
-  expect(body.body).toBe(PRIVATE_MESSAGE);
-  expect(JSON.stringify(body)).not.toContain("482913");
-});
-
-test.each(["web", "android"])(
-  "leaving the foreground chat during the grace period on %s releases the push",
-  async (platform) => {
-    const { port, pushed, chitti } = boot(undefined, 500);
-    let foreground = true;
-    const viewer = app(port, () => foreground);
-    await viewer.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-    await viewer.client.send({
-      type: "device.register",
-      device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
-    });
-    viewer.client.onChat("inbox");
-    await viewer.until(() => chitti.presence.watching("inbox"));
-    await viewer.client.send({ type: "chat.send", botId: "inbox", text: "Clear the promos" });
-    await viewer.until((s) => Boolean(lastBot(s, "inbox")) && !s.bots.inbox!.turn);
-    expect(pushed.filter((data) => data.chitti_kind === "message")).toEqual([]);
-    if (platform === "web") viewer.client.onChat(null);
-    else {
-      foreground = false;
-      viewer.client.onChat("inbox");
-    }
-    await viewer.until(() => !chitti.presence.watching("inbox"));
-    await viewer.until(() => viewer.told.some((data) => data.chitti_kind === "message"));
-    expect(pushed.filter((data) => data.chitti_kind === "message")).toEqual([
-      expect.objectContaining({
-        key: "message:inbox",
-        item_id: lastBot(viewer.client.getSnapshot().state, "inbox")!.id,
-        loud: "true",
-      }),
-    ]);
-  },
-);
-
-test.each([
-  ["pay", "approve: Pay the invoice"],
-  ["submit", "submit: Submit the homework | My completed homework"],
-])("a %s card alerts the phone while the chat is visible", async (action, text) => {
-  const { port, pushed, chitti } = boot(undefined, 500);
-  const viewer = app(port);
-  await viewer.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  await viewer.client.send({
-    type: "device.register",
-    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
-  });
-  viewer.client.onChat("inbox");
-  await viewer.until(() => chitti.presence.watching("inbox"));
-  await viewer.client.send({ type: "chat.send", botId: "inbox", text });
-  await viewer.until((s) =>
-    Object.values(s.cards).some(({ card }) => card.type === "approval" && card.action === action),
-  );
-  const card = Object.values(viewer.client.getSnapshot().state.cards)[0]!;
-  expect(pushed.filter((data) => data.chitti_kind === "alert")).toEqual([
-    expect.objectContaining({ key: `card:${card.id}`, seq: String(card.postedSeq), loud: "true", urgent: "true" }),
-  ]);
-});
-
-test("closing the chat's socket counts as leaving it", async () => {
-  const { port, chitti } = boot();
-  const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  web.client.onChat("inbox");
-  await Bun.sleep(50);
-  expect(chitti.presence.watching("inbox")).toBe(true);
-  web.client.close();
-  await Bun.sleep(50);
-  expect(chitti.presence.watching("inbox")).toBe(false);
-});
-
-test("OneBuzzPerAlert: a phone that syncs during the hold can receive the same numbered alert on both transports", async () => {
-  const { port, chitti, pushed } = boot(undefined, 200);
-  const received: Notice[] = [];
-  const client = createClient({
-    url: `ws://127.0.0.1:${port}/ws`,
-    onNotice: (notice) => received.push(notice),
-    onNotices: () => {},
-  });
-  running.push(async () => client.close());
-  await client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  await client.send({
-    type: "device.register",
-    device: { id: "android-pixel", name: "Pixel", platform: "android", pushToken: "tok" },
-  });
-  postCard(
-    chitti.log,
-    "inbox",
-    "inbox-question",
-    {
-      type: "question",
-      prompt: "Which folder?",
-      options: [{ key: "A", label: "Archive" }],
-    },
-    { kind: "message" },
-  );
-  const synced = Promise.withResolvers<NoticesMessage>();
-  const phone = createClient({ url: `ws://127.0.0.1:${port}/ws`, onNotices: synced.resolve });
-  running.push(async () => phone.close());
-  const snapshot = await synced.promise;
-  expect(snapshot.latest.find(({ key }) => key === "card:inbox-question")?.loud).toBe(false);
+  await web.idle("promos");
+  await Bun.sleep(300);
   expect(pushed).toEqual([]);
-  const deadline = Date.now() + 2000;
-  while (!received.length && Date.now() < deadline) await Bun.sleep(10);
-  expect(received).toEqual([
-    {
-      key: "card:inbox-question",
-      seq: expect.any(Number),
-      op: "show",
-      kind: "alert",
-      loud: true,
-      data: expect.objectContaining({ title: "Which folder?" }),
-    },
-  ]);
-  expect(received[0]!.seq).toBeGreaterThan(snapshot.asOf);
-  expect(pushed).toEqual([noticeData(received[0]!)]);
-});
+  expect(await tray()).toEqual([]);
 
-test("ClosedAlertNeverShows: hello after a missed close fences late deliveries with the current log seq", async () => {
-  const { port, chitti } = boot();
-  const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  const post = (id: string) =>
-    postCard(
-      chitti.log,
-      "inbox",
-      id,
-      {
-        type: "question",
-        prompt: id,
-        options: [{ key: "A", label: "Archive" }],
-      },
-      { kind: "message" },
-    );
-  post("closed");
-  post("open");
-  closeCard(chitti.log, "closed", { status: "withdrawn", why: "stopped", by: "chitti", via: "chitti" });
-  const sync = Promise.withResolvers<NoticesMessage>();
-  const phone = createClient({
-    url: `ws://127.0.0.1:${port}/ws`,
-    onNotices: sync.resolve,
-  });
-  running.push(async () => phone.close());
-  const { ledgerId, asOf, latest } = await sync.promise;
-  expect(ledgerId).toBe(chitti.log.noticeLedgerId);
-  expect(asOf).toBe(chitti.log.state().seq);
-  expect(latest.map(({ key, loud }) => ({ key, loud }))).toEqual([
-    { key: "card:open", loud: false },
-    { key: "live", loud: false },
+  off();
+  await web.client.send({ type: "chat.send", botId: "inbox", text: "Now the newsletters" });
+  await web.idle("newsletters");
+  await Bun.sleep(300);
+  expect(pushed).toHaveLength(1);
+  expect(JSON.stringify(pushed)).not.toContain("newsletters");
+  const [notice] = await tray();
+  expect(notice?.lines.map(({ from, text }) => [from, text])).toEqual([
+    ["you", "Now the newsletters"],
+    ["bot", "Got it: Now the newsletters"],
   ]);
+  expect(synced.at(-1)?.bots).toEqual([notice!]);
+
+  web.client.onChat("inbox");
+  web.client.chatSeen("inbox");
+  await Bun.sleep(150);
+  expect(await tray()).toEqual([]);
+  expect(synced.at(-1)?.bots).toEqual([]);
+  expect(pushed).toHaveLength(1);
 });
 
 test("failed chat, worker and scheduled runs each alert once and point at their chat items", async () => {
@@ -303,33 +112,40 @@ test("failed chat, worker and scheduled runs each alert once and point at their 
       return { session: "fixture", status: "failed", error: "Private fixture error" };
     }
   }
-
-  const { port, chitti, pushed } = boot({ claude: new FailingHarness("claude") });
-  const web = app(port);
-  await web.client.send({ type: "bot.create", id: "inbox", job: "", apps: [] });
-  await web.client.send({
-    type: "device.register",
-    device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok" },
-  });
-  const failures = () => pushed.filter((d) => d.chitti_kind === "routine-failed");
+  const { chitti, pushed, web, tray } = await boot({ claude: new FailingHarness("claude") });
+  const failures = () => pushed.filter(({ short }) => short === "ran into a problem");
+  const failure = async (alerts: number) => {
+    await web.until(() => failures().length === alerts);
+    const [notice] = await tray();
+    expect(notice).toMatchObject({ short: "ran into a problem" });
+    expect(JSON.stringify(notice)).not.toContain("Private fixture error");
+    web.client.chatSeen("inbox");
+    await web.until((s) => (s.bots.inbox!.readAt ?? 0) >= notice!.at);
+    return notice!;
+  };
+  const items = () => chitti.log.state().bots.inbox!.items;
   await web.client.send({ type: "chat.send", botId: "inbox", text: "Check the inbox" });
-  await web.until((s) => !s.bots.inbox?.turn && s.bots.inbox?.items.some(({ kind }) => kind === "error") === true);
-  const error = chitti.log.state().bots.inbox!.items.find(({ kind }) => kind === "error")!;
-  expect(failures()).toMatchObject([{ title: "inbox's run failed", loud: "true", path: `/b/inbox?item=${error.id}` }]);
+  expect((await failure(1)).path).toBe(`/b/inbox?item=${items().find(({ kind }) => kind === "error")!.id}`);
 
-  web.client.onChat("inbox");
-  await web.until(() => chitti.presence.watching("inbox"));
   chitti.runner.work("inbox", { brief: "Worker task", helper: "opus" });
-  await web.until(() => failures().length === 2);
-  const trail = chitti.log.state().bots.inbox!.items.find(({ kind }) => kind === "steps")!;
-  expect(failures()[1]).toMatchObject({
-    title: "inbox's run failed",
-    loud: "false",
-    path: `/b/inbox?item=${trail.id}`,
-  });
+  expect((await failure(2)).path).toBe(`/b/inbox?item=${items().find(({ kind }) => kind === "steps")!.id}`);
 
-  web.client.onChat(null);
-  await web.until(() => !chitti.presence.watching("inbox"));
+  await web.idle('On "Worker task"');
+  web.client.chatSeen("inbox");
+  await web.until(({ bots }) => (bots.inbox!.readAt ?? 0) >= bots.inbox!.items.at(-1)!.at);
+  chitti.log.append({
+    type: "routine.added",
+    routine: {
+      id: "scheduled-check",
+      botId: "inbox",
+      title: "Inbox check",
+      prompt: "Run the scheduled check",
+      schedule: { kind: "weekly", days: [1], time: "08:00" },
+      enabled: false,
+      createdAt: 0,
+      lastRunAt: null,
+    },
+  });
   await chitti.runner.runRoutine(
     "inbox",
     {
@@ -339,13 +155,9 @@ test("failed chat, worker and scheduled runs each alert once and point at their 
     },
     "Run the scheduled check",
   );
-  await web.until(() => failures().length === 3);
-  const routineError = chitti.log.state().bots.inbox!.items.findLast(({ kind }) => kind === "error")!;
-  expect(routineError.id).not.toBe(error.id);
-  expect(failures()[2]).toMatchObject({
-    title: "inbox's routine failed",
-    loud: "true",
-    path: `/b/inbox?item=${routineError.id}`,
-  });
+  const routine = await failure(3);
+  expect(routine.path).toBe(`/b/inbox?item=${items().findLast(({ kind }) => kind === "error")!.id}`);
+  expect(routine.lines.filter(({ from }) => from === "bot")).toHaveLength(1);
+  await Bun.sleep(100);
   expect(failures()).toHaveLength(3);
 });

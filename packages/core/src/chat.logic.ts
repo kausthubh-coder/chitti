@@ -241,7 +241,7 @@ export function reactionGroups(reactions: readonly Reaction[] | undefined): Reac
 
 export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === HUMAN)?.emoji ?? null;
 
-function showsAsNew(item: ChatItem) {
+export function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
   if (item.kind === "bot") return !item.spoken;
   if (item.kind === "call") return !item.assistant && callOver(item);

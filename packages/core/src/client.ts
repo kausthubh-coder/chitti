@@ -1,10 +1,10 @@
+import { unreadThrough } from "./notices.logic.ts";
 import { createPromptDrafts } from "./promptDrafts.ts";
 import type {
   AppState,
   ChittiEvent,
   Command,
   Live,
-  Notice,
   NoticesMessage,
   Receipt,
   RestView,
@@ -56,11 +56,7 @@ export type ClientOptions = {
   onSynced?: () => void;
   onSocketClose?: (code: number | undefined) => void;
   onPhone?: () => void;
-  onNotify?: (data: Record<string, string>) => void;
-  onNotice?: (notice: Notice) => void;
-  onNotices?: (sync: NoticesMessage) => void;
-  noticeDeviceId?: string;
-  renewMs?: number;
+  onNotices?: (notices: NoticesMessage) => void;
   visible?: () => boolean;
   timing?: { client: TimingClient; now?: () => number; openedAt?: number; appLifecycle?: false };
 };
@@ -86,8 +82,6 @@ function withEvents(from: ClientSnapshot, events: ChittiEvent[]): Partial<Client
   return { state, live };
 }
 
-export const PRESENCE_RENEW_MS = 30_000;
-
 export function randomId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -98,7 +92,7 @@ export function randomId() {
 }
 
 export function createClient(options: ClientOptions) {
-  let connection: Pick<ClientOptions, "url" | "openSocket" | "noticeDeviceId"> = options;
+  let connection: Pick<ClientOptions, "url" | "openSocket"> = options;
   const open = options.socket ?? ((url: string) => new WebSocket(url) as unknown as ClientSocket);
   const newId = options.newId ?? randomId;
   const retryMs = options.retryMs ?? ((n: number) => Math.min(10_000, 400 * 2 ** n));
@@ -144,7 +138,7 @@ export function createClient(options: ClientOptions) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let chat: string | null = null;
-  let told: string | null = null;
+  let readTo = 0;
   let asked: string | null = null;
   let connectedBefore = false;
   const askChat = () => {
@@ -153,14 +147,6 @@ export function createClient(options: ClientOptions) {
     asked = chat;
     socket.send(JSON.stringify({ type: "chat", botId: chat }));
   };
-  const tellChat = (renewing: boolean) => {
-    const now = chat && (options.visible?.() ?? true) ? chat : null;
-    if (socket?.readyState !== 1 || (now === told && !(renewing && now))) return;
-    told = now;
-    socket.send(JSON.stringify({ type: "presence", botId: now }));
-  };
-  const renewer = setInterval(() => tellChat(true), options.renewMs ?? PRESENCE_RENEW_MS);
-
   const prompts = createPromptDrafts(() => snapshot.state.cards);
   const set = (next: Partial<ClientSnapshot>) => {
     const changed = next.state && next.state.cards !== snapshot.state.cards;
@@ -180,7 +166,7 @@ export function createClient(options: ClientOptions) {
         cardLedger: true,
         chatsOnOpen: true,
         ...(chat ? { open: chat } : {}),
-        ...(options.onNotices ? { notices: { deviceId: connection.noticeDeviceId } } : {}),
+        ...(options.onNotices ? { notices: true } : {}),
         ...(options.timing ? { timings: true } : {}),
       }),
     );
@@ -224,9 +210,7 @@ export function createClient(options: ClientOptions) {
       attempt = 0;
       if (sync) sync.opened = now();
       hello(ws);
-      told = null;
       asked = null;
-      tellChat(false);
       set({ status: "online", ...(connectedBefore ? { views: bumped(snapshot.views, RestViews.options) } : {}) });
       connectedBefore = true;
       askChat();
@@ -263,12 +247,8 @@ export function createClient(options: ClientOptions) {
         set({ live });
       } else if (message.type === "phone") {
         options.onPhone?.();
-      } else if (message.type === "notice") {
-        options.onNotice?.(message.notice);
       } else if (message.type === "notices") {
         options.onNotices?.(message);
-      } else if (message.type === "notify") {
-        options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
         interactions?.receipt(message.receipt, receivedAt);
         chatSends.get(message.receipt.commandId)?.resolve(message.receipt);
@@ -297,6 +277,21 @@ export function createClient(options: ClientOptions) {
   }
 
   connect();
+
+  const send = (command: Command): Promise<Receipt> => {
+    const commandId = newId();
+    if (interactions) {
+      const card =
+        command.type === "card.answer" && (command.answer.type === "approve" || command.answer.type === "decline")
+          ? snapshot.state.bots[command.botId]?.items.findLast((item) => item.id === command.itemId)
+          : null;
+      interactions.sent(commandId, command, card?.kind === "card" && card.card.type === "approval");
+    }
+    return new Promise((resolve) => {
+      pending.set(commandId, { command, resolve });
+      if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
+    });
+  };
 
   return {
     prompts,
@@ -330,19 +325,14 @@ export function createClient(options: ClientOptions) {
       }
       return result.promise;
     },
-    send(command: Command): Promise<Receipt> {
-      const commandId = newId();
-      if (interactions) {
-        const card =
-          command.type === "card.answer" && (command.answer.type === "approve" || command.answer.type === "decline")
-            ? snapshot.state.bots[command.botId]?.items.findLast((item) => item.id === command.itemId)
-            : null;
-        interactions.sent(commandId, command, card?.kind === "card" && card.card.type === "approval");
-      }
-      return new Promise((resolve) => {
-        pending.set(commandId, { command, resolve });
-        if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
-      });
+    send,
+    chatSeen(botId: string) {
+      const s = snapshot.state.bots[botId];
+      if (!s || s.partial || snapshot.status !== "online") return;
+      const readAt = unreadThrough(snapshot.state, s);
+      if (readAt === null || readAt <= readTo) return;
+      readTo = readAt;
+      void send({ type: "chat.read", botId, readAt });
     },
     async openAt(botId: string, itemId: string, request: (path: string) => Promise<Response> = fetch) {
       const s = snapshot.state.bots[botId];
@@ -358,7 +348,7 @@ export function createClient(options: ClientOptions) {
     onChat(botId: string | null) {
       if (botId && past && past.botId !== botId) past = null;
       chat = botId;
-      tellChat(false);
+      readTo = 0;
       askChat();
     },
     reportTiming,
@@ -384,7 +374,7 @@ export function createClient(options: ClientOptions) {
       attempt = 0;
       connect();
     },
-    changeConnection(next: Pick<ClientOptions, "url" | "openSocket" | "noticeDeviceId">) {
+    changeConnection(next: Pick<ClientOptions, "url" | "openSocket">) {
       if (stopped) return;
       interruptChats();
       connection = next;
@@ -405,7 +395,6 @@ export function createClient(options: ClientOptions) {
     close() {
       stopped = true;
       interruptChats();
-      clearInterval(renewer);
       if (timer) clearTimeout(timer);
       opening?.abort();
       socket?.close();
