@@ -15,6 +15,7 @@ export function useBrowserStream(
   hold?: BrowserHold,
   openedAt?: number,
   onReady?: (claimId?: string) => void,
+  onKeyboard?: (open: boolean) => void,
 ) {
   const ref = useRef<HTMLElement | null>(null);
   const socket = useRef<WebSocket | null>(null);
@@ -24,6 +25,8 @@ export function useBrowserStream(
     lease.current = hold;
     viewer.current?.hold(hold);
   }, [hold]);
+  const keyboard = useRef(onKeyboard);
+  keyboard.current = onKeyboard;
   const opening = useRef<number | undefined>(undefined);
   const image = useRef<HTMLImageElement>(null);
   const [frame, setFrame] = useState<Frame | null>(null);
@@ -77,6 +80,10 @@ export function useBrowserStream(
         const data = parsed.data;
         if (data.type === "control.lost") {
           controlLost(data.claimId);
+          return;
+        }
+        if (data.type === "keyboard") {
+          keyboard.current?.(data.open);
           return;
         }
         if (data.type === "frame") {

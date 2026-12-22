@@ -69,7 +69,7 @@ export function callActivity(
   const name = botName(s.bot);
   const diagnostic = view === "diagnostic";
   const blocked = s.items.some(
-    (i) => i.kind === "card" && i.answer === null && (i.card.type === "blocked" || i.card.type.startsWith("login")),
+    (i) => i.kind === "card" && i.answer === null && (i.card.type === "blocked" || i.card.type === "login-permission"),
   );
   const stopped = s.turn?.stopped;
   const paused = s.bot.paused;

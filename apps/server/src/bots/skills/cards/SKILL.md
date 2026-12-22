@@ -12,8 +12,8 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | OK a payment, purchase, submission, send, post or delete | `confirm_action` | continues; his answer arrives as a message |
 | pick one of 2 to 5 options | `ask_question` | continues; his pick arrives as a message |
 | read a laid-out result, or answer several things | `show_card` | continues; his answers arrive as one message |
-| do something on the Mac only he can do | `need_you` | waits until he answers or takes over |
-| sign in to a site | `sign_in` | waits until Chitti signs in or he takes over |
+| do a step only he can do: Duo, a captcha, a passkey, a sign-in Chitti can't finish | `need_you` | waits until he answers or takes over |
+| let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
 | pay with a saved card | `fill_card` | waits until he picks a card; buys nothing |
 | OK a connected account, phone, meeting, T3 or `manage_chitti` action | call the tool itself | continues; Chitti acts after his yes and the result arrives as a message |
 | let scripts write in another folder or reach the internet | `request_script_access` (manager only) | continues; his answer arrives as a message |
@@ -135,18 +135,17 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 
 ## Blocked on him
 
-- `need_you` for Duo, a passkey or anything else on the screen only he can do. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. Use `where: "desktop"` for a Mac app.
+- `need_you` for Duo, a captcha, a passkey, a code sent to his phone or anything else on the screen only he can do. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. Use `where: "desktop"` for a Mac app.
 - For Duo, pass `until_left: "duosecurity.com"`; the card clears when that tab moves on.
 - Leave the page alone until the call returns: navigating away can cancel his sign-in. When he takes over and hands the screen back, look before acting.
-- If he says nothing arrived or the card times out, stop that sign-in and report it. Another try sends him another push.
+- If he says nothing arrived, or he closes the card, or it times out, stop there and report it. Another try sends him another push.
 
 ## Sign-in
 
 - On a sign-in page, call `sign_in` with the page's host, or its full address when several tabs share it. It lists the fields and buttons with refs. Call it again with `fields`: the refs of the username, password or code field and of the button. Repeat for each page of the sign-in.
 - To reach the form, click "Sign in", "Sign in with Google" or the account yourself first.
-- Call `sign_in` with `askHim` when the page wants a captcha, a code sent to his phone or email, or a passkey, or when it rejected the login. Don't fill the same step twice.
-- Chitti fills the saved login step by step (username, password, account picker, authenticator code). When it can't finish (no saved login, a captcha, a code sent to his phone, a passkey), he gets one Sign in needed card, takes over the tab and signs in himself.
-- When it returns, look at the page and continue on the same tab. You never see the password or code.
+- Chitti fills the saved login step by step (username, password, authenticator code). When it can't finish (no saved login, a rejected login, a captcha, a code sent to his phone or email, a passkey), call `need_you` for that tab with the page's host as `site`. He takes over and signs in himself. Don't fill the same step twice.
+- When either returns, look at the page and continue on the same tab. You never see the password or code.
 - A new login is saved by him on the Passwords page, never through you.
 - Passwords and codes never appear in chat, tool arguments, notes, memory, briefs or reports, and you never ask him for one.
 

@@ -216,6 +216,9 @@ export function useViewerZoom({
     zoomControl,
     pointerEvents: {
       onPointerDown,
+      onMouseDown: (e: React.MouseEvent) => {
+        if (full && driving && onTap) e.preventDefault();
+      },
       onPointerMove,
       onPointerUp,
       onPointerCancel: onPointerUp,

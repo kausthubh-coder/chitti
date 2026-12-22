@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { browserViewer } from "./browserViewer.logic.ts";
-import type { BrowserInput } from "./protocol.ts";
+import { browserHold, browserViewer, reopenedHold, textChange } from "./browserViewer.logic.ts";
+import { type BrowserInput, HUMAN } from "./protocol.ts";
+import { emptyState } from "./state.logic.ts";
 import { screenTimings } from "./timings.logic.ts";
 
 test("only the displayed control picture accepts input, and a late image load cannot restore a previous tab", () => {
@@ -86,4 +87,32 @@ test("drawing only the newest image returns both receipts once, even across a st
   viewer.frame(frame);
   viewer.reset();
   expect(sent).toHaveLength(3);
+});
+
+test("reopening a screen he holds resumes his takeover, and keeps the claim it already has", () => {
+  const free = emptyState();
+  expect(reopenedHold(free, "school", "phone")).toBeUndefined();
+  const held = {
+    ...free,
+    leases: { "browser:school": { holder: HUMAN, since: 1, epoch: 2 } },
+    takeOvers: {
+      "browser:school": { resource: "browser:school", epoch: 2, seq: 9, botIds: ["school"], cards: [], since: 1 },
+    },
+  };
+  const taken = browserHold(held, "school", "laptop");
+  expect(taken).toEqual({ epoch: 2, takeoverSeq: 9, claimId: "laptop" });
+  expect(reopenedHold(held, "school", "phone")).toEqual({ epoch: 2, takeoverSeq: 9, claimId: "phone", resume: true });
+  expect(reopenedHold(held, "school", "phone", taken)).toEqual(taken);
+  expect(reopenedHold(held, "school", "phone", { ...taken!, takeoverSeq: 4 })).toMatchObject({ claimId: "phone" });
+});
+
+test("typing on the phone sends only what changed since the last keystroke, whatever the keyboard rewrites", () => {
+  const page = { text: "", before: "" };
+  for (const after of ["M", "Ma", "May", "Maya", "Maya sad", "Maya said 🙂", "Maya said ", ""]) {
+    const { deleted, added } = textChange(page.before, after);
+    page.text = [...page.text].slice(0, [...page.text].length - deleted).join("") + added;
+    page.before = after;
+    expect(page.text).toBe(after);
+  }
+  expect(textChange("Maya", "Maya!")).toEqual({ deleted: 0, added: "!" });
 });

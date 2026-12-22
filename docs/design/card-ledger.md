@@ -49,7 +49,7 @@ export const CardWaiter = z.discriminatedUnion("kind", [
 export const CloseReason = z.enum([
   "answer",       // his answer from any surface
   "typed",        // he answered a question by typing in the chat
-  "took-over",    // Give back after a take-over (blocked and sign-in cards)
+  "took-over",    // Give back after a take-over (blocked cards)
   "elsewhere",    // the Duo tab or the sign-in finished without the card
   "timeout",      // a tool call's 25-minute wait ran out
   "stopped",      // he pressed Stop
@@ -157,7 +157,7 @@ The closers after stage 2:
 | `cards.ts` `close()` on the 25-minute timer | `closeCard(…, {status: "expired", why: "timeout"})` |
 | `cards.ts` `close()` on abort | `closeCard(…, {status: "withdrawn", why: "cut-off"})` |
 | `cards.release(botId, true)` on Stop, and the `takeOvers` sweep in `turn.stop` | `decide` `turn.stop` returns `takeover.ended {how: "stopped"}` and a `withdrawn`/`stopped` close for each open card of that bot with a `tool` waiter or a `heldBy` |
-| `screen.give` (`handled` or `dismissed`) | `decide` `screen.give`: `took-over` answers for held blocked and sign-in cards, `withdrawn`/`take-over-closed` for the rest, as today but from `state.takeOvers` |
+| `screen.give` (`handled` or `dismissed`) | `decide` `screen.give`: `took-over` answers for held blocked cards, `withdrawn`/`take-over-closed` for the rest, as today but from `state.takeOvers` |
 | startup loop over `WAITING_CARDS` and `waits` | `restartCards(log)`: `takeover.ended {how: "restart"}` for each logged take-over, then `withdrawn`/`restart` for each open card whose waiter is `tool` or that a take-over held |
 | `endedCards()` after `item.added` | the newer copy's `supersedes` at post time (2.2); a question he answered by typing closes in `decide` `chat.send` (`answered`, `why: "typed"`), in the same commit as his message |
 | `endedCards()` after `turn.ended` | `closeCard(…, {status: "withdrawn", why: "turn-ended"})` for the turn's `watch` tile, from a `turn.ended` subscriber |

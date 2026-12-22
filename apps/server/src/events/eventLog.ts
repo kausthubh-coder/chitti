@@ -14,6 +14,7 @@ import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { applyEvent, emptyState, replayCall, withTurnOutcome } from "@chitti/core/state.logic";
 import type { ToolCall } from "../tools/gateway.ts";
 import { toolOrigin } from "../tools/runContext.ts";
+import { currentEvent } from "./oldEvents.logic.ts";
 
 export type EventLog = ReturnType<typeof openEventLog>;
 
@@ -255,7 +256,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   db.run("INSERT OR IGNORE INTO notice_ledger VALUES (1, ?)", [crypto.randomUUID()]);
   const noticeLedgerId = db.query<{ id: string }, []>("SELECT id FROM notice_ledger WHERE slot = 1").get()!.id;
 
-  const decode = (row: Row): ChittiEvent => ({ ...(JSON.parse(row.payload) as EventBody), seq: row.seq, at: row.at });
+  const decode = (row: Row): ChittiEvent => ({
+    ...currentEvent(JSON.parse(row.payload) as EventBody),
+    seq: row.seq,
+    at: row.at,
+  });
 
   let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
   const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();

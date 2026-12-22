@@ -81,6 +81,17 @@ try {
   await site.waitForFunction(() => document.querySelector("input").value === "Second", null, { timeout: 4000 });
   await page.touchscreen.tap(...(await at("button")));
   await site.getByText("Saved", { exact: true }).waitFor({ timeout: 4000 });
+  const keyboard = (open) =>
+    page.waitForFunction((want) => (document.activeElement.className === "keytrap") === want, open, { timeout: 4000 });
+  await keyboard(false);
+  await page.touchscreen.tap(...(await at("input")));
+  await keyboard(true);
+  await page.keyboard.type("!");
+  await site.waitForFunction(() => document.querySelector("input").value.includes("!"), null, { timeout: 4000 });
+  await page.touchscreen.tap(...(await at("h1")));
+  await keyboard(false);
+  assert.equal(await page.getByRole("button", { name: "Keyboard" }).count(), 0);
+  console.log("ok on a phone, tapping a text field opens the keyboard and tapping elsewhere closes it");
   const touch = await page.context().newCDPSession(page);
   const [x, y] = await at("input");
   await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });

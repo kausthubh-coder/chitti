@@ -42,8 +42,8 @@ function privateMessage(state: AppState, botId: string, draft: Draft) {
         c.botId === botId &&
         c.status === "open" &&
         (asksForTypedAnswer(c.card) ||
-          c.type.startsWith("login") ||
-          (c.card.type === "blocked" && c.card.signIn) ||
+          c.type === "login-permission" ||
+          c.type === "blocked" ||
           c.type === "approval" ||
           c.type === "webhook-secret"),
     )

@@ -342,7 +342,6 @@ export type ApprovalCard = z.infer<typeof ApprovalCard>;
 export const BlockedCard = z.object({
   goal: z.string().optional(),
   type: z.literal("blocked"),
-  signIn: z.literal(true).optional(),
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
@@ -357,28 +356,6 @@ export const WatchCard = z.object({
   target: z.string().nullable(),
 });
 
-export const LoginCard = z.object({
-  reason: z.string().optional(),
-  type: z.literal("login"),
-  host: z.string(),
-  site: z.string(),
-  execution: ApprovalBinding.optional(),
-});
-export const CodeCard = z.object({
-  reason: z.string().optional(),
-  execution: ApprovalBinding.optional(),
-  type: z.literal("login-code"),
-  host: z.string(),
-  site: z.string(),
-  sentTo: z.string().optional(),
-});
-export const PhoneCard = z.object({
-  type: z.literal("login-phone"),
-  host: z.string(),
-  site: z.string(),
-  reason: z.string().optional(),
-  number: z.string().optional(),
-});
 export const LoginChoices = z.array(
   z.object({ ref: z.string().uuid(), title: z.string(), account: z.string().nullable() }),
 );
@@ -674,9 +651,6 @@ export const Card = z.discriminatedUnion("type", [
   ApprovalCard,
   BlockedCard,
   WatchCard,
-  LoginCard,
-  CodeCard,
-  PhoneCard,
   LoginPermissionCard,
   PhoneAccessCard,
   DynamicCard,
@@ -687,7 +661,6 @@ export type Card = z.infer<typeof Card>;
 const BrowserOutcome = z.enum(["finished", "stuck"]);
 
 export const CardAnswer = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("secret"), result: z.enum(["saved", "typed"]) }).strict(),
   z
     .object({
       type: z.literal("login-permission"),
@@ -2345,6 +2318,7 @@ export const BrowserInput = z
       claimId: z.uuid().optional(),
       epoch: z.number().int().positive(),
       takeoverSeq: z.number().int().positive().optional(),
+      resume: z.literal(true).optional(),
     }),
     z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({
@@ -2408,6 +2382,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("status"), message: z.string() }),
   z.object({ type: z.literal("control.lost"), claimId: z.uuid() }),
+  z.object({ type: z.literal("keyboard"), open: z.boolean() }),
   z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
 ]);
 export type BrowserMessage = z.infer<typeof BrowserMessage>;

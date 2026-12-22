@@ -46,10 +46,6 @@ export const BrowserPrompt = z.object({
 
 export const ScreenPrompt = z.discriminatedUnion("connector_id", [BrowserPrompt, ComputerPrompt]);
 
-export function acceptsBrowserUse(meta: unknown): meta is { connector_id: "browser-use"; tool_name: string } {
-  return BrowserPrompt.safeParse(meta).success;
-}
-
 export type StdioServer = { command: string; args: string[]; env: Record<string, string> };
 
 export function computerServer(cuaRepl: Record<string, unknown>): StdioServer | null {

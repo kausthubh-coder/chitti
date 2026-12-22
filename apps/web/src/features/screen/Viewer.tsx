@@ -228,7 +228,7 @@ function Viewer({
   );
 }
 
-type Keys = { onKeys: () => void; onEsc: () => void; onEnter?: () => void; onPaste?: () => void };
+type Keys = { onKeys?: () => void; onEsc: () => void; onEnter?: () => void; onPaste?: () => void };
 
 function Chrome({
   s,
@@ -375,11 +375,13 @@ function Chrome({
       <div className="vbottom">
         {driving ? (
           <>
-            <div className="vkeys">
-              <Bubble type="button" className="btn press" onClick={keys.onKeys} aria-label="Keyboard">
-                <Keyboard className="i s" />
-                {phone ? null : "Type"}
-              </Bubble>
+            <div className="vkeys" role="toolbar" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
+              {keys.onKeys ? (
+                <Bubble type="button" className="btn press" onClick={keys.onKeys} aria-label="Keyboard">
+                  <Keyboard className="i s" />
+                  {phone ? null : "Type"}
+                </Bubble>
+              ) : null}
               <Bubble type="button" className="btn press" onClick={keys.onEsc}>
                 Esc
               </Bubble>
@@ -470,8 +472,13 @@ function BrowserStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const box = useBox(stageRef);
   const [zoom, setZoom] = useState<Zoom>(FIT);
-  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, onReady);
   const keys = useRef<HTMLTextAreaElement>(null);
+  const touching = useRef(phone);
+  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, onReady, (open) => {
+    if (!touching.current) return;
+    if (open) keys.current?.focus({ preventScroll: true });
+    else keys.current?.blur();
+  });
   const page: Size = stream.frame
     ? { width: stream.frame.width, height: stream.frame.height }
     : { width: 0, height: 0 };
@@ -496,7 +503,8 @@ function BrowserStage({
     onTap: (point: Point, pointerType) => {
       const p = pagePoint(point, zoom, page, box);
       if (p) stream.input({ type: "click", ...p });
-      if (!phone || pointerType === "mouse") keys.current?.focus({ preventScroll: true });
+      touching.current = pointerType !== "mouse";
+      if (!touching.current) keys.current?.focus({ preventScroll: true });
     },
     onScroll: (p, dx, dy) => {
       if (!p) return;
@@ -554,7 +562,6 @@ function BrowserStage({
             input: stream.input,
             zoomControl,
             keys: {
-              onKeys: () => keys.current?.focus(),
               onEsc: () => stream.input({ type: "key", key: "Escape" }),
               onEnter: () => stream.input({ type: "key", key: "Enter" }),
             },
@@ -608,6 +615,7 @@ function DialogCard({
       className="vdialog"
       aria-label={choices.title}
       onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
       onSubmit={(event) => {
         event.preventDefault();
         answer(true);

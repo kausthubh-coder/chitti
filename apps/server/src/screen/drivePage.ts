@@ -4,7 +4,6 @@ import { KEYS } from "./browsers.logic.ts";
 export async function drivePage(
   event: Exclude<BrowserInput, { type: "hold" | "tab" | "dialog" }>,
   send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>,
-  beforePress?: () => Promise<boolean>,
 ) {
   switch (event.type) {
     case "hover":
@@ -23,7 +22,6 @@ export async function drivePage(
     case "click": {
       const point = { x: event.x, y: event.y, button: "left", clickCount: 1 };
       await send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved", button: "none" });
-      if (beforePress && !(await beforePress())) return false;
       await send("Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
       await send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
       return true;

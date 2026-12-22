@@ -13,17 +13,13 @@ export function requestType(card: CardState["card"]) {
     case "approval":
       return "Approval";
     case "blocked":
-      return card.signIn ? "Sign in" : "Take over";
+      return "Take over";
     case "dynamic":
       return "Form";
     case "phone-access":
       return "Phone access";
     case "login-permission":
       return card.saved ? "Saved card" : "Saved login";
-    case "login-code":
-    case "login-phone":
-    case "login":
-      return "Sign in";
     default:
       return "Update";
   }
@@ -67,8 +63,6 @@ export function decisionLabel(item: CardState, state: AppState) {
             ? "10 minutes selected"
             : "Once selected";
     }
-    case "secret":
-      return a.result === "saved" ? "Saved privately" : "Entered privately";
     default:
       return "Answered";
   }

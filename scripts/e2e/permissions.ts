@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { toolFor } from "@chitti/core/cards.logic";
 import type { Card } from "@chitti/core/protocol";
 import { chromium, firefox } from "playwright-core";
 import { createChitti } from "../../apps/server/src/app.ts";
@@ -74,7 +75,7 @@ try {
               id,
               botId,
               at: Date.now(),
-              waiter: { kind: "tool", turnId: null, tool: card.type.startsWith("login") ? "sign_in" : "approval" },
+              waiter: { kind: "tool", turnId: null, tool: toolFor(card) },
               card,
             },
           });
@@ -144,13 +145,12 @@ try {
         assert.deepEqual(chitti.log.state().cards.temporary?.close?.answer, { type: "access", decision: "no" });
         post("signin", {
           type: "blocked",
-          signIn: true,
           reason: `Take over and sign in to ${site.host}, then give the tab back.`,
           goal: "Check loyalty points.",
           screen: "tab",
           target: site.host,
         });
-        await page.locator("#request-signin").getByText("Sign in needed").waitFor();
+        await page.locator("#request-signin").getByText("then give the tab back").waitFor();
         await action("signin", "Take over").waitFor();
         await shot("signin");
         await action("signin", "Not now").click();

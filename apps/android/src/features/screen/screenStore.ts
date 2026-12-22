@@ -1,4 +1,4 @@
-import type { BrowserHold, BrowserOutcome } from "@chitti/core/browserViewer.logic";
+import { type BrowserHold, type BrowserOutcome, browserHold, reopenedHold } from "@chitti/core/browserViewer.logic";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
 import { useSyncExternalStore } from "react";
@@ -39,22 +39,28 @@ export const driving = (botId: string) =>
 
 export const screens = {
   watch(botId: string, itemId: string | null = null) {
-    if (view?.botId === botId) set({ ...view, itemId: itemId ?? view.itemId, full: true, error: null });
-    else set({ botId, itemId, full: true, error: null });
+    const { state } = getClient().getSnapshot();
+    const current = view?.botId === botId ? view : null;
+    set({
+      botId,
+      itemId: itemId ?? current?.itemId ?? null,
+      full: true,
+      error: null,
+      control: reopenedHold(state, botId, randomUUID(), current?.control),
+    });
   },
   async take(botId: string, itemId: string | null = null) {
     screens.watch(botId, itemId);
     if (!driving(botId)) {
       feel.commit();
       const receipt = await getClient().send({ type: "screen.take", botId, itemId, screen: "tab" });
-      if (!receipt.ok) {
+      if (!receipt.ok && !driving(botId)) {
         if (view?.botId === botId) set({ ...view, error: receipt.error });
         return;
       }
     }
-    const takeover = getClient().getSnapshot().state.takeOvers[browserResource(botId)];
-    if (view?.botId === botId && takeover)
-      set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomUUID() } });
+    const control = browserHold(getClient().getSnapshot().state, botId, randomUUID());
+    if (view?.botId === botId && control) set({ ...view, control });
   },
   async give(cancel = false, botId = view?.botId, outcome?: BrowserOutcome, control?: BrowserHold) {
     const current = view;

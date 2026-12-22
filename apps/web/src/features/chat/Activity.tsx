@@ -113,7 +113,7 @@ function Request({ card, review, now }: { card: CardState; review?: (id: string)
   const { state } = useChitti();
   const worker = waiter.kind === "message" && waiter.worker ? helperName(waiter.worker) : "";
   const Icon =
-    card.type === "approval" || card.type.includes("login") || card.type === "phone-access"
+    card.type === "approval" || card.type === "login-permission" || card.type === "phone-access"
       ? ShieldCheck
       : MessageCircleQuestion;
   const time = card.closedAt ?? card.postedAt;
