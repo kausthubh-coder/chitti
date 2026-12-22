@@ -94,7 +94,7 @@ export function cardCue(card: Card): string {
     case "login-phone":
       return "I need you to sign in.";
     case "login-permission":
-      return "I need permission to use a saved login.";
+      return card.saved ? "I need permission to use a saved card." : "I need permission to use a saved login.";
     case "blocked":
       if (card.signIn) return "I need you to sign in.";
       return card.screen === "tab" ? "I need your help with a browser step." : "I need your help in a Mac app.";

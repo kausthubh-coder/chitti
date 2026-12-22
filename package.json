@@ -40,6 +40,7 @@
     "e2e:pdf": "bun apps/server/src/pdf/makePdf.e2e.ts",
     "e2e:sessions": "bun apps/server/src/logins/sessions.e2e.ts",
     "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts",
+    "e2e:cards": "bun apps/server/src/logins/cards.e2e.ts",
     "e2e:devices": "bun scripts/e2e/devices.ts"
   },
   "devDependencies": {

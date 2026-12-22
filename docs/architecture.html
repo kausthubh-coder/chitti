@@ -814,6 +814,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>When only you can finish (a captcha, a wrong password, a code sent to your phone or email, a passkey), the bot calls <code>sign_in</code> with <code>askHim</code>, which posts one Sign in needed card for its tab. Chitti posts it by itself when no login is saved for the site, or when 1Password isn't connected or doesn't answer.</li>
 <li>The card names the host, the task and why it needs you.</li>
 <li>Take over pauses the bot. You sign in on the live tab. Give back tells the bot "Kausthubh signed in himself. Look at the page and continue on the same tab." Not now tells it you closed the card.</li>
+<li>At a checkout, the bot calls <code>fill_card</code> the same way (<code>logins/cardTools.ts</code>). You pick a saved card in the chat every time, Chitti types it, and the bot never sees the number. It presses no button. Paying needs its own approval card.</li>
 </ol>
 <div class="wrap"><table>
 <thead><tr><th scope="col">IF the page shows</th><th scope="col">THEN Chitti</th></tr></thead>

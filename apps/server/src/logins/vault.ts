@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin, OnePasswordStatus } from "@chitti/core/protocol";
 import { CHANGED } from "../cards/execution.ts";
+import type { CardFillResult, CardValues } from "./cardFields.ts";
 import { exactHost, hostOf, matchesHost } from "./hosts.logic.ts";
 import type { SecretStore } from "./keychain.ts";
 import type { FieldName, FillResult, LoginValues } from "./loginFields.ts";
@@ -25,6 +26,7 @@ const PROBLEMS = {
   limit: "1Password's request limit for this token is used up for now.",
   unreachable: "Chitti couldn't reach 1Password.",
   password: "The saved login has no password.",
+  card: "The saved card is missing its number, expiry date or security code.",
 };
 
 export class VaultProblem extends Error {
@@ -35,6 +37,10 @@ export class VaultProblem extends Error {
 
 function loginAccount(value?: string) {
   return value && /[\p{L}\p{N}]/u.test(value) ? value : null;
+}
+
+function lastFour(value?: string) {
+  return value?.replace(/\D/g, "").match(/\d{4}$/)?.[0] ?? null;
 }
 
 export function checkLogin(
@@ -62,6 +68,7 @@ export interface Vault {
     wanted: FieldName[],
     type: (values: LoginValues) => Promise<FillResult>,
   ): Promise<FillResult | "no-code">;
+  fillCard(selected: LoginItem, type: (card: CardValues) => Promise<CardFillResult>): Promise<CardFillResult>;
   save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean; vault: VaultRef }>;
 }
 
@@ -118,7 +125,10 @@ function describeItem(item: Omit<OpItem, "id">) {
   const hosts = (item.urls ?? []).map((u) => hostOf(u.href)).filter((h): h is string => Boolean(h));
   return {
     title: item.title,
-    account: loginAccount(item.additional_information),
+    account:
+      item.category === "CREDIT_CARD"
+        ? lastFour(item.additional_information)
+        : loginAccount(item.additional_information),
     category: item.category,
     host: hosts[0] ?? null,
     hosts,
@@ -228,6 +238,7 @@ export function onePassword(
           vaults: known.map(({ id, name }) => ({
             name,
             logins: items.filter((item) => item.vault.id === id && item.category === "LOGIN").length,
+            cards: items.filter((item) => item.vault.id === id && item.category === "CREDIT_CARD").length,
           })),
         };
       } catch (error) {
@@ -264,6 +275,28 @@ export function onePassword(
         values.code = (await op([...get, "--otp", "--cache=false"])).trim();
       }
       return await type(values);
+    },
+    async fillCard(selected, type) {
+      const item = JSON.parse(
+        await op([
+          "item",
+          "get",
+          selected.id,
+          "--vault",
+          selected.vault.id,
+          "--format",
+          "json",
+          "--reveal",
+          "--cache=false",
+        ]),
+      ) as OpItem & { fields?: { id?: string; value?: string }[] };
+      if (item.category !== "CREDIT_CARD" || item.title !== selected.title) throw new Error(CHANGED);
+      const detail = (id: string) => item.fields?.find((field) => field.id === id)?.value?.trim() ?? "";
+      const number = detail("ccnum").replace(/\D/g, "");
+      const [, year, month] = /^(2\d{3})\D?(0[1-9]|1[0-2])$/.exec(detail("expiry")) ?? [];
+      const code = detail("cvv");
+      if (!number || !year || !month || !code) throw new VaultProblem("card");
+      return await type({ number, month, year, code, name: detail("cardholder") });
     },
     save(host, entry, check) {
       const result = saving.then(() => create(host, entry, check));

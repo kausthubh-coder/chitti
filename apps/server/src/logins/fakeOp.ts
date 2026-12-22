@@ -12,6 +12,16 @@ export type FakeLogin = {
   vault?: string;
 };
 
+export type FakeCard = {
+  id: string;
+  title: string;
+  number: string;
+  expiry: string;
+  code: string;
+  name: string;
+  vault?: string;
+};
+
 export function fakeToken(token: string | null = "ops_test-token"): SecretStore {
   return {
     read: async () => token,
@@ -37,7 +47,7 @@ export function totpNow(base32: string, at = Date.now()) {
   return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-export function fakeOp(logins: FakeLogin[] = [], vaults = ["agent"]) {
+export function fakeOp(logins: FakeLogin[] = [], vaults = ["agent"], cards: FakeCard[] = []) {
   const calls: string[][] = [];
   const command: OpCommand = async (args, _token, input) => {
     calls.push(args);
@@ -45,16 +55,23 @@ export function fakeOp(logins: FakeLogin[] = [], vaults = ["agent"]) {
     if (kind === "vault" && verb === "list") return JSON.stringify(vaults.map((name) => ({ id: name, name })));
     const vault = args[args.indexOf("--vault") + 1]!;
     const here = logins.filter((l) => (l.vault ?? "agent") === vault);
+    const cardsHere = cards.filter((card) => (card.vault ?? "agent") === vault);
     if (verb === "list")
-      return JSON.stringify(
-        here.map((l) => ({
+      return JSON.stringify([
+        ...here.map((l) => ({
           id: l.id,
           title: l.title,
           category: "LOGIN",
           additional_information: l.username,
           urls: [{ href: l.url }],
         })),
-      );
+        ...cardsHere.map(({ id, title, number }) => ({
+          id,
+          title,
+          category: "CREDIT_CARD",
+          additional_information: `${number.slice(0, 4)} •••• ${number.slice(-4)}`,
+        })),
+      ]);
     if (verb === "create") {
       const template = JSON.parse(input!) as {
         title: string;
@@ -76,6 +93,19 @@ export function fakeOp(logins: FakeLogin[] = [], vaults = ["agent"]) {
       logins.push(created);
       return JSON.stringify({ id: created.id });
     }
+    const card = cardsHere.find((entry) => entry.id === id);
+    if (verb === "get" && card)
+      return JSON.stringify({
+        id,
+        title: card.title,
+        category: "CREDIT_CARD",
+        fields: [
+          { id: "cardholder", type: "STRING", value: card.name },
+          { id: "ccnum", type: "CREDIT_CARD_NUMBER", value: card.number },
+          { id: "cvv", type: "CONCEALED", value: card.code },
+          { id: "expiry", type: "MONTH_YEAR", value: card.expiry },
+        ],
+      });
     const login = here.find((l) => l.id === id);
     if (verb === "get" && login && args.includes("--otp")) {
       if (!login.totp) throw new Error("no one-time password field");
@@ -116,5 +146,8 @@ export function labVault() {
     password: "lab-password",
     vault,
   }));
-  return onePassword(fakeToken(), fakeOp(logins, ["agent", "school"]).command);
+  const cards = [
+    { id: "lab-card", title: "Lab card", number: "4242424242424242", expiry: "203012", code: "123", name: "Kau" },
+  ];
+  return onePassword(fakeToken(), fakeOp(logins, ["agent", "school"], cards).command);
 }

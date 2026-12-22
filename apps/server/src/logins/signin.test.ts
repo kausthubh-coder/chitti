@@ -501,6 +501,18 @@ test("sign_in waits while Kausthubh has the browser and fills once he gives it b
   expect(f.typed).toHaveLength(1);
 });
 
+test("taking over while a login card is open closes it and types nothing", async () => {
+  const f = setup([SAVED]);
+  const waiting = f.fill().catch((error) => error.message);
+  const card = await f.waitCard();
+  f.log.commit(crypto.randomUUID(), (state) =>
+    decide(state, { type: "screen.take", botId: "school", screen: "tab", itemId: null }, 2, () => crypto.randomUUID()),
+  );
+  expect(await waiting).toBe("Kausthubh has the screen.");
+  expect(f.log.state().cards[card.id]!.status).toBe("withdrawn");
+  expect(f.typed).toEqual([]);
+});
+
 test("a saved login with no password goes to him as a take over card that says so", async () => {
   const f = setup([{ ...SAVED, password: "" }]);
   f.allow("school", "allow");

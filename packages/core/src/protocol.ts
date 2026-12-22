@@ -347,6 +347,8 @@ export const LoginPermissionCard = z.object({
   site: z.string(),
   itemId: z.string().optional(),
   choices: z.array(z.string().uuid()).optional(),
+  saved: z.literal("card").optional(),
+  frames: z.array(z.string()).optional(),
   owner: z.string().nullable(),
   reason: z.string().optional(),
 });
@@ -991,7 +993,7 @@ export type VaultLogin = z.infer<typeof VaultLogin>;
 export const OnePasswordStatus = z.object({
   state: z.enum(["off", "connected", "failing"]),
   problem: z.string().nullable(),
-  vaults: z.array(z.object({ name: z.string(), logins: z.number() })),
+  vaults: z.array(z.object({ name: z.string(), logins: z.number(), cards: z.number() })),
 });
 export type OnePasswordStatus = z.infer<typeof OnePasswordStatus>;
 

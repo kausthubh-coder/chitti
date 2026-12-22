@@ -18,7 +18,7 @@ Checked 2026-12-21. The older notes (`research-1password.md`, `research-1passwor
 | Return to the tab | A finished sign-in takeover returns to the same tab. | Documented in the changelog [6] | Same tab since #279. | Same. |
 | Routines | A routine of a personal, unshared bot can fill saved site logins on its own. | Documented in the changelog [6] | Worked only if exactly one login matched and it was on Always. | Works for the login he set to Always, also when several match. |
 | 1Password is missing or down | The bot asks to connect or asks again. | Documented [1] | `sign_in` failed and the job stopped. | He gets the Take over card with the reason, and the job continues after he signs in. |
-| Saved cards | From Grok's own Vault, not from 1Password. They fill at checkout without asking. The bot can see the number in desktop chat. | Documented [2][4] | Not supported. | Not supported yet. It is the next change. |
+| Saved cards | From Grok's own Vault, not from 1Password. They fill at checkout without asking. The bot can see the number in desktop chat. | Documented [2][4] | Not supported. | From 1Password. `fill_card` types the card he picks, and he picks it each time. The bot never sees the number. Paying needs a second answer. |
 
 ## What a service account can't do
 
@@ -29,6 +29,7 @@ Grok is a 1Password partner. Chitti reads 1Password through a service account, t
 - **1Password shows no prompt.** It hands the token whatever the token may read. Chitti's own card is the only approval, and it is Chitti's code that enforces it. Anyone who gets the token can read those vaults until he deletes the service account.
 - **Disconnect only forgets the token.** Deleting the service account happens on 1password.com.
 - **Requests are limited.** Individual and Family accounts get 1,000 reads an hour per token and 1,000 requests a day for the whole account [9]. A sign-in step costs one read per vault plus one or two for the login.
+- **Card details are partly undocumented.** 1Password's pages don't list the field ids of a Credit Card item. `cardholder`, `ccnum`, `cvv` and `expiry` come from the source of [Steampipe's 1Password plugin](https://github.com/turbot/steampipe-plugin-onepassword/blob/main/onepassword/table_onepassword_item_credit_card.go). The month format (`YYYYMM` or `YYYY/MM`) is documented for custom fields [10]. That `op item list` gives a masked card number is a guess. Without it, his card shows only the title.
 - **No passkeys.** The CLI can't export a passkey or sign in with one (`research-passkeys.md`).
 - **Saving goes to one vault.** Add a login writes to the first vault by name, and needs Write items on it.
 
@@ -43,3 +44,4 @@ Grok is a 1Password partner. Chitti reads 1Password through a service account, t
 7. [1Password personal agent integrations](https://1password.com/personal-ai-agent-integrations), undated
 8. [1Password service accounts](https://www.1password.dev/service-accounts/get-started), undated
 9. [1Password service account rate limits](https://www.1password.dev/service-accounts/rate-limits), undated
+10. [1Password CLI item fields](https://www.1password.dev/cli/item-fields/), undated

@@ -97,9 +97,9 @@ test("connecting once saves the token and shows each vault with its logins; an e
     state: "connected",
     problem: null,
     vaults: [
-      { name: "agent", logins: 2 },
-      { name: "empty", logins: 0 },
-      { name: "school", logins: 1 },
+      { name: "agent", logins: 2, cards: 0 },
+      { name: "empty", logins: 0, cards: 0 },
+      { name: "school", logins: 1, cards: 0 },
     ],
   });
   expect((await vault.list()).map((item) => [item.id, item.vault.name])).toEqual([
@@ -123,7 +123,7 @@ test("a token 1Password refuses, or one with no vault, leaves the working connec
   await expect(vault.connect("ops_deleted")).rejects.toThrow("1Password refused the service account token.");
   await expect(vault.connect("ops_empty")).rejects.toThrow("That token can't open any vault.");
   expect(await tokens.read()).toBe("ops_working");
-  expect(await vault.status()).toMatchObject({ state: "connected", vaults: [{ name: "agent", logins: 1 }] });
+  expect(await vault.status()).toMatchObject({ state: "connected", vaults: [{ name: "agent", logins: 1, cards: 0 }] });
 });
 
 test("a connection that stops working is not shown as connected", async () => {
@@ -208,4 +208,50 @@ test("a slow vault listing cannot overwrite a newer forced refresh", async () =>
   expect(fresh.map((item) => item.id)).toEqual(["new"]);
   expect(await vault.list()).toEqual(fresh);
   expect(lists).toBe(2);
+});
+
+const VISA = {
+  id: "visa",
+  title: "Travel Visa",
+  number: "4242424242424242",
+  expiry: "203001",
+  code: "731",
+  name: "Rowan Test",
+};
+
+test("saved cards are counted apart from logins and listed by their last four digits only", async () => {
+  const vault = onePassword(fakeToken(), fakeOp([login("a")], ["agent"], [VISA]).command);
+  expect(await vault.status()).toMatchObject({ vaults: [{ name: "agent", logins: 1, cards: 1 }] });
+  const card = (await vault.list()).find((item) => item.category === "CREDIT_CARD")!;
+  expect(card).toMatchObject({ title: "Travel Visa", account: "4242", host: null });
+  const whole = onePassword(fakeToken(), async (args, token, input) => {
+    const out = await fakeOp([], ["agent"], [VISA]).command(args, token, input);
+    return out.replace("4242 •••• 4242", "4242424242424242");
+  });
+  expect((await whole.list())[0]!.account).toBe("4242");
+});
+
+test("a card hands its details to the page and nothing else, whatever way 1Password writes the month", async () => {
+  for (const expiry of ["203001", "2030/01", "2030-01"]) {
+    const vault = onePassword(fakeToken(), fakeOp([], ["agent"], [{ ...VISA, expiry }]).command);
+    const typed: unknown[] = [];
+    const result = await vault.fillCard((await vault.list())[0]!, async (card) => {
+      typed.push(card);
+      return "filled";
+    });
+    expect(result).toBe("filled");
+    expect(typed).toEqual([{ number: VISA.number, month: "01", year: "2030", code: "731", name: "Rowan Test" }]);
+  }
+});
+
+test("a card with a missing detail, or changed since he picked it, types nothing", async () => {
+  const cards = [{ ...VISA, code: "" }];
+  const vault = onePassword(fakeToken(), fakeOp([], ["agent"], cards).command);
+  const type = async () => {
+    throw new Error("typed");
+  };
+  const picked = (await vault.list())[0]!;
+  await expect(vault.fillCard(picked, type)).rejects.toThrow("The saved card is missing");
+  cards[0] = { ...VISA, title: "Another card" };
+  await expect(vault.fillCard(picked, type)).rejects.toThrow("The details changed after approval.");
 });

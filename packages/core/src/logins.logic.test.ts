@@ -87,16 +87,16 @@ test("a session's time left reads in whole days, and a cookie with no expiry las
 });
 
 test("the 1Password row never says connected when it isn't, and says 0 logins when there are none", () => {
-  expect(onePasswordLine({ state: "connected", problem: null, vaults: [{ name: "agent", logins: 45 }] })).toBe(
-    "Connected · agent vault · 45 logins",
-  );
+  expect(
+    onePasswordLine({ state: "connected", problem: null, vaults: [{ name: "agent", logins: 45, cards: 0 }] }),
+  ).toBe("Connected · agent vault · 45 logins");
   expect(
     onePasswordLine({
       state: "connected",
       problem: null,
       vaults: [
-        { name: "agent", logins: 0 },
-        { name: "school", logins: 0 },
+        { name: "agent", logins: 0, cards: 0 },
+        { name: "school", logins: 0, cards: 0 },
       ],
     }),
   ).toBe("Connected · 2 vaults · 0 logins");
@@ -105,5 +105,15 @@ test("the 1Password row never says connected when it isn't, and says 0 logins wh
   );
   expect(onePasswordLine({ state: "off", problem: null, vaults: [] })).toBe(
     "Not connected. You sign in yourself when a site asks",
+  );
+});
+
+test("saved cards show next to the logins, and only when there are some", () => {
+  const vault = (logins: number, cards: number) => ({ name: "agent", logins, cards });
+  expect(onePasswordLine({ state: "connected", problem: null, vaults: [vault(1, 0)] })).toBe(
+    "Connected · agent vault · 1 login",
+  );
+  expect(onePasswordLine({ state: "connected", problem: null, vaults: [vault(4, 1), vault(2, 1)] })).toBe(
+    "Connected · 2 vaults · 6 logins · 2 cards",
   );
 });

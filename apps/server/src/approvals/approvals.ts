@@ -9,8 +9,10 @@ import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
+import { saysAmount } from "./pageTotal.logic.ts";
 
-export type Shoot = (botId: string, cardId: string, site: string, address: string) => Promise<string | null>;
+export type Shot = { url: string; total: string | null };
+export type Shoot = (botId: string, cardId: string, site: string, address: string) => Promise<Shot | null>;
 
 export type ApprovalRequest = {
   action: ApprovalAction;
@@ -51,12 +53,17 @@ export function createApprovals(deps: {
     if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
     const { address: _, email, confirm, ...shown } = request;
+    const differs =
+      request.action === "pay" &&
+      shot?.total &&
+      !saysAmount([request.title, request.preview ?? "", ...request.rows.map(([, value]) => value)], shot.total);
     const card: ApprovalCard = {
       type: "approval",
       ...shown,
+      ...(differs ? { rows: [["Check the amount", `The page says ${shot.total}`], ...request.rows] } : {}),
       origin,
       ...(email ? { about: { kind: "email" as const, email } } : {}),
-      ...(shot ? { shot } : {}),
+      ...(shot ? { shot: shot.url } : {}),
       confirm: confirm ?? "Allow once",
       decline: "Deny",
     };

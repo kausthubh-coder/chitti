@@ -7,6 +7,7 @@ import {
   offSites,
   onePasswordLine,
   SERVICE_ACCOUNT_SETUP,
+  savedLine,
   siteApp,
   siteOff,
 } from "@chitti/core/logins.logic";
@@ -271,7 +272,7 @@ function OnePassword({
           label={vault.name}
           action={
             <T v="meta" color={c.ink3}>
-              {vault.logins === 1 ? "1 login" : `${vault.logins} logins`}
+              {savedLine(vault)}
             </T>
           }
         />
