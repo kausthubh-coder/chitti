@@ -1,0 +1,76 @@
+.cx .booked {
+  &:not(:first-child) {
+    margin-top: 12px;
+  }
+  + .booked {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  strong {
+    flex: none;
+    font: 500 13px / 18px var(--font);
+    color: var(--need);
+
+    &[data-good="true"] {
+      color: var(--good);
+    }
+  }
+  .ckv dt {
+    max-width: none;
+  }
+}
+.cx .bwhen {
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+}
+.cx .broute {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+
+  > div:last-child {
+    text-align: right;
+  }
+  b,
+  span,
+  small {
+    display: block;
+  }
+  b {
+    font: 600 28px / 32px var(--font);
+    letter-spacing: -0.02em;
+  }
+  span {
+    font-weight: 500;
+  }
+  small {
+    font: 400 13px / 18px var(--font);
+    color: var(--ink3);
+  }
+  em {
+    margin-left: 5px;
+    font-style: normal;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  p {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 2px;
+    padding-top: 9px;
+    color: var(--ink3);
+  }
+  svg {
+    rotate: 45deg;
+  }
+}

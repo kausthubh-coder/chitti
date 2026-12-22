@@ -1,8 +1,10 @@
 import { basename } from "node:path";
 import { isWebSite } from "@chitti/core/approval.logic";
+import { bookedProblem, bookedRows } from "@chitti/core/bookings.logic";
 import { EMAIL_FIELDS } from "@chitti/core/emailEdit.logic";
 import {
   type ApprovalCard,
+  Booked,
   CHAT_ORIGIN,
   EmailDraft,
   type EmailEdit,
@@ -31,6 +33,7 @@ export type ApprovalRequest = {
   rows: [string, string][];
   goal?: string;
   payment?: PaymentFacts;
+  booking?: Booked;
   preview?: string;
   email?: EmailDraft;
   editable?: (keyof EmailEdit)[];
@@ -150,6 +153,9 @@ export function createApprovals(deps: {
         .describe(
           "Required for pay: amount is the exact total he'll be charged, with its currency ('$12.20'); card is the card's name and last four digits ('Visa ending 4242'), or how it's paid",
         ),
+      booking: Booked.optional().describe(
+        "For a booking or a flight: what he is booking, changing or cancelling. The card draws it. Leave out facts you don't have, and don't repeat them in details",
+      ),
       preview: z
         .string()
         .max(12000)
@@ -176,9 +182,11 @@ export function createApprovals(deps: {
         .optional()
         .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
     }),
-    async run({ why, action, title, site, details, payment, preview, email, written, file }, ctx) {
+    async run({ why, action, title, site, details, payment, booking, preview, email, written, file }, ctx) {
       if (action === "pay" && !payment)
         throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
+      const wrong = booking ? bookedProblem(booking) : null;
+      if (wrong) throw new Error(wrong);
       const where = siteOf(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const page = pageOf(site);
@@ -193,7 +201,11 @@ export function createApprovals(deps: {
           action,
           title,
           site: where,
-          rows: details.map(({ label, value }): [string, string] => [label, value]),
+          rows: [
+            ...(booking ? bookedRows(booking) : []),
+            ...details.map(({ label, value }): [string, string] => [label, value]),
+          ],
+          ...(booking ? { booking } : {}),
           ...(why ? { goal: why } : {}),
           ...(action === "pay" && payment ? { payment } : {}),
           ...(preview ? { preview } : {}),

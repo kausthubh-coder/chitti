@@ -1,3 +1,4 @@
+import { timeText } from "@chitti/core/dates.logic";
 import {
   answerLines,
   answerProblem,
@@ -13,6 +14,7 @@ import {
   isField,
   isOutside,
   monthGrid,
+  namesItself,
   numericColumns,
   optionLetter,
   pickRangeDay,
@@ -22,7 +24,6 @@ import {
   stepProblem,
   timeChoices,
   timelineGroups,
-  timeText,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
@@ -37,6 +38,7 @@ import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { BookedFace } from "../bookings/BookedFace";
 import { openFile } from "../files/files";
 import { Places } from "../places/Places";
 import { Rows } from "./CardFacts";
@@ -98,6 +100,9 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
 function Display({ block, botId }: { block: Exclude<CardDisplay, { type: "places" }>; botId: string }) {
   const { c } = useTheme();
   switch (block.type) {
+    case "booking":
+    case "flight":
+      return <BookedFace block={block} />;
     case "text":
       return <Markdown text={block.text} color={c.ink} botId={botId} />;
     case "facts":
@@ -520,7 +525,7 @@ function Blocks({ card, botId, itemId, edge }: BlocksProps) {
 type BlocksProps = { card: DynamicCard; botId: string; itemId: string; edge: "none" | "bottom" | "both" };
 
 export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
-  const untitled = drawnBlocks(card).every((block) => block.type === "places");
+  const untitled = namesItself(card);
   return (
     <Frame label={card.title}>
       {untitled ? null : <T v="sub">{card.title}</T>}

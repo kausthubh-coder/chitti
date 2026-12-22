@@ -287,7 +287,7 @@ export function createCards(
   const showCard = defineTool({
     name: "show_card",
     description:
-      "Show concise results with text, facts, table, stats, bars, image, links, timeline, checklist, findings with sources, changes, or places from find_places on a map. Collect answers with choice, ranked_choice (best first with reasons), text_input, number_input, date_input, date_range, time_input, rating, or toggle. He sees one question at a time and reviews his answers before sending when there are two or more. Answers come back in chat. For one simple pick use ask_question. Use sign_in for secrets and confirm_action for actions.",
+      "Show concise results with text, facts, table, stats, bars, image, links, timeline, checklist, findings with sources, changes, places from find_places on a map, a booking, or a flight. Collect answers with choice, ranked_choice (best first with reasons), text_input, number_input, date_input, date_range, time_input, rating, or toggle. He sees one question at a time and reviews his answers before sending when there are two or more. Answers come back in chat. For one simple pick use ask_question. Use sign_in for secrets and confirm_action for actions.",
     input: DynamicCard.omit({ type: true, drawn: true, presentation: true }).extend({ decision_id }),
     async run({ decision_id, ...input }, ctx) {
       const card: DynamicCard = { type: "dynamic", ...input };

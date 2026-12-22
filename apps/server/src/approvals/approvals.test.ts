@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
-import { CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
+import { type ApprovalCard, CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
 import { settled, whyAllowed } from "@chitti/core/settled.logic";
 import { botFolder } from "../bots/folders.ts";
 import { APPROVAL_ASKED, createCards } from "../cards/cards.ts";
@@ -291,4 +291,40 @@ test("an email the bot sends in the browser goes back with his version, word for
   expect(f.heard()).toBe(
     'Kausthubh allowed "Email Ana?" once, after changing the email. Make the open email exactly this first:\nTo: ben@acme.test\nSubject: Hello Ben\n\nNew words\n\nThen send it now yourself, without asking again, and check the result on screen. Use his wording from now on.',
   );
+});
+
+test("a booking he pays for keeps the same approval, with its facts on the card and in its rows", async () => {
+  using f = fixture();
+  const booking = {
+    type: "booking",
+    place: "Hotel Vera",
+    date: "2027-01-09",
+    end_date: "2027-01-11",
+    people: 2,
+    details: "Queen room",
+  };
+  const pay = {
+    action: "pay",
+    title: "Book Hotel Vera for two nights?",
+    site: "https://hotelvera.example/checkout",
+    payment: { amount: "$412.60", card: "Visa ending 4242" },
+    details: [{ label: "Cancel by", value: "Jan 7" }],
+    booking,
+  };
+  await expect(f.confirm({ ...pay, booking: { ...booking, end_date: "2027-01-08" } })).rejects.toThrow(
+    "ends before its second day",
+  );
+  expect(f.open()).toEqual([]);
+  expect(await f.confirm(pay)).toBe(APPROVAL_ASKED);
+  const card = f.open()[0]!.card as ApprovalCard;
+  expect(card).toMatchObject({ type: "approval", action: "pay", payment: pay.payment, booking });
+  expect(card.rows).toEqual([
+    ["Place", "Hotel Vera"],
+    ["When", "Sat, Jan 9, 2027 to Mon, Jan 11, 2027"],
+    ["People", "2"],
+    ["Details", "Queen room"],
+    ["Cancel by", "Jan 7"],
+  ]);
+  f.answer({ type: "decline" });
+  expect(f.heard()).toContain("said no");
 });
