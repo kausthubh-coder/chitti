@@ -11,9 +11,8 @@ import {
   TEAM,
 } from "@chitti/core/protocol";
 import { z } from "zod";
-import type { Cards } from "../cards/cards.ts";
-import { UNANSWERED } from "../cards/cards.ts";
-import { actionDigest, runApproved } from "../cards/execution.ts";
+import { type Cards, UNANSWERED } from "../cards/cards.ts";
+import { actionDigest } from "../cards/execution.ts";
 import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
@@ -192,7 +191,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes open a card and wait for Kausthubh's answer. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -200,7 +199,8 @@ export function managerTools(deps: {
           (input) => Object.values(input).filter((value) => value !== undefined).length === 1,
           "Choose one of read, command or connect.",
         ),
-      async run(input, { botId, signal }) {
+      async run(input, ctx) {
+        const { botId, signal } = ctx;
         const state = log.state();
         const { read, command, connect: connection } = input;
         if (read) {
@@ -226,20 +226,19 @@ export function managerTools(deps: {
         if (secretValue(input)) return "Enter secrets on the provider's sign-in page.";
         if (connection?.kind === "account" && !CATALOG.some((entry) => entry.key === connection.app))
           return "Choose an app from Settings.";
-        const approvalSignal = policy === "approval" ? cards.approvalSignal(botId, signal) : signal;
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"
-            ? await deps.prepareWebhook(command)
+            ? await deps.prepareWebhook(command, ctx.approval)
             : undefined;
         const execute = async () => {
-          if (approvalSignal.aborted) return UNANSWERED;
-          if (webhook) return webhook.apply(botId, approvalSignal);
+          if (signal.aborted) return UNANSWERED;
+          if (webhook) return webhook.apply(botId, signal);
           if (connection) return deps.connect(botId, connection);
           if (!command) return "Choose a command.";
           const receipt = deps.dispatch(command);
           return receipt.ok ? `Applied ${command.type}.` : receipt.error;
         };
-        if (policy === "approval") {
+        if (policy === "approval" || ctx.approval) {
           const before = command ? current(command, state) : undefined;
           const target = command ? targetBotId(command, state) : undefined;
           const summary = command ? approvalSummary(command, state, botId, before) : undefined;
@@ -252,13 +251,16 @@ export function managerTools(deps: {
             },
           );
           if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
-          const digest = (snapshot: unknown) =>
-            actionDigest(
-              webhook?.waiter
-                ? { tool: "github_webhook", request: webhook.waiter.request }
-                : { tool: "chitti_settings", command, connection, webhook: webhook?.effect, snapshot },
-            );
-          const { id, answer } = await cards.askApproval(
+          const digest = actionDigest({
+            tool: "chitti_settings",
+            command,
+            connection,
+            webhook: webhook?.effect,
+            snapshot: before,
+            bots: [botId, target].map((id) => id && state.bots[id]?.createdSeq),
+          });
+          const waiting = cards.askApproval(
+            ctx,
             botId,
             {
               type: "approval",
@@ -274,28 +276,13 @@ export function managerTools(deps: {
               confirm: "Approve",
               decline: "Don't",
             },
-            digest(before),
-            approvalSignal,
-            { id: webhook?.approvalId, waiter: webhook?.waiter },
+            digest,
+            {
+              id: webhook?.approvalId,
+              changed: "The setting changed while you waited. Read it again and ask about the new change.",
+            },
           );
-          if (!answer) return UNANSWERED;
-          if (approvalSignal.aborted)
-            return webhook?.waiter && answer.type === "approve" ? webhook.apply(botId, approvalSignal) : UNANSWERED;
-          if (answer.type !== "approve") return "Kausthubh declined the change.";
-          const latest = log.state();
-          if (!latest.bots[botId] || latest.bots[botId].createdSeq !== state.bots[botId]?.createdSeq)
-            return "The requesting bot was deleted.";
-          if (command) {
-            const latestPolicy = commandPolicy(command, latest, botId);
-            if (typeof latestPolicy === "object") return latestPolicy.refuse;
-            if (
-              (target && latest.bots[target]?.createdSeq !== state.bots[target]?.createdSeq) ||
-              JSON.stringify(current(command, latest)) !== JSON.stringify(before)
-            )
-              return "The setting changed while you waited. Read it again and ask about the new change.";
-          }
-          if (webhook?.waiter) return execute();
-          return runApproved(log, botId, id, digest(command ? current(command, latest) : undefined), execute);
+          if (waiting) return waiting;
         }
         return execute();
       },

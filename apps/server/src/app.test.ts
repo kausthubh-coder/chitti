@@ -19,7 +19,8 @@ import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
-import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
+import { hisAnswer } from "./cards/approvedCalls.fixture.ts";
+import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { datedTag } from "./chat/chat.logic.ts";
 import {
   type ComposioRequest,
@@ -2342,7 +2343,7 @@ test("Stop during a take-over from Watch closes the Duo card it cut off, and giv
   c.close();
 }, 20_000);
 
-test("an approval whose tool call waits is closed on restart; confirm_action, question and show_card cards stay up", async () => {
+test("approval, confirm_action, question and show_card cards stay up on restart, and a later yes runs the kept call once", async () => {
   const first = boot();
   const c = await client(first.port);
   const ids = ["errands", "school", "infra", "inbox", "home"];
@@ -2353,7 +2354,8 @@ test("an approval whose tool call waits is closed on restart; confirm_action, qu
   c.send({ type: "chat.send", botId: "errands", text: "handoff: school | check the due dates" });
   await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "card"));
   const gate = c.state().bots.errands!.items.find((i) => i.kind === "card")!;
-  expect(gate).toMatchObject({ card: { type: "approval" }, answer: null, waits: true });
+  expect(gate).toMatchObject({ card: { type: "approval" }, answer: null });
+  await c.until(idle("errands"));
   c.send({ type: "chat.send", botId: "infra", text: "approve: Pay $12.20 to Cloudflare?" });
   await c.until(idle("infra"));
   c.send({ type: "chat.send", botId: "inbox", text: "ask: Renew which? | Domain, Both" });
@@ -2365,10 +2367,8 @@ test("an approval whose tool call waits is closed on restart; confirm_action, qu
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
   const again = createChitti({ home: first.home, toolsBaseUrl: "http://127.0.0.1:1", harnesses });
   afterConcurrentTest(() => again.close());
-  const errands = again.log.state().bots.errands!;
-  expect(errands.items.find((i) => i.id === gate.id)).toMatchObject({ answer: { type: "dismissed" } });
-  expect(openCard(errands)).toBeNull();
   for (const [botId, type] of [
+    ["errands", "approval"],
     ["infra", "approval"],
     ["inbox", "question"],
     ["home", "dynamic"],
@@ -2379,8 +2379,10 @@ test("an approval whose tool call waits is closed on restart; confirm_action, qu
     expect(summarize(s).status).toBe("need");
   }
 
-  c.send({ type: "turn.stop", botId: "errands" });
-  await c.until((s) => !s.bots.errands!.turn);
+  const approve = { type: "card.answer", botId: "errands", itemId: gate.id, answer: { type: "approve" } } as const;
+  for (const id of ["yes", "yes-again"]) expect(again.dispatch(id, approve)).toMatchObject({ ok: true });
+  while (again.log.waitingCalls().length) await Bun.sleep(20);
+  expect(Object.values(again.log.state().handoffs)).toMatchObject([{ from: "errands", to: "school" }]);
   c.close();
   while (Object.values(again.log.state().bots).some((s) => s.turn)) await Bun.sleep(20);
 }, 20_000);
@@ -2770,7 +2772,8 @@ async function managerRpc(
     }),
   });
   const { result } = (await res.json()) as { result: { content: { text: string }[]; isError: boolean } };
-  return { text: result.content[0]!.text, error: result.isError };
+  const reply = await hisAnswer(chitti.log, result.content[0]!.text, (card) => card.botId === botId);
+  return { text: reply.text, error: result.isError || reply.isError };
 }
 
 test("a manager saves its routine through chat and can read it back", async () => {
@@ -2844,7 +2847,9 @@ test("a settings card waits, denies without a change, and applies what it showed
     ).ok,
   ).toBe(true);
   await c.until(idle("helper"));
-  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Kausthubh declined the change." });
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
+    text: expect.stringContaining('Kausthubh said no to "Change helper’s instructions, apps?"'),
+  });
   expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
   const approved = await ask();
   expect(
@@ -2858,7 +2863,11 @@ test("a settings card waits, denies without a change, and applies what it showed
     ).ok,
   ).toBe(true);
   await c.until(idle("helper"));
-  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({ text: "Applied bot.update." });
+  expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
+    text: expect.stringContaining(
+      'Kausthubh allowed "Change helper’s instructions, apps?". Result: Applied bot.update.',
+    ),
+  });
   expect(c.state().bots.helper!.bot).toMatchObject(change.patch);
   c.close();
 });
@@ -2960,8 +2969,8 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
     c.send({ type: "card.answer", botId, itemId: openCard(c.state().bots[botId]!)!.id, answer: { type: "decline" } });
   }
   expect((await Promise.all(pending)).map((result) => result.text)).toEqual([
-    "Kausthubh declined the change.",
-    "Kausthubh declined the change.",
+    expect.stringContaining("Kausthubh said no"),
+    expect.stringContaining("Kausthubh said no"),
   ]);
   c.close();
 });
@@ -3086,7 +3095,7 @@ test("a connection waits for approval and sends OAuth only to the user's browser
     c.send({ type: "card.answer", botId: "helper", itemId: card.id, answer: { type } });
     expect((await pending).text).toBe(
       type === "decline"
-        ? "Kausthubh declined the change."
+        ? `Kausthubh said no to "Connect notion account "main"?". Don't do it; tell him briefly what you'll do instead.`
         : "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.",
     );
     await c.until((s) => !openCard(s.bots.helper!));
@@ -3211,7 +3220,12 @@ for (const { approval, delay } of [
           params: { name: "use_account", arguments: { tool, why: `Send ${id}`, arguments: { draft_id: id } } },
         }),
       });
-      return (await response.json()).result;
+      const { result } = await response.json();
+      return hisAnswer(
+        chitti.log,
+        result.content[0].text,
+        ({ card }) => card.type === "approval" && card.title === `Send ${id}`,
+      );
     };
     try {
       expect((await dispatchOverHttp(port, { type: "bot.create", id: botId, about: "", apps: ["gmail"] })).ok).toBe(
@@ -3241,13 +3255,13 @@ for (const { approval, delay } of [
         }),
       ]);
       if (first) {
-        expect(await first).toEqual({ content: [{ type: "text", text: '{"id":"sent"}' }], isError: false });
+        expect(await first).toEqual({ text: '{"id":"sent"}', isError: false });
       }
       expect((await dispatchOverHttp(port, { type: "turn.stop", botId })).ok).toBe(true);
       finishWait();
       const result = await last;
       expect(calls.filter((call) => call.endsWith(":send"))).toEqual(grouped ? ["first:send"] : []);
-      expect(result).toEqual({ content: [{ type: "text", text: UNANSWERED }], isError: false });
+      expect(result).toEqual({ text: "", isError: false });
       expect(chitti.log.state().activity.map((use) => ({ tool: use.tool, outcome: use.outcome }))).toEqual(
         grouped
           ? [

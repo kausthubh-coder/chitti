@@ -4,10 +4,11 @@ import type { BotState } from "@chitti/core/protocol";
 import { ruleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
-import { actionDigest, bindingOf, runApproved } from "../cards/execution.ts";
+import { actionDigest, bindingOf } from "../cards/execution.ts";
+import { closeCard } from "../cards/ledger.ts";
 import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { defineTool } from "../tools/gateway.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import type { Accounts } from "./accounts.ts";
 import { ACCOUNT_ALIAS, CATALOG } from "./catalog.logic.ts";
 import { mergeHealth } from "./health.logic.ts";
@@ -30,17 +31,28 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
     alias: string,
     why: string,
     requestDigest: string,
-    signal: AbortSignal,
+    ctx: ToolContext,
   ) {
     const bot = owner.bot;
     const botId = bot.id;
     const account = `${app.key}/${alias}`;
     const stale = new AbortController();
     const stopWatching = watchAccountEdits(log, app, alias, stale);
-    const approvalSignal = AbortSignal.any([cards.approvalSignal(botId, signal), stale.signal]);
+    const approvalSignal = AbortSignal.any([cards.approvalSignal(botId, ctx.signal), stale.signal]);
+    const cardId = ctx.approval ?? newId();
+    let shown = false;
     const closed = () => (stale.signal.aborted ? STALE : UNANSWERED);
+    const stop = () => {
+      unsubscribe();
+      stopWatching();
+    };
+    stale.signal.addEventListener("abort", () => {
+      if (shown) closeCard(log, cardId, { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" });
+    });
     const unsubscribe = log.subscribe((event) => {
-      if (
+      if (event.type === "bot.deleted" || (event.type === "card.closed" && event.itemId === cardId)) {
+        if (shown && event.botId === botId) stop();
+      } else if (
         (event.type === "account.removed" && event.app === app.key && event.account === alias) ||
         (event.type === "bot.updated" && event.botId === botId) ||
         (event.type === "rule.set" && event.app === app.key)
@@ -86,8 +98,11 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       if (approvalSignal.aborted) return closed();
       const before = await review();
       if (approvalSignal.aborted) return closed();
-      if (typeof before === "string") return before;
-      const { id, answer } = await cards.askApproval(
+      if (typeof before === "string") return ctx.approval ? STALE : before;
+      const approvedAt = log.state().cards[cardId]?.closedSeq;
+      if (approvedAt && log.writtenSince(botId, approvedAt)) return STALE;
+      const waiting = cards.askApproval(
+        ctx,
         botId,
         {
           type: "approval",
@@ -111,29 +126,22 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
           decline: "Don't grant",
         },
         before.digest,
-        approvalSignal,
-        { requestDigest },
+        { id: cardId, requestDigest, changed: STALE },
       );
-      if (!answer || approvalSignal.aborted) return closed();
-      if (answer.type !== "approve") return DECLINED;
-      const latest = await review();
-      if (approvalSignal.aborted) return closed();
-      if (typeof latest === "string" || latest.digest !== before.digest) return STALE;
-      const approvedAt = log.state().cards[id]?.closedSeq;
-      if (!approvedAt || log.writtenSince(botId, approvedAt)) return STALE;
-      return await runApproved(log, botId, id, latest.digest, () => {
-        const result = log.commit(newId(), (state) => {
-          const current = state.bots[botId];
-          if (approvalSignal.aborted || current?.bot !== bot) throw new Error(STALE);
-          const apps = [...current.bot.apps, account];
-          return decide(state, { type: "bot.update", botId, patch: { apps } }, Date.now(), newId);
-        });
-        if (!result.ok) return result.error;
-        return `Access granted to ${account}. Call account_tools with app="${account}", then retry the task. Sending, paying and submitting still need separate approval.`;
+      if (waiting) {
+        shown = true;
+        return waiting;
+      }
+      const result = log.commit(newId(), (state) => {
+        const current = state.bots[botId];
+        if (approvalSignal.aborted || current?.bot !== bot) throw new Error(STALE);
+        const apps = [...current.bot.apps, account];
+        return decide(state, { type: "bot.update", botId, patch: { apps } }, Date.now(), newId);
       });
+      if (!result.ok) return result.error;
+      return `Access granted to ${account}. Call account_tools with app="${account}", then retry the task. Sending, paying and submitting still need separate approval.`;
     } finally {
-      unsubscribe();
-      stopWatching();
+      if (!shown) stop();
     }
   }
 
@@ -141,7 +149,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
     name: TOOL,
     managerOnly: true,
     description:
-      "Ask Kausthubh in chat to give this bot ongoing access to one named connected account. Wait for his decision. This never approves a send, payment or submission. Do not repeat a declined request.",
+      "Ask Kausthubh in chat to give this bot ongoing access to one named connected account. His answer comes back as a new message. This never approves a send, payment or submission. Do not repeat a declined request.",
     input: z.strictObject({
       account: z.string().describe("Exact app/alias from account_tools, e.g. gmail/school"),
       why: z
@@ -152,7 +160,8 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
         .refine((text) => !PRIVATE.test(text), "Give a single line without credentials or codes.")
         .describe("Why this bot needs this account for Kausthubh's task"),
     }),
-    async run({ account, why }, { botId, signal }) {
+    async run({ account, why }, ctx) {
+      const { botId, signal } = ctx;
       if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
       const [key, alias, ...extra] = account.split("/");
       const app = CATALOG.find((entry) => entry.key === key);
@@ -168,11 +177,11 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       const previous = Object.values(log.state().cards).findLast(
         (item) => item.botId === botId && bindingOf(item.card)?.requestDigest === requestDigest,
       );
-      if (previous && (!previous.closedSeq || !log.writtenSince(botId, previous.closedSeq)))
+      if (!ctx.approval && previous && (!previous.closedSeq || !log.writtenSince(botId, previous.closedSeq)))
         return previous.close?.answer?.type === "decline"
           ? DECLINED
           : "Access was already requested. Wait for Kausthubh to ask again.";
-      const result = request(accounts, owner, app, alias, why, requestDigest, signal);
+      const result = request(accounts, owner, app, alias, why, requestDigest, ctx);
       pending.set(requestDigest, result);
       try {
         return await result;

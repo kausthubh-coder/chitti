@@ -2,10 +2,10 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { createToolGateway } from "../tools/gateway.ts";
 import type { Accounts, Connection } from "./accounts.ts";
 import { type ComposioRequest, composioRequest, toolkitLists, toolResult } from "./composio.fixture.ts";
 import { httpComposio } from "./composio.ts";
@@ -67,14 +67,19 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
   const cards = createCards(log, () => `card-${++n}`, waitMs);
   const tools = gatewayTools(log, cards, upstream ?? accounts, () => `use-${++n}`);
   const [list, use] = tools;
+  const { gateway: mcp } = runsApprovedCalls(log, cards, tools);
   const listFor = (app?: string, what?: string, schema?: string) =>
     list!.run({ app, what, schema }, { botId: "inbox", signal: new AbortController().signal });
-  const run = (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) =>
-    use!.run({ tool, arguments: args, why: "Send the reply" }, { botId: "inbox", signal });
+  const run = async (tool: string, signal = new AbortController().signal, args: Record<string, unknown> = {}) => {
+    const input = { tool, arguments: args, why: "Send the reply" };
+    const reply = await use!.run(input, { botId: "inbox", signal, call: { tool: "use_account", input } });
+    const { text, isError } = await hisAnswer(log, reply);
+    if (isError) throw new Error(text);
+    return text;
+  };
   const editDraft = (raw: string) => {
     draft = raw;
   };
-  const mcp = createToolGateway("http://localhost", tools);
   const { url, token } = mcp.endpoint("inbox");
   const call = async (tool: string, signal?: AbortSignal, args: Record<string, unknown> = {}, requestId?: string) => {
     const response = await mcp.handle(
@@ -93,7 +98,10 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
         signal,
       }),
     );
-    return (await response.json()).result;
+    const { result } = await response.json();
+    if (result.isError) return result;
+    const { text, isError } = await hisAnswer(log, result.content[0].text);
+    return { content: [{ type: "text", text }], isError };
   };
   return { log, calls, run, listFor, editDraft, call };
 }
@@ -161,7 +169,9 @@ test.each([
     );
   });
   try {
-    expect(await run(tool, undefined, args)).toBe("Kausthubh said no. Don't do it.");
+    expect(await run(tool, undefined, args)).toBe(
+      `Kausthubh said no to "Send the reply". Don't do it; tell him briefly what you'll do instead.`,
+    );
     expect(calls).toEqual([]);
     expect(log.state().bots.inbox!.items).toContainEqual(
       expect.objectContaining({ card: expect.objectContaining({ type: "approval", action: "send" }) }),
@@ -327,7 +337,9 @@ test("sending waits for his approval card and only runs if he approves", async (
     .bots.inbox!.items.filter((i) => i.kind === "card")
     .at(-1)!;
   closeCard(log, second.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
-  expect(await declined).toBe("Kausthubh said no. Don't do it.");
+  expect(await declined).toBe(
+    `Kausthubh said no to "Send the reply". Don't do it; tell him briefly what you'll do instead.`,
+  );
   expect(calls).toEqual(["gmail/school/GMAIL_SEND_EMAIL"]);
 });
 
@@ -388,7 +400,9 @@ test("sending a saved draft reads the draft first so the card shows what goes ou
     },
   });
   closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
-  expect(await pending).toBe("Kausthubh said no. Don't do it.");
+  expect(await pending).toBe(
+    `Kausthubh said no to "Send the reply". Don't do it; tell him briefly what you'll do instead.`,
+  );
   expect(calls).toEqual(["gmail/school/GMAIL_GET_DRAFT"]);
 });
 
@@ -399,7 +413,7 @@ test("a draft edited while his card waits is not sent", async () => {
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   editDraft(mime(["To: someone@else.com", "Subject: Lab section swap", "", "Something he never saw"]));
   closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
-  expect(await pending).toBe(
+  await expect(pending).rejects.toThrow(
     "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
   );
   expect(calls).toEqual(["gmail/school/GMAIL_GET_DRAFT", "gmail/school/GMAIL_GET_DRAFT"]);
@@ -434,7 +448,7 @@ test("a Bcc added to the draft while his card waits stops the send", async () =>
     ]),
   );
   closeCard(log, card.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
-  expect(await pending).toBe(
+  await expect(pending).rejects.toThrow(
     "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.",
   );
   expect(calls).not.toContain("gmail/school/GMAIL_SEND_DRAFT");
@@ -506,7 +520,7 @@ test("changing the bytes of an attachment with the same name refuses a saved dra
   });
   closeCard(log, item.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "approve" } });
   editDraft(attached("Different notes, same filename"));
-  expect(await pending).toContain("The draft changed after Kausthubh saw it");
+  await expect(pending).rejects.toThrow("The draft changed after Kausthubh saw it");
   expect(calls).not.toContain("gmail/school/GMAIL_SEND_DRAFT");
   log.close();
 });
@@ -524,7 +538,7 @@ test("removing the school account while its draft waits prevents another read an
   try {
     const result = await call(`${S}/GMAIL_SEND_DRAFT`, undefined, { draft_id: "fixture-draft" });
     expect(calls).toEqual(["gmail/school/GMAIL_GET_DRAFT"]);
-    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: "text", text: schoolDenied }]);
     expect(log.state().activity.map((use) => use.outcome)).toEqual(["refused"]);
   } finally {
     unsubscribe();
@@ -635,7 +649,7 @@ test("a correction during the final connection lookup stops an approved send bef
   let executions = 0;
   const accounts = accountsFixture((request) => {
     if (request.params.name === "COMPOSIO_MANAGE_CONNECTIONS") {
-      if (++lookups === 2)
+      if (++lookups === 3)
         log.append({
           type: "item.added",
           item: { kind: "user", botId: "inbox", id: "correction", text: "I sent it myself. Stop.", at: Date.now() },
@@ -656,7 +670,7 @@ test("a correction during the final connection lookup stops an approved send bef
   try {
     const send = () => call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs, "cancelled");
     const response = await send();
-    expect(lookups).toBe(2);
+    expect(lookups).toBe(3);
     expect(executions).toBe(0);
     expect(response.isError).toBe(true);
     expect(response.content[0].text).toBe("The details changed after approval.");

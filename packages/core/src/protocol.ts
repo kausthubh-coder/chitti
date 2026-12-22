@@ -725,12 +725,9 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     worker: z.string().optional(),
     revision: z.number().int().optional(),
     decisionId: z.string().optional(),
+    runs: z.literal(true).optional(),
   }),
-  z.object({
-    kind: z.literal("routine-webhook"),
-    target: z.object({ botId: z.string(), createdSeq: z.number().optional() }).optional(),
-    request: RoutineWebhookApproval,
-  }),
+  z.object({ kind: z.literal("routine-webhook") }),
   z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
   z.object({ kind: z.literal("none") }),
 ]);

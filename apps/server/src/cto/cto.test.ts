@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
+import { approvedCalls } from "../cards/approvedCalls.ts";
 import { createCards } from "../cards/cards.ts";
-import { postCard } from "../cards/ledger.ts";
+import { closeCard, postCard } from "../cards/ledger.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
@@ -69,6 +70,16 @@ function team() {
     ],
     "thread-secret",
   );
+  approvedCalls({
+    log,
+    cards,
+    gateway,
+    newId: useId,
+    pickUp: () => {},
+    toThread: async (threadId, text) => {
+      delivered.push({ threadId, text });
+    },
+  }).start();
   const body = (method: string, params: Record<string, unknown>) =>
     JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
   async function fromThread(threadId: string | null, method: string, params: Record<string, unknown> = {}) {
@@ -274,6 +285,43 @@ test("cto_answer says so when he stopped the CTO before it answered", async () =
   handoffs.stopped("potibo---cto");
   expect(await waiting).toBe(
     '[Chitti] Re: "Is the Supabase project paused?"\n\nKausthubh stopped Potibo before it answered, so this request is closed. Don\'t ask again unless he says so.',
+  );
+  log.close();
+});
+
+test("a thread's ask waits on his card without holding the thread, and it hears yes or no", async () => {
+  const { log, told, delivered, threadCall } = team();
+  log.append({ type: "plugin.set", plugin: "cto", on: true });
+  log.append({ type: "rule.set", app: "plugin.cto", group: "write", action: "ask" });
+  const ask = async (threadId: string | null, task: string) => {
+    const reply = await threadCall(threadId, "ask_cto", { project: "krida", task });
+    expect(reply).toStartWith("Kausthubh has to allow this request first, in Chitti.");
+    return Object.values(log.state().cards).findLast((card) => card.status === "open")!.id;
+  };
+  const answer = async (id: string, type: "approve" | "decline") => {
+    closeCard(log, id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type } });
+    while (log.waitingCalls().length) await Bun.sleep(1);
+  };
+  const declined = await ask("th-1", "Delete the old staging project.");
+  expect(told).toEqual([]);
+  await answer(declined, "decline");
+  expect(told).toEqual([]);
+  expect(delivered.map(({ threadId }) => threadId)).toEqual(["th-1"]);
+  expect(delivered[0]!.text).toContain("said no");
+
+  const allowed = await ask("th-1", "Add a DNS record for api.");
+  await answer(allowed, "approve");
+  expect(log.state().handoffs[allowed]).toMatchObject({ from: "t3:th-1", task: "Add a DNS record for api." });
+  expect(told).toHaveLength(1);
+  expect(delivered).toHaveLength(1);
+
+  const session = await ask(null, "Is the Supabase project paused?");
+  expect(await threadCall(null, "cto_answer", { handoff: session, wait_seconds: 0 })).toBe(
+    "Kausthubh hasn't allowed it yet.",
+  );
+  await answer(session, "decline");
+  expect(await threadCall(null, "cto_answer", { handoff: session, wait_seconds: 0 })).toBe(
+    "Kausthubh didn't allow this request, so nothing was sent.",
   );
   log.close();
 });

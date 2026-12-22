@@ -32,6 +32,7 @@ import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
 import type { Voices } from "./calls/voices.ts";
+import { approvedCalls } from "./cards/approvedCalls.ts";
 import { CARD_WAIT_MS, createCards } from "./cards/cards.ts";
 import { leftHost } from "./cards/leaving.logic.ts";
 import { assignmentLabel, closeCard, closeWatchCards, postCard, restartCards, routeClose } from "./cards/ledger.ts";
@@ -418,6 +419,7 @@ export function createChitti(options: AppOptions) {
   });
   const phone = createPhone({
     log,
+    cards,
     newId,
     tellBot: (botId, text, origin) => runner.send(botId, text, null, [], false, undefined, origin),
     grant: (botId, app) => {
@@ -571,6 +573,15 @@ export function createChitti(options: AppOptions) {
     screenTools.guard,
     runner.origin,
   );
+  const approved = approvedCalls({
+    log,
+    cards,
+    gateway,
+    newId,
+    pickUp: (botId) => runner.pickUp(botId),
+    toThread: deliverToThread,
+    report: options.report,
+  });
 
   const browserStreams = createBrowserStreams({
     browsers,
@@ -826,6 +837,7 @@ export function createChitti(options: AppOptions) {
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
   routineWebhooks.start();
+  approved.start();
 
   return {
     approvalShot(cardId: string) {
@@ -845,7 +857,7 @@ export function createChitti(options: AppOptions) {
     routineWebhooks,
     routineHistory,
     checkGmail: () => gmail.check(),
-    t3Routes: t3Routes({ log, gate, t3, tell: tellBot, sample: options.sampleThreads }),
+    t3Routes: t3Routes({ log, gate, t3, sample: options.sampleThreads }),
     signIns,
     siteSessions,
     skills,
@@ -934,6 +946,7 @@ export function createChitti(options: AppOptions) {
       closeRoutineScheduleView();
       await routineWebhooks.close();
       calls.close();
+      await approved.close();
       await meetings.close();
       await runner.close();
       screenTools.close();

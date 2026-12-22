@@ -1,4 +1,6 @@
 import { expect, setSystemTime, test } from "bun:test";
+import { hisAnswer } from "../cards/approvedCalls.fixture.ts";
+import { APPROVAL_SHOWN } from "../cards/cards.ts";
 import { boot, botId, fakeProvider, waitFor } from "./approvalReview.fixture.ts";
 
 const tool = "stripe/work/STRIPE_CAPTURE_PAYMENT_INTENT";
@@ -6,12 +8,16 @@ const args = { body: { amount: 1220, currency: "usd", recipient: "vendor-1" } };
 const completed = { isError: false, content: [{ type: "text", text: "recorded by fake provider" }] };
 const changed = { isError: true, content: [{ type: "text", text: "The details changed after approval." }] };
 
+async function outcome(app: ReturnType<typeof boot>, asking: ReturnType<ReturnType<typeof boot>["useAccount"]>) {
+  return hisAnswer(app.chitti.log, (await asking).result.content[0].text);
+}
+
 test("a payment approval runs only the amount shown and returns the same receipt on concurrent retries", async () => {
   const provider = fakeProvider();
   let app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
-    const pending = app.useAccount(tool, args, "payment-1");
+    const pending = outcome(app, app.useAccount(tool, args, "payment-1"));
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 1);
     const card = Object.values(app.chitti.log.state().cards)[0]!;
     const command = { type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } } as const;
@@ -20,18 +26,16 @@ test("a payment approval runs only the amount shown and returns the same receipt
     expect((await app.command(command)).ok).toBe(true);
     expect((await app.command(command)).ok).toBe(true);
     const latest = { body: { ...args.body, amount: 9000 } };
-    const [original, retry1, retry2, mismatch] = await Promise.all([
-      pending,
+    const [retry1, retry2, mismatch] = await Promise.all([
       app.useAccount(tool, args, "payment-1"),
       app.useAccount(tool, { body: { recipient: "vendor-1", currency: "usd", amount: 1220 } }, "payment-1"),
       app.useAccount(tool, latest, "payment-1"),
     ]);
-    expect([original.result, retry1.result, retry2.result, mismatch.result]).toEqual([
-      completed,
-      completed,
-      completed,
-      changed,
-    ]);
+    for (const { result } of [retry1, retry2])
+      expect([APPROVAL_SHOWN, completed.content[0]!.text]).toContain(result.content[0].text);
+    expect(mismatch.result).toEqual(changed);
+    expect(await pending).toEqual({ text: "recorded by fake provider", isError: false });
+    expect((await app.useAccount(tool, args, "payment-1")).result).toEqual(completed);
     expect(provider.sent).toEqual([{ path: "stripe/work/STRIPE_CAPTURE_PAYMENT_INTENT", args }]);
     const { home } = app;
     await app.close(true);
@@ -49,15 +53,17 @@ test("an expired payment approval cannot dispatch the payment", async () => {
   const app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
-    const pending = app.useAccount(tool, args, "payment-2");
+    const pending = outcome(app, app.useAccount(tool, args, "payment-2"));
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 1);
     const card = Object.values(app.chitti.log.state().cards)[0]!;
-    setSystemTime(Date.now() + 30 * 60_000);
+    setSystemTime(Date.now() + 24 * 60 * 60_000);
     const response = await app.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } });
     expect(response.ok).toBe(false);
     expect(provider.sent).toEqual([]);
     await app.command({ type: "turn.stop", botId });
-    expect((await pending).result.content[0].text).toContain("closed it");
+    expect((await pending).text).toBe("");
+    expect(app.chitti.log.state().cards[card.id]?.status).toBe("withdrawn");
+    expect(provider.sent).toEqual([]);
   } finally {
     setSystemTime();
     await app.close();
@@ -80,19 +86,16 @@ test("a payment delayed past expiry after Approve is still refused", async () =>
   const app = boot(provider.accounts);
   try {
     await app.startBot(["stripe"]);
-    const pending = app.useAccount(tool, args, "payment-3");
+    const pending = outcome(app, app.useAccount(tool, args, "payment-3"));
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 1);
     const card = Object.values(app.chitti.log.state().cards)[0]!;
     expect((await app.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } })).ok).toBe(
       true,
     );
     await rechecking.promise;
-    setSystemTime(Date.now() + 30 * 60_000);
+    setSystemTime(Date.now() + 24 * 60 * 60_000);
     release.resolve();
-    expect((await pending).result).toEqual({
-      isError: true,
-      content: [{ type: "text", text: "This approval expired. Ask again." }],
-    });
+    expect(await pending).toEqual({ isError: true, text: "This approval expired. Ask again." });
     expect(provider.sent).toEqual([]);
   } finally {
     setSystemTime();

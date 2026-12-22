@@ -117,7 +117,8 @@ export function handoffTools(deps: {
       mode: z.enum(["ask", "note"]).optional(),
       follow_up_to: z.string().min(1).max(64).optional(),
     }),
-    async run({ bot, task, mode, follow_up_to }, { botId, signal, origin }) {
+    async run({ bot, task, mode, follow_up_to }, ctx) {
+      const { botId, origin } = ctx;
       const state = log.state();
       const bots = Object.values(state.bots).filter((s) => acceptsHandoffs(s.bot, botId));
       if (!bot || !task)
@@ -149,13 +150,12 @@ export function handoffTools(deps: {
         "handoff",
         "write",
         botId,
-        "ask_bot",
+        ctx,
         {
           title: messageOnly ? `Let ${botId} send ${bot} a note?` : `Let ${botId} ask ${bot}?`,
           rows: [["To", bot], ...(previous ? [["Follow-up", previous.task.slice(0, 180)] as [string, string]] : [])],
           preview: task,
         },
-        signal,
         () => ({
           bot,
           botCreated: log.state().bots[bot]?.createdSeq,

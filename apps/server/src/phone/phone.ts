@@ -19,10 +19,11 @@ import {
   type ToolUse,
 } from "@chitti/core/protocol";
 import { ruleForOrigin } from "@chitti/core/rules.logic";
-import { DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
+import { type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import type { ToolContext } from "../tools/gateway.ts";
 import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
 
 export const PHONE_WAIT_MS = 45_000;
@@ -30,13 +31,13 @@ export const ONCE_MS = 10 * 60_000;
 
 export const ACCESS_ASKED =
   "The phone access card is in chat. Chitti will ask separately for any required action approval and report the result. Do not repeat the request or the card details. Continue independent work.";
-export const PHONE_APPROVAL_ASKED =
-  "His rules say to ask first, so he has an approval card. If he approves, Chitti does it and tells you the result in a new message; don't call it again. Keep going with anything that doesn't depend on it.";
 
 type Held = {
+  ctx: ToolContext;
   botId: string;
   plugin: PhonePlugin;
   action: string;
+  input: Record<string, unknown>;
   args: Record<string, unknown>;
   why: string | null;
   phoneStep?: ApprovalCard["phoneStep"];
@@ -45,6 +46,7 @@ type Held = {
 
 export type PhoneDeps = {
   log: EventLog;
+  cards: Cards;
   newId: () => string;
   tellBot: (botId: string, text: string, origin?: RunOrigin) => void;
   grant: (botId: string, app: string) => void;
@@ -55,7 +57,7 @@ export type PhoneDeps = {
 export type Phone = ReturnType<typeof createPhone>;
 
 export function createPhone(deps: PhoneDeps) {
-  const { log, newId } = deps;
+  const { log, cards, newId } = deps;
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
   const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held; approvalId?: string }>();
@@ -84,7 +86,7 @@ export function createPhone(deps: PhoneDeps) {
       use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now(), origin },
     });
 
-  function ask(h: Held, card: Extract<Card, { type: "approval" | "phone-access" }>) {
+  function askForAccess(h: Held, card: Extract<Card, { type: "phone-access" }>) {
     const id = newId();
     held.set(id, h);
     const at = now();
@@ -95,15 +97,16 @@ export function createPhone(deps: PhoneDeps) {
   }
 
   function phoneDigest(h: Held, deviceId: string | undefined) {
-    return actionDigest({ tool: h.plugin.id, action: h.action, deviceId, args: h.args });
+    return actionDigest({ tool: h.plugin.id, action: h.action, deviceId, input: h.input });
   }
 
-  function approvalCard(h: Held): ApprovalCard {
+  function askToAct(h: Held) {
     const what = describe(h.plugin.id, h.action, h.args);
     const text = typeof h.args.text === "string" ? h.args.text : null;
-    return {
+    const card: ApprovalCard = {
       type: "approval",
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
+      ...(h.phoneStep ? { phoneStep: h.phoneStep } : {}),
       ...(h.origin ? { origin: h.origin } : {}),
       title: `Let ${h.botId} ${what}?`,
       rows: [
@@ -123,6 +126,9 @@ export function createPhone(deps: PhoneDeps) {
       confirm: h.plugin.actions[h.action] === "send" ? "Send" : "Allow",
       decline: "Don't",
     };
+    return cards.askApproval(h.ctx, h.botId, card, phoneDigest(h, phoneFor(log.state(), h.plugin.id)?.id), {
+      use: { app: phoneApp(h.plugin.id), tool: `${h.plugin.id}.${h.action}` },
+    })!;
   }
 
   function permitted(botId: string, plugin: PhonePlugin, action: string) {
@@ -218,13 +224,12 @@ export function createPhone(deps: PhoneDeps) {
   }
 
   async function call(
-    botId: string,
+    ctx: ToolContext,
     pluginId: string,
     input: Record<string, unknown> & { action: string },
     why: string | null,
-    signal: AbortSignal,
-    origin?: RunOrigin,
   ): Promise<string> {
+    const { botId, signal, origin, approval } = ctx;
     const plugin = phonePlugin(pluginId);
     if (!plugin) return `There's no phone plugin named ${pluginId}.`;
     const group = plugin.actions[input.action];
@@ -240,7 +245,7 @@ export function createPhone(deps: PhoneDeps) {
     const bot = state.bots[botId]?.bot;
     if (!bot) return "No such bot.";
     const rule = ruleForOrigin(origin ?? CHAT_ORIGIN, phoneRuleFor(state, plugin.id, group), "phone");
-    if (rule === "never") {
+    if (rule === "never" && !approval) {
       record(botId, plugin.id, input.action, "refused", origin);
       return `Kausthubh's rules don't allow bots to ${describe(plugin.id, input.action, args)}. Tell him what you wanted instead.`;
     }
@@ -248,7 +253,8 @@ export function createPhone(deps: PhoneDeps) {
       return "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.";
     if (!phoneFor(state, plugin.id))
       return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.`;
-    const h: Held = { botId, plugin, action: input.action, args, why, origin };
+    const h: Held = { ctx, botId, plugin, action: input.action, input, args, why, origin };
+    if (approval) return execute(h, "approved", signal, approval);
     if (plugin.id === "contacts" || plugin.id === "messages") {
       h.phoneStep =
         input.action === "send"
@@ -260,7 +266,7 @@ export function createPhone(deps: PhoneDeps) {
     }
     const allowedOnce = (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
     if (!botMayUsePhone(bot.apps, plugin.id) && !allowedOnce) {
-      ask(h, {
+      askForAccess(h, {
         type: "phone-access",
         plugin: plugin.id,
         ...(origin ? { origin } : {}),
@@ -270,10 +276,7 @@ export function createPhone(deps: PhoneDeps) {
       });
       return ACCESS_ASKED;
     }
-    if (rule === "ask") {
-      ask(h, approvalCard(h));
-      return PHONE_APPROVAL_ASKED;
-    }
+    if (rule === "ask") return askToAct(h);
     return execute(h, "allowed", signal);
   }
 
@@ -299,7 +302,7 @@ export function createPhone(deps: PhoneDeps) {
       "phone",
     );
     if (rule === "ask") {
-      ask(h, approvalCard(h));
+      askToAct(h);
       return;
     }
     later(
@@ -348,22 +351,10 @@ export function createPhone(deps: PhoneDeps) {
   ): boolean {
     const h = held.get(requestId);
     if (!h) {
-      const origin =
-        item.card.type === "approval" || item.card.type === "phone-access"
-          ? (item.card.origin ?? { type: "card", cardId: item.id })
-          : undefined;
-      const plugin = item.card.type === "phone-access" ? phonePlugin(item.card.plugin) : null;
-      if (!plugin || answer.type !== "access") {
-        if (item.card.type !== "approval") return false;
-        deps.tellBot(
-          botId,
-          answer.type === "approve"
-            ? "[Phone] Chitti restarted before it could finish this request. It didn't do it. Ask again if it still matters."
-            : "[Phone] Kausthubh declined that phone request. Don't do it.",
-          origin,
-        );
-        return true;
-      }
+      if (item.card.type !== "phone-access" || answer.type !== "access") return false;
+      const origin = item.card.origin ?? { type: "card", cardId: item.id };
+      const plugin = phonePlugin(item.card.plugin);
+      if (!plugin) return false;
       if (answer.decision === "no") {
         settle(botId, plugin, "no");
         deps.tellBot(botId, "[Phone] Kausthubh said no to that on his phone. Don't try it again.", origin);
@@ -382,10 +373,6 @@ export function createPhone(deps: PhoneDeps) {
     if (answer.type === "access" && answer.decision !== "no") {
       allow(h.botId, h.plugin, answer.decision);
       proceed(h, answer.decision, item.id);
-      return true;
-    }
-    if (answer.type === "approve") {
-      later(h, `[Phone] Kausthubh approved: ${what}.`, item.id);
       return true;
     }
     record(h.botId, h.plugin.id, h.action, "declined", h.origin);

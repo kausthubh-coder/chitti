@@ -58,15 +58,15 @@ export function serviceHealthTool(home: string, gate: PluginGate) {
       "Check one service by its configured name, or omit service to check all. Returns HTTP status only. Never pass a URL or credentials.",
     available: gate.available("health"),
     input: z.strictObject({ service: serviceName.optional() }),
-    async run({ service }, { botId, signal }) {
+    async run({ service }, ctx) {
+      const { botId, signal } = ctx;
       let approvalTargets: Service[] | undefined;
       return gate.perform(
         "health",
         "read",
         botId,
-        "service_health",
+        ctx,
         { title: `Let ${botId} check service health?`, rows: [["Service", service ?? "All configured services"]] },
-        signal,
         () => {
           approvalTargets = services(home, service);
           return approvalTargets;

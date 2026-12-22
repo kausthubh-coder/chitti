@@ -13,24 +13,14 @@ export function toolFor(card: Card): Extract<CardWaiter, { kind: "tool" }>["tool
 }
 
 export function askKey(card: Card, waiter: CardWaiter): string | null {
-  if (waiter.kind === "phone" && waiter.actionKey && (card.type === "phone-access" || card.type === "approval"))
+  if (waiter.kind === "phone" && waiter.actionKey && card.type === "phone-access")
     return JSON.stringify([card.type, waiter.actionKey, card.origin]);
-  if ((waiter.kind !== "message" && !(waiter.kind === "phone" && card.type === "approval")) || !needsHim(card))
-    return null;
+  if (waiter.kind !== "message" || !needsHim(card)) return null;
+  if (waiter.runs && card.type === "approval") return JSON.stringify([card.type, card.execution?.digest, card.origin]);
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
   const title = cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase();
   if (card.type === "approval")
-    return JSON.stringify([
-      card.type,
-      card.action,
-      card.site,
-      title,
-      card.rows,
-      card.preview,
-      card.about,
-      waiter.kind === "phone" ? waiter.requestId : null,
-    ]);
-  if (waiter.kind !== "message") return null;
+    return JSON.stringify([card.type, card.action, card.site, title, card.rows, card.preview, card.about]);
   return JSON.stringify([
     card.type,
     waiter.workId,

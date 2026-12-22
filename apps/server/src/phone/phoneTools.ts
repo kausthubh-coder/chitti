@@ -91,8 +91,8 @@ export function phoneTools(phone: () => Phone) {
       name: t.name,
       description: `${t.description} Include why even on lookups and reads. Works only for what he turned on in Chitti on his phone; if a card asks him first, his answer comes later as a message.`,
       input: (t.input as z.ZodObject).extend({ why }),
-      async run({ why: reason, ...input }: { why?: string; action: string }, { botId, signal, origin }) {
-        return phone().call(botId, t.plugin, input, reason ?? null, signal, origin);
+      async run({ why: reason, ...input }: { why?: string; action: string }, ctx) {
+        return phone().call(ctx, t.plugin, input, reason ?? null);
       },
     }),
   );

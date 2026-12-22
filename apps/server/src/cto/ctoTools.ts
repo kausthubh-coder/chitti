@@ -2,6 +2,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { ctoBot, pluginRuleFor } from "@chitti/core/plugins.logic";
 import type { Bot, RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
+import { APPROVAL_SHOWN } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { askTag, closedForThread } from "../handoff/handoffTools.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
@@ -32,7 +33,8 @@ export function ctoTools(deps: {
       project: z.string().min(1).max(80).describe("Your project's folder name, like krida"),
       task: z.string().min(10).max(6000),
     }),
-    async run({ project, task }, { botId: caller, signal }) {
+    async run({ project, task }, ctx) {
+      const { botId: caller } = ctx;
       const cto = ctoBot(log.state());
       if (!cto) return "Kausthubh hasn't picked a CTO bot in Chitti. Ask him directly.";
       if (openFrom(caller).length >= OPEN_ASKS_PER_THREAD)
@@ -47,8 +49,8 @@ export function ctoTools(deps: {
         pluginRuleFor(log.state(), "cto", "write") === "allow"
           ? log.state().bots[ownerId]?.bot
           : undefined;
+      const id = ctx.approval ?? newId();
       const handOff = (to: Bot) => {
-        const id = newId();
         log.append({
           type: "handoff.asked",
           handoff: { id, from: caller, to: to.id, task, thread: { title, project } },
@@ -68,13 +70,13 @@ export function ctoTools(deps: {
           "cto",
           "write",
           cto.id,
-          "ask_cto",
+          ctx,
           {
+            cardId: id,
             title: `Let ${botName(cto)} take a request from the ${project} thread?`,
             rows: [["Thread", title]],
             preview: task,
           },
-          signal,
           () => ({
             caller,
             project,
@@ -84,7 +86,11 @@ export function ctoTools(deps: {
           }),
           () => handOff(cto),
         )
-        .then((text) => text.replace("Tell him what you wanted to do instead.", "Ask him directly."));
+        .then((text) =>
+          text === APPROVAL_SHOWN
+            ? `Kausthubh has to allow this request first, in Chitti. ${threadId ? "His answer and the bot's reply arrive in this thread as new messages." : `Call cto_answer with handoff ${id} to wait for the answer.`}`
+            : text.replace("Tell him what you wanted to do instead.", "Ask him directly."),
+        );
     },
   });
 
@@ -99,37 +105,38 @@ export function ctoTools(deps: {
       wait_seconds: z.number().int().min(0).max(LONGEST_WAIT_SECONDS).optional().describe("Default 120"),
     }),
     async run({ handoff, wait_seconds }, { botId: caller, signal }) {
-      const answerOf = () => {
-        const h = log.state().handoffs[handoff];
-        return h && h.from === caller ? h : null;
+      const standing = (): { answer?: string; waiting?: string } => {
+        const { handoffs, bots, cards } = log.state();
+        const asked = handoffs[handoff];
+        if (asked?.from === caller) {
+          const cto = bots[asked.to]?.bot;
+          const name = cto ? botName(cto) : asked.to;
+          if (asked.closed) return { answer: closedForThread(name, asked, asked.closed) };
+          return asked.answer
+            ? { answer: `[${name}] ${asked.answer}` }
+            : { waiting: `${name} is still working on it.` };
+        }
+        const card = asked ? undefined : cards[handoff];
+        if (card?.card.type !== "approval") return { answer: `No request ${handoff} from this session.` };
+        return card.status === "open" || card.close?.answer?.type === "approve"
+          ? { waiting: "Kausthubh hasn't allowed it yet." }
+          : { answer: "Kausthubh didn't allow this request, so nothing was sent." };
       };
-      const asked = answerOf();
-      if (!asked) return `No request ${handoff} from this session.`;
-      const answered =
-        asked.answer || asked.closed
-          ? asked
-          : await new Promise<typeof asked | null>((resolve) => {
-              const done = (value: typeof asked | null) => {
-                clearTimeout(timer);
-                unsubscribe();
-                signal.removeEventListener("abort", stop);
-                resolve(value);
-              };
-              const stop = () => done(null);
-              const timer = setTimeout(stop, (wait_seconds ?? 120) * 1000);
-              const unsubscribe = log.subscribe((event) => {
-                if (
-                  (event.type === "handoff.answered" || event.type === "handoff.closed") &&
-                  event.handoffId === handoff
-                )
-                  done(answerOf());
-              });
-              signal.addEventListener("abort", stop);
-            });
-      const cto = log.state().bots[asked.to]?.bot;
-      const name = cto ? botName(cto) : asked.to;
-      if (answered?.closed) return closedForThread(name, answered, answered.closed);
-      return answered?.answer ? `[${name}] ${answered.answer}` : `${name} is still working on it.`;
+      const settled = await new Promise<ReturnType<typeof standing>>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          unsubscribe();
+          signal.removeEventListener("abort", done);
+          resolve(standing());
+        };
+        const timer = setTimeout(done, (wait_seconds ?? 120) * 1000);
+        const unsubscribe = log.subscribe(() => {
+          if (standing().answer) done();
+        });
+        signal.addEventListener("abort", done);
+        if (standing().answer) done();
+      });
+      return settled.answer ?? settled.waiting!;
     },
   });
 

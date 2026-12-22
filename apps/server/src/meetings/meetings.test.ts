@@ -309,3 +309,26 @@ test("a human Chrome takeover ends the meeting without giving their lease back",
   expect(c.lease()?.holder).toBe("you");
   expect(c.clicks).not.toContain("Leave call");
 });
+
+test("an unanswered join card closes when the meeting ends, and a late yes joins nothing", async () => {
+  const c = boot();
+  const ends_at = new Date(Date.now() + 200).toISOString();
+  expect((await c.call("take_meeting_notes", { url, ends_at })).isError).toBe(false);
+  const card = c.card()!;
+  expect(card.card).toMatchObject({ rows: expect.arrayContaining([["Ends", expect.any(String)]]) });
+  await until(() => expect(c.app.log.state().cards[card.id]?.status).toBe("expired"));
+  expect(c.send({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } }).ok).toBe(false);
+  expect(c.app.log.waitingCalls()).toEqual([]);
+  expect(c.opened()).toBe(0);
+  expect((await c.call("take_meeting_notes", { url, ends_at })).content[0].text).toBe("That meeting is already over.");
+});
+
+test("a join card with no known end time closes after an hour", async () => {
+  const c = boot();
+  const asked = Date.now();
+  await c.call("take_meeting_notes", { url });
+  const { card } = c.card()!;
+  const left = (card.type === "approval" ? card.execution!.expiresAt : 0) - asked;
+  expect(left).toBeGreaterThanOrEqual(60 * 60_000);
+  expect(left).toBeLessThan(61 * 60_000);
+});

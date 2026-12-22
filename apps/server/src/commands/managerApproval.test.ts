@@ -8,6 +8,7 @@ import type { Command } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { createChitti } from "../app.ts";
 import { sayYesCard } from "../calls/calls.logic.ts";
+import { hisAnswer } from "../cards/approvedCalls.fixture.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
@@ -63,7 +64,11 @@ function boot(publicUrl?: string) {
         signal: controller.signal,
       }),
     );
-    return response.then((reply) => reply.json());
+    return response.then(async (reply) => {
+      const body = await reply.json();
+      const { text } = await hisAnswer(app.log, body.result.content[0].text);
+      return { result: { ...body.result, content: [{ type: "text", text }] } };
+    });
   }
 
   async function card() {
@@ -226,7 +231,7 @@ test("a manager cannot pause itself and strand its only way to resume", async ()
   const app = boot();
   const pending = app.propose({ command: { type: "bot.update", botId: "helper", patch: { paused: true } } });
   const result = await Promise.race([pending, app.card()]);
-  if (typeof result.id === "string") app.answer(result.id, "decline");
+  if ("id" in result) app.answer(result.id, "decline");
   const reply = await pending;
   expect(reply.result.content[0].text).toBe("Ask another bot to pause you so it can resume you later.");
   expect(openCard(app.state().bots.helper!)).toBeNull();
