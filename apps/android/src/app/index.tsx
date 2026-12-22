@@ -42,8 +42,11 @@ const MOVE = LinearTransition.duration(320);
 
 export default function Home() {
   const { state, status } = useChitti();
+  const [first, setFirst] = useState(false);
+  const met = useCallback(() => setFirst(false), []);
+  if (!first && status === "online" && !Object.keys(state.bots).length) setFirst(true);
   if (!serverChosen()) return <Redirect href="/settings/devices" />;
-  return status === "online" && !Object.keys(state.bots).length ? <NewBot first /> : <Chats />;
+  return first ? <NewBot onFirst={met} /> : <Chats />;
 }
 
 function Peek({ row, away, onTop }: { row: BotRow | null; away: boolean; onTop: () => void }) {

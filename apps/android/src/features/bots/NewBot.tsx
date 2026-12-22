@@ -15,13 +15,14 @@ import { Big, Help, QuietButton } from "../../ui/rows";
 import { LookPicker } from "./LookPicker";
 import { NameField } from "./NameField";
 
-export function NewBot({ first = false }: { first?: boolean }) {
+export function NewBot({ onFirst }: { onFirst?: () => void }) {
+  const first = onFirst !== undefined;
   const { c, dark } = useTheme();
   const { state } = useChitti();
   const still = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { off, busy, problem, setProblem, save } = useSave();
+  const { off, problem, setProblem, save } = useSave();
   const [ready] = useState(() => readyBots(state));
   const [look, setLook] = useState(() => ownLook(state));
   const [name, setName] = useState("");
@@ -32,14 +33,17 @@ export function NewBot({ first = false }: { first?: boolean }) {
   const picked = ready[at];
   const own = !picked;
   const taken = own && name.trim() ? nameProblem(state, name) : null;
-  const waiting = busy || made !== null;
+  const waiting = made !== null;
   const arrived = made !== null && state.bots[made] !== undefined;
+  const madeElsewhere = first && made === null && Object.keys(state.bots).length > 0;
   useEffect(() => {
+    if (madeElsewhere) onFirst?.();
     if (!arrived || made === null) return;
     const chat = { pathname: "/b/[id]", params: { id: made } } as const;
-    if (first) router.push(chat);
-    else router.replace(chat);
-  }, [arrived, made, first]);
+    if (!onFirst) return router.replace(chat);
+    router.push(chat);
+    onFirst();
+  }, [arrived, made, madeElsewhere, onFirst]);
   useEffect(() => {
     if (!first) return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -61,7 +65,8 @@ export function NewBot({ first = false }: { first?: boolean }) {
       state,
       picked ? { name: picked.id, job: picked.job, look: picked.look } : { name, job: "", look },
     );
-    if (await save(command)) setMade(command.id);
+    setMade(command.id);
+    if (!(await save(command))) setMade(null);
   };
   const page = (key: string, children: ReactNode) => (
     <ScrollView
