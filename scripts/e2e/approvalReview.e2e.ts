@@ -36,7 +36,7 @@ async function proveOneYes() {
       blindCopy.about.email.bcc = ["hidden@example.test"];
       app.post("blind-copy", blindCopy);
       const hidden = page.locator("#request-blind-copy");
-      await hidden.getByText("Bcc hidden@example.test").waitFor();
+      await hidden.locator(".cmail > div", { hasText: /^Bcc\s*hidden@example\.test$/ }).waitFor();
       const hiddenPick = hidden.getByRole("button", { name: "Draft with a blind copy" });
       assert.equal(await hiddenPick.getAttribute("aria-pressed"), "false");
       await hiddenPick.click();

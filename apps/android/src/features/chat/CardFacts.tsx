@@ -64,13 +64,13 @@ function Value({ value, right }: { value: string; right: boolean }) {
   );
 }
 
-function Facts({ facts }: { facts: readonly Fact[] }) {
+function Facts({ facts, left = false }: { facts: readonly Fact[]; left?: boolean }) {
   const { c } = useTheme();
   return facts.length ? (
     <View style={{ gap: 6 }}>
       {facts.map(({ label, value, long }, i) => (
-        <View key={`${label}-${i}`} style={long ? { gap: 1 } : { flexDirection: "row", gap: 16 }}>
-          <T color={c.ink3} style={TEXT}>
+        <View key={`${label}-${i}`} style={long ? { gap: 1 } : { flexDirection: "row", gap: left ? 18 : 16 }}>
+          <T color={c.ink3} style={[TEXT, left && { minWidth: 54 }]}>
             {label}
           </T>
           {long && !shortLink(value) ? (
@@ -78,7 +78,7 @@ function Facts({ facts }: { facts: readonly Fact[] }) {
               <Markdown text={value} color={c.ink} />
             </Clip>
           ) : (
-            <Value value={value} right={!long} />
+            <Value value={value} right={!long && !left} />
           )}
         </View>
       ))}
@@ -90,7 +90,7 @@ export const Rows = ({ rows }: { rows: readonly (readonly [string, string])[] })
 
 export function ShownFacts({ card, open }: { card: ApprovalCard; open: boolean }) {
   const { state } = useChitti();
-  return <Facts facts={cardFacts(card, open ? state : null).shown} />;
+  return <Facts facts={cardFacts(card, open ? state : null).shown} left={card.about?.kind === "email"} />;
 }
 
 export function MoreFacts({ card, open = false }: { card: ApprovalCard; open?: boolean }) {

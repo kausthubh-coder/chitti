@@ -9,7 +9,7 @@ import {
 } from "@chitti/core/emailEdit.logic";
 import type { ApprovalCard, CardState } from "@chitti/core/protocol";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { Keyboard, View } from "react-native";
 import { getClient } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
@@ -45,13 +45,16 @@ export function useEmailEditor({ id, botId, card }: CardState) {
         : null,
     change: save,
     cancel: () => {
+      Keyboard.dismiss();
       save(null);
       setChecked(false);
       editing(false);
     },
     ready: () => {
       setChecked(true);
-      return problem ? null : answer;
+      if (problem) return null;
+      Keyboard.dismiss();
+      return answer;
     },
   };
 }
