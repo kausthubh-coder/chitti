@@ -1,52 +1,8 @@
-import { doesWithoutAsking } from "@chitti/core/botAccess.logic";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
 import type { Bot } from "@chitti/core/protocol";
 import { VOICE_CHOICES, voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
-import { CreditCard, FileCheck, Send, ShieldCheck, Trash } from "lucide-react-native";
-import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
-import { ActRow, Group, Note, PickRow, Problem, Row, Small } from "../../ui/rows";
-import { useConnectionsView } from "../connections/connectionsApi";
-
-const ALWAYS_ALLOW = "When you tap Always allow on something it asks, it shows up here.";
-
-export const useGrants = (bot: Bot) => {
-  const { state } = useChitti();
-  return doesWithoutAsking(state, bot, useConnectionsView());
-};
-
-export function DoesWithoutAsking({ bot }: { bot: Bot }) {
-  const grants = useGrants(bot);
-  const { off, problem, save } = useSave();
-  return (
-    <>
-      <Group label="You said yes to these" help={grants.length ? ALWAYS_ALLOW : undefined}>
-        {grants.length ? (
-          grants.map(({ key, text, remove }) => (
-            <Row
-              key={key}
-              icon={ShieldCheck}
-              title={text}
-              end={<Small title="Ask me" label={`Ask me again: ${text}`} disabled={off} onPress={() => save(remove)} />}
-            />
-          ))
-        ) : (
-          <Note>{`Nothing yet. ${ALWAYS_ALLOW}`}</Note>
-        )}
-      </Group>
-      <Problem>{problem}</Problem>
-      <Group
-        label="It always asks before it"
-        help="You can allow the last three for one site when it asks. Paying always asks."
-      >
-        <Row icon={CreditCard} title="Pays for anything" />
-        <Row icon={FileCheck} title="Submits your work" />
-        <Row icon={Send} title="Sends or posts" />
-        <Row icon={Trash} title="Deletes something" />
-      </Group>
-    </>
-  );
-}
+import { ActRow, Group, PickRow, Problem } from "../../ui/rows";
 
 export function VoiceChoice({ bot }: { bot: Bot }) {
   const { off, problem, save } = useSave();
