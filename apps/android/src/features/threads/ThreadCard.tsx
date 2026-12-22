@@ -49,6 +49,8 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
             accessibilityLabel={`Message ${view.title}`}
             placeholder="Message this thread"
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             style={[
               TYPE.body,
               {

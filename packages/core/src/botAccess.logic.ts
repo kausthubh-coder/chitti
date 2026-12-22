@@ -4,7 +4,7 @@ import { codingAccessOf } from "./coding.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
 import { matchesLogin, siteOff } from "./logins.logic.ts";
 import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneKinds } from "./phone.logic.ts";
-import { PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
+import { botCanUsePlugin, chittiPluginOfApp, PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
 import type { AppState, Bot, Command, ConnectionsView, LoginAccess, RuleSays } from "./protocol.ts";
 import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, loginAccessFor, ruleSentence, saysFor } from "./rules.logic.ts";
 import { githubWebhookTarget, isWatch, readsAutomatically } from "./signals.logic.ts";
@@ -325,3 +325,12 @@ export function accessCommand(botId: string, row: AccessRow, access?: LoginAcces
   if (!access || access === change.current) return null;
   return { type: "login.access", botId, login: change.id, access };
 }
+
+export function hasAccess(state: AppState, bot: Bot, row: AccessRow): boolean {
+  const plugin = chittiPluginOfApp(row.key);
+  if (plugin) return botCanUsePlugin(state, bot, plugin.id);
+  return row.change?.kind === "app" ? row.change.assigned : row.grant === "Connected";
+}
+
+export const brandOf = (key: string) => (key.startsWith("planner:") ? key.slice(8) : key.split("/")[0]!);
+export const siteLetter = (host: string) => host.split(".").at(-2) ?? host;

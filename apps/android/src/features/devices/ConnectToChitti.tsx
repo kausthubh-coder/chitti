@@ -235,6 +235,7 @@ export function ConnectToChitti() {
               submitBehavior="submit"
               editable={!busy}
               cursorColor={c.ink}
+              selectionHandleColor={c.ink}
               selectionColor={c.select}
               style={{
                 height: 56,

@@ -1,4 +1,4 @@
-import type { AppState, HarnessName, Subscription, SubscriptionsView } from "./protocol.ts";
+import type { AppState, Subscription, SubscriptionsView } from "./protocol.ts";
 
 const FIRST_SUBSCRIPTIONS: Subscription[] = [
   { id: "claude", harness: "claude", name: "Claude", folder: null },
@@ -17,13 +17,6 @@ export function loginStatus(login: Pick<LoginView, "signIn" | "signedIn" | "back
   if (login.signIn) return "Signing in";
   if (login.signedIn === false) return "Signed out";
   return login.backAt ? `Out until ${clock(login.backAt)}` : null;
-}
-
-export function movedLogin(ids: readonly string[], id: string, by: -1 | 1): string[] {
-  const from = ids.indexOf(id);
-  const to = from + by;
-  if (from < 0 || to < 0 || to >= ids.length) return [...ids];
-  return ids.with(from, ids[to]!).with(to, id);
 }
 
 export const folderName = (folder: string) => folder.split("/").at(-1) ?? folder;

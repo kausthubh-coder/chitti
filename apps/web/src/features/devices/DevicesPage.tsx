@@ -1,3 +1,4 @@
+import { type DeviceRow, deviceLine, deviceRows, endedRequests, type PairingEnd } from "@chitti/core/deviceList.logic";
 import { countdownLabel } from "@chitti/core/enrollment.logic";
 import { phoneDevice } from "@chitti/core/phone.logic";
 import { DeviceEnrollmentCode, type DevicePairingRequest, WebDevices } from "@chitti/core/protocol";
@@ -9,7 +10,6 @@ import { useRestView } from "../../lib/useRestView";
 import { useSave } from "../../lib/useSave";
 import { ActRow, Alert, Group, Problem, Row } from "../../ui/kit";
 import { Frame } from "../settings/Frame";
-import { type DeviceRow, deviceLine, deviceRows, endedRequests, type PairingEnd } from "./devices.logic";
 import { deviceRequest } from "./request";
 
 type Request = z.infer<typeof DevicePairingRequest>;

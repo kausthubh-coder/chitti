@@ -93,14 +93,12 @@ export const CALL_SPEEDS = ["slower", "normal", "faster"] as const;
 export const CALL_LANGUAGES = ["en", "es", "fr", "de", "it", "pt", "hi", "ta", "ja", "ko", "zh"] as const;
 export const VoiceSettings = z.object({
   voice: z.enum(["auto", ...CALL_VOICES]),
-  persona: z.string().trim().max(800),
   speed: z.enum(CALL_SPEEDS).default("normal"),
   language: z.enum(["auto", ...CALL_LANGUAGES]).default("auto"),
 });
 export type VoiceSettings = z.infer<typeof VoiceSettings>;
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voice: "auto",
-  persona: "",
   speed: "normal",
   language: "auto",
 };
@@ -123,7 +121,6 @@ export const Bot = z.object({
   voiceSettings: VoiceSettings.optional(),
   id: BotId,
   name: BotName.optional(),
-  primary: z.boolean().optional(),
   pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
@@ -1384,13 +1381,6 @@ const CallItem = z.object({
   lines: z.array(CallLine),
   done: z.array(z.string()),
 });
-export const CallHistoryPage = z.object({
-  createdSeq: z.int().nonnegative(),
-  records: z.array(CallItem),
-  next: z.int().positive().nullable(),
-});
-export type CallHistoryPage = z.infer<typeof CallHistoryPage>;
-
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,
@@ -1816,7 +1806,6 @@ export const Command = z.discriminatedUnion("type", [
     color: BotColor.optional(),
     blob: z.number().int().min(0).max(2).optional(),
     accessory: Accessory.optional(),
-    primary: z.literal(true).optional(),
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
     greet: z.literal(true).optional(),
@@ -1827,12 +1816,6 @@ export const Command = z.discriminatedUnion("type", [
     template: BotTemplate.optional(),
     handoffFrom: z.array(BotId).optional(),
     peerGuard: z.array(z.object({ id: BotId, seq: z.number() })).optional(),
-  }),
-  z.object({
-    type: z.literal("bot.primary"),
-    botId: BotId,
-    createdSeq: z.number().int().nonnegative(),
-    previous: z.object({ id: BotId, seq: z.number().int().nonnegative() }).nullable(),
   }),
   z.object({ type: z.literal("bot.pin"), botId: BotId, pinned: z.boolean() }),
   z.object({

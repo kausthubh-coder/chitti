@@ -3,12 +3,12 @@ import { botName } from "@chitti/core/bots.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable } from "react-native";
 import { setDraft } from "../features/chat/Composer";
-import { Sheet } from "../features/sheet/Sheet";
 import { useOrderedBots } from "../lib/bots";
 import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { T } from "../ui/kit";
+import { Sheet } from "../ui/Sheet";
 
 export default function Share() {
   const { text } = useLocalSearchParams<{ text: string }>();

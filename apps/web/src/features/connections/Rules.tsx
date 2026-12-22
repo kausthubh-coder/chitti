@@ -1,29 +1,10 @@
-import { PHONE_KIND_LABELS, phoneKinds, pluginOfApp } from "@chitti/core/phone.logic";
-import { chittiPluginOfApp, pluginKinds } from "@chitti/core/plugins.logic";
-import type { AppState, RuleKind, RuleSays } from "@chitti/core/protocol";
-import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
+import type { RuleSays } from "@chitti/core/protocol";
+import { appRuleCommand, SAYS_CHOICES } from "@chitti/core/rules.logic";
+import { sharedRules } from "@chitti/core/sharing.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Group, PickRow, Problem } from "../../ui/kit";
-
-type SharedRule = { kind: RuleKind; label: string; current: RuleSays; fixed: boolean };
-
-function sharedRules(state: AppState, app: string): SharedRule[] {
-  const phone = pluginOfApp(app);
-  const plugin = chittiPluginOfApp(app);
-  const labels: [RuleKind, string][] = phone
-    ? phoneKinds(phone).map((kind) => [kind, PHONE_KIND_LABELS[kind]!])
-    : plugin
-      ? pluginKinds(plugin).map((kind) => [kind, plugin.kinds[kind]!])
-      : ACCOUNT_KINDS.map((kind) => [kind, ACCOUNT_KIND_LABELS[kind]]);
-  return labels.map(([kind, label]) => ({
-    kind,
-    label,
-    current: saysFor(state, app, kind),
-    fixed: kind === "send" && !phone && !plugin,
-  }));
-}
 
 export function SharedRules({ app, name }: { app: string; name: string }) {
   const { state } = useChitti();

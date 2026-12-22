@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Command, JOB_MAX } from "./protocol.ts";
-import { nameProblem, newBotCommand, newBotId, ownLook, readyBots } from "./readyBots.logic.ts";
+import { nameProblem, newBotCommand, newBotId, readyBots } from "./readyBots.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 const withBot = (id: string, name?: string) =>
