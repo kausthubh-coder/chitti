@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { isWebSite } from "@chitti/core/approval.logic";
-import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, type RunOrigin } from "@chitti/core/protocol";
+import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, PaymentFacts, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
 import { pageOf } from "../bots/workers.logic.ts";
@@ -21,6 +21,7 @@ export type ApprovalRequest = {
   site: string;
   rows: [string, string][];
   goal?: string;
+  payment?: PaymentFacts;
   preview?: string;
   email?: EmailDraft;
   file?: { name: string; size: number };
@@ -55,14 +56,12 @@ export function createApprovals(deps: {
     if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
     const { address: _, email, confirm, ...shown } = request;
-    const differs =
-      request.action === "pay" &&
-      shot?.total &&
-      !saysAmount([request.title, request.preview ?? "", ...request.rows.map(([, value]) => value)], shot.total);
+    const { payment } = request;
+    const pageTotal = payment && shot?.total && !saysAmount([payment.amount], shot.total) ? shot.total : null;
     const card: ApprovalCard = {
       type: "approval",
       ...shown,
-      ...(differs ? { rows: [["Check the amount", `The page says ${shot.total}`], ...request.rows] } : {}),
+      ...(payment && pageTotal ? { payment: { ...payment, pageTotal } } : {}),
       origin,
       ...(email ? { about: { kind: "email" as const, email } } : {}),
       ...(shot ? { shot: shot.url } : {}),
@@ -132,7 +131,12 @@ export function createApprovals(deps: {
         .max(20)
         .default([])
         .describe(
-          "The values he should check, one per row: amount, recipient, job, answers that matter. Leave out the file and anything in email or preview",
+          "The values he should check, one per row: recipient, job, answers that matter. Leave out the file and anything in payment, email or preview",
+        ),
+      payment: PaymentFacts.omit({ pageTotal: true })
+        .optional()
+        .describe(
+          "Required for pay: amount is the exact total he'll be charged, with its currency ('$12.20'); card is the card's name and last four digits ('Visa ending 4242'), or how it's paid",
         ),
       preview: z
         .string()
@@ -153,7 +157,9 @@ export function createApprovals(deps: {
         .optional()
         .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
     }),
-    async run({ why, action, title, site, details, preview, email, file }, ctx) {
+    async run({ why, action, title, site, details, payment, preview, email, file }, ctx) {
+      if (action === "pay" && !payment)
+        throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
       const where = grantSite(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const page = pageOf(site);
@@ -170,6 +176,7 @@ export function createApprovals(deps: {
           site: where,
           rows: details.map(({ label, value }): [string, string] => [label, value]),
           ...(why ? { goal: why } : {}),
+          ...(action === "pay" && payment ? { payment } : {}),
           ...(preview ? { preview } : {}),
           ...(email ? { email: { ...email, from: email.from ?? null } } : {}),
           ...(attached ? { file: { name: basename(attached.path), size: attached.size } } : {}),

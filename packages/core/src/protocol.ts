@@ -309,6 +309,13 @@ const PhoneStep = z.object({
   forText: z.literal(true).optional(),
 });
 
+export const PaymentFacts = z.object({
+  amount: z.string().trim().min(1).max(80),
+  card: z.string().trim().min(1).max(120),
+  pageTotal: z.string().max(80).optional(),
+});
+export type PaymentFacts = z.infer<typeof PaymentFacts>;
+
 export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
@@ -318,6 +325,7 @@ export const ApprovalCard = z.object({
   title: z.string(),
   site: z.string().max(300).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
+  payment: PaymentFacts.optional(),
   preview: z.string().max(12000).optional(),
   file: z.object({ name: z.string().max(300), size: z.number().int().nonnegative() }).optional(),
   shot: z

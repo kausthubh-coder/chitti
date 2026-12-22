@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { approvalFlag, approvalOrigin, isMeetingApproval, meetLink, shortLink } from "./approval.logic.ts";
+import { approvalFlag, approvalOrigin, isMeetingApproval, meetLink, paymentView, shortLink } from "./approval.logic.ts";
 import type { ApprovalCard, Bot, Routine } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
@@ -99,4 +99,33 @@ test("an approval says why its run started unless he started it in chat", () => 
     "Asked by infra",
     "Follows your earlier answer",
   ]);
+});
+
+test("the payment sheet always has the amount, site and card, and warns about a wrong or missing amount", () => {
+  const pay: ApprovalCard = {
+    type: "approval",
+    action: "pay",
+    title: "Renew kausthubh.dev?",
+    site: "https://dash.cloudflare.com",
+    rows: [["For", "1 year"]],
+    payment: { amount: "$12.20", card: "Visa ending 4242" },
+    confirm: "Pay",
+    decline: "Not now",
+  };
+  const rows: [string, string][] = [
+    ["Site", "dash.cloudflare.com"],
+    ["Card", "Visa ending 4242"],
+  ];
+  expect(paymentView(pay)).toEqual({ amount: "$12.20", rows, warning: null });
+  expect(paymentView({ ...pay, payment: { ...pay.payment!, pageTotal: "$48.20" } }).warning).toBe(
+    "The page says $48.20, not $12.20. Check it before you pay.",
+  );
+  expect(paymentView({ ...pay, site: undefined, payment: undefined })).toEqual({
+    amount: null,
+    rows: [
+      ["Site", "Not given"],
+      ["Card", "Not given"],
+    ],
+    warning: "The bot didn't give the amount. Check the details before you pay.",
+  });
 });

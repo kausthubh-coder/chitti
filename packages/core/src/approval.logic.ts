@@ -79,7 +79,24 @@ export function checksSummary(checks: PullRequestFacts["checks"]): { tone: Check
   return { tone: "good", text: `${total} ${plural(total)} passed` };
 }
 
+export function paymentView(card: ApprovalCard) {
+  const { amount, card: paysWith, pageTotal } = card.payment ?? {};
+  return {
+    amount: amount ?? null,
+    rows: [
+      ["Site", card.site ? siteLabel(card.site) : "Not given"],
+      ["Card", paysWith ?? "Not given"],
+    ] as [string, string][],
+    warning: pageTotal
+      ? `The page says ${pageTotal}${amount ? `, not ${amount}` : ""}. Check it before you pay.`
+      : amount
+        ? null
+        : "The bot didn't give the amount. Check the details before you pay.",
+  };
+}
+
 export function approvalSummary(card: ApprovalCard): string | null {
+  if (card.payment) return `${card.payment.amount} with ${card.payment.card}`;
   const about = card.about;
   if (about?.kind === "email") return `To ${about.email.to.join(", ")}: ${about.email.subject || "(no subject)"}`;
   if (about?.kind === "pr")
