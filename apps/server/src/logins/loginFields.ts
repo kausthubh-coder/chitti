@@ -22,7 +22,7 @@ const FIELD_TYPES = ["text", "email", "tel", "number", "password"];
 const CARD_FIELD_TYPES = [...FIELD_TYPES, "month", "select"];
 const MAX_CONTROLS = 60;
 
-async function followFrames(cdp: Cdp, signal: AbortSignal) {
+export async function followFrames(cdp: Cdp, signal: AbortSignal) {
   const sessions = new Set<string | undefined>([undefined]);
   const follow = (sessionId?: string) =>
     cdp.send(

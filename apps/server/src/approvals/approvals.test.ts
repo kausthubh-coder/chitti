@@ -10,7 +10,7 @@ import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createApprovals } from "./approvals.ts";
 
-function fixture() {
+function fixture(total: string | null = null) {
   const home = mkdtempSync(join(tmpdir(), "chitti-approvals-"));
   const log = openEventLog(join(home, "events.sqlite"));
   log.append({
@@ -28,7 +28,7 @@ function fixture() {
     botsHome: home,
     shoot: async (_botId, cardId, site, address) => {
       shots.push(`${site} ${address}`);
-      return `/api/cards/${cardId}/shot`;
+      return { url: `/api/cards/${cardId}/shot`, total };
     },
   });
   const confirm = (args: object, origin: RunOrigin = CHAT_ORIGIN) =>
@@ -174,6 +174,27 @@ test("taking over from the card holds it, and giving the tab back closes it and 
     'Kausthubh took over for 4 seconds. Look at the screen, don\'t repeat what he did, and continue the task. He did not approve "Submit your application to Acme?".',
   );
   expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
+});
+
+test("a pay card says so when the page shows another total, and stays quiet otherwise", async () => {
+  const pay = {
+    action: "pay",
+    title: "Pay $42.80 to Acme?",
+    site: "https://shop.example/checkout",
+    details: [{ label: "Item", value: "Atlas guide" }],
+  };
+  const rows = async (total: string | null, args: object = pay) => {
+    using f = fixture(total);
+    expect(await f.confirm(args)).toBe(APPROVAL_ASKED);
+    const { card } = f.open()[0]!;
+    return card.type === "approval" ? card.rows : null;
+  };
+  expect(await rows("$48.20")).toEqual([
+    ["Check the amount", "The page says $48.20"],
+    ["Item", "Atlas guide"],
+  ]);
+  for (const total of ["$42.80", null]) expect(await rows(total)).toEqual([["Item", "Atlas guide"]]);
+  expect(await rows("$48.20", { ...pay, action: "submit" })).toEqual([["Item", "Atlas guide"]]);
 });
 
 test("a payment can't be always allowed, and a file outside the bot's folder is refused", async () => {

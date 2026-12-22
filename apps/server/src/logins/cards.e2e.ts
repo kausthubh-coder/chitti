@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatItemOf } from "@chitti/core/protocol";
+import { captureApprovalShot } from "../approvals/shots.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -213,6 +214,15 @@ try {
     await evaluate(`document.querySelector("[name=name]").value = "Someone Else"`);
     check(!pictures[1]!.equals(await picture(null)), `${path}: and a change he may see does show in it`);
   }
+
+  const totalOnPage = async () =>
+    (await captureApprovalShot(chrome, dir, "errands", newId(), site.url, `${site.url}/framed`))?.total;
+  await go(`${site.url}/framed`);
+  check((await totalOnPage()) === "$24.50", "the pay card can read the total on the page");
+  await inEveryFrame(`if (top !== self) document.body.insertAdjacentHTML("beforeend", "<p>Total $31.00</p>")`);
+  check((await totalOnPage()) === null, "two different totals say nothing");
+  await evaluate(`document.querySelector("b").remove()`);
+  check((await totalOnPage()) === "$31.00", "and a total that is only in the payment frame is read there");
 
   await go(`${site.url}/declined`);
   const first = run({ fields: nominate(await run()) });
