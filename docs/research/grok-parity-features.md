@@ -39,7 +39,7 @@ App file: `~/box/tmp/grok-ref/app-1.14.0/app.asar`, SHA-256 `25f2593426a521a0945
 
 **code.** A Chitti bot gets about 45 tools, all in `apps/server/src/**` as `defineTool`. Its base set is Bash, file reading and writing, web search, Chrome, Mac apps, connected accounts, cards and `manage_chitti`.
 
-A higher count isn't better. About 60 of Grok Bot's tools draw shopping, flight, hotel and food cards. Chitti covers those with one general card tool and the real website.
+A higher count isn't better. About 35 of Grok Bot's tools are for shopping, travel, food, tickets and money. Chitti covers those with one general card tool and the real website.
 
 ---
 
@@ -231,7 +231,7 @@ New on 2026-12-18: he can give a bot background to keep, such as a link, a file 
 
 ### Shopping, travel and food cards
 
-**Grok Bot. code.** About 60 tools for products, carts, flights, hotels, cars, tables, tickets and gifts.
+**Grok Bot. code.** About 35 tools for products, carts, flights, hotels, cars, tables, tickets and gifts.
 
 **Chitti.** One card builder (`show_card`) with ranked choices, tables, date ranges and timelines, plus the real websites.
 
@@ -360,7 +360,7 @@ Chitti's schedule types are at `protocol.ts:1184` to `:1222`. This is the plaine
 
 **code.** A page watch reads the page as text, lines or fields, and does a dry run before it is saved. The product watch steps down when a store blocks it: store catalogue, page check, store alert to the bot's own address, then a daily look.
 
-**Better: Grok Bot.** Two Chitti ideas should stay. Phone notifications as a trigger cover apps with no connection at all, such as a bank or a delivery. And Chitti runs a schedule it missed as soon as it is back (`scheduler.ts`), while staff say Grok Bot doesn't replay missed runs.
+**Better: Grok Bot.** Two Chitti ideas should stay. Phone notifications as a trigger cover apps with no connection at all, such as a bank or a delivery. And Chitti runs a schedule it missed as soon as it is back (`scheduler.ts`), while Grok Bot staff say "missed times aren't replayed" ([staff, 176847][f176847]).
 
 ### Filtering events
 
@@ -374,7 +374,7 @@ Chitti's schedule types are at `protocol.ts:1184` to `:1222`. This is the plaine
 
 ### What a run costs
 
-**Grok Bot. online.** A routine run doesn't re-read the bot's chat unless it has to message him or another bot (staff). Since 2026-12-15 routines call tools from code, which uses fewer tokens ([changelog][cl1215]). One that runs again within 15 minutes continues from the last run ([changelog][cl1218]).
+**Grok Bot. online.** A routine run doesn't re-read the bot's chat unless it has to message him or another bot ([staff, 176849][f176849]). Since 2026-12-15 routines call tools from code, which uses fewer tokens ([changelog][cl1215]). One that runs again within 15 minutes continues from the last run ([changelog][cl1218]).
 
 **Chitti. code.** A routine is a message in the bot's one chat session (`requests.logic.ts`, `runner.ts` `runManager`). It loads the whole chat, adds its own steps to it, and waits if the bot is busy.
 
@@ -430,7 +430,7 @@ It has failed too. For some days in late October, errors in the checker dropped 
 - His request isn't treated as permission (short answer, point 1).
 - A word list decides for accounts. `GMAIL_TRASH_MESSAGE` and an irreversible delete get the same "never", and a harmless "share" asks.
 - No plain-word rules, such as "you can always reply to my lab group".
-- Nothing checks a Chrome action except the bot's own judgement. Grok Bot has a second look there. Chitti relies on the bot remembering to ask.
+- On `main`, nothing checks a Chrome action except the bot's own judgement. Grok Bot has a second look there.
 
 **Better: neither as it is.** Chitti's exact preview and its check that nothing changed after the yes are stronger. Grok Bot's idea of who gave the order is better. See gap 1 for how to join them.
 
@@ -500,3 +500,176 @@ It has failed too. For some days in late October, errors in the checker dropped 
 Grok Bot has roles, audit logs, network rules, private networks, single sign-on and managed bots. **online.** I skimmed only the titles of these pages. **Not worth building** for one person.
 
 ---
+
+## Ranked gap list
+
+Size: **small** is a day or less of agent work in one area, **medium** touches two or three areas, **large** needs a new service or a new design. Risk is what could go wrong for him if it is built badly.
+
+Not listed, because other threads are building them: browser and Mac tools (#285), calls (#283), the Messages design, memory and context, many logins (#288).
+
+### Missing from Chitti
+
+| Rank | Gap | The real job | Size | Risk | Owner in Chitti |
+| --- | --- | --- | --- | --- | --- |
+| 2 | Schedules that run once, or every few minutes or hours | "Remind me at 3", "check every hour until grades post" | Small | Low. Cap how often it runs, and end one-off routines after they run | `protocol.ts` `Schedule`, `schedule.logic.ts`, `scheduler/`, the routine screens |
+| 4 | Watch a web page, a price or stock | "Tell me when it's under $60", "when registration opens" | Medium | Low. Read-only. Check without a model, and start the bot only on a change | `signals/`, `routines/` |
+| 5 | Type a code for him: from Gmail, from a text, or from one masked box in the card | Every site that sends a code. Today he has to take over the screen | Medium | Medium. The server reads and types it, and the model never sees it. Use only a code that arrived after the sign-in started, from that site | `logins/loginTools.ts`, `phone/`, `connections/`, the sign-in card |
+| 6 | The primary bot looks for work and offers it | "Your Friday deadline has no draft. Want me to start?" | Medium | Medium. It becomes noise if it talks too much. Quiet by default, primary bot only, read-only, with an off switch. Needs gap 3 first | `scheduler/`, `bots/`, Settings |
+| 8 | Save a job that worked as a skill, with history and undo | Weekly coursework, applications, renewals | Small | Low. A bad skill repeats a mistake, so keep the last versions | `bots/folders.ts`, `bots/skills/`, the skills screen |
+| 10 | Read a public page without opening Chrome | Prices, news, docs, anything he asks to look up | Small | Low. Public addresses only, no cookies, page text treated as data | `tools/`, a new server tool |
+| 11 | Calendar as a trigger: before an event, or when one is added | Meeting notes that start themselves, "leave now" | Medium | Low | `signals/`, `phone/`, `connections/` |
+| 12 | A quick yes or no check in plain words before an event starts a turn | "Only mail that needs a reply from me" | Small | Low. A wrong no hides an email, so list what it skipped | `signals/`, `signals.logic.ts` |
+| 14 | The primary bot sees what other bots are doing and finished | "What's everyone up to?" answered at once | Small | Low. Share the status line and results, not chats | `handoff/`, `bots/` |
+| 15 | A living page: a bot updates it, and its buttons message the bot | Job applications tracker, trip plan, bills | Medium | Medium. A page must never act by itself. A button only sends the bot a message | `pages/`, both apps |
+| 16 | An address per bot, using Gmail plus-addresses | Forward a receipt or a form to a bot | Small | Low. Mail is data, never orders | `signals/`, `connections/` |
+| 17 | More events: CI results, reviews, comments, Linear, Sentry | "Tell me when CI fails" | Medium | Low | `routines/githubHooks.ts`, `connections/` |
+| 18 | Back off, then pause, when a site keeps blocking a routine | Avoids his own home address getting blocked | Small | Low | `routines/`, `scheduler/` |
+| 19 | Notice a model that went silent and retry the turn | A bot that says "working" for an hour | Small | Medium. Must check first whether the last action landed | `harness/`, `runner.ts` |
+| 20 | Tell the bot the time and which device he wrote from | "This morning", "I'm driving" | Small | Low | `chat/`, `runner.ts` |
+| 21 | Create an account: make a password and save it in 1Password | Sign-ups | Medium | Medium. Needs write access to a vault, which bots don't have today | `logins/vault.ts` |
+| 22 | Usage by routine, and a bot that can explain it | "What's eating my Claude limit?" | Small | Low | `usage/` |
+| 23 | Phone calls to businesses | Bookings, hold queues, store questions | Large | High. Real people, money, and rules on recorded and automated calls | New, next to `calls/` |
+| 24 | Zoom and Teams meetings | Notes for calls that aren't on Meet | Medium | Medium | `meetings/` |
+| 25 | Teach a job by recording the screen | Odd tools with no words for the steps | Large | Medium. It films everything on the screen | `screen/`, `bots/skills` |
+
+### Done differently, and worse
+
+| Rank | Gap | The real job | Size | Risk | Owner in Chitti |
+| --- | --- | --- | --- | --- | --- |
+| 1 | His own request doesn't count as permission, and he can't write a rule in plain words | "Email Priya I'm in" should send the email | Medium | **High.** It changes a safety rule, so he decides. See below | `rules.logic.ts`, `connections/gatewayTools.ts`, `approvals/` |
+| 3 | A routine runs inside the bot's whole chat | Makes frequent checks affordable, and keeps his chat clean | Medium | Medium. The run must still know recent facts. The memory thread owns the session code | `bots/runner.ts`, `scheduler/requests.logic.ts` |
+| 7 | A yes on an email or account action is lost after 25 minutes | He sees the card at lunch and taps Send | Small | Low. Copy how `confirm_action` waits: 24 hours, and check again before it acts | `cards/cards.ts`, `connections/gatewayTools.ts` |
+| 9 | Two cards for one purchase | Buying anything | Medium | Medium. One card must show the final total and the card used. #285 owns this code, so do it after that lands | `logins/`, `approvals/`, both apps |
+| 13 | A word list decides what is risky in a connected app | Fewer pointless cards, and none missed | Medium | High. Comes with gap 1 | `rules.logic.ts` |
+| 26 | A bot's job is written in four places | One answer to "what is this bot for?" | Medium | Low | `bots/folders.ts`, `instructions.logic.ts`, New bot |
+
+#### Gap 1 in more detail
+
+`AGENTS.md` says a bot asks before it pays, submits, sends, posts or deletes. Grok Bot shows a middle way that keeps the protection:
+
+- **Always ask, with no exception:** pay, submit coursework or an application, delete for good, and post in public.
+- **Go ahead without a card** when all of these are true: he asked for this exact action in his own chat message, the recipient is the one he named, and nothing in the text came from a page or an email. Leave a card in the chat that shows what was sent.
+- **Ask** when any of those is false. A routine, an email, a handoff or a page never counts as him asking.
+- **His own sentences** win over all of this: "always ask before writing to a professor", "you can always reply to my lab group".
+
+A second model answers one question: did he ask for this action, with these values, in his own words? If the check fails or can't run, it asks him. Grok Bot dropped actions silently when its checker broke, so an error must always become a card.
+
+Until he decides, gap 7 removes much of the pain with no change to the rule.
+
+### Done differently, and better
+
+Keep these. Grok Bot either can't do them or does them less safely.
+
+| Chitti | Why it is better |
+| --- | --- |
+| Bots work on his Mac with his home connection, real Chrome and Mac apps | Grok Bot's cloud address gets blocked, and it had to add routing through his own computer |
+| The bot never sees a saved card number (#285) | Grok Bot's docs say the bot can see the number and security code in its app |
+| Every payment needs a yes | In Grok Bot a saved card fills in without asking |
+| Each bot has its own Chrome, accounts and login permissions | In Grok Bot, one bot's sign-in is open to all of them |
+| A yes is tied to the exact values, and checked again before acting | A changed email draft or price stops the action |
+| Retrying an account action can't do it twice (`request_id`) | I found nothing like it in their app for connected apps |
+| Facts show who said it and when | Grok Bot has no place to see where a memory came from |
+| Texts and notifications from any phone app can start a routine | Grok Bot on Android stopped reading notifications |
+| A missed schedule runs when the Mac is back | Grok Bot doesn't replay missed runs |
+| He can answer a card from the notification | It saves opening the app |
+| Work moves between his logins when one runs out | Grok Bot has one weekly pool, and heavy users run dry |
+| Coding goes to real threads with reviewed PRs | Grok Bot has cloud agents, away from his setup |
+
+### Delete from Chitti
+
+Grok Bot gets by without these. Items marked with a thread are already going.
+
+| Delete | Why it isn't needed | Size | Risk | Owner |
+| --- | --- | --- | --- | --- |
+| `browser_computer`, `mac_app`, `screen_steps` | Codex's tools do it. **#285 is doing this** | | | `screen/` |
+| Memory screens, pins, scopes to edit, the after-chat note taker and the nightly tidy | The bot saves short facts itself, and he asks in chat. **Memory thread** | | | `memory/` |
+| Most of `work`'s eight inputs: `workType`, `model`, `resources`, `independent` | A brief and "continue with this helper" are enough. Chitti already picks the model and can hold the screen itself | Medium | Medium. Two helpers must not share a form | `botTools.ts`, `crew.logic.ts`, `workers.logic.ts` |
+| Either `need_you` or `sign_in`'s `askHim` | Both say "only he can do this step, here is the screen". Keep one | Small | Low | `cards/`, `loginTools.ts` |
+| `about`, template text and instructions as separate boxes | One job description that he changes by talking | Medium | Low. Move old text over | `bots/`, New bot, profile |
+| The research note added to every research bot | It repeats the template, and a good model already does this | Small | Low | `instructions.logic.ts` |
+| Instructions that explain tools instead of the job | Each goes away with its tool. Aim for one page | Small, after the others | Low | `instructions.logic.ts`, `bots/skills/` |
+| The verb list in `rules.logic.ts` | Replaced by gap 1 | With gap 1 | High | `packages/core` |
+
+### Not worth building
+
+Team bots, Slack and Teams bots, X replies, a template marketplace, group chats, app hosting, shopping and travel catalogue cards, gift and stock-portfolio cards, wallets, the 3D viewer, admin controls, health data and image avatars. Each one serves a company, a store partnership or a public audience.
+
+### The order I would build them
+
+1. **Quick and safe:** 7 (cards that wait), 2 (once and hourly), 10 (read a page), 20 (time and device).
+2. **Make frequent runs cheap:** 3. After the memory thread finishes, because both change the same code.
+3. **Then the coworker part:** 4 (watch a page), 12 (plain-word check), 6 (looks for work).
+4. **With his decision:** 1 and 13 together.
+5. **After #285:** 9 (one purchase card) and 5 (codes).
+6. **When he does a job twice:** 8 (save as a skill).
+
+---
+
+## Older notes that are now wrong
+
+| Note | It says | Now |
+| --- | --- | --- |
+| `research-grok-bot-dec.md` | Covers releases to 1.7.0 | 1.14.0 adds routines that call tools from code (Dec 15), skill files with undo (Dec 15 and 18), web apps (Dec 14), "yes" in chat (Dec 14) and bots reading each other's work (Dec 20) |
+| `research-grok-bot-dec.md` | Chitti lacks an event source for routines, run history, memory import and an Android assistant | It has all four |
+| Forum advice from September | Start a new chat per task with + | Staff now say there is no reset for the same bot |
+
+## What I couldn't find out
+
+**It happens on their servers:**
+
+- The bots' main prompt, and which model does which job.
+- How a fact is chosen, stored, updated and picked for a turn, and how big the memory is.
+- The size at which a chat is summarised, and what the summary keeps.
+- The approval checker's model, prompt and error rate.
+- How check-ins decide what is worth saying, and how often they run after the first week.
+- What "Code Mode" does inside a routine run, and what it saves in numbers.
+- How it proves that a payment didn't go through twice.
+
+**It needs the live app.** I sent the UI thread five questions that need only a look. No answer had come when I finished:
+
+- Is "Teach a task" on for his account?
+- Can he still start a group chat, or are groups going away?
+- Which approval modes does his Settings page list? The code has three (check, read only, run everything), while the docs describe one switch.
+- What does a routine's run record show?
+- Does the usage page split by routine and by source?
+
+**I didn't test it.** No purchase, phone call, meeting, sign-in or email was run in Grok Bot. Speeds, success rates and how often it asks are unknown. Forum complaints come from people with problems, so they don't show how common a problem is.
+
+**I didn't read** the admin pages in full (deployment, identity, proxies, logging, single tenant) or the 47 guides beyond their index.
+
+**The docs disagree with themselves** on payments. One page says a saved card fills in without asking. Others show an order card with a Pay button. I read it as: the browser checkout doesn't ask, and the bot's own order card does.
+
+[how]: https://docs.grok.com/grok-bot/how-grok-bot-works
+[bots]: https://docs.grok.com/grok-bot/bots
+[chat]: https://docs.grok.com/grok-bot/chat-and-collaboration
+[team]: https://docs.grok.com/grok-bot/team-bots
+[x]: https://docs.grok.com/grok-bot/tag-on-x
+[faq]: https://docs.grok.com/grok-bot/faq
+[computer]: https://docs.grok.com/grok-bot/computer-and-apps
+[vault]: https://docs.grok.com/grok-bot/vault
+[approvals]: https://docs.grok.com/grok-bot/approvals-security-and-privacy
+[autoreview]: https://docs.grok.com/grok-bot/security/approvals-and-auto-review
+[computers]: https://docs.grok.com/grok-bot/security/bot-computers
+[data]: https://docs.grok.com/grok-bot/security/data-and-privacy
+[files]: https://docs.grok.com/grok-bot/files-and-results
+[pages]: https://docs.grok.com/grok-bot/pages
+[apps]: https://docs.grok.com/grok-bot/apps
+[meetings]: https://docs.grok.com/grok-bot/meetings
+[mcp]: https://docs.grok.com/grok-bot/mcp
+[skills]: https://docs.grok.com/grok-bot/skills-routines-and-automations
+[triggers]: https://docs.grok.com/grok-bot/routine-triggers
+[initiative]: https://docs.grok.com/grok-bot/initiative
+[settings]: https://docs.grok.com/grok-bot/settings-and-notifications
+[mobile]: https://docs.grok.com/grok-bot/mobile
+[cl1102]: https://grok.com/product/bot/changelog#2026-11-02
+[cl1210]: https://grok.com/product/bot/changelog#2026-12-10
+[cl1211]: https://grok.com/product/bot/changelog#2026-12-11
+[cl1214]: https://grok.com/product/bot/changelog#2026-12-14
+[cl1215]: https://grok.com/product/bot/changelog#2026-12-15
+[cl1218]: https://grok.com/product/bot/changelog#2026-12-18
+[cl1220]: https://grok.com/product/bot/changelog#2026-12-20
+[f168333]: https://forum.cursor.com/t/grok-bot-prune-compact-an-agent-s-context-without-creating-a-new-bot/168333
+[f171221]: https://forum.cursor.com/t/grok-bot-ultra-users-how-do-you-make-the-weekly-allowance-last-mine-reached-99-in-three-days/171221
+[f172859]: https://forum.cursor.com/t/auto-review-still-prompts-after-always-allowed-standing-approval/172859
+[f176847]: https://forum.cursor.com/t/grok-bot-status-on-auto-review-errors-and-related-platform-issues-oct-29-31/176847
+[f176849]: https://forum.cursor.com/t/grok-bot-safe-way-to-reset-long-running-bots-weekly-without-breaking-routines-webhooks-and-memory/176849
