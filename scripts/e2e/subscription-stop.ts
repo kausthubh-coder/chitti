@@ -36,11 +36,12 @@ try {
   const composer = page.getByLabel("Message infra");
   await composer.fill("Check the server");
   await composer.press("Enter");
-  await page.locator(".msg:not(.me)").filter({ hasText: "I'll be back around" }).waitFor();
+  await page.locator(".mrow:not(.me) .msg").filter({ hasText: "I'll be back around" }).waitFor();
   const bot = () => app.log.state().bots.infra!;
   assert.equal(bot().turn, null);
   assert.equal(bot().queue?.length, 1);
-  const stop = page.getByRole("button", { name: "Stop infra" });
+  await page.locator(".live-line").click();
+  const stop = page.locator(".steps .ac").getByRole("button", { name: "Stop", exact: true });
   await stop.click({ timeout: 3000 });
   await stop.waitFor({ state: "hidden" });
   assert.equal(bot().queue, undefined);

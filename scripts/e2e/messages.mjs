@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -29,14 +30,18 @@ if (!process.env.SKIP_JOURNEY) {
   step("reacted ❤️ to errands' message from the hover action");
   await shot(desk, "desk-light-2-reacted");
 
-  await lastBot(desk).hover();
-  await lastBot(desk).getByRole("button", { name: "Reply" }).click();
-  await desk.locator(".replyto", { hasText: "Booked Tue Oct 28" }).waitFor();
+  await desk.getByLabel("Message errands").fill("Thanks");
+  await desk.keyboard.press("Enter");
+  await lastBot(desk).locator(".msg", { hasText: "Got it: Thanks" }).waitFor({ timeout: 15000 });
+  const booked = desk.locator(".mrow:not(.me)", { hasText: "Booked Tue Oct 28 at 4:30" });
+  await booked.hover();
+  await booked.getByRole("button", { name: "Reply" }).click();
+  await desk.locator(".rp", { hasText: "Booked Tue Oct 28" }).waitFor();
   await desk.getByLabel("Message errands").fill("Can you move it to Thursday instead?");
   await shot(desk, "desk-light-3-reply-composer");
   await desk.keyboard.press("Enter");
-  await lastMine(desk).locator(".quote", { hasText: "Booked Tue Oct 28" }).waitFor();
-  await desk.locator(".replyto").waitFor({ state: "detached" });
+  await lastMine(desk).locator(".qt", { hasText: "Booked Tue Oct 28" }).waitFor();
+  await desk.locator(".rp").waitFor({ state: "detached" });
   step("replied to errands' message; the sent bubble carries the quote and the composer cleared");
   await lastBot(desk)
     .locator(".msg", { hasText: "Got it: Can you move it to Thursday instead?" })
@@ -57,11 +62,13 @@ if (!process.env.SKIP_JOURNEY) {
 
   await desk.getByLabel("Message errands").fill("reply: Booked Saturday 10am at Jiffy Lube on Hillsborough St.");
   await desk.keyboard.press("Enter");
-  await lastBot(desk).locator(".quote", { hasText: "reply: Booked Saturday" }).waitFor({ timeout: 15000 });
-  step("errands replied to my message through its reply tool, quoted above its bubble");
+  const answered = lastBot(desk).filter({ hasNotText: "reply:" }).filter({ hasText: "Booked Saturday 10am" });
+  await answered.waitFor({ timeout: 15000 });
+  assert.equal(await answered.locator(".qt").count(), 0);
+  step("errands replied right below my message through its reply tool, so no quote repeats it");
   await shot(desk, "desk-light-6-bot-replied");
 
-  await desk.locator(".mrow.me .quote", { hasText: "Booked Tue Oct 28" }).click();
+  await desk.locator(".mrow.me .qt", { hasText: "Booked Tue Oct 28" }).click();
   await desk.locator(".mrow.flash", { hasText: "Booked Tue Oct 28 at 4:30" }).waitFor();
   step("tapping a quote scrolls to the original and highlights it");
   await shot(desk, "desk-light-7-original-highlighted");
@@ -71,7 +78,7 @@ if (!process.env.SKIP_JOURNEY) {
     .locator(".msg")
     .first()
     .click({ button: "right" });
-  await desk.locator(".tbmenu").waitFor();
+  await desk.locator(".cmenu.mm").waitFor();
   await desk.getByRole("button", { name: "Remove ❤️" }).click();
   await desk
     .locator(".mrow:not(.me)", { hasText: "Booked Tue Oct 28 at 4:30" })
@@ -141,18 +148,18 @@ for (const theme of ["light", "dark"])
     await shot(page, `${name}-tapback`);
     await page.getByRole("button", { name: "More emoji" }).click();
     await shot(page, `${name}-tapback-more`);
-    await page.locator(".tbmenu").getByRole("button", { name: "Reply" }).click();
-    await page.locator(".replyto").waitFor();
+    await page.locator(".cmenu.mm").getByRole("button", { name: "Reply" }).click();
+    await page.locator(".rp").waitFor();
     await shot(page, `${name}-reply-composer`);
-    await page.getByRole("button", { name: "Cancel reply" }).click();
+    await page.getByRole("button", { name: "Remove quote" }).click();
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    const attach = page.getByRole("button", { name: /^Attach screenshots or files/ });
+    const attach = page.getByRole("button", { name: "Photos and files" });
     await attach.waitFor();
-    const width = await page.locator(".mpanel", { has: attach }).evaluate((el) => el.getBoundingClientRect().width);
+    const width = await page.locator(".cmenu", { has: attach }).evaluate((el) => el.getBoundingClientRect().width);
     step(`${name}: + menu is ${Math.round(width)}px wide`);
     await shot(page, `${name}-plus-menu`);
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.locator(".chatbar ~ .scroll").evaluate((el) => el.scrollTo({ top: 0 }));
+    await page.locator(".hd ~ .scroll").evaluate((el) => el.scrollTo({ top: 0 }));
     await page.getByRole("button", { name: "Jump to latest" }).waitFor();
     await shot(page, `${name}-jump`);
     await page.getByRole("button", { name: "Jump to latest" }).click();

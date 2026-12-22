@@ -26,6 +26,7 @@ const button = (name, el = page) => el.getByRole("button", { name, exact: true }
 const message = page.getByLabel("Message errands", { exact: true });
 const reply = page.locator(".mrow:not(.me)").filter({ hasText: "Booked Tue Oct 28" }).first();
 const shot = async (name) => page.screenshot({ path: join(out, `${name}.png`), animations: "disabled" });
+const sources = () => page.locator(".up li").evaluateAll((all) => all.map((li) => li.title));
 const selected = async (row, words) => {
   await row.locator("article").scrollIntoViewIfNeeded();
   await row.locator("article").evaluate((article, words) => {
@@ -119,7 +120,7 @@ try {
   );
   await button("Stop reading", reply).click();
   await reply.locator("article").click({ button: "right" });
-  await button("Read aloud", reply.locator(".tbmenu")).click();
+  await button("Read aloud", reply.locator(".cmenu.mm")).click();
   await page.evaluate(() => window.fixture.spoken[0].onend());
   await button("Stop reading", reply).waitFor();
   assert.equal(await page.evaluate(() => window.fixture.stops), 1);
@@ -130,11 +131,10 @@ try {
   await selected(reply, "Dr. Patel");
   await shot("selected");
   await button("Add to chat").click();
-  const chip = page.locator(".replyto");
+  const chip = page.locator(".rp");
   assert.equal((await chip.textContent()).trim(), "Dr. Patel");
   assert.equal(await message.inputValue(), "Can I change it?");
   await shot("quote");
-  assert.equal(await button("Cancel reply").count(), 0);
   await button("errands: details").click();
   await button("Search").click();
   const search = page.getByLabel("Search this chat");
@@ -152,7 +152,7 @@ try {
   await message.fill(text);
   await message.press("Enter");
   const sent = page.locator(".mrow.me").filter({ hasText: text });
-  await sent.locator(".quote").waitFor();
+  await sent.locator(".qt").waitFor();
   const item = (await state()).items.find((v) => v.kind === "user" && v.text === text);
   assert.deepEqual(item.replyTo, {
     id: initial.items.find((i) => i.kind === "bot" && i.text.includes("Booked Tue Oct 28")).id,
@@ -160,7 +160,7 @@ try {
     text: "Dr. Patel",
     excerpt: true,
   });
-  await sent.locator(".quote").click();
+  await sent.locator(".qt").click();
   await reply.evaluate((el) => {
     if (!el.classList.contains("flash")) throw Error("Missing origin");
   });
@@ -169,11 +169,11 @@ try {
   await message.press("Enter");
   await message.fill("Keep this draft");
   await page.evaluate(() => window.fixture.rejected());
-  await button("Review", page.locator(".saved-draft")).waitFor();
+  await button("Review", page.locator(".compnote")).waitFor();
   assert.equal(await message.inputValue(), "Keep this draft");
-  await button("Review", page.locator(".saved-draft")).click();
+  await button("Review", page.locator(".compnote")).click();
   assert.equal(await message.inputValue(), "Delayed rejection");
-  await button("Review", page.locator(".saved-draft")).click();
+  await button("Review", page.locator(".compnote")).click();
   assert.equal(await message.inputValue(), "Keep this draft");
   await button("Discard saved draft").click();
   console.log("PASS a delayed negative receipt preserves both drafts until the writer chooses");
@@ -185,7 +185,7 @@ try {
   });
   const openPicker = async () => {
     await button("Add").click();
-    await page.getByRole("button", { name: /Point and chat/ }).click();
+    await page.getByRole("button", { name: "Part of your screen" }).click();
   };
   await openPicker();
   const picker = page.getByRole("dialog", { name: "Select a screen area" });
@@ -198,7 +198,7 @@ try {
     window.fixture.mode = "deny";
   });
   await openPicker();
-  await page.locator(".compnote", { hasText: "Couldn’t pick" }).waitFor();
+  await page.locator(".compnote", { hasText: "Couldn't pick" }).waitFor();
   assert.equal(uploads, 0);
   assert.equal(await message.inputValue(), "Keep this draft");
   await button("Dismiss notice").click();
@@ -222,10 +222,10 @@ try {
   await shot("crop");
   const uploadResponse = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/files?"));
   await button("Add to draft").click();
-  await page.locator(".pick-source", { hasText: "Lab Calendar" }).waitFor();
+  await page.locator('.up li[title="Lab Calendar"]').waitFor();
   assert.equal(uploads, 1);
   const preview = await page
-    .locator(".screen-shot img")
+    .locator(".up li img")
     .evaluate(async (img) => Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer())));
   const { path } = await (await uploadResponse).json();
   const botRoot = resolve(root, ".chitti-dev", "bots", "errands");
@@ -233,7 +233,7 @@ try {
   assert(filePath.startsWith(botRoot + sep));
   assert.equal(resolve(env.CHITTI_HOME), resolve(root, ".chitti-dev"));
   assert.deepEqual(Buffer.from(preview), readFileSync(filePath));
-  const pixels = await page.locator(".screen-shot img").evaluate(async (img) => {
+  const pixels = await page.locator(".up li img").evaluate(async (img) => {
     await img.decode();
     const c = document.createElement("canvas");
     const context = c.getContext("2d");
@@ -260,12 +260,12 @@ try {
   await area.press("Shift+ArrowRight");
   await picker.getByText(/330 × 200/).waitFor();
   await button("Add to draft").click();
-  await page.locator(".pick-source", { hasText: "Lab Notes" }).waitFor();
+  await page.locator('.up li[title="Lab Notes"]').waitFor();
   assert.equal(uploads, 2);
-  assert.deepEqual(await page.locator(".pick-source").allTextContents(), ["Lab Calendar", "Lab Notes"]);
+  assert.deepEqual(await sources(), ["Lab Calendar", "Lab Notes"]);
   await shot("two-picks");
-  await page.locator(".screen-shot").filter({ hasText: "Lab Notes" }).locator("button.x").click();
-  assert.deepEqual(await page.locator(".pick-source").allTextContents(), ["Lab Calendar"]);
+  await page.locator('.up li[title="Lab Notes"] button').click();
+  assert.deepEqual(await sources(), ["Lab Calendar"]);
   console.log("PASS exact hover preview, two distinct app picks, keyboard resizing and independent removal");
   const go = async (id) => {
     await page
@@ -276,12 +276,12 @@ try {
     await page.getByLabel(`Message ${id}`, { exact: true }).waitFor();
   };
   await go("school");
-  assert.equal(await page.locator(".screen-shot").count(), 0);
+  assert.equal(await page.locator(".up li").count(), 0);
   await go("errands");
   assert.equal(await message.inputValue(), "Keep this draft");
-  await page.locator(".pick-source", { hasText: "Lab Calendar" }).waitFor();
-  await page.locator(".screen-shot button.x").click();
-  assert.equal(await page.locator(".screen-shot").count(), 0);
+  await page.locator('.up li[title="Lab Calendar"]').waitFor();
+  await page.locator(".up li button").click();
+  assert.equal(await page.locator(".up li").count(), 0);
   console.log("PASS stopped tracks, cancel, refusal, exact cropped pixels, source label and draft isolation");
   await page.evaluate(() => {
     window.fixture.mode = "wait";
@@ -296,7 +296,7 @@ try {
   console.log("PASS a late source selection after switching bots is stopped and never uploaded");
   await go("errands");
   const scroller = page
-    .locator(".chatbar ~ .scroll")
+    .locator(".hd ~ .scroll")
     .filter({ has: page.locator(".chat") })
     .first();
   if ((await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) > 600) {

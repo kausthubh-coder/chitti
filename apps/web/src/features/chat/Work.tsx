@@ -68,7 +68,7 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   useEffect(() => {
     if (open) body.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [open]);
-  const doing = activity(s, false);
+  const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : null);
   if (!doing || (streaming && !open)) return null;
   const words = s.bot.paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
   const since = s.turn?.startedAt ?? helpers[0]?.startedAt;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { boot, botId, emailCard, waitFor } from "../../apps/server/src/commands/approvalReview.fixture.ts";
 
-async function proveAllowAll() {
+async function proveOneYes() {
   const app = boot();
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
@@ -16,38 +16,34 @@ async function proveAllowAll() {
     const page = await browser.newPage({ viewport: { width: 390, height: 620 } });
     try {
       await page.goto(`${app.base}/b/${botId}`);
-      const group = page.locator(".msg.card.group");
-      const allow = page.getByRole("button", { name: "Allow all 3", exact: true });
-      await allow.focus();
-      assert.equal(await allow.isVisible(), true);
+      const list = page.locator(".acard:has(.cits)");
+      const send = (count: number) => page.getByRole("button", { name: `Send ${count}`, exact: true });
+      await send(3).focus();
       app.post("late", emailCard("New draft after review", body));
       const decline = await app.command({ type: "card.answer", botId, itemId: "first", answer: { type: "decline" } });
       assert.equal(decline.ok, true);
-      await group.getByText("You said no to this one", { exact: true }).waitFor();
-      const lateTitle = group.getByText("New draft after review", { exact: true }).first();
-      const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
-      if (focused?.startsWith("Allow all") && (await lateTitle.count())) {
-        assert.ok((await lateTitle.evaluate((title) => title.getBoundingClientRect().bottom)) < 0);
-      }
+      const late = list.getByRole("button", { name: "New draft after review" });
+      await late.waitFor();
+      assert.equal(await late.getAttribute("aria-pressed"), "false");
+      await send(2).waitFor();
       await page.keyboard.press("Enter");
       await waitFor(() => app.chitti.log.state().cards.second?.status === "answered");
-      assert.equal(app.chitti.log.state().cards.third?.status, "answered");
+      await waitFor(() => app.chitti.log.state().cards.third?.status === "answered");
       assert.equal(app.chitti.log.state().cards.late?.status, "open");
-      await group.waitFor({ state: "detached" });
 
-      app.post("next", emailCard("Another draft", body));
-      await page.getByRole("button", { name: "Allow all 2", exact: true }).waitFor();
       const blindCopy = emailCard("Draft with a blind copy", "The exact words.");
       if (blindCopy.about?.kind !== "email") throw new Error("Expected an email card");
       blindCopy.about.email.bcc = ["hidden@example.test"];
       app.post("blind-copy", blindCopy);
-      const review = page.getByRole("button", { name: "1 new, review", exact: true });
-      await review.waitFor();
-      assert.equal(await group.getByText("Draft with a blind copy", { exact: true }).count(), 0);
-      await review.click();
-      await group.getByText("Bcc", { exact: true }).waitFor();
-      await group.getByText("hidden@example.test", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Allow all 3", exact: true }).waitFor();
+      const hidden = page.locator("#request-blind-copy");
+      await hidden.getByText("Bcc hidden@example.test").waitFor();
+      const hiddenPick = hidden.getByRole("button", { name: "Draft with a blind copy" });
+      assert.equal(await hiddenPick.getAttribute("aria-pressed"), "false");
+      await hiddenPick.click();
+      await late.click();
+      await send(1).click();
+      await waitFor(() => app.chitti.log.state().cards["blind-copy"]?.status === "answered");
+      assert.equal(app.chitti.log.state().cards.late?.status, "open");
     } finally {
       await page.close();
     }
@@ -78,12 +74,10 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
       app.post("first", emailCard("First draft", "Can we move the meeting to Friday?"));
       app.post("second", emailCard("Second draft", "Here are the minutes from today."));
       await page.goto(`${app.base}/b/${botId}`);
-      await page.getByRole("button", { name: "Allow all 2", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Send 2", exact: true }).waitFor();
       await answer("second", "decline");
-      const dropped = page.getByText("You said no to this one", { exact: true });
-      await dropped.waitFor({ timeout: 3000 });
-      await page.locator(".chat").getByText("First draft", { exact: true }).first().waitFor();
-      await dropped.scrollIntoViewIfNeeded();
+      await page.locator(".cfold", { hasText: "Second draft" }).getByText("You said no").waitFor({ timeout: 3000 });
+      await page.locator("#request-first").getByText("First draft", { exact: true }).waitFor();
       await screenshot("one-dropped");
       await page.getByRole("button", { name: "Send", exact: true }).click();
       await waitFor(() => app.chitti.log.state().cards.first?.close?.answer?.type === "approve");
@@ -143,8 +137,10 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
 }
 
 if (scenario === "all" || scenario === "review") {
-  await proveAllowAll();
-  console.log("ok: Allow all leaves a new draft open and Review shows its Bcc before adding it");
+  await proveOneYes();
+  console.log(
+    "ok: one yes sends only what was shown and switched on; a new draft starts switched off with its Bcc in view",
+  );
 }
 for (const kind of ["group", "weekly", "contrast"] as const) {
   if (scenario !== "all" && scenario !== kind) continue;
