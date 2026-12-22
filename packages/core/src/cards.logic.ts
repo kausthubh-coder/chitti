@@ -26,6 +26,7 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
       card.site,
       title,
       card.rows,
+      card.payment,
       card.preview,
       card.about,
       waiter.kind === "phone" ? waiter.requestId : null,

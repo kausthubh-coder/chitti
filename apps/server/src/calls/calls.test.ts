@@ -652,7 +652,7 @@ test("payments still need his fingerprint: a spoken yes goes to the manager, not
   await solAsks(port, chitti, "school", {
     action: "pay",
     title: "Pay $12.20 to Cloudflare?",
-    details: [{ label: "Card", value: "Visa ending 4242" }],
+    payment: { amount: "$12.20", card: "Visa ending 4242" },
     site: "https://dash.cloudflare.com",
   });
   await until(() => voice.said.at(-1)?.endsWith("Approve it with your fingerprint on your phone."), "the cue");

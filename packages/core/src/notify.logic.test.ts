@@ -79,7 +79,7 @@ test("when one bot needs him the live card leads with it, by name, and carries t
     body: "Open chat for details.",
     path: "/b/infra",
     actions: [
-      { type: "open", label: "Review payment", path: "/approve/infra/c1" },
+      { type: "open", label: "Review payment", path: "/card/infra/c1" },
       { type: "answer", label: "Not now", answer: { type: "decline" } },
     ],
     picture: null,

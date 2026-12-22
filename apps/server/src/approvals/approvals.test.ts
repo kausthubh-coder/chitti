@@ -176,30 +176,37 @@ test("taking over from the card holds it, and giving the tab back closes it and 
   expect(f.log.state().bots.jobs!.grants ?? []).toEqual([]);
 });
 
-test("a pay card says so when the page shows another total, and stays quiet otherwise", async () => {
+test("a pay card carries the amount and card, and the page's total when it differs", async () => {
+  const payment = { amount: "$42.80", card: "Visa ending 4242" };
   const pay = {
     action: "pay",
-    title: "Pay $42.80 to Acme?",
+    title: "Pay Acme?",
     site: "https://shop.example/checkout",
-    details: [{ label: "Item", value: "Atlas guide" }],
+    details: [{ label: "Item", value: "$48.20 guide" }],
+    payment,
   };
-  const rows = async (total: string | null, args: object = pay) => {
+  const shown = async (total: string | null, args: object = pay) => {
     using f = fixture(total);
     expect(await f.confirm(args)).toBe(APPROVAL_ASKED);
     const { card } = f.open()[0]!;
-    return card.type === "approval" ? card.rows : null;
+    return card.type === "approval" ? card.payment : null;
   };
-  expect(await rows("$48.20")).toEqual([
-    ["Check the amount", "The page says $48.20"],
-    ["Item", "Atlas guide"],
-  ]);
-  for (const total of ["$42.80", null]) expect(await rows(total)).toEqual([["Item", "Atlas guide"]]);
-  expect(await rows("$48.20", { ...pay, action: "submit" })).toEqual([["Item", "Atlas guide"]]);
+  expect(await shown("$48.20")).toEqual({ ...payment, pageTotal: "$48.20" });
+  for (const total of ["$42.80", null]) expect(await shown(total)).toEqual(payment);
+  expect(await shown("$48.20", { ...pay, action: "submit" })).toBeUndefined();
+  await expect(shown(null, { ...pay, payment: undefined })).rejects.toThrow(
+    "Give payment with the exact amount and the card",
+  );
 });
 
 test("a payment can't be always allowed, and a file outside the bot's folder is refused", async () => {
   using f = fixture();
-  await f.confirm({ action: "pay", title: "Pay $12.20 to Acme?", site: "https://shop.example/checkout" });
+  await f.confirm({
+    action: "pay",
+    title: "Pay $12.20 to Acme?",
+    site: "https://shop.example/checkout",
+    payment: { amount: "$12.20", card: "Visa ending 4242" },
+  });
   expect(() => f.answer({ type: "approve", always: true })).toThrow("Always allow doesn't cover this approval.");
   f.answer({ type: "decline" });
   await expect(f.confirm({ ...submit, file: "../../../etc/hosts" })).rejects.toThrow(

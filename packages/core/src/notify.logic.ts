@@ -102,6 +102,8 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
           body: "Open the chat to review this change.",
           actions: c.answerOnCard ? [open("Review in chat")] : [open("Review in chat"), decline],
         };
+      if (c.action === "pay")
+        return { badge: approvalBadge(c), title, body, actions: [open(confirm, sheet), decline] };
       if (needsFingerprint(c))
         return {
           badge: approvalBadge(c),
