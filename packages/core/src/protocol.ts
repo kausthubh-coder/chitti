@@ -403,6 +403,13 @@ export const ApprovalCard = z.object({
 });
 export type ApprovalCard = z.infer<typeof ApprovalCard>;
 
+export const PrivateBox = z.object({ kind: z.enum(["password", "code"]), account: z.string().nullable() });
+export type PrivateBox = z.infer<typeof PrivateBox>;
+
+export const PrivateBoxEntry = z
+  .object({ card: z.string().min(1).max(128), value: z.string().min(1).max(4096) })
+  .strict();
+
 export const BlockedCard = z.object({
   goal: z.string().optional(),
   type: z.literal("blocked"),
@@ -411,6 +418,7 @@ export const BlockedCard = z.object({
   target: z.string().nullable(),
   tab: z.string().optional(),
   control: z.string().max(200).optional(),
+  box: PrivateBox.optional(),
   link: z.object({ label: z.string().max(40), url: z.string().url() }).optional(),
 });
 export type BlockedCard = z.infer<typeof BlockedCard>;

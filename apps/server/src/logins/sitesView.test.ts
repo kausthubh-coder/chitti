@@ -140,3 +140,20 @@ test("Sign out and Remove passkey need Chitti's header and the same origin", asy
   expect(body.sessions).toHaveLength(1);
   expect(body.passkeys).toHaveLength(1);
 });
+
+test("the private box route needs Chitti's header and the same origin, and refuses a card that isn't waiting", async () => {
+  const { post } = await boot();
+  const entry = { card: "gone", value: "typed-secret" };
+  expect((await post("/api/sign-in/enter", entry, {})).status).toBe(403);
+  expect((await post("/api/sign-in/enter", entry, { "x-chitti": "1", origin: "https://evil.example" })).status).toBe(
+    403,
+  );
+  expect(await post("/api/sign-in/enter", entry)).toEqual({
+    status: 409,
+    body: { ok: false, error: "This card is no longer waiting." },
+  });
+  expect(await post("/api/sign-in/enter", { card: "gone", value: "" })).toEqual({
+    status: 400,
+    body: { ok: false, error: "Type it in the box first." },
+  });
+});

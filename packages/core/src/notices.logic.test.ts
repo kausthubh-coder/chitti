@@ -330,6 +330,18 @@ test("each card says what will happen in its own words and offers only the butto
     actions: [{ label: "Take over", path: "/screen/school?mode=take&item=c&screen=tab" }],
   });
   expect(
+    shown({
+      type: "blocked",
+      reason: "account.cengage.com wants a code for student.",
+      screen: "tab",
+      target: "account.cengage.com",
+      box: { kind: "code", account: "student" },
+    }),
+  ).toMatchObject({
+    text: "account.cengage.com wants a code for student.",
+    actions: [{ label: "Enter code", path: "/b/school" }, notNow],
+  });
+  expect(
     shown({ type: "webhook-secret", routineId: "r", webhookId: "h", url: "https://chitti.test/webhooks/secret-path" }),
   ).toMatchObject({
     text: "Open Chitti to copy the signing secret for your webhook.",
