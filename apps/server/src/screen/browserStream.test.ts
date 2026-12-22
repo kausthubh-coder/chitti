@@ -23,6 +23,7 @@ function fixture() {
   let open = 0;
   let max = 0;
   let duringCapture: (() => void) | null = null;
+  const captures: object[] = [];
   const listeners = new Map<string, (event: object) => void>();
   const paused = Promise.withResolvers<void>();
   const chrome = {
@@ -38,6 +39,7 @@ function fixture() {
           if (method === "Page.getLayoutMetrics")
             return { cssVisualViewport: { clientWidth: 800, clientHeight: 600, pageX: 0, pageY: 0 } };
           if (method === "Page.captureScreenshot") {
+            captures.push(params);
             const data = screenshot;
             duringCapture?.();
             return { data };
@@ -58,9 +60,9 @@ function fixture() {
     giveBack: () => {},
   });
   const views: Array<ReturnType<typeof streams.watch>> = [];
-  const watch = () => {
+  const watch = (width = 1440) => {
     const frames: Frame[] = [];
-    const viewer = streams.watch("school", 1440, (message) => {
+    const viewer = streams.watch("school", width, (message) => {
       if (message.type === "frame") frames.push(message);
     });
     views.push(viewer);
@@ -88,6 +90,7 @@ function fixture() {
     take,
     give,
     sent,
+    captures,
     paused,
     change: (value: string) => {
       screenshot = value;
@@ -113,6 +116,14 @@ function fixture() {
     },
   };
 }
+
+test("WatchingNeverResizesThePage: a small preview takes a plain picture, because a scaled one can leave Chrome's page at the preview's size", async () => {
+  using f = fixture();
+  const preview = f.watch(640);
+  await until(() => !!preview.latest());
+  expect(preview.latest()).toMatchObject({ width: 800, height: 600 });
+  expect(f.captures).toEqual([{ format: "jpeg", quality: 60 }]);
+});
 
 test("joining an existing stream and both control handoffs show the current still page", async () => {
   using f = fixture();

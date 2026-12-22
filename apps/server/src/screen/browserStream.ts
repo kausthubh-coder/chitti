@@ -157,16 +157,15 @@ function botStream(deps: StreamDeps, botId: string) {
     const current = revision;
     const joining = [...viewers].filter((v) => !v.ready);
     const metrics = await connection.send<{
-      cssVisualViewport: { clientWidth: number; clientHeight: number; pageX: number; pageY: number };
+      cssVisualViewport: { clientWidth: number; clientHeight: number };
     }>("Page.getLayoutMetrics");
     if (cdp !== connection || current !== revision) return;
-    const { clientWidth, clientHeight, pageX, pageY } = metrics.cssVisualViewport;
+    const { clientWidth, clientHeight } = metrics.cssVisualViewport;
     const size = { width: clientWidth, height: clientHeight };
     const capture = () =>
       connection.send<{ data: string }>("Page.captureScreenshot", {
         format: "jpeg",
         quality: width > 640 ? 82 : 60,
-        clip: { x: pageX, y: pageY, ...size, scale: Math.min(1, width / size.width) },
       });
     paintedDuringSnapshot = false;
     let first = await capture();

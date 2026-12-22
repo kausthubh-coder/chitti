@@ -48,6 +48,7 @@ import { useScreenPip } from "./useScreenPip";
 const STAGE = "#0d0c0b";
 const VEIL = "rgba(28,26,24,0.78)";
 const PIP_WIDTH = 176;
+const TILE_RADIUS = 14;
 const EASE = Easing.bezier(0.32, 0.72, 0, 1);
 const DARK = { choice: "dark" as const, setChoice: () => {} };
 
@@ -90,6 +91,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const { c } = useTheme();
   const { state } = useChitti();
   const insets = useSafeAreaInsets();
+  const [controlsHeight, setControlsHeight] = useState(92);
   const window = useWindowDimensions();
   const compact = window.width < 370;
   const still = useReducedMotion();
@@ -126,7 +128,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     left: interpolate(open.value, [0, 1], [pipLeft, 0]),
     width: interpolate(open.value, [0, 1], [pip.width, window.width]),
     height: interpolate(open.value, [0, 1], [pip.height, window.height]),
-    borderRadius: interpolate(open.value, [0, 1], [14, 0]),
+    borderRadius: interpolate(open.value, [0, 1], [TILE_RADIUS, 0]),
   }));
   const chromeStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.4, 1], [0, 1], "clamp") }));
   const tileStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0, 0.4], [1, 0], "clamp") }));
@@ -159,7 +161,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   );
 
   const top = insets.top + 8;
-  const foot = insets.bottom + 120;
+  const foot = insets.bottom + 28 + controlsHeight;
   const stageTop = top + 48 + 44;
   const line = viewerLine(s, isDriving);
   const need = viewerNeed(s);
@@ -198,10 +200,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   return (
     <Animated.View
       style={[
-        { position: "absolute", zIndex: 30, overflow: "hidden", backgroundColor: STAGE },
-        view.full
-          ? null
-          : { borderWidth: 1, borderColor: "rgba(255,255,255,0.14)", boxShadow: "0 12px 32px rgba(0,0,0,0.28)" },
+        {
+          position: "absolute",
+          zIndex: 30,
+          overflow: "hidden",
+          backgroundColor: STAGE,
+          boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+        },
         frameStyle,
       ]}
       accessibilityViewIsModal={view.full}
@@ -360,6 +365,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
             ) : null}
             <View style={{ position: "absolute", right: 12, bottom: foot + 12 }}>{zoomControl}</View>
             <View
+              onLayout={(e) => setControlsHeight(e.nativeEvent.layout.height)}
               style={{
                 position: "absolute",
                 left: compact ? 8 : 16,
@@ -445,7 +451,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           </Animated.View>
         )}
       </Stage>
-      <Animated.View style={[absolute, tileStyle]} pointerEvents={view.full ? "none" : "box-none"}>
+      <Animated.View
+        style={[
+          { ...absolute, borderWidth: 1, borderColor: "rgba(255,255,255,0.14)", borderRadius: TILE_RADIUS },
+          tileStyle,
+        ]}
+        pointerEvents={view.full ? "none" : "box-none"}
+      >
         <Pressable
           style={absolute}
           onPress={() => {
