@@ -1,9 +1,8 @@
-import { meetLink, shortLink } from "@chitti/core/approval.logic";
 import type { CardAnswer, CardState } from "@chitti/core/protocol";
 import * as LocalAuthentication from "expo-local-authentication";
 import { Check } from "lucide-react-native";
 import { type ReactNode, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, type StyleProp, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, type StyleProp, View, type ViewStyle } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
@@ -165,10 +164,12 @@ export function More({
   children,
   left = false,
   off = false,
+  expanded,
   onPress,
 }: {
   children: string;
   left?: boolean;
+  expanded?: boolean;
   off?: boolean;
   onPress: () => void;
 }) {
@@ -178,6 +179,7 @@ export function More({
       disabled={off}
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityState={{ disabled: off, expanded }}
       hitSlop={{ top: 6, bottom: 10 }}
       style={({ pressed }) => ({ paddingVertical: 4, opacity: pressed ? 0.6 : 1 })}
     >
@@ -292,43 +294,3 @@ export const Choices = ({ label, last, children }: { label: string; last?: boole
     {children}
   </View>
 );
-
-function RowValue({ value }: { value: string }) {
-  const meet = meetLink(value);
-  const link = meet ? { href: meet.href, text: `Google Meet, ${meet.code}` } : shortLink(value);
-  return (
-    <T
-      style={{
-        flex: 1,
-        fontSize: 15,
-        lineHeight: 21,
-        textAlign: "right",
-        textDecorationLine: link ? "underline" : "none",
-      }}
-    >
-      {link ? (
-        <T onPress={() => Linking.openURL(link.href)} style={{ fontSize: 15, lineHeight: 21 }}>
-          {link.text}
-        </T>
-      ) : (
-        value
-      )}
-    </T>
-  );
-}
-
-export function Rows({ rows }: { rows: readonly (readonly [string, string])[] }) {
-  const { c } = useTheme();
-  return rows.length ? (
-    <View style={{ gap: 4 }}>
-      {rows.map(([label, value], i) => (
-        <View key={`${label}-${i}`} style={{ flexDirection: "row", gap: 16 }}>
-          <T color={c.ink3} style={{ maxWidth: "50%", fontSize: 15, lineHeight: 21 }}>
-            {label}
-          </T>
-          <RowValue value={value} />
-        </View>
-      ))}
-    </View>
-  ) : null;
-}

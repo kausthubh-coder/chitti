@@ -39,7 +39,8 @@ test("a card never shows JSON, raw field names, ids or empty values", () => {
 });
 
 test("a label a person wrote keeps its words", () => {
-  for (const label of ["Follows up on", "GitHub account", "E-mail", "On"]) expect(plainLabel(label)).toBe(label);
+  for (const label of ["Follows up on", "GitHub account", "GitHub", "LinkedIn", "E-mail", "On"])
+    expect(plainLabel(label)).toBe(label);
 });
 
 test("only a value that fits on one line sits beside its label", () => {

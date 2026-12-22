@@ -36,6 +36,7 @@ export function browserViewer(
   let current: Frame | undefined;
   let displayed: Frame | undefined;
   let switching: string | undefined;
+  let tabClosed = false;
   let dialog: PageDialog | null = null;
   let received = 0;
   let acknowledged = 0;
@@ -60,7 +61,8 @@ export function browserViewer(
       dialog = next;
       if (claim && dialog) onReady?.(claim);
     },
-    reset() {
+    reset(closed = false) {
+      tabClosed = closed;
       onReady?.();
       current = undefined;
       displayed = undefined;
@@ -68,6 +70,7 @@ export function browserViewer(
       acknowledge(received);
     },
     frame(frame: Frame, passive = false) {
+      tabClosed = false;
       const number = timing.frameReceived();
       const receipt = frame.acknowledge ? ++received : received;
       if (passive) acknowledge(receipt);
@@ -88,7 +91,7 @@ export function browserViewer(
       };
     },
     input(event: BrowserInput) {
-      if (event.type === "dialog" && claim) return send(event);
+      if (claim && (event.type === "dialog" || (event.type === "tab" && tabClosed))) return send(event);
       if (!displayed?.viewId || event.type === "hold") return;
       const { viewId, targetId } = displayed;
       if (event.type === "tab") {

@@ -5,12 +5,11 @@ import {
   checksSummary,
   hisWording,
   paymentView,
-  siteLabel,
 } from "@chitti/core/approval.logic";
 import { groupTitle } from "@chitti/core/approvalGroupView.logic";
 import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
-import { detailRows } from "@chitti/core/cardFacts.logic";
+import { foldAbout } from "@chitti/core/cardFacts.logic";
 import { cardAsked, needsFingerprint } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
@@ -40,19 +39,9 @@ import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { screens } from "../screen/screenStore";
 import { useOpenScreen } from "../screen/useOpenScreen";
+import { Clip, MoreFacts, ShownFacts } from "./CardFacts";
 import { ConnectAsk } from "./ConnectCard";
-import {
-  Buttons,
-  Choice,
-  Choices,
-  confirmWithFingerprint,
-  Frame,
-  More,
-  Problem,
-  Quiet,
-  Rows,
-  useAnswer,
-} from "./cardParts";
+import { Buttons, Choice, Choices, confirmWithFingerprint, Frame, More, Problem, Quiet, useAnswer } from "./cardParts";
 import { DynamicForm } from "./DynamicCard";
 import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 
@@ -103,6 +92,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
       ) : (
         <WrittenAnswers card={card} botId={asked.botId} />
       )}
+      <MoreFacts card={card} open />
       {expired ? (
         <Problem error={`This waited too long to use. Say no, then ask ${nameOf(state, asked.botId)} to try again.`} />
       ) : null}
@@ -272,7 +262,11 @@ function Question({ asked, card }: { asked: CardState; card: Extract<CardState["
   return (
     <>
       <T v="sub">{card.prompt}</T>
-      {card.body ? <Markdown text={card.body} color={c.ink} botId={asked.botId} /> : null}
+      {card.body ? (
+        <Clip text={card.body}>
+          <Markdown text={card.body} color={c.ink} botId={asked.botId} />
+        </Clip>
+      ) : null}
       <Problem error={refused(error)} />
       <Choices last label={card.prompt}>
         {card.options.map((option, i) => (
@@ -578,6 +572,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
               <WhoAsked asked={asked} />
               <ApprovalBody card={card} onShot={() => openScreen("watch", "tab", id)} />
               <WrittenAnswers card={card} botId={botId} />
+              <MoreFacts card={card} open />
             </View>
           </View>
         );
@@ -646,8 +641,6 @@ function WholeShot({ path }: { path: string }) {
 export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
   const { c } = useTheme();
   const { about } = card;
-  const pay = card.action === "pay" ? paymentView(card) : null;
-  const on: [string, string][] = pay ? pay.rows : card.site && !about ? [["On", siteLabel(card.site)]] : [];
   return (
     <>
       {card.goal ? <Quiet>{card.goal}</Quiet> : null}
@@ -665,22 +658,17 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
         </Pressable>
       ) : null}
       {about?.kind === "email" ? (
-        <>
-          <Quiet>
-            {[
-              `To ${about.email.to.join(", ")}`,
-              about.email.cc.length ? `Cc ${about.email.cc.join(", ")}` : "",
-              about.email.bcc?.length ? `Bcc ${about.email.bcc.join(", ")}` : "",
-              about.email.from ? `From ${about.email.from}` : "",
-              about.email.subject || "No subject",
-            ]
-              .filter(Boolean)
-              .join("\n")}
-          </Quiet>
-          <FullText>
-            <T style={{ fontSize: 15, lineHeight: 21 }}>{about.email.body}</T>
-          </FullText>
-        </>
+        <Quiet>
+          {[
+            `To ${about.email.to.join(", ")}`,
+            about.email.cc.length ? `Cc ${about.email.cc.join(", ")}` : "",
+            about.email.bcc?.length ? `Bcc ${about.email.bcc.join(", ")}` : "",
+            about.email.from ? `From ${about.email.from}` : "",
+            about.email.subject || "No subject",
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        </Quiet>
       ) : null}
       {about?.kind === "pr" ? (
         <Quiet>
@@ -694,7 +682,14 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
           {`\n${about.pr.title}\n${about.pr.head} into ${about.pr.base}. ${about.pr.files} ${about.pr.files === 1 ? "file" : "files"}, +${about.pr.additions} −${about.pr.deletions}. ${checksSummary(about.pr.checks).text}.`}
         </Quiet>
       ) : null}
-      <Rows rows={[...on, ...detailRows(card).map(({ label, value }) => [label, value] as const)]} />
+      <ShownFacts card={card} open={Boolean(onShot)} />
+      {about?.kind === "email" ? (
+        <FullText>
+          <Clip text={about.email.body}>
+            <T style={{ fontSize: 15, lineHeight: 21 }}>{about.email.body}</T>
+          </Clip>
+        </FullText>
+      ) : null}
       {card.file ? (
         <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.bubble2 }}>
           <T style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 21 }}>{card.file.name}</T>
@@ -703,11 +698,13 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
       ) : null}
       {card.preview ? (
         <FullText>
-          {card.action === "send" ? (
-            <T style={{ fontSize: 15, lineHeight: 21 }}>{card.preview}</T>
-          ) : (
-            <Markdown text={card.preview} color={c.ink} />
-          )}
+          <Clip text={card.preview} about={foldAbout(card)}>
+            {card.action === "send" ? (
+              <T style={{ fontSize: 15, lineHeight: 21 }}>{card.preview}</T>
+            ) : (
+              <Markdown text={card.preview} color={c.ink} />
+            )}
+          </Clip>
         </FullText>
       ) : null}
     </>
@@ -867,6 +864,7 @@ export function ThingCard({ row }: { row: RowOf<"thing"> }) {
             <View key={id} style={{ gap: 6 }}>
               <ApprovalBody card={card} />
               <WrittenAnswers card={card} botId={botId} written={hisWording(answer)} />
+              <MoreFacts card={card} />
             </View>
           ))
         : null}

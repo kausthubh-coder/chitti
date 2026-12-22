@@ -42,6 +42,7 @@ export function useBrowserStream(
   const [tabs, setTabs] = useState<Extract<BrowserMessage, { type: "tabs" }>["tabs"]>([]);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [message, setMessage] = useState("Connecting");
+  const [tabClosed, setTabClosed] = useState(false);
   useLayoutEffect(() => {
     if (!enabled) return;
     let visible = false;
@@ -59,6 +60,7 @@ export function useBrowserStream(
       setTabs([]);
       setDialog(null);
       setMessage("Connecting");
+      setTabClosed(false);
     };
     const update = () => {
       if (stopped || !visible || document.visibilityState !== "visible") {
@@ -100,14 +102,16 @@ export function useBrowserStream(
           if (spot) setFocus((seen) => (seen && sameSpot(seen, spot) ? seen : spot));
           setFrame({ ...data, drawn: session.frame(data, width <= 640), socket: ws });
           setMessage("");
+          setTabClosed(false);
         } else if (data.type === "input.applied") measured.inputApplied(data.timingId);
         else if (data.type === "tabs") setTabs(data.tabs);
         else if (data.type === "dialog") {
           session.dialog(data.dialog);
           setDialog(data.dialog);
         } else {
-          session.reset();
+          session.reset(data.tabClosed);
           setMessage(data.message);
+          setTabClosed(Boolean(data.tabClosed));
           setFrame(null);
         }
       };
@@ -159,6 +163,7 @@ export function useBrowserStream(
     tabs,
     dialog,
     message,
+    tabClosed,
     input,
     image,
     frameLoaded,
