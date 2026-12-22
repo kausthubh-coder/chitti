@@ -3,7 +3,7 @@ import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
-import { ArrowUp, Plus, X } from "lucide-react-native";
+import { ArrowUp, AudioLines, Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -40,12 +40,14 @@ export function Composer({
   onHeight,
   replying,
   onCancelReply,
+  onCall,
 }: {
   botId: string;
   name: string;
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
+  onCall: (() => void) | null;
 }) {
   const { c } = useTheme();
   const float = useFloat();
@@ -115,7 +117,9 @@ export function Composer({
     });
     onCancelReply();
   };
-  const showSend = text.trim().length > 0 || pending.length > 0;
+  const canSend = text.trim().length > 0 || pending.length > 0;
+  const act = canSend ? send : onCall;
+  const ActIcon = canSend ? ArrowUp : AudioLines;
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
@@ -271,12 +275,13 @@ export function Composer({
               },
             ]}
           />
-          {showSend ? (
+          {act ? (
             <Pressable
-              onPress={send}
+              onPress={act}
               onPressIn={squish.onPressIn}
               onPressOut={squish.onPressOut}
-              accessibilityLabel="Send"
+              accessibilityRole="button"
+              accessibilityLabel={canSend ? "Send" : `Call ${name}`}
               hitSlop={10}
               style={{ marginRight: 2, marginBottom: 5 }}
             >
@@ -293,7 +298,7 @@ export function Composer({
                   squish.style,
                 ]}
               >
-                <ArrowUp size={17} color={c.onMe} strokeWidth={2.5} />
+                <ActIcon size={17} color={c.onMe} strokeWidth={2.5} />
               </Animated.View>
             </Pressable>
           ) : null}

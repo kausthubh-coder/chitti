@@ -1,4 +1,3 @@
-import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState } from "@chitti/core/bots.logic";
 import { isTalk, newSince, openRequests, receipt, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
@@ -7,16 +6,16 @@ import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react-native";
+import { ArrowDown, ChevronLeft, Monitor } from "lucide-react-native";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
-import { CallButton } from "../../features/call/CallButton";
+import { CALL_ROOM, CallCapsule } from "../../features/call/CallCapsule";
 import { CallItem } from "../../features/call/CallItem";
-import { onCall, useCall } from "../../features/call/callStore";
+import { calls, onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
 import { AskedBubble, ListCard, OpenCard, ReplyBubble, ThingCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
@@ -39,7 +38,6 @@ import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
-import { Avatar } from "../../ui/Avatar";
 import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
 import { Fab, IconButton, T, usePill } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -135,7 +133,7 @@ const QuietItem = memo(function QuietItem({ item }: { item: QuietRow }) {
 const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
 const LANDING_MS = 3000;
-const HEAD_HEIGHT = 74;
+const HEAD_HEIGHT = 48;
 
 const idsIn = (row: ChatRow) =>
   row.type === "reply" ? [] : "items" in row ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
@@ -359,7 +357,7 @@ export default function Chat() {
     }
   };
   const firstReply = s.turn || streaming ? null : firstReplyState(s);
-  const headerHeight = insets.top + headHeight;
+  const headerHeight = insets.top + headHeight + (inCall ? CALL_ROOM : 0);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -468,46 +466,23 @@ export default function Chat() {
               </IconButton>
             </View>
           </View>
-          <Pressable
-            onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+          <View
+            pointerEvents="none"
             onLayout={(e) => setHeadHeight(Math.round(e.nativeEvent.layout.height) + 4)}
-            accessibilityRole="button"
-            accessibilityLabel={`${name}: details`}
-            style={({ pressed }) => ({ alignItems: "center", maxWidth: "52%", opacity: pressed ? 0.6 : 1 })}
+            style={{ alignItems: "center", maxWidth: "52%", paddingTop: 44 }}
           >
             <Glow />
-            <Avatar bot={s.bot} face={avatarFace(s)} size={44} />
-            <View
-              style={[
-                {
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 1,
-                  marginTop: -4,
-                  paddingVertical: 3,
-                  paddingLeft: 12,
-                  paddingRight: 8,
-                  borderRadius: 14,
-                },
-                pill,
-              ]}
-            >
-              <T v="cap" lines={1} style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, flexShrink: 1 }}>
-                {name}
-              </T>
-              <ChevronRight size={14} color={c.ink3} strokeWidth={1.75} />
-            </View>
             {inCall ? null : <Offline />}
-          </Pressable>
+          </View>
           <View pointerEvents="box-none" style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
-            <View style={[{ flexDirection: "row", borderRadius: 22 }, pill]}>
-              <CallButton s={s} />
+            <View style={[{ borderRadius: 22 }, pill]}>
               <IconButton size={44} label={`See ${name}'s screen`} onPress={() => screens.watch(id)}>
                 <Monitor size={20} color={c.ink} strokeWidth={1.75} />
               </IconButton>
             </View>
           </View>
         </View>
+        <CallCapsule key={id} s={s} onInfo={() => router.push({ pathname: "/details/[id]", params: { id } })} />
         {away ? (
           <View
             style={{
@@ -533,6 +508,7 @@ export default function Chat() {
           onHeight={setComposerHeight}
           replying={replying}
           onCancelReply={() => setReplyTo(null)}
+          onCall={inCall ? null : () => void calls.start(s.bot)}
         />
         {held && heldItem ? (
           <Tapback

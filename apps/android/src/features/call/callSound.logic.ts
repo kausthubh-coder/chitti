@@ -1,6 +1,7 @@
-export const BARS = 13;
+export const BARS = 24;
 const QUIET = 3;
 const TALL = 27;
+export const FULL = QUIET + TALL;
 
 export type SoundHistory = { bot: number[]; you: number[] };
 
@@ -14,6 +15,11 @@ export function nextSound(past: SoundHistory, level: { bot: number; you: number 
     bot: [level.bot, ...past.bot].slice(0, BARS),
     you: [level.you, ...past.you].slice(0, BARS),
   };
+}
+
+export function barAge(i: number): number {
+  "worklet";
+  return Math.floor(Math.abs(i - (BARS - 1) / 2));
 }
 
 export function barHeight(i: number, level: number): number {
