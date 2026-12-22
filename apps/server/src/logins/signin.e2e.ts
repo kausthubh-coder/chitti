@@ -155,6 +155,24 @@ try {
   console.log("already:", already);
   check(already.includes("looks signed in"), "a page without sign-in fields reads as already signed in");
 
+  await go(`${site.url}/login`);
+  const listedForm = await run("school", `${site.url}/login`);
+  const twin = await chrome.open(`${site.url}/login?again`);
+  const twinPage = await chrome.connect(twin);
+  await twinPage.send("Runtime.evaluate", {
+    expression: `document.body.textContent = "Add an email address"; history.replaceState(null, "", "/login")`,
+  });
+  await twinPage.send("Page.bringToFront");
+  twinPage.close();
+  await Bun.sleep(300);
+  const beside = await run("school", `${site.url}/login`, { fields: nominate(listedForm) });
+  console.log("second tab on the same address:", beside);
+  check(
+    beside.startsWith("Chitti filled the saved login"),
+    "the form's own tab is filled while another tab on the same address is in front",
+  );
+  await chrome.close(twin);
+
   await go(`${site.url}/2fa/login`);
   const twoFactor = await signInOn("school", host);
   console.log("2fa:", twoFactor);

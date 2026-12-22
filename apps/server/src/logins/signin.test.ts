@@ -69,6 +69,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   };
   let steps: Step[] = [{ fields: ["username"] }, { fields: ["password"] }, null];
   let loader = 1;
+  const tabs = { all: [target], shown: target.id };
   const typed: Record<string, string>[] = [];
   const current = () => steps[0] ?? null;
   const cdp = {
@@ -128,11 +129,13 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     },
   };
   const chrome = {
-    pages: async () => [target],
-    connect: async (_target: unknown, _signal: AbortSignal, check: () => void) => ({
+    pages: async () => tabs.all,
+    activePage: async (pages: (typeof target)[]) => pages.find((page) => page.id === tabs.shown) ?? null,
+    connect: async (tab: typeof target, _signal: AbortSignal, check: () => void) => ({
       ...cdp,
-      send(...args: Parameters<typeof cdp.send>) {
+      async send(...args: Parameters<typeof cdp.send>) {
         check();
+        if (tab.id !== target.id && args[0] === "DOM.getDocument") return { root: { nodeName: "HTML" } };
         return cdp.send(...args);
       },
     }),
@@ -177,6 +180,8 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     allow,
     say,
     typed,
+    tabs,
+    target,
     refs,
     fill,
     op,
@@ -242,6 +247,33 @@ test("a page that asks for nothing is already signed in, with no card and no vau
   expect(await f.run()).toStartWith(SIGNED_IN);
   expect(f.reveals()).toBe(0);
   expect(f.card()).toBeUndefined();
+});
+
+test("fields are filled in the tab that listed them, though another tab on the same address is showing now", async () => {
+  const f = setup([SAVED]);
+  f.allow("school", "allow");
+  f.setSteps([{ fields: ["username", "password"] }, null]);
+  const site = f.target.url;
+  const settings = { ...f.target, id: "settings" };
+  f.tabs.all = [settings, f.target];
+  expect(await f.run("school", { site })).toContain('password "password"');
+  f.tabs.shown = settings.id;
+  expect(await f.fill("school", { site })).toStartWith(DONE);
+  expect(f.typed).toEqual([{ username: "student", password: "saved-secret-value" }]);
+});
+
+test("a form that closed before it was filled is one to open again, not a sign-in and not his step", async () => {
+  const f = setup([SAVED]);
+  f.allow("school", "allow");
+  f.setSteps([{ fields: ["password"] }]);
+  await f.run();
+  const fields = f.refs();
+  f.setSteps([null]);
+  expect(await f.run("school", { fields })).toBe(
+    "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.",
+  );
+  expect(f.typed).toEqual([]);
+  expect(f.reveals()).toBe(0);
 });
 
 test("an authenticator step types the saved item's current code without a card", async () => {
