@@ -18,8 +18,14 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
   if (card.type === "blocked" && card.signIn)
     return answer.type === "handled"
-      ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
+      ? answer.how === "took-over" && answer.outcome === "stuck"
+        ? "Kausthubh took over but couldn't sign in. Look at the page. Don't show the same card again; tell him what's in the way."
+        : "Kausthubh signed in himself. Look at the page and continue on the same tab."
       : "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
+  if (card.type === "login-permission" && card.saved && answer.type === "login-permission")
+    return answer.decision === "no"
+      ? "Kausthubh said no to using a saved card."
+      : "Kausthubh picked a card. Call fill_card again.";
   if (answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using that login."
@@ -36,10 +42,14 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
   if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
-  if (answer.type === "handled")
-    return answer.how === "took-over"
-      ? `Kausthubh took over the screen for ${Math.round(answer.heldMs / 1000)} seconds and gave it back. Look at the screen again before you continue.`
-      : "Kausthubh says he handled it on his side (for example approved the Duo push). Continue.";
+  if (answer.type === "handled") {
+    if (answer.how === "approved-elsewhere")
+      return "Kausthubh says he handled it on his side (for example approved the Duo push). Continue.";
+    const seconds = Math.round(answer.heldMs / 1000);
+    if (answer.outcome === "stuck")
+      return `Kausthubh took over for ${seconds} seconds and couldn't finish the step. Look at the screen, then try another way or tell him what's still in the way. Don't ask for the same thing again.`;
+    return `Kausthubh took over for ${seconds} seconds${answer.outcome === "finished" ? " and finished the step" : ""}. Look at the screen, don't repeat what he did, and continue the task. ${asked ? `He did not approve${asked}.` : "This isn't an approval to pay, send or submit."}`;
+  }
   return "Kausthubh dismissed this.";
 }
 

@@ -274,16 +274,13 @@ test("no saved login for the site shows one Sign in needed card; Give back tells
   f.log.commit(crypto.randomUUID(), (s) =>
     decide(s, { type: "screen.take", botId: "school", itemId: card.id, screen: "tab" }, 3, () => crypto.randomUUID()),
   );
-  expect(await waiting).toStartWith("He took over the tab to sign in.");
   const epoch = f.log.state().leases["browser:school"]!.epoch;
   f.log.commit(crypto.randomUUID(), (s) =>
     decide(s, { type: "screen.give", botId: "school", epoch, heldMs: 5000, cancel: false }, 4, () =>
       crypto.randomUUID(),
     ),
   );
-  expect(f.log.state().bots.school!.queue?.map((q) => q.text)).toEqual([
-    "Kausthubh signed in himself. Look at the page and continue on the same tab.",
-  ]);
+  expect(await waiting).toBe("Kausthubh signed in himself. Look at the page and continue on the same tab.");
   expect(f.reveals()).toBe(0);
 });
 
@@ -488,13 +485,31 @@ test("a site he turned off refuses sign-in for every bot before the vault, a car
   expect(f.card()).toBeUndefined();
 });
 
-test("sign_in refuses to fill while Kausthubh has the browser", async () => {
+test("sign_in waits while Kausthubh has the browser and fills once he gives it back", async () => {
   const f = setup([SAVED]);
   f.allow("school", "allow");
   f.log.commit(crypto.randomUUID(), (state) =>
     decide(state, { type: "screen.take", botId: "school", screen: "tab", itemId: null }, 2, () => crypto.randomUUID()),
   );
-  await expect(f.fill()).rejects.toThrow("Kausthubh has the screen");
+  const filling = f.fill();
+  await Bun.sleep(20);
+  expect(f.typed).toEqual([]);
+  f.log.commit(crypto.randomUUID(), (state) =>
+    decide(state, { type: "screen.give", botId: "school", heldMs: 5000, cancel: false }, 3, () => crypto.randomUUID()),
+  );
+  expect(await filling).toContain("Chitti filled the saved login");
+  expect(f.typed).toHaveLength(1);
+});
+
+test("taking over while a login card is open closes it and types nothing", async () => {
+  const f = setup([SAVED]);
+  const waiting = f.fill().catch((error) => error.message);
+  const card = await f.waitCard();
+  f.log.commit(crypto.randomUUID(), (state) =>
+    decide(state, { type: "screen.take", botId: "school", screen: "tab", itemId: null }, 2, () => crypto.randomUUID()),
+  );
+  expect(await waiting).toBe("Kausthubh has the screen.");
+  expect(f.log.state().cards[card.id]!.status).toBe("withdrawn");
   expect(f.typed).toEqual([]);
 });
 

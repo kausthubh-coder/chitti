@@ -1,12 +1,8 @@
-import type { BrowserInput, BrowserMessage, Command } from "./protocol.ts";
+import type { BrowserInput, BrowserMessage, Command, PageDialog } from "./protocol.ts";
 import type { screenTimings } from "./timings.logic.ts";
 
 export type BrowserHold = Required<Pick<Extract<BrowserInput, { type: "hold" }>, "epoch" | "takeoverSeq" | "claimId">>;
 export type BrowserOutcome = Extract<Command, { type: "screen.give" }>["outcome"];
-export const giveBackOptions = [
-  { outcome: "finished", label: "I finished this step" },
-  { outcome: "stuck", label: "I'm stuck" },
-] as const;
 type Frame = Extract<BrowserMessage, { type: "frame" }>;
 
 export function browserViewer(
@@ -18,6 +14,7 @@ export function browserViewer(
   let current: Frame | undefined;
   let displayed: Frame | undefined;
   let switching: string | undefined;
+  let dialog: PageDialog | null = null;
   let received = 0;
   let acknowledged = 0;
   function acknowledge(until: number) {
@@ -35,6 +32,11 @@ export function browserViewer(
         onReady?.();
       }
       if (lease) send({ type: "hold", ...lease });
+      if (claim && dialog) onReady?.(claim);
+    },
+    dialog(next: PageDialog | null) {
+      dialog = next;
+      if (claim && dialog) onReady?.(claim);
     },
     reset() {
       onReady?.();
@@ -64,6 +66,7 @@ export function browserViewer(
       };
     },
     input(event: BrowserInput) {
+      if (event.type === "dialog" && claim) return send(event);
       if (!displayed?.viewId || event.type === "hold") return;
       const { viewId, targetId } = displayed;
       if (event.type === "tab") {

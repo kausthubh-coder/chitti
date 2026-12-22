@@ -143,17 +143,8 @@ const mcp = Bun.serve({
     const response = await app.gateway.handle(request);
     if (typeof call?.name === "string" && /^[a-z_]+$/.test(call.name)) {
       const action = call.arguments?.action?.type;
-      const status =
-        call.name === "browser_computer"
-          ? await response
-              .clone()
-              .text()
-              .then(
-                (text) => /\\"status\\":\\"(\w+)\\"/.exec(text)?.[1] ?? (/"isError":true/.test(text) ? "error" : ""),
-              )
-          : "";
       commands.push(typeof action === "string" && /^[a-zA-Z]+$/.test(action) ? `${call.name}.${action}` : call.name);
-      console.log(commands.at(-1), status);
+      console.log(commands.at(-1));
     }
     return response;
   },

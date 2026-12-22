@@ -1,4 +1,4 @@
-import { onePasswordLine, SERVICE_ACCOUNT_SETUP } from "@chitti/core/logins.logic";
+import { onePasswordLine, SERVICE_ACCOUNT_SETUP, savedLine } from "@chitti/core/logins.logic";
 import type { OnePasswordStatus } from "@chitti/core/protocol";
 import { ExternalLink } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -77,7 +77,7 @@ function VaultDetail({ status, onNewToken }: { status: OnePasswordStatus; onNewT
       {status.vaults.map((vault) => (
         <div key={vault.name} className="pol">
           <span>{vault.name}</span>
-          <span className="meta">{vault.logins === 1 ? "1 login" : `${vault.logins} logins`}</span>
+          <span className="meta">{savedLine(vault)}</span>
         </div>
       ))}
       <p className="meta">{SERVICE_ACCOUNT_SETUP.change}</p>

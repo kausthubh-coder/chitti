@@ -475,7 +475,7 @@ test("Claude can use only registered Chitti servers and refuses additional provi
     await harness.run({ ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" } }, () => {});
     const permission = jobs[0]!.canUseTool!;
     const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
-    for (const name of ["mcp__chitti__chat_history", "mcp__chitti_chrome__js", "mcp__cua_repl__mac_app", "WebSearch"])
+    for (const name of ["mcp__chitti__chat_history", "mcp__chitti_chrome__js", "mcp__cua_repl__js", "WebSearch"])
       expect(await permission(name, { value: "data" }, context)).toEqual({
         behavior: "allow",
         updatedInput: { value: "data" },
@@ -529,7 +529,6 @@ test("a Claude worker gets leased Mac control even without Chrome", async () => 
       command: process.execPath,
       args: [expect.stringMatching(/screenMcp\.ts$/), "desktop-runtime", "launch"],
       env: {
-        CHITTI_SCREEN_CLAUDE: "1",
         CHITTI_SCREEN_SURFACE: "computer",
         CUA_REPL_ENABLED_SURFACES: "computer",
         CHITTI_SCREEN_URL: job.tools.url,

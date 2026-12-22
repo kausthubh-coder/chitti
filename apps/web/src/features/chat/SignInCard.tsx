@@ -68,18 +68,22 @@ function LoginPicker({ item, busy, error, answer }: Parameters<typeof SignInCard
   const card = item.card;
   if (card.type !== "login-permission") return null;
   const selected = data?.some((login) => login.ref === choice);
+  const thing = card.saved ?? "login";
   return (
     <div className="msg card login-picker">
-      <p className="t">Choose a login for {card.host}</p>
+      <p className="t">
+        Choose a {thing} for {card.host}
+      </p>
       {card.reason && <p className="d">{card.reason}</p>}
+      {card.frames && <p className="d">The card form on this page is from {card.frames.join(" and ")}.</p>}
       {failed ? (
         <button type="button" className="btn" onClick={retry}>
-          Retry loading logins
+          Retry loading {thing}s
         </button>
       ) : !data ? (
-        <p className="d">Loading logins…</p>
+        <p className="d">Loading {thing}s…</p>
       ) : !data.length ? (
-        <p className="d">No logins are available for this request.</p>
+        <p className="d">No {thing}s are available for this request.</p>
       ) : (
         <div className="rows">
           {data.map(({ ref, title, account }) => (
@@ -93,7 +97,7 @@ function LoginPicker({ item, busy, error, answer }: Parameters<typeof SignInCard
               />
               <span>
                 {title}
-                {account && account !== title && <small>{account}</small>}
+                {account && account !== title && <small>{card.saved ? `Ends in ${account}` : account}</small>}
               </span>
             </label>
           ))}
@@ -102,9 +106,13 @@ function LoginPicker({ item, busy, error, answer }: Parameters<typeof SignInCard
       <PermissionChoices
         bot={nameOf(state, item.botId)}
         scope="Once"
-        onceOnly={Boolean(item.fromThread)}
+        onceOnly={Boolean(item.fromThread || card.saved)}
         needsPick={!selected}
-        temporary="Use the login you pick for this sign-in only. The bot won’t see the password."
+        temporary={
+          card.saved
+            ? "Fill in the card you pick, this time only. The bot won’t see the number. It asks you again before it pays."
+            : "Use the login you pick for this sign-in only. The bot won’t see the password."
+        }
         permanent={`Let this bot use the login you picked whenever it signs in on ${card.host}. Change this anytime in Passwords.`}
         busy={busy}
         expiresAt={card.execution?.expiresAt}

@@ -150,7 +150,9 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
         badge: "🔐",
         title,
         body,
-        actions: c.choices ? [open("Choose login"), notNow] : decide("login-permission", Boolean(item.fromThread)),
+        actions: c.choices
+          ? [open(c.saved ? "Choose card" : "Choose login"), notNow]
+          : decide("login-permission", Boolean(item.fromThread)),
       };
     case "phone-access":
       return {

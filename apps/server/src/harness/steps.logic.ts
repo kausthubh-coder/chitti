@@ -39,7 +39,6 @@ const PHONE_STEPS: Record<string, string> = {
 
 export function toolStep(server: string, tool: string): Step | null {
   if (server === CHITTI_TOOL_SERVER) {
-    if (tool === "browser_computer") return { kind: "browse", title: "Used Chrome" };
     const phone = PHONE_STEPS[tool];
     return phone ? { kind: "tool", title: phone } : null;
   }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { computerUsePlugin, prepareCodexHome } from "./codexHome.ts";
@@ -33,7 +33,14 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
     dir,
     home: join(dir, "home"),
     computerUse: true,
-    cuaRepl: { command: "new-node", args: [], env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome } },
+    cuaRepl: {
+      command: "new-node",
+      args: [],
+      env: { CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome, CODEX_HOME: realpathSync(join(dir, "screen")) },
+    },
+  });
+  expect(Bun.TOML.parse(readFileSync(join(dir, "screen", "config.toml"), "utf8"))).toMatchObject({
+    features: { plugins: false },
   });
   expect(readlinkSync(join(dir, "auth.json"))).toBe(join(realHome, ".codex", "auth.json"));
   const config = Bun.TOML.parse(readFileSync(join(dir, "config.toml"), "utf8"));
@@ -43,6 +50,17 @@ test("the bots' Codex home links his sign-in, turns plugins off and keeps only c
   expect(config).not.toHaveProperty("mcp_servers");
   expect(JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8"))).toEqual({ hooks: { Stop: [] } });
   expect(existsSync(join(dir, "plugins"))).toBe(false);
+});
+
+test("the runtime can't read a login added while Chitti runs", () => {
+  const { realHome, dir } = fakeHome();
+  installComputerUse(realHome, "26.1021.20", "new-node");
+  const denied = ["/secrets", "/chitti/events.sqlite*"];
+  const { cuaRepl } = prepareCodexHome(dir, realHome, undefined, () => denied);
+  const blocked = () => (cuaRepl!.env as Record<string, string>).NODE_REPL_DENIED_PATHS;
+  expect(blocked()).toBe("/secrets:/chitti/events.sqlite:/chitti/events.sqlite-wal:/chitti/events.sqlite-shm");
+  denied.push("/home/.claude-2/.credentials.json");
+  expect(blocked()).toEndWith(":/home/.claude-2/.credentials.json");
 });
 
 test("without the computer use plugin the bots' Codex gets no MCP servers and no hooks", () => {

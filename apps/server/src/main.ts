@@ -32,9 +32,6 @@ import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
-const botsCodex = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
-if (botsCodex && !botsCodex.computerUse)
-  report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const denyRead = () =>
   scriptReadDenials({
     chittiHome: config.home,
@@ -42,11 +39,15 @@ const denyRead = () =>
     userHome: homedir(),
     loginFolders: subscriptionsOf(chitti.log.state()).flatMap(({ folder }) => folder ?? []),
   });
+const botsCodex =
+  config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"), homedir(), undefined, denyRead);
+if (botsCodex && !botsCodex.computerUse)
+  report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const codexVoices = new Map<string, Voice>();
 const openHarness = ({ id, harness, folder }: Subscription) => {
   if (!botsCodex) return new FakeHarness(harness, 400);
   if (harness === "claude") return new ClaudeHarness(report, botsCodex.cuaRepl, folder, denyRead);
-  const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder) : botsCodex;
+  const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder, denyRead) : botsCodex;
   const codex = new CodexHarness(report, undefined, home);
   codexVoices.set(id, codex.voice());
   return codex;

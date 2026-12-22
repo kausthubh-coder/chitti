@@ -44,10 +44,7 @@ export const BrowserPrompt = z.object({
     }),
 });
 
-export const ScreenPrompt = z.strictObject({
-  runId: z.string().uuid(),
-  meta: z.discriminatedUnion("connector_id", [BrowserPrompt, ComputerPrompt]),
-});
+export const ScreenPrompt = z.discriminatedUnion("connector_id", [BrowserPrompt, ComputerPrompt]);
 
 export function acceptsBrowserUse(meta: unknown): meta is { connector_id: "browser-use"; tool_name: string } {
   return BrowserPrompt.safeParse(meta).success;
@@ -82,12 +79,7 @@ export function browserServer(cuaRepl: Record<string, unknown>, socket: string):
   };
 }
 
-export function withScreenLease(
-  server: StdioServer,
-  tools: ToolServer,
-  surface: "browser" | "computer",
-  claude = false,
-): StdioServer {
+export function withScreenLease(server: StdioServer, tools: ToolServer, surface: "browser" | "computer"): StdioServer {
   return {
     command: process.execPath,
     args: [join(import.meta.dir, "screenMcp.ts"), server.command, ...server.args],
@@ -96,7 +88,6 @@ export function withScreenLease(
       CHITTI_SCREEN_URL: tools.url,
       CHITTI_SCREEN_TOKEN: tools.token,
       CHITTI_SCREEN_SURFACE: surface,
-      ...(claude ? { CHITTI_SCREEN_CLAUDE: "1" } : {}),
     },
   };
 }

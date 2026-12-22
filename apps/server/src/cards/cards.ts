@@ -62,7 +62,6 @@ export function createCards(
   log.subscribe((event) => {
     if (event.type === "card.closed")
       waiters.get(event.itemId)?.(event.close.status === "answered" ? (event.close.answer ?? null) : null);
-    if (event.type === "takeover.started") for (const id of event.cards) waiters.get(id)?.(null);
     if (event.type === "item.added" && event.item.kind === "user") unansweredBlocked.delete(event.item.botId);
     if (event.type === "card.closed" && event.close.by === "you") unansweredBlocked.delete(event.botId);
     if (event.type === "takeover.started") for (const botId of event.botIds) unansweredBlocked.delete(botId);
@@ -86,9 +85,7 @@ export function createCards(
       : null;
     const id = newId();
     const answer = await ask(botId, card, signal, watched, id);
-    const { close, heldBy } = log.state().cards[id] ?? {};
-    if (heldBy)
-      return "He took over the screen. Wait for Give back, then check the result before continuing. Do not repeat the action.";
+    const { close } = log.state().cards[id] ?? {};
     if (close?.status === "expired" && close.why === "timeout") {
       const forBot = unansweredBlocked.get(botId) ?? new Map<string, number>();
       const now = Date.now();
@@ -145,10 +142,15 @@ export function createCards(
     if (signal.aborted || !log.state().bots[botId]) return null;
     const at = Date.now();
     return new Promise<CardAnswer | null>((resolve) => {
-      const timer = setTimeout(() => {
+      const expire = () => {
+        if (log.state().cards[id]?.heldBy) {
+          timer = setTimeout(expire, waitMs);
+          return;
+        }
         closeCard(log, id, { status: "expired", why: "timeout", by: "chitti", via: "chitti" });
         finish(null);
-      }, waitMs);
+      };
+      let timer = setTimeout(expire, waitMs);
       const poll =
         until && watch
           ? setInterval(async () => {
@@ -248,7 +250,7 @@ export function createCards(
   const needYou = defineTool({
     name: "need_you",
     description:
-      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he answers or takes over. If he takes over, wait for Give back before continuing. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he didn't get to your last card for the same page, Chitti waits up to 30 minutes before showing another unless he writes or acts.",
+      "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and says he's done. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he didn't get to your last card for the same page, Chitti waits up to 30 minutes before showing another unless he writes or acts.",
     input: z.object({
       why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),

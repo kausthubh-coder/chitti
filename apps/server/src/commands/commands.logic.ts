@@ -10,6 +10,7 @@ import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
 import {
+  APPS,
   type AppState,
   browserResource,
   type Command,
@@ -26,7 +27,7 @@ import { answerItem } from "../cards/answers.logic.ts";
 import { bindingOf, EXPIRED } from "../cards/execution.ts";
 import { decideClose, decideCloses } from "../cards/ledger.ts";
 import { tagOf } from "../chat/chat.logic.ts";
-import { nextEpoch, pausedByTakeOver } from "../leases/leases.logic.ts";
+import { nextEpoch } from "../leases/leases.logic.ts";
 import { planDraftCommit, planLegacyImport, undoImport } from "../memory/import.logic.ts";
 import { isDuplicate, sensitiveFact } from "../memory/memory.logic.ts";
 import { pagePath } from "../pages/pages.logic.ts";
@@ -343,9 +344,10 @@ export function decide(
       if (c.type === "login-permission" && a.type === "login-permission") {
         if (card.fromThread && a.decision === "always")
           throw new Rejected("A coding thread's sign-in can only be allowed once.");
+        if (c.saved && a.decision === "always") throw new Rejected("A saved card is asked for every time.");
         if (c.choices && a.decision !== "no") {
           if (command.via === "notification" || command.via === "call" || !a.choice || !c.choices.includes(a.choice))
-            throw new Rejected("Choose a login on the private card.");
+            throw new Rejected(`Choose a ${c.saved ?? "login"} on the private card.`);
         } else if (a.choice) throw new Rejected("That choice does not belong to this card.");
       }
       const valid =
@@ -620,8 +622,9 @@ export function decide(
       const held = state.leases[resource];
       if (held?.holder === HUMAN) throw new Rejected("You already have this screen open.");
       const epoch = nextEpoch(state.leases, resource);
-      const botIds = resource === DESKTOP ? pausedByTakeOver(state.leases) : command.botId ? [command.botId] : [];
-      if (held && state.bots[held.holder] && !botIds.includes(held.holder)) botIds.push(held.holder);
+      const botIds = screen === "tab" ? [command.botId!] : [];
+      const appsHolder = state.leases[APPS]?.holder;
+      if (screen === "desktop" && appsHolder && state.bots[appsHolder]) botIds.push(appsHolder);
       const selected = command.itemId ? state.cards[command.itemId] : undefined;
       if (
         command.itemId &&
@@ -634,40 +637,19 @@ export function decide(
           (command.screen === "tab" && "screen" in selected.card && selected.card.screen !== "tab"))
       )
         throw new Rejected("That screen request is no longer available.");
-      if (
-        selected &&
-        selected.botId === command.botId &&
-        selected.status === "open" &&
-        selected.waiter.kind === "tool" &&
-        !selected.heldBy &&
-        !botIds.includes(selected.botId)
-      )
-        botIds.push(selected.botId);
-      const interrupted = Object.values(state.cards).filter(
+      if (selected && !botIds.includes(selected.botId)) botIds.push(selected.botId);
+      const waiting = Object.values(state.cards).filter(
         (card) =>
           card.status === "open" &&
           !card.heldBy &&
-          ((card.waiter.kind === "tool" && botIds.includes(card.botId)) ||
-            (card.card.type === "approval" &&
-              approvalScreen(card.card) === screen &&
-              (screen === "desktop" || card.botId === command.botId))),
+          card.card.type === "blocked" &&
+          card.card.screen === screen &&
+          (screen === "desktop" || card.botId === command.botId),
       );
-      const candidates = interrupted.filter((c) => c.card.type === "blocked" && c.card.screen === screen);
-      const target =
-        selected && selected.type !== "watch" ? selected : candidates.length === 1 ? candidates[0] : undefined;
-      const heldCards = [...new Set([...interrupted.map((c) => c.id), ...(target ? [target.id] : [])])];
-      const origin = screen === "tab" && command.botId ? state.bots[command.botId]?.turn?.origin : undefined;
+      const target = selected && selected.type !== "watch" ? selected : waiting.length === 1 ? waiting[0] : undefined;
       return [
         { type: "lease.changed", resource, holder: HUMAN, epoch },
-        {
-          type: "takeover.started",
-          resource,
-          epoch,
-          botIds,
-          cards: heldCards,
-          ...(heldCards.length ? { focusCardId: target?.id ?? null } : {}),
-          ...(origin ? { origin } : {}),
-        },
+        { type: "takeover.started", resource, epoch, botIds, cards: target ? [target.id] : [] },
       ];
     }
     case "screen.give": {
@@ -697,66 +679,6 @@ export function decide(
         return card?.heldBy === resource && card.status === "open" ? [card] : [];
       });
       const outcome = command.outcome ? { outcome: command.outcome } : {};
-      const resume: EventBody[] = [];
-      if (!command.cancel && command.botId) {
-        const s = bot(command.botId);
-        const corrections = (s.queue ?? []).filter(
-          (entry) =>
-            entry.itemId &&
-            !entry.routine &&
-            !entry.workerReport &&
-            !entry.reportId &&
-            !entry.voiceCallId &&
-            !entry.voiceRequestId &&
-            (!entry.answerId || entry.answerId.startsWith("typed:")) &&
-            s.items.some((item) => item.kind === "user" && item.id === entry.itemId),
-        );
-        const queue = (s.queue ?? []).filter((entry) => !corrections.includes(entry));
-        const note = !command.outcome
-          ? `Kausthubh took over the screen for ${Math.round(command.heldMs / 1000)} seconds and gave it back. Inspect the current tab before continuing. No outcome was reported.`
-          : command.outcome === "finished" && cards.some((card) => card.card.type === "blocked" && card.card.signIn)
-            ? "Kausthubh signed in himself. Look at the page and continue on the same tab."
-            : command.outcome === "finished"
-              ? "Kausthubh says he finished the browser step. Do not repeat it. Inspect the current tab and verify the result before continuing."
-              : "Kausthubh could not finish the browser step. Inspect the current tab. Try a different permitted route or explain the remaining blocker. Do not repeat the same handoff.";
-        const text = `${note} Giving back control does not authorize a payment, send or submission. Follow the latest correction.`;
-        const merge =
-          corrections.length > 0 && (command.outcome || cards.length || takeOver.origin || corrections.length > 1);
-        if (merge) {
-          const [first, ...later] = corrections;
-          queue.unshift({
-            ...first!,
-            text: `${first!.text}\n\n${text}`,
-            answerId: `browser:${takeOver.seq}`,
-            origin: takeOver.origin ?? first!.origin,
-            reportUpdates: [
-              ...(first!.reportUpdates ?? []),
-              ...later.flatMap((entry) => {
-                const source = s.items.find((item) => item.id === entry.itemId);
-                return [
-                  {
-                    itemId: entry.itemId,
-                    text: entry.text,
-                    images: entry.images,
-                    ...(source?.kind === "user" && source.privateToChat ? { privateToChat: true as const } : {}),
-                  },
-                  ...(entry.reportUpdates ?? []),
-                ];
-              }),
-            ],
-          });
-        } else if (command.outcome && (takeOver.origin || cards.length || s.cutOff?.length)) {
-          queue.unshift({
-            text,
-            itemId: null,
-            images: [],
-            answerId: `browser:${takeOver.seq}`,
-            origin: takeOver.origin,
-          });
-        }
-        if (merge || queue.length > (s.queue?.length ?? 0))
-          resume.push({ type: "queue.changed", botId: command.botId, queue });
-      }
       return [
         ...give,
         {
@@ -766,25 +688,21 @@ export function decide(
           heldMs: command.heldMs,
           ...outcome,
         },
-        ...decideCloses(
-          state,
-          cards,
-          (card) =>
-            !command.cancel &&
-            (takeOver.focusCardId === undefined ? takeOver.cards.length === 1 : card.id === takeOver.focusCardId) &&
-            (card.type === "blocked" || card.type === "approval")
-              ? {
-                  status: "answered",
-                  why: "took-over",
-                  by: "you",
-                  via: "web",
-                  answer: { type: "handled", how: "took-over", heldMs: command.heldMs, ...outcome },
-                }
-              : { status: "withdrawn", why: "take-over-closed", by: "you", via: "web" },
-          commandId,
-          now,
-        ).filter((event) => !resume.length || event.type !== "queue.changed"),
-        ...resume,
+        ...(command.cancel
+          ? []
+          : decideCloses(
+              state,
+              cards,
+              () => ({
+                status: "answered",
+                why: "took-over",
+                by: "you",
+                via: "web",
+                answer: { type: "handled", how: "took-over", heldMs: command.heldMs, ...outcome },
+              }),
+              commandId,
+              now,
+            )),
       ];
     }
     case "routine.run": {

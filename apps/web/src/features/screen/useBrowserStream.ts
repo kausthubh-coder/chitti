@@ -1,5 +1,5 @@
 import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
-import { type BrowserInput, BrowserMessage } from "@chitti/core/protocol";
+import { type BrowserInput, BrowserMessage, type PageDialog } from "@chitti/core/protocol";
 import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterPaint } from "../../lib/paint";
@@ -28,6 +28,7 @@ export function useBrowserStream(
   const image = useRef<HTMLImageElement>(null);
   const [frame, setFrame] = useState<Frame | null>(null);
   const [tabs, setTabs] = useState<Extract<BrowserMessage, { type: "tabs" }>["tabs"]>([]);
+  const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [message, setMessage] = useState("Connecting to the browser…");
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -44,6 +45,7 @@ export function useBrowserStream(
       previous?.close();
       setFrame(null);
       setTabs([]);
+      setDialog(null);
       setMessage("Connecting to the browser…");
     };
     const update = () => {
@@ -82,7 +84,10 @@ export function useBrowserStream(
           setMessage("");
         } else if (data.type === "input.applied") measured.inputApplied(data.timingId);
         else if (data.type === "tabs") setTabs(data.tabs);
-        else {
+        else if (data.type === "dialog") {
+          session.dialog(data.dialog);
+          setDialog(data.dialog);
+        } else {
           session.reset();
           setMessage(data.message);
           setFrame(null);
@@ -124,5 +129,5 @@ export function useBrowserStream(
     });
   }, [frame]);
   useEffect(frameLoaded, [frameLoaded]);
-  return { ref, frame, tabs, message, input, image, frameLoaded, frameFailed: () => frame?.socket.close() };
+  return { ref, frame, tabs, dialog, message, input, image, frameLoaded, frameFailed: () => frame?.socket.close() };
 }

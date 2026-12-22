@@ -200,31 +200,23 @@
 <p>You always see the bot's own name. You never switch models by hand.</p>
 
 <h2 id="browser"><span class="n">04</span>Browser use</h2>
-<p class="sub">One tool, <code>browser_computer</code>. Every action must carry the latest look at the page, and every result says whether the page really changed.</p>
+<p class="sub">Bots drive their Chrome with the browser tool ChatGPT uses. Each bot has its own Chrome, and the tool stays open for the whole turn.</p>
 
 <div class="fig">
   <div class="loop">
-    <div class="layer"><div class="t">1. Look</div><div class="d">Returns the visible text, the controls with short refs, and a <b>frame</b> id. Tables keep their rows and headings. A screenshot is optional.</div></div>
+    <div class="layer"><div class="t">1. Look</div><div class="d">Reads the page as text and takes a screenshot when it helps.</div></div>
     <div class="sep">→</div>
-    <div class="layer hi"><div class="t">2. Act with that frame</div><div class="d">Click, fill, select, scroll, find. Chitti rechecks the tab, document, focus and target first. If any changed, nothing is sent.</div></div>
+    <div class="layer hi"><div class="t">2. Act</div><div class="d">Several steps in one call: click, type, choose files, answer the page's dialogs, switch tabs.</div></div>
     <div class="sep">→</div>
-    <div class="layer"><div class="t">3. Check</div><div class="d">Waits for the page to settle, then returns a fresh frame and one status.</div></div>
-  </div>
-  <div class="status">
-    <div><span class="chip">observed</span><br>A look. Nothing was sent.</div>
-    <div><span class="chip ok">dispatched</span><br>The input landed and the page changed.</div>
-    <div><span class="chip warn">unverified</span><br>Sent, but no proof it worked. Check, do not repeat.</div>
-    <div><span class="chip bad">stale</span><br>The page moved first. Nothing was sent. Use the fresh controls.</div>
+    <div class="layer"><div class="t">3. Check</div><div class="d">Reads the page again before the next step.</div></div>
   </div>
 </div>
 
-<h3>What makes it finish more jobs alone</h3>
+<h3>What Chitti adds around it</h3>
 <ul>
-  <li><b>Grouped edits.</b> <code>form</code> fills up to 8 fields in one call. If the first edit disables the next field, Chitti stops and reports which edits stuck.</li>
-  <li><b>Find without clicking.</b> <code>find</code> scrolls to a phrase or control several screens down.</li>
-  <li><b>Waits for the real result.</b> A spinner such as "Loading departures" is not an answer. <code>waitFor</code> checks for the expected text without repeating the action.</li>
-  <li><b>First edit lands.</b> Chitti gives the page focus for each input without bringing Chrome to the front. Before, the first edit after a plain look was refused and the bot edited the form twice.</li>
-  <li><b>Guard rails in the tool.</b> A password field returns "use <code>sign_in</code>". Before a final Submit the bot asks with <code>confirm_action</code>, then clicks it itself.</li>
+  <li><b>One user at a time.</b> A bot's screen call waits while you or another call has the screen.</li>
+  <li><b>Hidden secrets.</b> Password, code and card fields read as empty and show dots in screenshots. <code>sign_in</code> and <code>fill_card</code> type into them.</li>
+  <li><b>Your answer first.</b> Before a final Submit the bot asks with <code>confirm_action</code>, then clicks it itself.</li>
 </ul>
 
 <h3>Seen working with real models</h3>
@@ -262,8 +254,8 @@
 </ul>
 
 <h3>Take over and Give back</h3>
-<p>Tap the live screen, then Take over. Chitti gives you the browser lease, stops the bot's manager and workers, and marks the bot paused. Your taps go straight to the bot's Chrome. Give back can say "I finished this step" or "I'm stuck". The manager then gets your outcome and any corrections you typed, in order, and checks the page before it continues.</p>
-<p>A <b>lease</b> says who may use a thing right now: one bot's Chrome, the Mac's apps, or the whole desktop. Every tool call checks it first.</p>
+<p>Tap the live screen, then Take over. You get only the screen. The bot's turn, its workers and its chat keep running, and its next screen call waits. <b>I'm done</b> or <b>I'm stuck</b> gives the screen back and the same call goes on.</p>
+<p>A <b>lease</b> says who may use a thing right now: one bot's Chrome, the Mac's apps, or the whole desktop. Every screen call checks it first.</p>
 
 <h2 id="signin"><span class="n">06</span>Sign-in and accounts</h2>
 <p class="sub">The bot never sees a password, a code or a token.</p>
@@ -298,14 +290,13 @@
 <div class="chg">
   <div class="a">Browser</div>
   <div><ul>
-    <li>Look, act, check loop with frames and four statuses</li>
-    <li>Grouped form edits, find, waitFor, tables kept intact</li>
-    <li>First edit lands; spinners are not answers</li>
-    <li>Uploads bound to the exact file field</li>
+    <li>ChatGPT's own browser tool in each bot's Chrome</li>
+    <li>File choosers, page dialogs and several tabs in one turn</li>
+    <li>Secrets hidden in page text and screenshots</li>
   </ul></div>
   <div class="a">Mac apps</div>
   <div><ul>
-    <li><code>mac_app</code> picks a control by index and verifies the click</li>
+    <li>ChatGPT's own computer tool for the Mac's apps</li>
     <li>Desktop jobs routed to a worker that has Mac controls</li>
     <li>One permission prompt per app, per turn</li>
   </ul></div>
@@ -314,7 +305,7 @@
     <li>Approvals bound to tab, document, control and values</li>
     <li>Seven new card types</li>
     <li>Private sign-in with "Not now" and a login chooser</li>
-    <li>Give back with an outcome, kept through a restart</li>
+    <li>Take over takes only the screen, and you keep it through a restart</li>
   </ul></div>
   <div class="a">How bots talk</div>
   <div><ul>

@@ -79,7 +79,6 @@ test.each([
   [{ type: "signal", kind: "gmail", signalId: "mail" }, "allow", "send", "ask"],
   [{ type: "handoff", fromBotId: "school" }, "allow", "submit", "ask"],
   [{ type: "signal", kind: "phone", signalId: "notice" }, "allow", "phone", "ask"],
-  [{ type: "signal", kind: "webhook", signalId: "hook" }, "allow", "mac-apps", "ask"],
   [{ type: "routine", routineId: "daily" }, "allow", "other", "allow"],
   [{ type: "routine", routineId: "daily" }, "ask", "other", "ask"],
   [{ type: "routine", routineId: "daily" }, "never", "send", "never"],

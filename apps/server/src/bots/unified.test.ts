@@ -840,7 +840,7 @@ test("a desktop assignment chooses a worker with Mac controls and keeps that des
     expect(await f.tool("work", { ...request, task: "Read the menu", independent: true })).toContain("already");
     await started.promise;
     expect(run.mock.calls[0]?.[0].computer).toBe(true);
-    expect(run.mock.calls[0]?.[0].instructions).toContain("mac_app");
+    expect(run.mock.calls[0]?.[0].instructions).toContain("cua_repl drives the Mac's apps");
     expect(f.codex.heard).toEqual([]);
   } finally {
     finish.resolve();
@@ -861,7 +861,7 @@ test("one owner drives the Mac: the bot itself, or one desktop helper", async ()
   f.chat("Check my calendar for Friday");
   try {
     expect(await managerStarted.promise).toBe(true);
-    expect(run.mock.calls[0]![0].instructions).toContain("For a named Mac app use cua_repl mac_app");
+    expect(run.mock.calls[0]![0].instructions).toContain("cua_repl drives the Mac's apps");
     const desktop = { task: "Open Calendar and read Friday", workType: "computer", resources: ["desktop"] };
     expect(await f.tool("work", desktop)).toBe(
       "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.",

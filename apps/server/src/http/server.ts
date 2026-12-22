@@ -79,7 +79,7 @@ type ChittiData = {
   timings: boolean;
   unsubscribe: (() => void)[];
 };
-type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[] };
+type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[]; stopWatching?: () => void };
 type BrowserData = {
   kind: "browser";
   botId: string;
@@ -517,13 +517,6 @@ export function startHttp(opts: {
       const bytes = await chitti.approvalShot(cardShot[1]!);
       if (!bytes) return new Response("no picture", { status: 404, headers: NO_STORE });
       return new Response(bytes, { headers: { "content-type": "image/jpeg", ...NO_STORE } });
-    }
-    const diagnostics = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/diagnostics$/.exec(url.pathname);
-    if (diagnostics && req.method === "GET") {
-      const id = diagnostics[1]!;
-      if (!Object.hasOwn(chitti.log.state().bots, id))
-        return new Response("no such bot", { status: 404, headers: NO_STORE });
-      return Response.json(chitti.browsers.diagnostics.history(id), { headers: NO_STORE });
     }
     const browserCdp = /^\/api\/browsers\/([a-z][a-z0-9-]*)\/cdp\/json\/version\/?$/.exec(url.pathname);
     if (browserCdp) {
@@ -1172,6 +1165,7 @@ export function startHttp(opts: {
         }
         if (ws.data.kind !== "vnc") return;
         const data = ws.data;
+        data.stopWatching = chitti.watchMac();
         const tcp = connect(SCREEN_SHARING);
         data.tcp = tcp;
         tcp.on("connect", () => {
@@ -1221,8 +1215,10 @@ export function startHttp(opts: {
         }
         clearTimeout(ws.data.authorizationTimer);
         if (ws.data.kind === "browser") ws.data.stream?.close();
-        else if (ws.data.kind === "vnc") ws.data.tcp?.destroy();
-        else {
+        else if (ws.data.kind === "vnc") {
+          ws.data.stopWatching?.();
+          ws.data.tcp?.destroy();
+        } else {
           chitti.presence.set(ws.data, null);
           for (const off of ws.data.unsubscribe) off();
         }
@@ -1263,7 +1259,7 @@ function privateIngressRoute(path: string) {
     path === "/api/health" ||
     path === "/api/kriyan/connect" ||
     path === KRIYAN_CALLBACK ||
-    /^\/api\/browsers\/[^/]+\/(?:cdp|diagnostics)(?:\/|$)/.test(path)
+    /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)
   );
 }
 

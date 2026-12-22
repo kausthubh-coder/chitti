@@ -118,7 +118,11 @@ test("connecting and disconnecting 1Password shows on the page, and the token st
   const token = "ops_private-connect-token-value";
   const status = async () =>
     ((await (await fetch(`http://127.0.0.1:${port}/api/connections`)).json()) as { onePassword: unknown }).onePassword;
-  expect(await status()).toEqual({ state: "connected", problem: null, vaults: [{ name: "agent", logins: 1 }] });
+  expect(await status()).toEqual({
+    state: "connected",
+    problem: null,
+    vaults: [{ name: "agent", logins: 1, cards: 0 }],
+  });
 
   expect(await (await post({}, undefined, "/api/one-password/disconnect")).json()).toEqual({ ok: true });
   expect(await status()).toEqual({ state: "off", problem: "1Password isn't connected.", vaults: [] });
@@ -130,7 +134,11 @@ test("connecting and disconnecting 1Password shows on the page, and the token st
 
   const connected = await (await post({ token }, undefined, "/api/one-password/connect")).text();
   expect(JSON.parse(connected)).toEqual({ ok: true });
-  expect(await status()).toEqual({ state: "connected", problem: null, vaults: [{ name: "agent", logins: 1 }] });
+  expect(await status()).toEqual({
+    state: "connected",
+    problem: null,
+    vaults: [{ name: "agent", logins: 1, cards: 0 }],
+  });
   expect(op.calls.flat().join(" ")).not.toContain(token);
   for (const f of readdirSync(home).filter((name) => name.startsWith("events.sqlite")))
     expect(readFileSync(join(home, f)).includes(token)).toBe(false);

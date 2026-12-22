@@ -206,7 +206,6 @@ function pausedSchool(handoff: { id: string; task: string }, waiting: (h: Handof
   old.append({ type: "plugin.set", plugin: "handoff", on: true });
   old.append({ type: "handoff.asked", handoff: { ...handoff, from: "errands", to: "school" } });
   if (nudged) old.append({ type: "handoff.nudged", handoffId: handoff.id });
-  old.append({ type: "bot.paused", botId: "school", reason: "Waiting for you to finish on the Mac" });
   old.append({
     type: "queue.changed",
     botId: "school",
@@ -257,8 +256,8 @@ test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and t
     (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.card.type === "watch" && i.answer === null),
     "school browsing",
   );
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => Boolean(s.bots.school!.paused), "school paused");
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true, "school paused");
   c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
   await c.until((s) => s.bots.school!.queue?.length === 1, "question waiting for school");
   expect(c.state().bots.school!.turn).not.toBeNull();
@@ -266,7 +265,7 @@ test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and t
   const h = Object.values(c.state().handoffs)[0]!;
   expect(h).toMatchObject({ answer: null, nudgedAt: null, closed: null });
 
-  c.send({ type: "screen.give", botId: "school", heldMs: 1000 });
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
   await c.until((s) => s.handoffs[h.id]?.answer != null, "school answered");
   await c.until(idle, "both done");
   expect(c.state().handoffs[h.id]).toMatchObject({ answer: "Done: when is the quiz?", nudgedAt: null });

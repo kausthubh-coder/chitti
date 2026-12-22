@@ -222,7 +222,7 @@ test("any card a tool waits on closes when that tool call is cut off, not only l
   expect(summarize(log.state().bots.school!).status).toBe("done");
 });
 
-test("taking over the screen ends the wait but keeps the card open, so Give back can answer it", async () => {
+test("taking over the screen holds the card open while the bot keeps waiting for it", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
   log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID(), 60_000);
@@ -234,11 +234,11 @@ test("taking over the screen ends the wait but keeps the card open, so Give back
   await Bun.sleep(10);
   const card = log.state().bots.school!.items[0]!;
   log.append({ type: "takeover.started", resource: "browser:school", epoch: 1, botIds: ["school"], cards: [card.id] });
-  expect(await waiting).toBeNull();
+  expect(await Promise.race([waiting, Bun.sleep(20).then(() => "waiting")])).toBe("waiting");
   expect(log.state().bots.school!.items).toMatchObject([{ kind: "card", answer: null }]);
   expect(log.state().cards[card.id]).toMatchObject({
     status: "open",
-    waiter: { kind: "message" },
+    waiter: { kind: "tool" },
     heldBy: "browser:school",
   });
 });
@@ -282,18 +282,6 @@ function needYouFixture(waitMs: number, repeatMs?: number, watch: Parameters<typ
   const posted = (botId: string) => Object.values(log.state().cards).filter((card) => card.botId === botId);
   return { log, call, posted };
 }
-
-test("need_you reports Take over without claiming timeout or completion", async () => {
-  const { log, call, posted } = needYouFixture(60_000);
-  const waiting = call("jobs", { reason: "Finish the captcha." });
-  const card = posted("jobs")[0]!;
-  log.append({ type: "takeover.started", resource: "browser:jobs", epoch: 1, botIds: ["jobs"], cards: [card.id] });
-  expect(await waiting).toBe(
-    "He took over the screen. Wait for Give back, then check the result before continuing. Do not repeat the action.",
-  );
-  expect(posted("jobs")).toMatchObject([{ status: "open", heldBy: "browser:jobs" }]);
-  log.close();
-});
 
 test("asking again for the same page seconds after its card timed out shows no second card", async () => {
   const { call, posted } = needYouFixture(30);

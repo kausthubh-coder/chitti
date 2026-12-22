@@ -19,7 +19,7 @@ export function requestType(card: CardState["card"]) {
     case "phone-access":
       return "Phone access";
     case "login-permission":
-      return "Saved login";
+      return card.saved ? "Saved card" : "Saved login";
     case "login-code":
     case "login-phone":
     case "login":

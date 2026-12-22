@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -44,6 +45,7 @@ export function prepareCodexHome(
   dir: string,
   realHome = homedir(),
   signInFolder = join(realHome, ".codex"),
+  denyRead: () => readonly string[] = () => [],
 ): CodexHome {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
@@ -59,11 +61,21 @@ export function prepareCodexHome(
     rmSync(auth, { force: true });
     symlinkSync(source, auth);
   }
+  const screenHome = join(realpathSync(dir), "screen");
+  mkdirSync(screenHome, { recursive: true });
+  writeFileSync(join(screenHome, "config.toml"), codexHomeConfig(realHome));
   return {
     dir,
     home,
     computerUse: Boolean(computerUse),
-    cuaRepl: computerUse ? { ...computerUse.server, env: macAppsEnv(computerUse.server, realHome) } : null,
+    cuaRepl: computerUse
+      ? {
+          ...computerUse.server,
+          get env() {
+            return { ...macAppsEnv(computerUse.server, realHome, denyRead()), CODEX_HOME: screenHome };
+          },
+        }
+      : null,
   };
 }
 

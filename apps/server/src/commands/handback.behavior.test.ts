@@ -6,13 +6,11 @@ import { browserResource, type Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { createChitti } from "../app.ts";
 import { postCard } from "../cards/ledger.ts";
-import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
 
 const botId = "school";
 const resource = browserResource(botId);
-const stop = { type: "turn.stop", botId } as const;
 const create = { type: "bot.create", id: botId, about: "", apps: [] } satisfies Command;
 
 async function until(check: () => boolean) {
@@ -57,7 +55,7 @@ function fixture(home = mkdtempSync(join(tmpdir(), "chitti-handback-"))) {
   }
   const chat = (text: string) => send({ type: "chat.send", botId, text });
   async function resumed() {
-    await until(() => !app.runner.isPaused(botId) && !state().bots.school?.turn && !state().bots.school?.queue?.length);
+    await until(() => !state().bots.school?.turn && !state().bots.school?.queue?.length);
     return manager.heard;
   }
   const replay = () => log.since(0).reduce(applyEvent, emptyState());
@@ -71,150 +69,25 @@ function give(
   return { type: "screen.give", botId, heldMs: 1800, cancel: false, takeoverSeq, outcome };
 }
 
-test("Stop during browser control frees the bot without a second Give back after disconnect", async () => {
-  const { app, state, send, take, chat, resumed, replay } = fixture();
-  const seq = take();
-  send(stop);
-  expect(state().leases[resource]).toBeUndefined();
-  expect(replay().takeOvers[resource]).toBeUndefined();
-  expect(app.dispatch("disconnected", give(seq)).ok).toBe(false);
-  expect(await resumed()).toEqual([]);
-  chat("Summarize my reading list");
-  const request = state().bots.school!.items.findLast((item) => item.kind === "user")!;
-  expect(await resumed()).toEqual([`[msg ${request.id.slice(0, 8)}] Summarize my reading list`]);
-});
-
 test("OnlySelectedStep: finishing one browser card never reports a second tab as finished", async () => {
-  const { block, take, send, state, resumed } = fixture();
+  const { block, take, send, state } = fixture();
   block("books", "books.example.test");
   block("quiz");
   send(give(take("quiz")));
-  const heard = await resumed();
   expect(state().cards.quiz?.close?.answer).toMatchObject({ type: "handled", outcome: "finished" });
   expect(state().cards.books?.close?.answer).toBeUndefined();
-  expect(heard).toHaveLength(1);
+  expect(state().cards.books?.status).toBe("open");
 });
 
-test("OneReturn: simple Give back wakes the manager once even with two interrupted tabs", async () => {
-  const { block, take, send, resumed } = fixture();
+test("OnlySelectedStep: a delayed Take over from a closed card is refused and leaves a new blocker waiting", () => {
+  const { app, block, take, send, state } = fixture();
   block("books", "books.example.test");
+  send(give(take("books")));
+  expect(state().cards.books?.status).toBe("answered");
   block("quiz");
-  take("quiz");
-  send({ type: "screen.give", botId, heldMs: 900, cancel: false });
-  const heard = await resumed();
-  expect(heard).toEqual([expect.stringContaining("gave it back")]);
-});
-
-test("OnlySelectedStep: a delayed Take over from a closed card cannot finish a new blocker", async () => {
-  const { block, take, send, app, resumed, state } = fixture();
-  block("books", "books.example.test");
-  const first = take("books");
-  send({ type: "screen.give", botId, takeoverSeq: first, heldMs: 20, cancel: true });
-  await resumed();
-  expect(state().cards.books?.status).toBe("withdrawn");
-  block("quiz");
-  const result = app.dispatch("stale-take", { type: "screen.take", botId, itemId: "books", screen: "tab" });
-  if (result.ok) {
-    const seq = state().takeOvers[resource]!.seq;
-    if (app.dispatch("stale-return", give(seq)).ok) await resumed();
-  }
-  expect(state().cards.quiz?.close?.answer).toBeUndefined();
-});
-
-test("LatestCorrection: the first manager request after Give back includes the final correction exactly once", async () => {
-  const { block, take, send, chat, resumed } = fixture();
-  block("quiz");
-  const seq = take("quiz");
-  const earlier = "Use the practice quiz";
-  const latest = "Actually, leave the quiz alone";
-  chat(earlier);
-  chat(latest);
-  send(give(seq));
-  const heard = await resumed();
-  for (const text of [earlier, latest, "finished the browser step"]) {
-    expect(heard.join("\n").split(text)).toHaveLength(2);
-  }
-  expect(heard[0]).toContain(earlier);
-  expect(heard[0]).toContain(latest);
-  expect(heard[0]!.indexOf(earlier)).toBeLessThan(heard[0]!.indexOf(latest));
-  expect(heard[0]).toContain("Do not repeat");
-});
-
-test("plain Give back keeps both corrections together and never reports success", async () => {
-  const { block, take, send, chat, resumed } = fixture();
-  block("quiz");
-  const takeoverSeq = take("quiz");
-  chat("Continue the practice quiz");
-  chat("Wait, only show me the due date");
-  send({ type: "screen.give", botId, takeoverSeq, heldMs: 2300, cancel: false });
-  const heard = await resumed();
-  expect(heard).toHaveLength(1);
-  const input = heard[0]!;
-  expect(input).toContain("gave it back");
-  expect(input).not.toContain("finished the browser step");
-  expect(input).toContain("Continue the practice quiz");
-  expect(input).toContain("Wait, only show me the due date");
-  expect(input.indexOf("Continue the practice quiz")).toBeLessThan(input.indexOf("Wait, only"));
-});
-
-test("LatestCorrection: a typed answer during Take over reaches the manager together with the outcome", async () => {
-  const { log, block, take, chat, send, resumed } = fixture();
-  postCard(
-    log,
-    botId,
-    "destination",
-    {
-      type: "question",
-      prompt: "Which course?",
-      options: [
-        { key: "A", label: "Biology" },
-        { key: "B", label: "Statistics" },
-      ],
-    },
-    { kind: "message" },
-  );
-  block("quiz");
-  const seq = take("quiz");
-  chat("Neither. Only check the deadline.");
-  send(give(seq));
-  const heard = await resumed();
-  expect(log.state().cards.destination?.close?.why).toBe("typed");
-  expect(heard).toHaveLength(1);
-  expect(heard[0]).toContain("Neither. Only check the deadline.");
-  expect(heard[0]).toContain("finished the browser step");
-});
-
-for (const correction of [false, true]) {
-  test(`SameTask: the interrupted signal keeps its origin ${correction ? "with" : "without"} a correction`, async () => {
-    const { app, log, take, chat, send, state, resumed, replay } = fixture();
-    const origin = { type: "signal", kind: "webhook", signalId: "course-change" } as const;
-    await app.runner.send(botId, "Review course changes", null, [], false, undefined, origin);
-    const seq = take();
-    expect(replay().takeOvers[resource]?.origin).toEqual(origin);
-    await until(() => !state().bots.school?.turn);
-    if (correction) chat("Only check the new deadline");
-    send(give(seq, "stuck"));
-    const heard = await resumed();
-    expect(heard.filter((text) => text.includes("could not finish the browser step"))).toHaveLength(1);
-    const starts = log.since(seq).filter((e) => e.type === "turn.started");
-    expect(starts).toMatchObject([{ botId, origin }]);
-  });
-}
-
-test("CorrectionsInOrder: retrying Stop after a new request cannot discard that request", async () => {
-  const { send, take, chat, state, resumed } = fixture();
-  take();
-  chat("First request");
-  send(stop, "stop-first");
-  expect(state().bots.school?.queue ?? []).toHaveLength(0);
-  if (state().leases[resource]) send({ type: "screen.give", botId, heldMs: 1200, cancel: false });
-  expect(await resumed()).toEqual([]);
-  take();
-  chat("Second request");
-  const before = state().bots.school!.queue;
-  expect(before).toHaveLength(1);
-  send(stop, "stop-first");
-  expect(state().bots.school!.queue).toEqual(before);
+  expect(app.dispatch("stale-take", { type: "screen.take", botId, itemId: "books", screen: "tab" }).ok).toBe(false);
+  expect(state().leases[resource]).toBeUndefined();
+  expect(state().cards.quiz).toMatchObject({ status: "open", heldBy: null });
 });
 
 test("BoundReturn: an old takeover cannot report completion to a replacement bot with the same name", async () => {
@@ -232,115 +105,7 @@ test("BoundReturn: an old takeover cannot report completion to a replacement bot
   expect({ ok: result.ok, queued }).toEqual({ ok: false, queued: [] });
 });
 
-test("StopForgetsWork: the next chat cannot revive a worker stopped during Take over", async () => {
-  const { app, take, send, chat, state, resumed } = fixture();
-  const task = "Finish the course registration";
-  await app.runner.work(botId, { task, workType: "computer" });
-  expect(state().bots.school?.works).toHaveLength(1);
-  const seq = take();
-  await until(() => !state().bots.school!.works?.length);
-  send(stop);
-  expect(app.dispatch("late", give(seq)).ok).toBe(false);
-  if (state().leases[resource]) send({ type: "screen.give", botId, heldMs: 1200, cancel: false });
-  expect(await resumed()).toEqual([]);
-  chat("Check my reading list");
-  const heard = await resumed();
-  expect(heard).toHaveLength(1);
-  expect(heard[0]).toContain("Check my reading list");
-  expect(heard[0]).not.toContain(task);
-});
-
-test("OneReturn: a persisted stuck answer drains once after restart and a retry cannot release another takeover", async () => {
-  const first = fixture();
-  first.block("quiz");
-  const seq = first.take("quiz");
-  first.send({ type: "bot.update", botId, patch: { paused: true } });
-  const back = give(seq, "stuck");
-  first.send(back, "return");
-  await until(() => !first.state().bots.school?.paused);
-  const saved = first.replay();
-  expect(saved.bots.school?.queue).toHaveLength(1);
-  expect(saved.cards.quiz?.close?.answer).toMatchObject({ type: "handled", outcome: "stuck" });
-  await first.close();
-  const next = fixture(first.home);
-  next.send(back, "return");
-  next.send({ type: "bot.update", botId, patch: { paused: false } });
-  const heard = await next.resumed();
-  expect(heard).toHaveLength(1);
-  expect(heard[0]).toContain("different permitted route");
-  const current = next.take();
-  const through = next.state().seq;
-  next.send(back, "return");
-  expect(next.app.dispatch("late", back).ok).toBe(false);
-  expect(next.log.since(through)).toEqual([]);
-  expect(next.replay().takeOvers[resource]?.seq).toBe(current);
-});
-
-for (const correction of [true, false]) {
-  test(`OneReturn: after a crash before acceptance the manager gets one outcome ${correction ? "with" : "without"} a correction`, async () => {
-    const first = fixture();
-    first.block("quiz");
-    const seq = first.take("quiz");
-    const text = "Only verify the quiz result";
-    if (correction) first.chat(text);
-    first.send(give(seq));
-    await first.resumed();
-    const events = first.log.since(0);
-    const start = events.findIndex((event) => event.type === "turn.started");
-    expect(start).toBeGreaterThan(0);
-    const home = mkdtempSync(join(tmpdir(), "chitti-handback-replay-"));
-    const copy = openEventLog(join(home, "events.sqlite"));
-    try {
-      copy.importHistory(events.slice(0, start + 1).map(({ seq: _seq, at, ...body }) => ({ body, at })));
-    } finally {
-      copy.close();
-    }
-    const next = fixture(home);
-    const heard = await next.resumed();
-    expect(heard).toEqual([expect.stringContaining("finished the browser step")]);
-    if (correction) expect(heard[0]).toContain(text);
-  });
-}
-
-test("NoConsent: a held approval cannot be answered or converted to permission on Give back", async () => {
-  const { app, block, take, send, log, replay, resumed } = fixture();
-  block("quiz");
-  postCard(
-    log,
-    botId,
-    "payment",
-    {
-      type: "approval",
-      action: "pay",
-      title: "Pay the fee?",
-      rows: [["Total", "$10"]],
-      confirm: "Pay",
-      decline: "Cancel",
-    },
-    { kind: "tool", tool: "approval", turnId: null },
-  );
-  const seq = take("quiz");
-  expect(
-    app.dispatch("approve", { type: "card.answer", botId, itemId: "payment", answer: { type: "approve" } }).ok,
-  ).toBe(false);
-  expect(
-    app.dispatch("forged", {
-      type: "card.answer",
-      botId,
-      itemId: "quiz",
-      answer: { type: "handled", how: "took-over", heldMs: 0, outcome: "finished" },
-    }).ok,
-  ).toBe(false);
-  send(give(seq));
-  const heard = await resumed();
-  expect(heard).toHaveLength(1);
-  expect(heard[0]).toContain("does not authorize");
-  expect(replay().cards.payment?.status).toBe("withdrawn");
-  expect(log.approvals(undefined, 10).records).toEqual([]);
-  expect(log.approvalRun("payment")).toBeNull();
-});
-
-test("BoundReturn: another browser's sequence cannot release a lease or answer a card, and cancel reports no outcome", async () => {
+test("BoundReturn: another browser's sequence cannot release a lease or answer a card, and closing the screen leaves the card waiting", async () => {
   const { app, block, take, send, log, replay, resumed, state } = fixture();
   send({ ...create, id: "inbox" });
   block("quiz");
@@ -355,8 +120,61 @@ test("BoundReturn: another browser's sequence cannot release a lease or answer a
   expect(await resumed()).toEqual([]);
   const saved = replay();
   expect(saved.takeOvers[browserResource("inbox")]?.seq).toBe(inbox);
-  expect(saved.cards.quiz?.status).toBe("withdrawn");
+  expect(saved.cards.quiz?.status).toBe("open");
   expect(saved.cards.quiz?.close?.answer).toBeUndefined();
   expect(saved.bots.school?.queue).toBeUndefined();
   expect(app.dispatch("late", give(seq)).ok).toBe(false);
 });
+
+test("SameRun: taking over leaves the bot's turn, its worker and his messages running", async () => {
+  const { app, take, send, chat, state } = fixture();
+  await app.runner.work(botId, { task: "Compare the course books", workType: "computer" });
+  const work = state().bots.school!.works![0]!.id;
+  chat("What's due this week?");
+  const turn = state().bots.school!.turn!.id;
+  const seq = take();
+  expect(state().bots.school!.turn?.id).toBe(turn);
+  expect(state().bots.school!.works).toMatchObject([{ id: work }]);
+  chat("And next week?");
+  await until(() =>
+    state().bots.school!.items.some((item) => item.kind === "bot" && item.text.endsWith(": And next week?")),
+  );
+  expect(state().leases[resource]?.holder).toBe("you");
+  send(give(seq));
+  expect(state().bots.school!.turn?.id).toBe(turn);
+  expect(state().bots.school!.works).toMatchObject([{ id: work }]);
+  expect(app.log.since(0).filter((event) => event.type === "turn.stopped" || event.type === "work.ended")).toEqual([]);
+});
+
+for (const [outcome, said] of [
+  ["finished", "and finished the step"],
+  ["stuck", "couldn't finish the step"],
+  [undefined, "Kausthubh took over for 2 seconds. Look at the screen"],
+] as const) {
+  test(`OneAnswer: need_you waits out the takeover and hears once that he ${outcome ?? "gave it back"}`, async () => {
+    const { app, log, take, send } = fixture();
+    const waiting = app.gateway
+      .handle(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${app.gateway.endpoint(botId).token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            id: 1,
+            method: "tools/call",
+            params: { name: "need_you", arguments: { reason: "Duo check" } },
+          }),
+        }),
+      )
+      .then((response) => response.text());
+    await until(() => Object.values(log.state().cards).length === 1);
+    const card = Object.keys(log.state().cards)[0]!;
+    const seq = take(card);
+    send({ type: "screen.give", botId, heldMs: 1800, cancel: false, takeoverSeq: seq, outcome });
+    expect(await waiting).toContain(said);
+    expect(log.state().cards[card]?.close).toMatchObject({ status: "answered", why: "took-over" });
+    expect(log.state().bots.school?.queue).toBeUndefined();
+  });
+}

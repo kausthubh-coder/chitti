@@ -1,5 +1,5 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type LoginChoices } from "@chitti/core/protocol";
+import { browserResource, type Card, type CardState, type LoginChoices } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_REPEAT_MS, CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -7,8 +7,8 @@ import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/executio
 import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
-import type { ScreenTools } from "../screen/screenTools.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
@@ -18,25 +18,29 @@ import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
-const TAKEOVER =
-  "He took over the tab to sign in. Wait until he gives it back, then look at the page and continue on the same tab.";
 const SIGNED_IN_HIMSELF = "Kausthubh signed in himself. Look at the page and continue on the same tab.";
 const DISMISSED = "He closed the sign-in card. Stop here. Don't ask again unless he requests another attempt.";
 
 class LoginRevoked extends Error {}
 
-export function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
+function signInCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
   return Object.values(state.cards).findLast(
     (item) =>
       item.botId === botId &&
+      !("saved" in item.card) &&
       ((item.card.type === "blocked" && item.card.signIn && item.card.target === host) ||
         ("host" in item.card && item.card.host === host && item.card.type.startsWith("login"))),
   );
 }
 
-function previousRefusal(log: EventLog, botId: string, host: string) {
+function savedCardFor(state: ReturnType<EventLog["state"]>, botId: string, host: string) {
+  return Object.values(state.cards).findLast(
+    (item) => item.botId === botId && "saved" in item.card && item.card.host === host,
+  );
+}
+
+function previousRefusal(log: EventLog, botId: string, last: CardState | undefined) {
   const state = log.state();
-  const last = signInCardFor(state, botId, host);
   if (!last?.close || !last.closedSeq) return;
   const { answer, why } = last.close;
   const declined =
@@ -91,7 +95,6 @@ const hasFields = (page: PageFields) => page.controls.some((control) => control.
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
   leases: Leases;
-  browserHealth?: ScreenTools["browserHealth"];
   report?: (line: string) => void;
   vault: Vault;
   passkeys: PasskeyStore;
@@ -154,7 +157,6 @@ export function loginTools(deps: {
       pickers.delete(id);
     }
     const item = deps.log.state().cards[id];
-    if (item?.heldBy) return "takeover" as const;
     if (item?.close?.why === "permission-revoked") return false;
     if (!answer) return "waiting" as const;
     if (answer.type !== "login-permission" || answer.decision === "no") return false;
@@ -203,7 +205,6 @@ export function loginTools(deps: {
       null,
       id,
     );
-    if (deps.log.state().cards[id]?.heldBy) return TAKEOVER;
     if (answer?.type === "handled") return SIGNED_IN_HIMSELF;
     if (answer?.type === "dismissed") return DISMISSED;
     return UNANSWERED;
@@ -227,15 +228,12 @@ export function loginTools(deps: {
     description:
       "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call it with askHim: he gets one Sign in needed card, takes over the tab and signs in himself. Never ask for a password or code in chat.",
     input: z.object({
-      tabId: z
+      site: z
         .string()
-        .min(1)
-        .max(100)
-        .optional()
+        .max(2048)
         .describe(
-          "Use the exact tabId from browser_computer tabs when several tabs share a host. Keep private URLs out of tool arguments.",
+          "The sign-in page's exact host, e.g. 'account.cengage.com'. Pass its full address when several tabs share the host.",
         ),
-      site: z.string().max(2048).describe("The sign-in page's exact host or address, e.g. 'account.cengage.com'"),
       reason: z
         .string()
         .max(200)
@@ -267,18 +265,20 @@ export function loginTools(deps: {
           "Why only he can finish, in one plain sentence for his card, e.g. 'The site texted a code to your phone ending 4282.'",
         ),
     }),
-    async run({ site, reason, tabId, fields, askHim }, { botId, signal }) {
+    async run({ site, reason, fields, askHim }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
         return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
       const key = `${botId}:${host}`;
       if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
-      const refusal = previousRefusal(deps.log, botId, host);
+      const refusal = previousRefusal(deps.log, botId, signInCardFor(deps.log.state(), botId, host));
       if (refusal) return refusal;
-      const permit = deps.leases.holdScreen(browserResource(botId), botId, signal);
       active.add(key);
-      let action: Awaited<ReturnType<Leases["holdBrowser"]>> | undefined;
+      const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
+        active.delete(key);
+        throw error;
+      });
       let cdp: Cdp | null = null;
       let chrome: ChittiChrome | undefined;
       let target: Target | undefined;
@@ -286,28 +286,19 @@ export function loginTools(deps: {
       let loginHost = host;
       let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
       const release = () => {
-        action?.close();
         cdp?.close();
         permit.close();
       };
       try {
-        action = await deps.leases.holdBrowser(botId, permit.signal);
         chrome = await deps.chromeFor(botId);
         const text = site.trim();
         const address =
           text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-        const pages = (await chrome.pages()).filter((t) =>
-          tabId ? t.id === tabId : exactHost(hostOf(t.url) ?? "", host),
-        );
+        const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
         target =
           pages.find((t) => t.url === address?.href) ??
-          (pages.length > 1 ? await chrome.activePage(pages) : null) ??
-          pages[0] ??
+          (pages.length > 1 ? await chrome.activePage(pages) : pages[0]) ??
           (await chrome.open(address?.href ?? `https://${host}`, permit.check));
-        if (deps.browserHealth) {
-          const health = await deps.browserHealth(botId, chrome, permit, target.id);
-          if (health.status !== "ready") return health.reason!;
-        }
         const check = () => {
           permit.check();
           if (revoked(botId, loginHost, login)) throw new LoginRevoked();
@@ -359,14 +350,12 @@ export function loginTools(deps: {
         if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
         else if (allowed.length === 1) login = allowed[0]!;
         else {
-          action.close();
-          const picked = await askPermission(botId, loginHost, items, target, reason, signal);
-          if (picked === "takeover") return TAKEOVER;
+          const picked = await askPermission(botId, loginHost, items, target, reason, permit.signal);
+          permit.check();
           if (picked === "waiting") return UNANSWERED;
           if (!picked) return DECLINED;
           login = picked;
           picks.set(signInKey, { login, until: Date.now() + ONE_SIGN_IN_MS });
-          action = await deps.leases.holdBrowser(botId, permit.signal);
         }
         check();
         const found = await locate();
@@ -404,10 +393,6 @@ export function loginTools(deps: {
           release();
           return await handOver(botId, host, reason, error.message, signal);
         }
-        if (chrome && target && deps.browserHealth && !permit.signal.aborted) {
-          const health = await deps.browserHealth(botId, chrome, permit, target.id);
-          if (health.status !== "ready") return health.reason!;
-        }
         return (
           "failed: " +
           {
@@ -420,16 +405,22 @@ export function loginTools(deps: {
         );
       } finally {
         cdp?.close();
-        action?.close();
         active.delete(key);
         permit.close();
       }
     },
   });
 
+  const savedCards = cardTools({
+    ...deps,
+    refusal: (botId, host) => previousRefusal(deps.log, botId, savedCardFor(deps.log.state(), botId, host)),
+  });
+
   return {
-    tools: [signIn],
+    tools: [signIn, savedCards.tool],
     choices(cardId: string): LoginChoices | null {
+      const cards = savedCards.choices(cardId);
+      if (cards) return cards;
       const options = pickers.get(cardId);
       const state = deps.log.state();
       const item = state.cards[cardId];

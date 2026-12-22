@@ -2,8 +2,8 @@ import { cp, lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type ChittiChrome, chittiChrome, profileHolder } from "../logins/chittiChrome.ts";
 import { clearLiveSite, clearSavedSite, liveCookies, savedCookies } from "../logins/cookies.ts";
-import { createBrowserDiagnostics } from "./browserDiagnostics.ts";
 import { BROWSER_IDLE_MS, browserProfile, closeIdleBrowser, SKIPPED_PROFILE_FILES } from "./browsers.logic.ts";
+import { hideSecrets } from "./mask.ts";
 
 export async function seedBrowserProfile(source: string, destination: string) {
   if (await lstat(destination).catch(() => null)) return;
@@ -25,14 +25,15 @@ export async function seedBrowserProfile(source: string, destination: string) {
   }
 }
 
-type Entry = { chrome: ChittiChrome; lastUsed: number; viewers: number };
+type Entry = { chrome: ChittiChrome; lastUsed: number; viewers: number; masked?: number | null };
 
 export function createBrowsers(opts: {
   home: string;
   binary?: string;
   headless?: boolean;
   idleMs?: number;
-  pendingApproval?: (botId: string) => boolean;
+  keepOpen?: (botId: string) => boolean;
+  opened?: (botId: string, chrome: ChittiChrome) => Promise<void>;
   report?: (message: string) => void;
 }) {
   const entries = new Map<string, Entry>();
@@ -91,7 +92,7 @@ export function createBrowsers(opts: {
     for (const [botId, entry] of entries) {
       if (!closeIdleBrowser(now, entry.lastUsed, busy.has(botId), entry.viewers, opts.idleMs ?? BROWSER_IDLE_MS))
         continue;
-      if (opts.pendingApproval?.(botId)) continue;
+      if (opts.keepOpen?.(botId)) continue;
       entries.delete(botId);
       await entry.chrome.quit();
     }
@@ -100,12 +101,16 @@ export function createBrowsers(opts: {
   timer.unref();
 
   return {
-    diagnostics: createBrowserDiagnostics(opts.home, opts.report),
     async chromeFor(botId: string) {
       await adopted;
       const entry = await entryFor(botId);
       entry.lastUsed = Date.now();
       await entry.chrome.launch();
+      if (entry.masked !== entry.chrome.pid) {
+        await hideSecrets(entry.chrome);
+        entry.masked = entry.chrome.pid;
+      }
+      await opts.opened?.(botId, entry.chrome);
       return entry.chrome;
     },
     async peek(botId: string) {
@@ -152,7 +157,7 @@ export function createBrowsers(opts: {
       await Promise.allSettled(opening.values());
       await Promise.allSettled(
         [...entries]
-          .filter(([botId]) => !restarting || !opts.pendingApproval?.(botId))
+          .filter(([botId]) => !restarting || !opts.keepOpen?.(botId))
           .map(([, entry]) => entry.chrome.quit()),
       );
       entries.clear();

@@ -14,32 +14,39 @@ stateDiagram-v2
   s1: Up, a tool call waits on it
   s2: Up, the bot hears your answer as a message
   s3: Withdrawn by Chitti
-  s4: Expired
-  s5: Answered, waiting in the bot's queue
-  s6: Answered, the bot heard it
-  s7: You have the screen
-  s8: Sent
-  s9: Refused: draft changed
+  s4: You have the screen
+  s5: Expired
+  s6: Answered, waiting in the bot's queue
+  s7: Answered, the bot heard it
+  s8: Approved, checking the action
+  s9: Stopped before sending
+  s10: Sent
   [*] --> s0
   s0 --> s1: bot is blocked, or asks to send
   s0 --> s2: question, show_card, or confirm_action
   s1 --> s3: restart or you press Stop
-  s1 --> s4: 25 minutes pass
-  s1 --> s6: you answer
-  s1 --> s7: take over
-  s1 --> s8: you answer
-  s2 --> s5: you answer or you type instead
-  s1 --> s9: you answer or approve [draft changed]
-  s7 --> s3: restart or give back or close the screen without Give back or you press Stop
-  s7 --> s5: you answer or give back or approve [draft changed]
-  s5 --> s6: Chitti records the answer as received
+  s1 --> s4: take over
+  s1 --> s5: 25 minutes pass
+  s1 --> s7: you answer
+  s1 --> s8: you answer or you approve
+  s2 --> s4: take over
+  s2 --> s6: you answer or you type instead
+  s4 --> s1: close the screen
+  s4 --> s3: restart or you press Stop
+  s4 --> s7: press I'm done
+  s4 --> s2: close the screen
+  s4 --> s6: press I'm done
+  s8 --> s9: restart or the draft changed, so it stays unsent
+  s8 --> s10: the approved message goes out
+  s6 --> s7: Chitti records the answer as received
   class s0 tan
   class s1 orange
   class s2 orange
   class s3 teal
-  class s4 teal
+  class s4 orange
   class s5 teal
   class s6 teal
-  class s7 orange
+  class s7 teal
   class s8 teal
   class s9 teal
+  class s10 teal

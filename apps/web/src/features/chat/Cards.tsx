@@ -246,7 +246,7 @@ function HeldActions({ botId, screen, itemId }: { botId: string; screen: "tab" |
   return (
     <>
       <Bubble type="button" className="btn pri press" onClick={() => giveBack(false, { botId, screen })}>
-        Give back
+        I'm done
       </Bubble>
       <Bubble type="button" className="btn press" onClick={() => watch(botId, screen, itemId)}>
         Open screen
@@ -277,7 +277,7 @@ export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedC
       disabled={Boolean(busy)}
       onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
     >
-      I approved it
+      I did it
     </Bubble>
   );
   const link = card.link ? (
@@ -346,7 +346,9 @@ function TakeOverCard({ item, card }: { item: CardItem; card: BlockedCard }) {
       />
       {card.signIn ? <p className="t">Sign in needed</p> : null}
       <p className="d">
-        {holder?.kind === "you" ? `${nameOf(state, item.botId)} is paused until you give it back.` : card.reason}
+        {holder?.kind === "you"
+          ? `${nameOf(state, item.botId)} can't use this screen until you give it back.`
+          : card.reason}
       </p>
       {card.goal ? <p className="d">{card.goal}</p> : null}
       <TakeOverActions item={item} card={card} />
@@ -411,7 +413,7 @@ function Approval({
       <ApprovalBody card={card} onShot={() => watch(botId, "tab", item.id)} />
       {screen && holding ? (
         <>
-          <p className="d">{nameOf(state, botId)} is paused until you give it back.</p>
+          <p className="d">{nameOf(state, botId)} can't use this screen until you give it back.</p>
           <div className="acts">
             <HeldActions botId={botId} screen={screen} itemId={item.id} />
           </div>

@@ -1,34 +1,82 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { ScreenReceipt } from "../screen/screenJournal.ts";
-import { BrowserPrompt, ComputerPrompt } from "./browserUse.logic.ts";
-import { type MacView, macAppTool, macRequest } from "./macApp.logic.ts";
-import { screenContext, screenWatchdog } from "./screenContext.ts";
-import { describeRun, screenStepTool } from "./screenSteps.logic.ts";
+import { createHash, randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import type { ScreenEvent } from "../screen/screenTools.ts";
+import type { ScreenOutcome } from "../usage/ledger.ts";
+import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
-if (!command) throw new Error("Missing screen MCP command");
+const { CHITTI_SCREEN_URL: url, CHITTI_SCREEN_TOKEN: token, CHITTI_SCREEN_SURFACE: surface, ...env } = process.env;
+if (!command || !url || !token || !surface) throw new Error("Missing the screen command or its Chitti connection");
 
-const {
-  CHITTI_SCREEN_URL: url,
-  CHITTI_SCREEN_TOKEN: token,
-  CHITTI_SCREEN_SURFACE: surface,
-  CHITTI_SCREEN_CLAUDE: _claude,
-  ...env
-} = process.env;
-const nativeControl = surface === "computer" && env.CUA_REPL_ENABLED_SURFACES === "computer";
-const screenHome = mkdtempSync(join(tmpdir(), "chitti-screen-"));
-process.on("exit", () => rmSync(screenHome, { recursive: true, force: true }));
-const server = Bun.spawn([command, ...args], {
+const runtime = Bun.spawn([command, ...args], {
   stdin: "pipe",
   stdout: "pipe",
   stderr: "inherit",
-  env: { ...env, CODEX_HOME: screenHome },
+  env,
 });
-const context = screenContext(surface, args);
 
-async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void | Promise<void>) {
+type Message = {
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+};
+type Call = {
+  id: Message["id"];
+  prompts: AbortController;
+  running: boolean;
+  finish: (outcome: ScreenOutcome, reply?: () => void) => void;
+};
+
+const session = createHash("sha256")
+  .update(env.BROWSER_USE_BACKEND_PATHS ?? token)
+  .digest("hex");
+let turn = randomUUID();
+const ownFolder = {
+  permissionProfile: {
+    type: "managed",
+    file_system: {
+      type: "restricted",
+      entries: [
+        { path: { type: "special", value: { kind: "root" } }, access: "read" },
+        { path: { type: "path", path: process.cwd() }, access: "write" },
+      ],
+    },
+    network: "restricted",
+  },
+  sandboxCwd: pathToFileURL(process.cwd()).href,
+  useLegacyLandlock: false,
+};
+const screenCalls = new Set<Message["id"]>();
+const cancelled = new Set<Message["id"]>();
+let current: Call | null = null;
+let browserSeen = surface !== "browser";
+let checking: Promise<boolean> | null = null;
+let handingBack = Promise.resolve();
+let holdingTabs = false;
+let reattach = false;
+let resting = new AbortController();
+const heard = new Map<Message["id"], (reply: Reply) => void>();
+const HAND_BACK_LIMIT_MS = 5000;
+const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
+for (let tries = 0; !browsers.length && tries < 10; tries++) {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  browsers = await cua.listBrowsers();
+}
+nodeRepl.write(browsers.length > 0);`;
+const eachTab = (code: string) => `for (const { id } of await agent.browsers.list()) {
+  const browser = await agent.browsers.get(id);
+  await Promise.all((await browser.tabs.list()).map(async (listed) => {
+    const tab = await browser.tabs.get(listed.id);
+    ${code}
+  }));
+}`;
+const ATTACH_TABS = eachTab("await tab.dev.logs({}).catch(() => {});");
+const KEEP_TABS_OPEN = eachTab("await tab.markHandoff();");
+const NO_BROWSER =
+  "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
+let seen: number | undefined;
+
+async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void) {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of stream) {
@@ -36,377 +84,206 @@ async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: strin
     for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
-      await handle(line);
+      if (line.trim()) handle(line);
     }
   }
 }
 
-type Message = {
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: { _meta?: unknown; tools?: unknown[]; content?: unknown[]; isError?: boolean };
-  error?: unknown;
-};
-const listings = new Set<Message["id"]>();
-let stepsTool: ReturnType<typeof screenStepTool> = null;
-
-function parse(line: string): Message | null {
-  try {
-    return JSON.parse(line) as Message;
-  } catch {
-    return null;
-  }
+function toRuntime(message: object) {
+  runtime.stdin.write(`${JSON.stringify(message)}\n`);
+  runtime.stdin.flush();
 }
 
-function send(line: string) {
-  server.stdin.write(`${line}\n`);
-  server.stdin.flush();
+const toBot = (line: string) => process.stdout.write(`${line}\n`);
+
+function answer(id: Message["id"], text: string, isError: boolean) {
+  toBot(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError } }));
 }
 
-function forward(line: string) {
-  process.stdout.write(`${line}\n`);
-}
-
-let macView: MacView | null = null;
-let pending: {
-  signal: AbortSignal;
-  id: Message["id"];
-  resolve: (line: string) => void;
-  runId: string;
-  callId: unknown;
-  target?: string;
-  denied?: boolean;
-  script?: ReturnType<typeof macRequest>;
-  scriptDeclined?: boolean;
-  pause: () => void;
-  resume: () => void;
-} | null = null;
-const replies = eachLine(server.stdout, async (line) => {
-  const message = parse(line);
-  if (message && !message.method && listings.delete(message.id) && Array.isArray(message.result?.tools)) {
-    context.describe(message.result.tools);
-    stepsTool = screenStepTool(surface, message.result.tools);
-    if (stepsTool) message.result.tools.push(stepsTool.tool);
-    if (nativeControl && stepsTool) message.result.tools.push(macAppTool);
-    forward(JSON.stringify(message));
-    return;
-  }
-  if (message?.method === "notifications/tools/list_changed") stepsTool = null;
-  if (message?.method === "elicitation/create") {
-    const call = pending;
-    const prompt = (surface === "computer" ? ComputerPrompt : BrowserPrompt).safeParse(message.params?._meta);
-    const correlation = (message.params?._meta as { tool_call_id?: unknown } | undefined)?.tool_call_id;
-    if (call && correlation !== undefined && correlation !== call.callId) call.denied = true;
-    let allowed = false;
-    if (call && !call.signal.aborted && !call.denied && call.script?.matches(message.params?._meta)) {
-      call.script = undefined;
-      allowed = true;
-    } else if (
-      call &&
-      !call.denied &&
-      prompt.success &&
-      (!call.target || prompt.data.connector_id === "browser-use" || call.target === prompt.data.tool_params.app)
-    ) {
-      call.pause();
-      try {
-        const response = await lease(false, call.signal, { runId: call.runId, meta: prompt.data });
-        allowed = ((await response.json()) as { ok?: boolean }).ok === true && !call.signal.aborted;
-      } catch {
-      } finally {
-        call.resume();
-      }
-    }
-    if (call && !allowed) {
-      call.denied = true;
-      if ((message.params?._meta as { connector_id?: unknown } | undefined)?.connector_id === "node_repl")
-        call.scriptDeclined = true;
-    }
-    if (!call?.signal.aborted)
-      send(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: message.id,
-          result: { action: allowed ? "accept" : "decline", content: allowed ? {} : null },
-        }),
-      );
-    return;
-  }
-  if (pending && message && !message.method && message.id === pending.id) pending.resolve(line);
-  else forward(line);
-});
-
-async function lease(wait: boolean, signal: AbortSignal, prompt?: unknown, progress?: unknown) {
-  if (!url || !token || !surface) throw new Error("The screen lease is unavailable.");
-  const response = await fetch(url, {
+const guard = (params: object, signal: AbortSignal) =>
+  fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ method: "screen/guard", params: { surface, wait, prompt, progress } }),
+    body: JSON.stringify({ method: "screen/guard", params: { surface, ...params } }),
     signal,
   });
-  if (!response.ok) {
-    const result = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(result?.error ?? "The screen lease is unavailable.");
-  }
-  return response;
+
+async function decidePrompt(message: Message) {
+  const allowed = current
+    ? await guard({ prompt: message.params?._meta }, current.prompts.signal)
+        .then(async (response) => ((await response.json()) as { ok?: boolean }).ok === true)
+        .catch(() => false)
+    : false;
+  toRuntime({
+    jsonrpc: "2.0",
+    id: message.id,
+    result: { action: allowed ? "accept" : "decline", content: allowed ? {} : null },
+  });
 }
 
-async function guardMessage(stream: ReadableStreamDefaultReader<string>) {
-  let line = "";
-  while (!line.includes("\n")) {
-    const next = await stream.read();
-    if (next.done) throw new Error("The screen lease ended.");
-    line += next.value;
-  }
-  const records = line
-    .trim()
-    .split("\n")
-    .map((record) => JSON.parse(record) as { ok?: boolean; error?: string; runId?: string; previous?: string });
-  const revoked = records.find((record) => record.error);
-  if (revoked) throw new Error(revoked.error);
-  return records[0];
+function withSession(params: Record<string, unknown> = {}) {
+  const meta = (params._meta ?? {}) as Record<string, unknown>;
+  const given = JSON.parse(String(meta["x-codex-turn-metadata"] ?? "{}")) as object;
+  const metadata = {
+    turn_id: turn,
+    call_id: randomUUID(),
+    ...given,
+    ...(surface === "browser" ? { turn_id: turn } : {}),
+    session_id: session,
+  };
+  return {
+    ...params,
+    _meta: { "codex/sandbox-state-meta": ownFolder, ...meta, "x-codex-turn-metadata": JSON.stringify(metadata) },
+  };
 }
 
-function toolResult(id: Message["id"], text: string, content: unknown[] = [], isError = true, _meta?: unknown) {
-  forward(
-    JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }, ...content], isError, _meta } }),
-  );
+const ask = (name: string, args: object) =>
+  new Promise<Reply>((resolve) => {
+    const id = `chitti-${randomUUID()}`;
+    heard.set(id, resolve);
+    toRuntime({ jsonrpc: "2.0", id, method: "tools/call", params: withSession({ name, arguments: args }) });
+  });
+
+async function seesBrowser() {
+  const reply = await ask("js", { code: LIST_BROWSERS });
+  await ask("js_reset", {});
+  return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
 }
 
-const requests = new Map<Message["id"], AbortController>();
-function dropQueued(reason: string, except?: AbortController) {
-  for (const controller of requests.values()) if (controller !== except) controller.abort(new Error(reason));
+async function letGoOfTabs() {
+  if (!holdingTabs) return;
+  holdingTabs = false;
+  const { result } = await ask("js", { code: KEEP_TABS_OPEN });
+  await ask("turn_ended", { hook_event_name: "Stop", session_id: session, turn_id: turn });
+  turn = randomUUID();
+  reattach = !result?.content?.some((part) => part.text);
+  if (!reattach && !result?.isError) await ask("js_reset", {});
 }
 
-async function act(message: Message, lifetime: AbortController) {
-  const { signal } = lifetime;
-  const cancel = (reason: unknown) => lifetime.abort(reason);
-  const content: unknown[] = [];
-  let runId: string | undefined;
-  let attempted = 0;
-  let completed = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  let disconnected = false;
-  let timedOut = false;
+function handBackTabs() {
+  handingBack = handingBack.then(() => Promise.race([letGoOfTabs(), Bun.sleep(HAND_BACK_LIMIT_MS)]));
+  return handingBack;
+}
+
+async function rest() {
+  if (!holdingTabs) return;
+  resting.abort();
+  const rested = new AbortController();
+  resting = rested;
   try {
-    signal.throwIfAborted();
-    if (!message.params) throw new Error("Missing tool name.");
-    const grouped = message.params.name === "screen_steps";
-    const native = message.params.name === macAppTool.name;
-    if (native && (!nativeControl || !stepsTool)) throw new Error("List the Mac tools before using mac_app.");
-    const mac = native ? macRequest(message.params.arguments, macView) : undefined;
-    macView = null;
-    if (grouped && !stepsTool) throw new Error("This server does not advertise screen_steps. List the tools again.");
-    const plan = grouped ? stepsTool!.parse(message.params.arguments) : undefined;
-    const response = await lease(true, signal, undefined, { action: "start", sequence: plan?.sequence });
-    const stream = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-    const first = await guardMessage(stream);
-    if (!first?.ok || !first.runId) throw new Error("The screen lease ended before the action.");
-    if (mac?.previous && mac.previous !== first.previous)
-      throw new Error("Mac control changed hands. Look again before acting.");
-    runId = first.runId;
-    let budget = plan?.timeout;
-    let started = performance.now();
-    const startBudget = () => {
-      if (budget === undefined || signal.aborted) return;
-      started = performance.now();
-      deadline = setTimeout(() => cancel(new Error("The screen sequence ran out of time.")), Math.max(0, budget));
-    };
-    startBudget();
-    void guardMessage(stream).then(() => cancel(new Error("The screen lease ended.")), cancel);
-    const advance = async (action: "begin" | "finish", step: number, ok?: boolean) => {
-      const response = await lease(false, signal, undefined, { action, id: runId, step, ok });
-      const { receipt } = (await response.json()) as { receipt: ScreenReceipt };
-      signal.throwIfAborted();
-      return receipt;
-    };
-    const count = plan?.steps.length ?? 1;
-    for (let step = 1; step <= count; step++) {
-      if (plan) {
-        const before = await advance("begin", step);
-        if (before.status !== "in_flight") {
-          toolResult(message.id, describeRun(before), content);
-          dropQueued("A prior screen step stopped. Check its result before continuing.", lifetime);
-          return;
-        }
-      }
-      signal.throwIfAborted();
-      const { meta, callId } = context.metadata(message.params._meta, runId);
-      const params: Record<string, unknown> = { ...message.params, _meta: meta };
-      const request = mac
-        ? { ...message, params: { ...params, name: "js", arguments: mac.args } }
-        : plan
-          ? { ...message, id: crypto.randomUUID(), params: { ...params, name: "js", arguments: plan.steps[step - 1] } }
-          : { ...message, params };
-      const answer = Promise.withResolvers<string>();
-      const pause = () => clearTimeout(timer);
-      const resume = () => {
-        if (signal.aborted) return;
-        timer = setTimeout(
-          () => {
-            timedOut = true;
-            cancel(
-              new Error(
-                surface === "browser" ? "The browser tool stopped responding." : "The Mac tool stopped responding.",
-              ),
-            );
-          },
-          screenWatchdog(surface, request.params.arguments),
-        );
-      };
-      const abort = () => answer.reject(signal.reason);
-      signal.addEventListener("abort", abort, { once: true });
-      pending = {
-        signal,
-        runId,
-        id: request.id,
-        callId,
-        resolve: answer.resolve,
-        target: plan?.sequence.target,
-        script: mac,
-        pause: () => {
-          pause();
-          clearTimeout(deadline);
-          if (budget !== undefined) budget -= performance.now() - started;
-        },
-        resume: () => {
-          startBudget();
-          resume();
-        },
-      };
-      resume();
-      attempted = step;
-      send(JSON.stringify(request));
-      const line = await answer.promise;
-      pause();
-      signal.removeEventListener("abort", abort);
-      const denied = pending.denied;
-      const scriptDeclined = pending.scriptDeclined;
-      pending = null;
-      const reply = parse(line);
-      const valid = Array.isArray(reply?.result?.content) && !reply?.error;
-      const ok = !denied && valid && !reply?.result?.isError;
-      if (plan && valid) content.push({ type: "text", text: `Step ${step}` }, ...reply!.result!.content!);
-      if (!plan && surface === "browser") await lease(false, signal);
-      const receipt = await advance("finish", step, ok);
-      if (
-        receipt.id !== runId ||
-        receipt.total !== count ||
-        (receipt.status === "complete" && (!ok || step !== count || receipt.completed !== count))
-      )
-        throw new Error("Inconsistent screen receipt. Check the target before continuing.");
-      completed = receipt.completed;
-      const stopped = !ok || completed !== step || receipt.status !== (step === count ? "complete" : "ready");
-      if (stopped) dropQueued("A prior screen step stopped. Check its result before continuing.", lifetime);
-      if (!plan) {
-        if (scriptDeclined)
-          toolResult(
-            message.id,
-            surface === "browser"
-              ? 'The runtime requires a review of custom scripts. Use Chitti\'s browser_computer with action {type:"look"} for page controls. Check the current state before acting.'
-              : 'The runtime requires a review of custom scripts. Use mac_app with the app name and action {type:"look"} for app controls.',
-          );
-        else if (mac && !stopped) {
-          macView = mac.next(runId, reply!.result!.content!);
-          toolResult(
-            message.id,
-            `Mac app ${macView.app}. Frame ${macView.frame}`,
-            reply!.result!.content!,
-            false,
-            reply?.result?._meta,
-          );
-        } else if (!valid || (stopped && ok)) toolResult(message.id, describeRun(receipt));
-        else if (denied) forward(JSON.stringify({ ...reply, result: { ...reply!.result, isError: true } }));
-        else forward(line);
-        return;
-      }
-      if (stopped || receipt.status === "complete") {
-        toolResult(message.id, describeRun(receipt), content, stopped, reply?.result?._meta);
-        return;
-      }
-    }
-  } catch (error) {
-    if (pending) {
-      server.kill("SIGKILL");
-      disconnected = true;
-      await server.exited;
-    }
-    const failure = signal.aborted ? signal.reason : error;
-    let reason = failure instanceof Error ? failure.message : "Screen action interrupted.";
-    if (timedOut && surface === "browser") {
-      await lease(false, AbortSignal.timeout(15000)).catch((failure: Error) => {
-        reason = failure.message;
-      });
-    }
-    if (disconnected) reason += " The runtime closed and its JavaScript bindings are gone.";
-    if (runId) reason += ` Screen run ${runId}. ${completed} steps confirmed. Use screen_run_status to reconcile.`;
-    if (attempted > completed)
-      reason +=
-        " The previous action may already have happened. Check the result before continuing. Do not repeat a send, payment or submission.";
-    if (!signal.aborted || runId)
-      dropQueued("A prior screen call was interrupted. Check the target before continuing.", lifetime);
-    toolResult(message.id, reason, content);
-  } finally {
-    clearTimeout(timer);
-    clearTimeout(deadline);
-    pending = null;
-    lifetime.abort();
-    requests.delete(message.id);
+    const response = await guard({ resting: true }, rested.signal);
+    await eachLine(response.body!, () => void handBackTabs().then(() => rested.abort()));
+  } catch {
+    if (!rested.signal.aborted) await handBackTabs();
   }
-  if (disconnected) process.exit(1);
 }
 
-void replies.then(
-  () => dropQueued("The screen tool disconnected."),
-  () => dropQueued("The screen tool disconnected."),
-);
+function stopRuntime(call: Call) {
+  if (call.running) toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: call.id } });
+  call.running = false;
+  call.prompts.abort();
+}
 
-let actions = Promise.resolve();
-await eachLine(Bun.stdin.stream(), (line) => {
-  const message = parse(line);
-  if (Array.isArray(message)) {
-    forward(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32600, message: "Send screen tool calls one at a time." },
-      }),
+async function act(message: Message) {
+  if (cancelled.delete(message.id)) return;
+  const lease = new AbortController();
+  const tool = String(message.params?.name);
+  const startedAt = Date.now();
+  let held = false;
+  const call: Call = {
+    id: message.id,
+    prompts: new AbortController(),
+    running: false,
+    finish(outcome, reply) {
+      if (current !== call) return;
+      void guard({ done: { tool, outcome, ms: Date.now() - startedAt } }, AbortSignal.timeout(5000)).catch(() => {});
+      current = null;
+      stopRuntime(call);
+      reply?.();
+      lease.abort();
+      void rest();
+    },
+  };
+  const start = async (dialogShown: boolean) => {
+    held = true;
+    if (!browserSeen) {
+      checking ??= seesBrowser().finally(() => {
+        checking = null;
+      });
+      browserSeen = await checking;
+    }
+    await handingBack;
+    if (current !== call || !held) return;
+    resting.abort();
+    if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
+    call.running = true;
+    holdingTabs = surface === "browser";
+    if (reattach && !dialogShown) {
+      reattach = false;
+      await ask("js", { code: ATTACH_TABS });
+    }
+    if (!call.running) return;
+    toRuntime({ ...message, params: withSession(message.params) });
+  };
+  current = call;
+  try {
+    const response = await guard({ since: seen }, lease.signal);
+    if (!response.ok || !response.body) throw new Error(await response.text());
+    await eachLine(response.body, (line) => {
+      const event = JSON.parse(line) as ScreenEvent;
+      if (event.type !== "refused") seen = event.seq;
+      if (event.type === "held") void start(event.dialogOpen);
+      else if (event.type === "taken") {
+        held = false;
+        stopRuntime(call);
+        void handBackTabs();
+      } else
+        call.finish(event.type === "refused" ? "refused" : "taken-over", () =>
+          answer(call.id, event.text, event.type === "refused"),
+        );
+    });
+    throw new Error("it closed the connection");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    call.finish("refused", () =>
+      answer(call.id, `Chitti stopped this call: ${reason}. Look again before you continue.`, true),
     );
-    return;
   }
-  if (message?.method === "server/discover") {
-    forward(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }));
-    return;
+}
+
+const replies = eachLine(runtime.stdout, (line) => {
+  const message = JSON.parse(line) as Message & Reply;
+  if (message.method === "elicitation/create") void decidePrompt(message);
+  else if (heard.has(message.id)) {
+    heard.get(message.id)?.(message);
+    heard.delete(message.id);
+  } else if (message.method || !screenCalls.has(message.id)) toBot(line);
+  else if (current?.id === message.id && current?.running) {
+    const call = current;
+    call.running = false;
+    call.finish(outcomeOf(message), () => toBot(line));
   }
-  if (message?.method === "tools/list") listings.add(message.id);
-  if (message?.method === "notifications/cancelled") {
-    const id = message.params?.requestId;
-    if ((typeof id === "string" || typeof id === "number") && requests.has(id)) {
-      requests.get(id)?.abort(new Error("Screen request cancelled."));
-      return;
-    }
-  }
-  if (message?.method !== "tools/call" || message.params?.name === "turn_ended") {
-    if (message?.method === "tools/call") {
-      macView = null;
-      dropQueued("This turn ended.");
-    }
-    send(line);
-    return;
-  }
-  if (message.id == null || requests.has(message.id)) {
-    toolResult(message.id, "Screen calls need distinct request IDs.");
-    return;
-  }
-  if (requests.size >= 64) {
-    toolResult(message.id, "The screen queue is full. No step was sent. Inspect pending work before trying again.");
-    return;
-  }
-  const controller = new AbortController();
-  requests.set(message.id, controller);
-  actions = actions.then(() => act(message, controller));
+}).finally(() => process.exit());
+
+process.on("SIGTERM", () => {
+  if (current) stopRuntime(current);
+  void handBackTabs().then(() => process.exit());
 });
-await actions;
-server.stdin.end();
+
+let calls = Promise.resolve();
+await eachLine(Bun.stdin.stream(), (line) => {
+  const message = JSON.parse(line) as Message;
+  const id = message.params?.requestId as Message["id"];
+  if (message.method === "tools/call" && message.params?.name !== "turn_ended") {
+    screenCalls.add(message.id);
+    calls = calls.then(() => act(message));
+  } else if (message.method === "tools/call" && surface === "browser")
+    toBot(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { content: [] } }));
+  else if (message.method === "notifications/cancelled" && screenCalls.has(id)) {
+    if (current?.id === id) current?.finish("cancelled");
+    else cancelled.add(id);
+  } else toRuntime(message);
+});
+await handBackTabs();
+runtime.stdin.end();
 await replies;

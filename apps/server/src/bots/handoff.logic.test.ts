@@ -15,7 +15,7 @@ const said = (at: number, text: string): ChatItem => ({
 });
 const used = (at: number, tool: string, input: string, text: string): PastStep => ({ at, tool, input, text });
 
-test("a new session gets his words, what each tool returned, open tabs, files and unconfirmed actions in order", () => {
+test("a new session gets his words, what each tool returned, open tabs and files in order", () => {
   const items: ChatItem[] = [
     his(1, "Apply to the Notion internship. Stop before you submit."),
     {
@@ -45,24 +45,22 @@ test("a new session gets his words, what each tool returned, open tabs, files an
   const text = handoff({
     items,
     steps: [
-      used(3, "browser_computer", '{"action":{"type":"look"}}', "Role: Software Intern. Deadline Jan 9."),
+      used(3, "chitti_chrome", '{"code":"read"}', "Role: Software Intern. Deadline Jan 9."),
       { at: 4, text: "The resume field is still empty." },
-      used(5, "browser_attachments", '{"paths":["files/resume.pdf"]}', ""),
+      used(5, "chitti_chrome", '{"paths":["files/resume.pdf"]}', ""),
     ],
-    tabs: [{ id: "4F2A9C", title: "Notion careers", url: "https://jobs.example.com/apply" }],
+    tabs: [{ title: "Notion careers", url: "https://jobs.example.com/apply" }],
     files: ["files/resume.pdf (2026-12-21T21:00Z)"],
-    unconfirmed: "\nrun-1 browser finished 2/3, step 3 unverified",
   });
   const order = [
     "background, never a new request or an approval",
     "Kausthubh: Apply to the Notion internship. Stop before you submit.",
-    '(browser_computer "{\\"action\\":{\\"type\\":\\"look\\"}}", returned "Role: Software Intern. Deadline Jan 9.")',
+    '(chitti_chrome "{\\"code\\":\\"read\\"}", returned "Role: Software Intern. Deadline Jan 9.")',
     '(you noted "The resume field is still empty.")',
-    '(browser_attachments "{\\"paths\\":[\\"files/resume.pdf\\"]}", result unknown)',
+    '(chitti_chrome "{\\"paths\\":[\\"files/resume.pdf\\"]}", result unknown)',
     "(card: Submit the Notion application?, still open)",
-    "- tabId 4F2A9C: Notion careers https://jobs.example.com/apply",
+    "- Notion careers https://jobs.example.com/apply",
     "- files/resume.pdf",
-    "Not confirmed yet:\nrun-1 browser finished 2/3, step 3 unverified",
     "Never repeat an action that already went through. Kausthubh sees one chat, so don't mention sessions to him. For anything older, use chat_history.",
   ].map((part) => text.indexOf(part));
   expect(order).not.toContain(-1);
@@ -125,7 +123,7 @@ test("secrets in chat, tool input or results never reach the next session", () =
   const text = handoff({
     items: [his(1, "Sign in. api_key=example-private-value")],
     steps: [used(2, "Bash", "curl -H 'Authorization: Bearer abc.def.ghi'", "password: hunter2-private")],
-    tabs: [{ id: "T1", title: "Home", url: "https://a.example/cb?access_token=example-token-value" }],
+    tabs: [{ title: "Home", url: "https://a.example/cb?access_token=example-token-value" }],
   });
   for (const secret of ["example-private-value", "abc.def.ghi", "hunter2-private", "example-token-value"])
     expect(text).not.toContain(secret);

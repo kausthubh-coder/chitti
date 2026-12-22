@@ -78,10 +78,10 @@ export const step = (action: string, from: any, to: any) => {
     case "YouTakeAccess":
     case "YouStopReading":
       return "he takes away the bot's access, or sets reading to Ask or Never";
-    case "YouTakeOver":
-      return "he takes over";
-    case "YouGiveBack":
-      return "he gives it back";
+    case "YouPause":
+      return "he pauses the bot";
+    case "YouResume":
+      return "he resumes the bot";
   }
   return null;
 };

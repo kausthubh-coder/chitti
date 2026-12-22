@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
+import type { GuardRequest } from "../screen/screenTools.ts";
 import { toolRun } from "./runContext.ts";
 
 export type ToolRole = "manager" | "worker" | "thread";
@@ -35,15 +36,7 @@ export function createToolGateway(
   tools: Tool<z.ZodType, ToolResult>[],
   threadToken: string | null = null,
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
-  screenGuard?: (
-    botId: string,
-    surface: unknown,
-    wait: boolean,
-    signal: AbortSignal,
-    origin: RunOrigin,
-    prompt?: unknown,
-    progress?: unknown,
-  ) => Promise<Response>,
+  screenGuard?: (botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) => Promise<Response>,
   originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
@@ -165,15 +158,7 @@ export function createToolGateway(
     origin: RunOrigin,
   ): Promise<Response> {
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
-      return screenGuard(
-        caller.botId,
-        body.params?.surface,
-        body.params?.wait === true,
-        signal,
-        origin,
-        body.params?.prompt,
-        body.params?.progress,
-      );
+      return screenGuard(caller.botId, body.params ?? {}, signal, origin);
     }
     const batch = Array.isArray(body) ? body : [body];
     const replies = [];

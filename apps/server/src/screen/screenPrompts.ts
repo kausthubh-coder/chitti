@@ -1,17 +1,13 @@
 import { DEFAULT_SCREEN_ACCESS, type RunOrigin } from "@chitti/core/protocol";
-import { grantFor } from "../approvals/approvals.logic.ts";
 import type { Approvals } from "../approvals/approvals.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { ScreenPrompt } from "../harness/browserUse.logic.ts";
-import type { ScreenSurface } from "./screenJournal.ts";
-import type { screenRuns } from "./screenRuns.ts";
 
-export function screenPrompts(
-  log: EventLog,
-  approvals: Approvals,
-  runs: ReturnType<typeof screenRuns>,
-  hostName: string,
-) {
+export type ScreenSurface = "browser" | "computer";
+
+export type ScreenPrompts = ReturnType<typeof screenPrompts>;
+
+export function screenPrompts(log: EventLog, approvals: Approvals, hostName: string) {
   const decided = new Map<string, Map<string, boolean>>();
   const pending = new Map<AbortController, { botId: string; surface: ScreenSurface }>();
   const turnKey = (botId: string, surface: ScreenSurface, site: string) =>
@@ -42,35 +38,30 @@ export function screenPrompts(
     }
   }
 
+  function forget(botId: string, surface?: ScreenSurface) {
+    const known = decided.get(botId);
+    for (const key of known?.keys() ?? []) if (!surface || JSON.parse(key)[1] === surface) known?.delete(key);
+    for (const [controller, request] of pending)
+      if (request.botId === botId && (!surface || surface === request.surface)) controller.abort();
+  }
+
+  const unsubscribe = log.subscribe((event) => {
+    if (event.type === "turn.ended" || event.type === "turn.stopped" || event.type === "bot.deleted")
+      forget(event.botId);
+    if (event.type !== "bot.updated" || !event.patch.screenAccess) return;
+    if (!event.patch.screenAccess.mac) forget(event.botId, "computer");
+    forget(event.botId, "browser");
+  });
+
   return {
-    forget(botId: string, surface?: ScreenSurface) {
-      if (!surface) decided.delete(botId);
-      else {
-        const known = decided.get(botId);
-        if (known) for (const key of known.keys()) if (JSON.parse(key)[1] === surface) known.delete(key);
-      }
-      for (const [controller, request] of pending)
-        if (request.botId === botId && (!surface || surface === request.surface)) controller.abort();
-    },
-    approvedApp(botId: string, origin: RunOrigin, app: string) {
-      return (
-        decided.get(botId)?.get(turnKey(botId, "computer", app)) === true ||
-        !!grantFor(log.state().bots[botId]?.grants, app, "use", origin)
-      );
-    },
+    close: unsubscribe,
     async decide(botId: string, surface: ScreenSurface, origin: RunOrigin, raw: unknown, signal: AbortSignal) {
       const prompt = ScreenPrompt.safeParse(raw);
       const bot = log.state().bots[botId];
       if (!prompt.success || !bot?.turn || bot.turn.stopped) return false;
-      const { runId, meta } = prompt.data;
-      const permit = runs.prompt(botId, surface, runId);
+      const meta = prompt.data;
       const access = bot.bot.screenAccess ?? DEFAULT_SCREEN_ACCESS;
-      const live = AbortSignal.any([signal, permit]);
-      const ask = async (request: Parameters<Approvals["ask"]>[1]) => {
-        const allowed = await allow(botId, surface, origin, live, request);
-        if (allowed) runs.prompt(botId, surface, runId);
-        return allowed;
-      };
+      const ask = (request: Parameters<Approvals["ask"]>[1]) => allow(botId, surface, origin, signal, request);
       if (meta.connector_id === "browser-use") {
         if (surface !== "browser" || !access.browser) return false;
         if (meta.tool_name !== "download_browser_files") return true;

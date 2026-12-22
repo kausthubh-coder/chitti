@@ -411,27 +411,6 @@ test("a quick report waits for a slow worker only so long, then goes through wit
   expect(latestReply()).toEndWith('On "check WebAssign":\nGot it: check WebAssign');
 });
 
-test("a report held for a slow worker survives his take-over and reaches the manager when he gives it back", async () => {
-  const { port } = boot(0, 50);
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "split: check Moodle | browse: 30s" });
-  await c.until((s) => s.bots.school!.works?.length === 1 && s.bots.school!.items.some((i) => i.kind === "bot"));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.works?.length);
-  c.send({ type: "screen.give", botId: "school", heldMs: 1000 });
-  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.school!.turn);
-  const last = c
-    .state()
-    .bots.school!.items.filter((i) => i.kind === "bot")
-    .at(-1);
-  expect(last?.kind === "bot" && last.text).toBe(
-    'Got it: On "check Moodle":\nGot it: check Moodle\n\nKausthubh had your browser for a while and has given it back. Look at the page again before you act, then continue where you left off. Your worker was stopped in the middle of "browse: 30s"; hand it back with work if it still needs doing.',
-  );
-  c.close();
-}, 20_000);
-
 test("writing work goes to an Opus worker in its own session, apart from the manager's", async () => {
   const { port, harnesses } = boot();
   const c = await client(port);
@@ -1361,7 +1340,7 @@ test("failed routine runs survive restart and clear on Run now, success, or Dism
   ]);
 }, 10_000);
 
-test("taking over pauses the bot using the Mac's apps, shown as its status; giving back answers its card and resumes it", async () => {
+test("taking over the Mac keeps the bot's turn running, and giving it back answers the card it is waiting on", async () => {
   const { port } = boot(300);
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -1370,20 +1349,19 @@ test("taking over pauses the bot using the Mac's apps, shown as its status; givi
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
   expect(card).toMatchObject({ card: { type: "blocked", reason: "Moodle wants a Duo check.", screen: "tab" } });
-  expect(c.state().leases.apps).toMatchObject({ holder: "school" });
+  const turn = c.state().bots.school!.turn!.id;
 
   c.send({ type: "screen.take", botId: "school", itemId: card.id });
   await c.until((s) => s.leases.desktop?.holder === "you");
-  await c.until((s) => s.bots.school!.paused === "paused while you have the Mac");
+  expect(c.state().bots.school!.turn?.id).toBe(turn);
   c.send({ type: "screen.give", heldMs: 48_000 });
   await c.until(
     (s) => !s.leases.desktop && !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > 0,
   );
-  expect(c.state().bots.school!.paused).toBeUndefined();
   const items = c.state().bots.school!.items;
   expect(items.filter((i) => i.kind === "steps" && i.steps.some((s) => s.kind === "you"))).toEqual([]);
   expect(items.findLast((i) => i.kind === "bot")).toMatchObject({
-    text: expect.stringContaining("took over the screen for 48 seconds"),
+    text: expect.stringContaining("took over for 48 seconds"),
   });
   c.close();
 }, 20_000);
@@ -2002,35 +1980,6 @@ test("a bot reacts to his message and replies to it through Chitti's tools", asy
   c.close();
 });
 
-test("browser take-over pauses only its bot and queues messages until hand-back", async () => {
-  const { port, chitti } = boot(300);
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  c.send({ type: "bot.create", id: "research", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school && s.bots.research));
-  c.send({ type: "chat.send", botId: "school", text: "blocked: Finish the browser check." });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
-  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
-  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  expect(chitti.runner.isPaused("school")).toBe(true);
-  expect(c.state().leases.desktop).toBeUndefined();
-  c.send({ type: "chat.send", botId: "school", text: "Keep this message for when I give it back." });
-  c.send({ type: "chat.send", botId: "research", text: "Keep researching while I drive school." });
-  await c.until((s) => !s.bots.research!.turn && s.bots.research!.items.some((i) => i.kind === "bot"));
-  expect(c.state().bots.school!.items.filter((i) => i.kind === "bot")).toEqual([]);
-  c.send({ type: "screen.give", botId: "school", heldMs: 2000 });
-  await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
-  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(texts.join(" ")).toContain("Keep this message for when I give it back.");
-  expect(texts.join(" ")).toContain("took over the screen for 2 seconds");
-  expect(chitti.runner.isPaused("school")).toBe(false);
-  expect(
-    chitti.log.since(0).filter((event) => event.type === "lease.changed" && event.resource.startsWith("tab:")),
-  ).toEqual([]);
-  c.close();
-}, 20_000);
-
 test("a turn that uses Chrome gets one live browser tile, and the next turn gets its own", async () => {
   const { port } = boot();
   const c = await client(port);
@@ -2048,31 +1997,6 @@ test("a turn that uses Chrome gets one live browser tile, and the next turn gets
   c.send({ type: "chat.send", botId: "school", text: "browse: 0s" });
   await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 3 && !s.bots.school!.turn);
   expect(tiles(c.state())).toEqual(["card", "card"]);
-  c.close();
-}, 20_000);
-
-test("taking over an idle bot's browser queues his messages and wakes the bot only for them", async () => {
-  const { port, chitti } = boot();
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => !s.leases["browser:school"]);
-  await Bun.sleep(200);
-  expect(chitti.runner.isPaused("school")).toBe(false);
-  expect(c.state().bots.school!.turn).toBeNull();
-  expect(c.state().bots.school!.items.filter((i) => i.kind === "bot")).toEqual([]);
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  c.send({ type: "chat.send", botId: "school", text: "Check the page I left open." });
-  await Bun.sleep(200);
-  expect(c.state().bots.school!.turn).toBeNull();
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
-  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(texts).toEqual(["Got it: Check the page I left open."]);
   c.close();
 }, 20_000);
 
@@ -2328,7 +2252,7 @@ test("a live browser tile closes when the turn that browsed ends", async () => {
   c.close();
 }, 20_000);
 
-test("closing a take-over without Give back closes the card he took over from", async () => {
+test("closing a take-over without Give back leaves the card he took over from waiting for him", async () => {
   const { port } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
@@ -2339,14 +2263,9 @@ test("closing a take-over without Give back closes the card he took over from", 
   c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
   await c.until((s) => s.leases["browser:school"]?.holder === "you");
   c.send({ type: "screen.give", botId: "school", heldMs: 13_000, cancel: true });
-  await c.until((s) => !s.leases["browser:school"]);
-  const closed = (s: AppState) => {
-    const item = s.bots.school!.items.find((i) => i.id === card.id);
-    return item?.kind === "card" && item.answer !== null;
-  };
-  await c.until((s) => closed(s) && !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot"));
-  expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({ answer: { type: "dismissed" } });
-  expect(summarize(c.state().bots.school!).status).not.toBe("need");
+  await c.until((s) => !s.takeOvers["browser:school"]);
+  expect(c.state().cards[card.id]).toMatchObject({ status: "open", heldBy: null });
+  expect(summarize(c.state().bots.school!).status).toBe("need");
   c.close();
 }, 20_000);
 
@@ -2359,7 +2278,7 @@ test("taking over from a card and giving back answers that card, so the bot no l
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
   c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
   const replies = c.state().bots.school!.items.filter((i) => i.kind === "bot").length;
   c.send({ type: "screen.give", botId: "school", heldMs: 500 });
   await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > replies);
@@ -2371,7 +2290,7 @@ test("taking over from a card and giving back answers that card, so the bot no l
 }, 20_000);
 
 test("taking over from Watch while a Duo card waits answers that card on give-back, so the bot no longer needs him", async () => {
-  const { port, heard } = boot();
+  const { port } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
@@ -2379,7 +2298,7 @@ test("taking over from Watch while a Duo card waits answers that card on give-ba
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
   c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
   const replies = c.state().bots.school!.items.filter((i) => i.kind === "bot").length;
   c.send({ type: "screen.give", botId: "school", heldMs: 7_000 });
   await c.until((s) => !s.bots.school!.turn && s.bots.school!.items.filter((i) => i.kind === "bot").length > replies);
@@ -2388,63 +2307,9 @@ test("taking over from Watch while a Duo card waits answers that card on give-ba
   });
   expect(openCard(c.state().bots.school!)).toBeNull();
   expect(summarize(c.state().bots.school!).status).not.toBe("need");
-  expect(heard().at(-1)).toContain("Kausthubh took over the screen for 7 seconds and gave it back.");
-  c.close();
-}, 20_000);
-
-test("Give back carries a completed step with the correction without approving or repeating the action", async () => {
-  const { port, heard } = boot();
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "blocked: Choose a course" });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
-  const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
-  c.send({ type: "screen.take", botId: "school", itemId: card.id, screen: "tab" });
-  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.turn);
-  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
-  c.send({ type: "chat.send", botId: "school", text: "Only check the quiz" });
-  await c.until((s) => !!s.bots.school!.queue?.length);
-  const give = { type: "screen.give", botId: "school", heldMs: 8000, outcome: "finished", takeoverSeq };
-  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: takeoverSeq - 1 })).toMatchObject({ ok: false });
-  expect(await dispatchOverHttp(port, { ...give, takeoverSeq: undefined })).toMatchObject({ ok: false });
-  expect(await dispatchOverHttp(port, { ...give, cancel: true })).toMatchObject({ ok: false });
-  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: true });
-  await c.until(
-    (s) =>
-      !s.bots.school!.turn && !s.bots.school!.queue?.length && heard().some((t) => t.includes("Only check the quiz")),
-  );
-  const resumed = heard().filter((text) => text.includes("Only check the quiz"));
-  expect(resumed).toHaveLength(1);
-  expect(resumed[0]).toContain("finished the browser step");
-  expect(resumed[0]).toContain("Do not repeat");
-  expect(resumed[0]).toContain("does not authorize");
-  expect(c.state().cards[card.id]?.close?.answer).toEqual({
-    type: "handled",
-    how: "took-over",
-    heldMs: 8000,
-    outcome: "finished",
+  expect(c.state().bots.school!.items.findLast((i) => i.kind === "bot")).toMatchObject({
+    text: expect.stringContaining("Kausthubh took over for 7 seconds"),
   });
-  expect(await dispatchOverHttp(port, give)).toMatchObject({ ok: false });
-  c.close();
-}, 20_000);
-
-test("Give back from Watch can tell the interrupted worker to try a different route", async () => {
-  const { port, heard } = boot(0, 2000);
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "work: look for the quiz" });
-  await c.until((s) => Boolean(s.bots.school!.works?.length));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => !!s.takeOvers["browser:school"] && !s.bots.school!.works?.length);
-  const takeoverSeq = c.state().takeOvers["browser:school"]!.seq;
-  c.send({ type: "screen.give", botId: "school", heldMs: 5000, outcome: "stuck", takeoverSeq });
-  await c.until((s) => !s.takeOvers["browser:school"] && heard().some((t) => t.includes("Your worker was stopped")));
-  const resumed = heard().find((t) => t.includes("Your worker was stopped"))!;
-  expect(resumed).toContain("could not finish the browser step");
-  expect(resumed).toContain("different permitted route");
-  expect(resumed).toContain("look for the quiz");
   c.close();
 }, 20_000);
 
@@ -2457,12 +2322,12 @@ test("Stop during a take-over from Watch closes the Duo card it cut off, and giv
   await c.until((s) => s.bots.school!.items.some((i) => i.kind === "card"));
   const card = c.state().bots.school!.items.find((i) => i.kind === "card")!;
   c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.turn);
+  await c.until((s) => s.leases["browser:school"]?.holder === "you");
   c.send({ type: "turn.stop", botId: "school" });
   await c.until((s) => s.bots.school!.items.some((i) => i.id === card.id && i.kind === "card" && i.answer !== null));
   expect(openCard(c.state().bots.school!)).toBeNull();
   c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => !s.leases["browser:school"] && !s.bots.school!.paused);
+  await c.until((s) => !s.leases["browser:school"]);
   await Bun.sleep(300);
   await c.until((s) => !s.bots.school!.turn);
   expect(c.state().bots.school!.items.find((i) => i.id === card.id)).toMatchObject({ answer: { type: "dismissed" } });
@@ -2639,26 +2504,6 @@ function restartWith(home: string) {
   return { again, heard: () => [...harnesses.codex.heard, ...harnesses.claude.heard] };
 }
 
-function finishesWhenStopped(text: string): Heard {
-  return {
-    name: "codex",
-    heard: [],
-    async run(request, emit) {
-      emit({ type: "session", session: "t1" });
-      await new Promise<void>((r) => request.signal.addEventListener("abort", () => r()));
-      emit({ type: "text", itemId: "a", text, done: true });
-      return { session: "t1", status: "completed", error: null };
-    },
-    steer: async () => false,
-    ask: async () => "",
-    account: async () => null,
-    signIn: () => Promise.reject(new Error("no sign-in here")),
-    history: async () => [],
-    limits: async () => null,
-    close: async () => {},
-  };
-}
-
 function writesAroundATool(): Heard {
   return {
     name: "claude",
@@ -2739,88 +2584,6 @@ test("what the manager said before he wrote mid-turn stays above his message", a
   c.close();
 }, 20_000);
 
-async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
-  for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
-  await c.until((s) => ids.every((id) => s.bots[id]));
-}
-
-test("ManagerHearsAboutCutOffWork: a message he sends during a take-over reaches the manager with the note about the cut-off worker", async () => {
-  const { port, heard } = boot(0, 2000);
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "work: list what's due" });
-  await c.until((s) => Boolean(s.bots.school!.works?.length));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.works?.length);
-  c.send({ type: "chat.send", botId: "school", text: "also check the quiz" });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "user" && i.text === "also check the quiz"));
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until(() => heard().some((t) => t.includes("also check the quiz")));
-  expect(heard().find((t) => t.includes("also check the quiz"))).toContain(
-    'Your worker was stopped in the middle of "list what\'s due"; hand it back with work if it still needs doing.',
-  );
-  await c.until((s) => !s.bots.school!.turn);
-  c.close();
-}, 20_000);
-
-test("StaysStillWhileYouDrive: a bot waiting for the Mac's apps stays still while he has its browser, and resumes when he gives it back", async () => {
-  const { port, heard } = boot(0, 2000);
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.infra && s.bots.school));
-  c.send({ type: "chat.send", botId: "infra", text: "blocked: holding the apps" });
-  await c.until((s) => s.leases.apps?.holder === "infra" && s.bots.infra!.items.some((i) => i.kind === "card"));
-  c.send({ type: "chat.send", botId: "school", text: "blocked: needs the apps too" });
-  await c.until((s) => s.bots.school!.paused === "waiting for infra to finish with the Mac's apps");
-  await c.until((s) => !s.bots.school!.turn);
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  const card = c.state().bots.infra!.items.find((i) => i.kind === "card")!;
-  c.send({
-    type: "card.answer",
-    botId: "infra",
-    itemId: card.id,
-    answer: { type: "handled", how: "approved-elsewhere", heldMs: 1 },
-  });
-  await c.until((s) => !s.leases.apps);
-  await Bun.sleep(300);
-  expect(c.state().leases["browser:school"]?.holder).toBe("you");
-  expect(c.state().bots.school!.paused).toBe("paused while you have its browser");
-  expect(heard().filter((t) => t.includes("apps are free"))).toEqual([]);
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until(() => heard().some((t) => t.includes("Kausthubh had your browser for a while and has given it back.")));
-  expect(c.state().bots.school!.paused).toBeUndefined();
-  await c.until((s) => !s.bots.school!.turn && !s.bots.infra!.turn);
-  c.close();
-}, 20_000);
-
-test("StaysStillWhileYouDrive: giving back and taking over again right away keeps the bot paused with his message queued", async () => {
-  const { port, chitti } = boot();
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  c.send({ type: "chat.send", botId: "school", text: "Check the page I left open." });
-  await c.until((s) => s.bots.school!.queue?.length === 1);
-  chitti.dispatch("give", { type: "screen.give", botId: "school", heldMs: 500, cancel: false });
-  chitti.dispatch("take", { type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await Bun.sleep(200);
-  expect(c.state().leases["browser:school"]?.holder).toBe("you");
-  expect(chitti.runner.isPaused("school")).toBe(true);
-  expect(c.state().bots.school!.turn).toBeNull();
-  expect(c.state().bots.school!.queue?.map((m) => m.text.replace(/^\[msg \w+\] /, ""))).toEqual([
-    "Check the page I left open.",
-  ]);
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "bot"));
-  const texts = c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
-  expect(texts).toEqual(["Got it: Check the page I left open."]);
-  c.close();
-}, 20_000);
-
 test("StopMeansStop: Stop while a take-over's abort is still landing keeps the bot still when he gives it back", async () => {
   const { port, heard } = boot(300, 2000);
   const c = await client(port);
@@ -2856,78 +2619,6 @@ test("StopMeansStop: a restart while Stop's abort is landing doesn't pick the st
   expect(again.log.state().bots.school!.items.filter((i) => i.kind === "note")).toEqual([]);
   expect(again.log.state().bots.school!.turn).toBeNull();
   while (first.chitti.log.state().bots.school!.turn) await Bun.sleep(20);
-}, 20_000);
-
-test("FinishedWorkReports: a worker that finishes just as a take-over lands still reports to the manager", async () => {
-  const claude = new FakeHarness("claude", 5);
-  const codex = finishesWhenStopped("Submitted. Receipt 123.");
-  const { port } = bootWith({ codex, claude });
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
-  await c.until((s) => Boolean(s.bots.school!.works?.length));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you" && !s.bots.school!.works?.length);
-  c.send({ type: "screen.give", botId: "school", heldMs: 500 });
-  await c.until(() => claude.heard.some((t) => t.includes("given it back")));
-  const told = claude.heard.find((t) => t.includes("given it back"));
-  expect(told).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
-  expect(told).not.toContain("stopped in the middle");
-  await c.until((s) => !s.bots.school!.turn);
-  c.close();
-}, 20_000);
-
-test("FinishedWorkReports: a report that finished during a take-over survives a restart", async () => {
-  const claude = new FakeHarness("claude", 5);
-  const codex = finishesWhenStopped("Submitted. Receipt 123.");
-  const first = bootWith({ codex, claude });
-  const c = await client(first.port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
-  await c.until((s) => Boolean(s.bots.school!.works?.length));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => Boolean(s.bots.school!.reports?.length));
-  c.close();
-  const { again, heard } = restartWith(first.home);
-  await Bun.sleep(400);
-  expect(heard().join("\n")).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
-  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
-}, 20_000);
-
-test("MessagesArrive: a message he sends during a take-over reaches the bot after a restart", async () => {
-  const first = boot();
-  const c = await client(first.port);
-  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.school));
-  c.send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:school"]?.holder === "you");
-  c.send({ type: "chat.send", botId: "school", text: "pay the fee today" });
-  await c.until((s) => Boolean(s.bots.school!.queue?.length));
-  c.close();
-  const { again, heard } = restartWith(first.home);
-  await Bun.sleep(400);
-  expect(heard().filter((t) => t.includes("pay the fee today"))).toHaveLength(1);
-  expect(again.log.state().bots.school!.queue).toBeUndefined();
-  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
-}, 20_000);
-
-test("AnswerReachesAsker: another bot's answer that arrives during a take-over reaches the asker after a restart", async () => {
-  const first = bootWith({ codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 150) });
-  const c = await client(first.port);
-  await botsWithHandoff(c, "errands", "school");
-  first.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true });
-  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
-  await c.until((s) => Object.keys(s.handoffs).length === 1);
-  c.send({ type: "screen.take", botId: "errands", itemId: null, screen: "tab" });
-  await c.until((s) => s.leases["browser:errands"]?.holder === "you");
-  await c.until((s) => Object.values(s.handoffs)[0]!.answer !== null && !s.bots.school!.turn);
-  c.close();
-  const { again, heard } = restartWith(first.home);
-  await Bun.sleep(500);
-  expect(heard().filter((t) => t.includes("[school] Answer to your handoff"))).toHaveLength(1);
-  while (again.log.state().bots.errands!.turn) await Bun.sleep(20);
 }, 20_000);
 
 class OutageHarness extends FakeHarness {
@@ -4601,3 +4292,129 @@ test("the same phone opening the app again keeps one device, and this Mac's Chit
     await again.close();
   }
 });
+
+function finishesWhenStopped(text: string): Heard {
+  return {
+    name: "codex",
+    heard: [],
+    async run(request, emit) {
+      emit({ type: "session", session: "t1" });
+      await new Promise<void>((r) => request.signal.addEventListener("abort", () => r()));
+      emit({ type: "text", itemId: "a", text, done: true });
+      return { session: "t1", status: "completed", error: null };
+    },
+    steer: async () => false,
+    ask: async () => "",
+    account: async () => null,
+    signIn: () => Promise.reject(new Error("no sign-in here")),
+    history: async () => [],
+    limits: async () => null,
+    close: async () => {},
+  };
+}
+
+async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
+  for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
+  await c.until((s) => ids.every((id) => s.bots[id]));
+}
+
+test("FinishedWorkReports: a worker that finishes just as he pauses the bot still reports to the manager", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const codex = finishesWhenStopped("Submitted. Receipt 123.");
+  const { port } = bootWith({ codex, claude });
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true && !s.bots.school!.works?.length);
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until(() => claude.heard.some((t) => t.includes("Submitted. Receipt 123.")));
+  const told = claude.heard.find((t) => t.includes("Submitted. Receipt 123."));
+  expect(told).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
+  expect(told).not.toContain("stopped in the middle");
+  await c.until((s) => !s.bots.school!.turn);
+  c.close();
+}, 20_000);
+
+test("FinishedWorkReports: a report that finished while the bot is paused survives a restart until he resumes it", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const codex = finishesWhenStopped("Submitted. Receipt 123.");
+  const first = bootWith({ codex, claude });
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => Boolean(s.bots.school!.reports?.length));
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "school", patch: { paused: false } });
+  await Bun.sleep(400);
+  expect(heard().join("\n")).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
+  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
+}, 20_000);
+
+test("ManagerHearsAboutCutOffWork: a message he sends while the bot is paused reaches the manager with the note about the cut-off worker", async () => {
+  const { port, heard } = boot(0, 2000);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: list what's due" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true && !s.bots.school!.works?.length);
+  c.send({ type: "chat.send", botId: "school", text: "also check the quiz" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "user" && i.text === "also check the quiz"));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until(() => heard().some((t) => t.includes("also check the quiz")));
+  expect(heard().find((t) => t.includes("also check the quiz"))).toContain(
+    'Your worker was stopped in the middle of "list what\'s due"; hand it back with work if it still needs doing.',
+  );
+  await c.until((s) => !s.bots.school!.turn);
+  c.close();
+}, 20_000);
+
+test("MessagesArrive: a message he sends while the bot is paused reaches the bot after a restart, once he resumes it", async () => {
+  const first = boot();
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true);
+  c.send({ type: "chat.send", botId: "school", text: "pay the fee today" });
+  await c.until((s) => Boolean(s.bots.school!.queue?.length));
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "school", patch: { paused: false } });
+  await Bun.sleep(400);
+  expect(heard().filter((t) => t.includes("pay the fee today"))).toHaveLength(1);
+  expect(again.log.state().bots.school!.queue).toBeUndefined();
+  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
+}, 20_000);
+
+test("AnswerReachesAsker: another bot's answer that arrives while the bot is paused reaches the asker after a restart, once he resumes it", async () => {
+  const first = bootWith({ codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 150) });
+  const c = await client(first.port);
+  await botsWithHandoff(c, "errands", "school");
+  first.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true });
+  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
+  await c.until((s) => Object.keys(s.handoffs).length === 1);
+  c.send({ type: "bot.update", botId: "errands", patch: { paused: true } });
+  await c.until((s) => s.bots.errands!.bot.paused === true);
+  await c.until((s) => Object.values(s.handoffs)[0]!.answer !== null && !s.bots.school!.turn);
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "errands", patch: { paused: false } });
+  await Bun.sleep(500);
+  expect(heard().filter((t) => t.includes("[school] Answer to your handoff"))).toHaveLength(1);
+  while (again.log.state().bots.errands!.turn) await Bun.sleep(20);
+}, 20_000);

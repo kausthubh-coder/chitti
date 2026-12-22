@@ -544,30 +544,30 @@ test("only the phone Chitti uses for notifications can post them; an older phone
   expect(await (await post([ride("k")], "pixel-newer-99")).json()).toEqual({ ok: true, received: ["dropped"] });
 });
 
-test("RevokedNeverDelivers through a take-over: nothing is handed over while the bot is paused", async () => {
+test("RevokedNeverDelivers through a pause: nothing is handed over while the bot is paused", async () => {
   const { log } = plainLog();
   log.append(bot("errands", ["phone.notifications"]), routineAdded("rides", "errands", uber));
-  log.append({ type: "bot.paused", botId: "errands", reason: "paused while you have its browser" });
+  log.append({ type: "bot.updated", botId: "errands", patch: { paused: true } });
   const { signals, woke } = signalsOn(log);
   signals.receive(phoneSignal("pixel-123456", ride("k1")));
   await settle();
   expect(woke).toEqual([]);
   expect(log.state().bots.errands!.signals!.pending.length).toBe(1);
   log.append({ type: "bot.updated", botId: "errands", patch: { apps: [] } });
-  log.append({ type: "bot.resumed", botId: "errands" });
+  log.append({ type: "bot.updated", botId: "errands", patch: { paused: false } });
   await settle();
   expect(woke).toEqual([]);
 });
 
-test("signals that waited out a take-over reach the bot when it resumes", async () => {
+test("signals that waited out a pause reach the bot when it resumes", async () => {
   const { log } = plainLog();
   log.append(bot("errands", ["phone.notifications"]), routineAdded("rides", "errands", uber));
-  log.append({ type: "bot.paused", botId: "errands", reason: "paused while you have the Mac" });
+  log.append({ type: "bot.updated", botId: "errands", patch: { paused: true } });
   const { signals, woke } = signalsOn(log);
   signals.receive(phoneSignal("pixel-123456", ride("k1")));
   await settle();
   expect(woke).toEqual([]);
-  log.append({ type: "bot.resumed", botId: "errands" });
+  log.append({ type: "bot.updated", botId: "errands", patch: { paused: false } });
   await settle();
   expect(woke.length).toBe(1);
 });

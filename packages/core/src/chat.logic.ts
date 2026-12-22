@@ -293,7 +293,6 @@ export function watchTileShows(s: BotState, item: ChatItem): boolean {
 export function activity(s: BotState, typing: boolean): string | null {
   if (s.meeting?.status === "live") return "In meeting";
   if (s.bot.paused) return "paused";
-  if (s.paused) return s.paused;
   if (!s.turn) {
     if (s.works?.length)
       return s.works.length === 1

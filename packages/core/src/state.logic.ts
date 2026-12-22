@@ -479,7 +479,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const cards = { ...state.cards };
       for (const id of event.cards) {
         const card = cards[id];
-        if (card?.status === "open") cards[id] = { ...card, heldBy: event.resource, waiter: { kind: "message" } };
+        if (card?.status === "open") cards[id] = { ...card, heldBy: event.resource };
       }
       return {
         ...next,
@@ -492,8 +492,6 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
             since: event.at,
             botIds: event.botIds,
             cards: event.cards,
-            ...(event.focusCardId !== undefined ? { focusCardId: event.focusCardId } : {}),
-            ...(event.origin ? { origin: event.origin } : {}),
           },
         },
       };
@@ -886,12 +884,6 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const { routineRan: _ran, ...rest } = s;
       return appendChatItem(rest, item);
     }
-    case "bot.paused":
-      return { ...s, paused: event.reason };
-    case "bot.resumed": {
-      const { paused: _paused, ...rest } = s;
-      return rest;
-    }
     case "queue.changed": {
       const { queue: _queue, ...rest } = s;
       return event.queue.length ? { ...rest, queue: event.queue } : rest;
@@ -1227,6 +1219,7 @@ function cardLine(card: Card): string {
   if (card.type === "login") return `Sign in to ${card.site}`;
   if (card.type === "login-code") return `Enter the code for ${card.site}`;
   if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
+  if (card.type === "login-permission" && card.saved) return `Choose a card for ${card.site}`;
   if (card.type === "login-permission")
     return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;
   if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;

@@ -1,8 +1,9 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { giveBackOptions } from "@chitti/core/browserViewer.logic";
-import { type BotState, browserResource, HUMAN } from "@chitti/core/protocol";
+import { type BotState, type BrowserInput, browserResource, HUMAN, type PageDialog } from "@chitti/core/protocol";
 import {
+  addressOf,
+  DIALOG_CHOICES,
   FIT,
   fitSize,
   MAX_ZOOM,
@@ -14,22 +15,13 @@ import {
   swipePage,
   toggleZoom,
   viewerLine,
+  viewerNeed,
   type Zoom,
   zoomAt,
 } from "@chitti/core/screen.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import {
-  ArrowLeft,
-  ChevronDown,
-  CornerDownLeft,
-  Ellipsis,
-  Hand,
-  Keyboard,
-  MessageCircle,
-  Undo2,
-  X,
-} from "lucide-react-native";
+import { ArrowLeft, Check, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -56,6 +48,7 @@ import { useScreenPip } from "./useScreenPip";
 const STAGE = "#0d0c0b";
 const VEIL = "rgba(28,26,24,0.78)";
 const PIP_WIDTH = 176;
+const TILE_RADIUS = 14;
 const EASE = Easing.bezier(0.32, 0.72, 0, 1);
 const DARK = { choice: "dark" as const, setChoice: () => {} };
 
@@ -98,6 +91,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const { c } = useTheme();
   const { state } = useChitti();
   const insets = useSafeAreaInsets();
+  const [controlsHeight, setControlsHeight] = useState(92);
   const window = useWindowDimensions();
   const compact = window.width < 370;
   const still = useReducedMotion();
@@ -134,7 +128,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     left: interpolate(open.value, [0, 1], [pipLeft, 0]),
     width: interpolate(open.value, [0, 1], [pip.width, window.width]),
     height: interpolate(open.value, [0, 1], [pip.height, window.height]),
-    borderRadius: interpolate(open.value, [0, 1], [14, 0]),
+    borderRadius: interpolate(open.value, [0, 1], [TILE_RADIUS, 0]),
   }));
   const chromeStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.4, 1], [0, 1], "clamp") }));
   const tileStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0, 0.4], [1, 0], "clamp") }));
@@ -167,9 +161,10 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   );
 
   const top = insets.top + 8;
-  const foot = insets.bottom + 120;
+  const foot = insets.bottom + 28 + controlsHeight;
   const stageTop = top + 48 + 44;
   const line = viewerLine(s, isDriving);
+  const need = viewerNeed(s);
   const title =
     isDriving && !stream.ready
       ? "Connecting to the browser…"
@@ -179,7 +174,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const keys = useRef<TextInput>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
-  const [returnMenu, setReturnMenu] = useState<string>();
   const shown = view.error ?? note;
   const frameWidth = stream.frame?.width ?? 0;
   const frameHeight = stream.frame?.height ?? 0;
@@ -206,10 +200,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   return (
     <Animated.View
       style={[
-        { position: "absolute", zIndex: 30, overflow: "hidden", backgroundColor: STAGE },
-        view.full
-          ? null
-          : { borderWidth: 1, borderColor: "rgba(255,255,255,0.14)", boxShadow: "0 12px 32px rgba(0,0,0,0.28)" },
+        {
+          position: "absolute",
+          zIndex: 30,
+          overflow: "hidden",
+          backgroundColor: STAGE,
+          boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+        },
         frameStyle,
       ]}
       accessibilityViewIsModal={view.full}
@@ -328,12 +325,21 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   <ArrowLeft size={16} color={c.ink2} strokeWidth={1.75} />
                 </Pressable>
               ) : null}
-              <T v="cap" lines={1} style={{ fontWeight: "600", maxWidth: "45%" }}>
-                {tab?.title || stream.frame?.title || "Browser"}
-              </T>
-              <T v="meta" color={c.ink3} lines={1} style={{ flex: 1 }}>
-                {host(tab?.url ?? stream.frame?.url) || "Waiting for a page"}
-              </T>
+              {isDriving ? (
+                <AddressField
+                  url={tab?.url ?? stream.frame?.url ?? ""}
+                  onGo={(url) => stream.input({ type: "goto", url })}
+                />
+              ) : (
+                <>
+                  <T v="cap" lines={1} style={{ fontWeight: "600", maxWidth: "45%" }}>
+                    {tab?.title || stream.frame?.title || "Browser"}
+                  </T>
+                  <T v="meta" color={c.ink3} lines={1} style={{ flex: 1 }}>
+                    {host(tab?.url ?? stream.frame?.url) || "Waiting for a page"}
+                  </T>
+                </>
+              )}
             </View>
             {shown ? (
               <View
@@ -354,8 +360,12 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 </T>
               </View>
             ) : null}
+            {stream.dialog ? (
+              <DialogCard key={stream.dialog.id} dialog={stream.dialog} driving={isDriving} input={stream.input} />
+            ) : null}
             <View style={{ position: "absolute", right: 12, bottom: foot + 12 }}>{zoomControl}</View>
             <View
+              onLayout={(e) => setControlsHeight(e.nativeEvent.layout.height)}
               style={{
                 position: "absolute",
                 left: compact ? 8 : 16,
@@ -364,6 +374,11 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 gap: 12,
               }}
             >
+              {need ? (
+                <T v="label" style={{ textAlign: "center", fontSize: 14 }}>
+                  {need}
+                </T>
+              ) : null}
               {isDriving ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6 }}>
                   <Key label="Keyboard" onPress={() => keys.current?.focus()}>
@@ -379,22 +394,26 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                   </Key>
                   <View style={{ flex: 1 }} />
                   <Button
-                    primary
-                    title="Give back"
-                    accessibilityLabel={`Give back to ${name}`}
+                    title="I'm stuck"
                     style={{ paddingHorizontal: compact ? 8 : 12 }}
-                    icon={compact ? null : <Undo2 size={17} color={c.onInk} strokeWidth={1.75} />}
+                    onPress={() => screens.give(false, bot.id, "stuck", view.control)}
+                  />
+                  <Button
+                    primary
+                    title="I'm done"
+                    accessibilityLabel={`I'm done, give it back to ${name}`}
+                    style={{ paddingHorizontal: compact ? 8 : 12 }}
+                    icon={compact ? null : <Check size={17} color={c.onInk} strokeWidth={1.75} />}
                     onPress={() => screens.give(false, bot.id, undefined, view.control)}
                   />
-                  <Key label="More ways to return control" onPress={() => setReturnMenu(view.control?.claimId)}>
-                    <Ellipsis size={18} color={c.ink} />
-                  </Key>
                 </View>
               ) : (
                 <>
-                  <T v="meta" color={c.ink3} style={{ textAlign: "center" }}>
-                    Pinch to zoom · Take over to tap and type
-                  </T>
+                  {need ? null : (
+                    <T v="meta" color={c.ink3} style={{ textAlign: "center" }}>
+                      Pinch to zoom · Take over to tap and type
+                    </T>
+                  )}
                   <View style={{ flexDirection: "row", gap: 10 }}>
                     <Fab label="Back to the chat" size={52} onPress={() => screens.show(false)}>
                       <MessageCircle size={22} color={c.ink} strokeWidth={1.75} />
@@ -432,7 +451,13 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           </Animated.View>
         )}
       </Stage>
-      <Animated.View style={[absolute, tileStyle]} pointerEvents={view.full ? "none" : "box-none"}>
+      <Animated.View
+        style={[
+          { ...absolute, borderWidth: 1, borderColor: "rgba(255,255,255,0.14)", borderRadius: TILE_RADIUS },
+          tileStyle,
+        ]}
+        pointerEvents={view.full ? "none" : "box-none"}
+      >
         <Pressable
           style={absolute}
           onPress={() => {
@@ -485,44 +510,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
           <X size={16} color={c.ink} strokeWidth={2} />
         </Pressable>
       </Animated.View>
-      <Modal
-        visible={view.full && isDriving && !!returnMenu && returnMenu === view.control?.claimId}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setReturnMenu(undefined)}
-      >
-        <Pressable
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}
-          onPress={() => setReturnMenu(undefined)}
-        >
-          <View
-            style={{
-              margin: 12,
-              marginBottom: insets.bottom + 12,
-              padding: 8,
-              borderRadius: 26,
-              backgroundColor: c.bubble,
-            }}
-          >
-            <T v="meta" lines={1} color={c.ink3} style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
-              Give back to {name}
-            </T>
-            {giveBackOptions.map(({ label, outcome }) => (
-              <Pressable
-                accessibilityRole="button"
-                key={outcome}
-                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14 }}
-                onPress={() => {
-                  setReturnMenu(undefined);
-                  void screens.give(false, bot.id, outcome, view.control);
-                }}
-              >
-                <T v="label">{label}</T>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
       <Modal visible={tabsOpen} transparent animationType="fade" onRequestClose={() => setTabsOpen(false)}>
         <ThemeChoiceContext.Provider value={DARK}>
           <TabSheet
@@ -543,6 +530,88 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
 }
 
 const absolute = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } as const;
+
+function AddressField({ url, onGo }: { url: string; onGo: (url: string) => void }) {
+  const { c } = useTheme();
+  const shown = url === "about:blank" ? "" : url;
+  const [typed, setTyped] = useState<string>();
+  return (
+    <TextInput
+      value={typed ?? shown}
+      onFocus={() => setTyped(shown)}
+      onChangeText={setTyped}
+      onBlur={() => setTyped(undefined)}
+      onSubmitEditing={() => {
+        if (typed?.trim()) onGo(addressOf(typed));
+      }}
+      selectTextOnFocus
+      autoCapitalize="none"
+      autoCorrect={false}
+      inputMode="url"
+      returnKeyType="go"
+      placeholder="Search or type an address"
+      placeholderTextColor={c.ink3}
+      accessibilityLabel="Address"
+      style={{ flex: 1, height: 36, padding: 0, fontSize: 14, color: c.ink }}
+    />
+  );
+}
+
+function DialogCard({
+  dialog,
+  driving,
+  input,
+}: {
+  dialog: PageDialog;
+  driving: boolean;
+  input: (event: BrowserInput) => void;
+}) {
+  const { c } = useTheme();
+  const choices = DIALOG_CHOICES[dialog.kind];
+  const [text, setText] = useState(dialog.value ?? "");
+  const answer = (accept: boolean) =>
+    input({ type: "dialog", id: dialog.id, accept, ...(dialog.kind === "prompt" ? { text } : {}) });
+  return (
+    <View style={{ ...absolute, alignItems: "center", justifyContent: "center", padding: 24 }} pointerEvents="box-none">
+      <View
+        accessibilityLiveRegion="polite"
+        style={{
+          width: "100%",
+          maxWidth: 360,
+          padding: 20,
+          gap: 10,
+          borderRadius: 26,
+          backgroundColor: c.bubble2,
+          boxShadow: "0 16px 48px rgba(0,0,0,0.55)",
+        }}
+      >
+        <T v="label" style={{ fontWeight: "600" }}>
+          {choices.title}
+        </T>
+        {dialog.message ? <T v="label">{dialog.message}</T> : null}
+        {dialog.kind === "prompt" ? (
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            editable={driving}
+            accessibilityLabel="Your answer"
+            style={{ height: 44, paddingHorizontal: 14, borderRadius: 14, color: c.ink, backgroundColor: c.field }}
+          />
+        ) : null}
+        {driving ? (
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+            {choices.dismiss ? <Button title={choices.dismiss} onPress={() => answer(false)} /> : null}
+            <Button primary title={choices.accept} onPress={() => answer(true)} />
+          </View>
+        ) : (
+          <T v="meta" color={c.ink3}>
+            Take over to answer it.
+          </T>
+        )}
+      </View>
+    </View>
+  );
+}
 
 function Key({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
   return (

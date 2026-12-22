@@ -2,7 +2,7 @@ import type { BrowserInput } from "@chitti/core/protocol";
 import { KEYS } from "./browsers.logic.ts";
 
 export async function drivePage(
-  event: Exclude<BrowserInput, { type: "hold" | "tab" }>,
+  event: Exclude<BrowserInput, { type: "hold" | "tab" | "dialog" }>,
   send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>,
   beforePress?: () => Promise<boolean>,
 ) {
@@ -57,6 +57,9 @@ export async function drivePage(
       });
       return true;
     }
+    case "goto":
+      await send("Page.navigate", { url: event.url });
+      return true;
     case "back": {
       const history = await send<{ currentIndex: number; entries: { id: number }[] }>("Page.getNavigationHistory");
       const previous = history.entries[history.currentIndex - 1];

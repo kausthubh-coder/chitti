@@ -1,0 +1,212 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { withScreenLease } from "./browserUse.logic.ts";
+
+type Guarded = {
+  method: string;
+  params: {
+    surface: string;
+    since?: number;
+    done?: { tool: string; outcome: string };
+    resting?: true;
+  };
+};
+
+const open: (() => void)[] = [];
+afterEach(() => {
+  for (const close of open.splice(0)) close();
+});
+
+function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "chitti-runtime-"));
+  const temp = join(root, "tmp");
+  mkdirSync(temp);
+  const log = join(root, "runtime.log");
+  writeFileSync(log, "");
+  const asked: Guarded["params"][] = [];
+  const screens: ReadableStreamDefaultController<string>[] = [];
+  const rests: ReadableStreamDefaultController<string>[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const { params } = (await request.json()) as Guarded;
+      asked.push(params);
+      if (params.done) return Response.json({ ok: true });
+      const calls = params.resting ? rests : screens;
+      return new Response(new ReadableStream<string>({ start: (stream) => void calls.push(stream) }));
+    },
+  });
+  const { command, args, env } = withScreenLease(
+    {
+      command: process.execPath,
+      args: [join(import.meta.dir, "screenMcp.fixture.ts")],
+      env: {
+        FAKE_RUNTIME_LOG: log,
+        FAKE_BROWSERS: options.browsers ?? "1",
+        FAKE_CHECK_MS: String(options.checkMs ?? 0),
+        CODEX_HOME: join(root, "screen"),
+      },
+    },
+    { url: String(server.url), token: "test" },
+    "browser",
+  );
+  const runtime = Bun.spawn([command, ...args], {
+    stdin: "pipe",
+    stdout: "pipe",
+    env: { ...process.env, ...env, TMPDIR: temp },
+  });
+  open.push(() => {
+    runtime.kill("SIGKILL");
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const replies = new Map<number, { text: string; isError: boolean }>();
+  void (async () => {
+    let buffer = "";
+    for await (const chunk of runtime.stdout.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const { id, result } = JSON.parse(line);
+        replies.set(id, { text: result.content[0].text, isError: result.isError === true });
+      }
+    }
+  })();
+  const until = async <T>(read: () => T | undefined | false): Promise<T> => {
+    for (let tries = 0; tries < 500; tries++) {
+      const value = read();
+      if (value) return value;
+      await Bun.sleep(10);
+    }
+    throw new Error("It never happened");
+  };
+  const heard = () =>
+    readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  return {
+    runtime,
+    temp,
+    root,
+    heard,
+    until,
+    call(id: number, code: string) {
+      runtime.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "js", arguments: { code } } })}\n`,
+      );
+      runtime.stdin.flush();
+    },
+    screen: async (turn: number, event: object) =>
+      (await until(() => screens[turn])).enqueue(`${JSON.stringify(event)}\n`),
+    letGo: async (rest: number) => (await until(() => rests[rest])).enqueue(`${JSON.stringify({ type: "let-go" })}\n`),
+    reply: (id: number) => until(() => replies.get(id)),
+    replied: (id: number) => replies.has(id),
+    outcomes: async (count: number) => {
+      await until(() => asked.filter((params) => params.done).length >= count);
+      return asked.flatMap((params) => (params.done ? [`${params.done.tool} ${params.done.outcome}`] : []));
+    },
+    asked,
+  };
+}
+
+const ran = (heard: { method?: string; params?: { arguments?: { code?: string } } }[]) =>
+  heard.flatMap(({ method, params }) => (method === "tools/call" ? [params?.arguments?.code] : []));
+
+test("LeavesNoFolder: a runtime that is killed leaves nothing in the temp folder and keeps the home it was given", async () => {
+  const bot = startRuntime();
+  await bot.until(() => bot.heard().length > 0);
+  expect(bot.heard()[0]).toEqual({ home: join(bot.root, "screen") });
+  bot.runtime.kill();
+  await bot.runtime.exited;
+  expect(readdirSync(bot.temp)).toEqual([]);
+});
+
+test("WaitsForTheScreen: a call runs only once the bot holds the screen, and its outcome is recorded", async () => {
+  const bot = startRuntime();
+  bot.call(1, "click");
+  await bot.until(() => bot.asked.length === 1);
+  await Bun.sleep(100);
+  expect(ran(bot.heard())).toEqual([]);
+  await bot.screen(0, { type: "held", seq: 5 });
+  expect(await bot.reply(1)).toEqual({ text: "ran click", isError: false });
+  expect(await bot.outcomes(1)).toEqual(["js ok"]);
+});
+
+test("TakenMidCall: Take over stops the running call, and the bot hears what happened only after I'm done", async () => {
+  const bot = startRuntime();
+  bot.call(1, "hang");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.until(() => ran(bot.heard()).includes("hang"));
+  await bot.screen(0, { type: "taken", seq: 6 });
+  await bot.until(() => bot.heard().some(({ method }) => method === "notifications/cancelled"));
+  expect(bot.replied(1)).toBe(false);
+  await bot.screen(0, { type: "note", seq: 9, text: "Kausthubh gave it back." });
+  expect(await bot.reply(1)).toEqual({ text: "Kausthubh gave it back.", isError: false });
+  expect(await bot.outcomes(1)).toEqual(["js taken-over"]);
+  bot.call(2, "look");
+  await bot.until(() => bot.asked.some(({ since }) => since === 9));
+  await bot.screen(1, { type: "held", seq: 10 });
+  expect((await bot.reply(2)).text).toBe("ran look");
+});
+
+test("TakenBeforeItStarts: a call still waiting on the browser check never starts once he takes over", async () => {
+  const bot = startRuntime({ checkMs: 300 });
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.until(() => ran(bot.heard()).some((code) => code?.includes("listBrowsers")));
+  await bot.screen(0, { type: "taken", seq: 6 });
+  await Bun.sleep(600);
+  expect(ran(bot.heard())).not.toContain("click");
+  await bot.screen(0, { type: "note", seq: 9, text: "Kausthubh gave it back." });
+  expect(await bot.reply(1)).toEqual({ text: "Kausthubh gave it back.", isError: false });
+  bot.call(2, "look");
+  await bot.screen(1, { type: "held", seq: 10 });
+  expect((await bot.reply(2)).text).toBe("ran look");
+  expect(ran(bot.heard())).not.toContain("click");
+});
+
+test("Refused: a refused call never reaches the runtime", async () => {
+  const bot = startRuntime();
+  bot.call(1, "click");
+  await bot.screen(0, { type: "refused", text: "He turned the browser off." });
+  expect(await bot.reply(1)).toEqual({ text: "He turned the browser off.", isError: true });
+  expect(ran(bot.heard())).toEqual([]);
+  expect(await bot.outcomes(1)).toEqual(["js refused"]);
+});
+
+test("DeadBrowser: when the runtime can't see the bot's Chrome, the call says so and nothing runs", async () => {
+  const bot = startRuntime({ browsers: "0" });
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  const reply = await bot.reply(1);
+  expect(reply.isError).toBe(true);
+  expect(reply.text).toContain("the browser runtime can't see it");
+  expect(ran(bot.heard())).not.toContain("click");
+  expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
+});
+
+test("LetsGoOfTheTabs: the runtime keeps its tabs between calls, and gives them up when told to or when he takes over", async () => {
+  const bot = startRuntime();
+  const ended = () =>
+    bot.heard().flatMap(({ params }) => (params?.name === "turn_ended" ? [params.arguments.turn_id as string] : []));
+  bot.call(1, "read");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.reply(1);
+  bot.call(2, "click");
+  await bot.screen(1, { type: "held", seq: 6 });
+  await bot.reply(2);
+  expect(ended()).toEqual([]);
+  await bot.letGo(1);
+  await bot.until(() => ended().length === 1);
+  bot.call(3, "hang");
+  await bot.screen(2, { type: "held", seq: 7 });
+  await bot.until(() => ran(bot.heard()).includes("hang"));
+  await bot.screen(2, { type: "taken", seq: 8 });
+  await bot.until(() => ended().length === 2);
+  expect(bot.replied(3)).toBe(false);
+  expect(new Set(ended()).size).toBe(2);
+});

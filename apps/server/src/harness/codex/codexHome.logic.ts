@@ -17,8 +17,18 @@ export function tomlTable(name: string, table: JsonTable): string[] {
   return lines;
 }
 
-export function macAppsEnv(server: JsonTable, realHome: string) {
-  return { ...(isTable(server.env) ? server.env : {}), CUA_REPL_ENABLED_SURFACES: "computer", HOME: realHome };
+const SQLITE_FILES = ["", "-wal", "-shm"];
+
+export function macAppsEnv(server: JsonTable, realHome: string, denyRead: readonly string[]) {
+  const denied = denyRead.flatMap((path) =>
+    path.endsWith("*") ? SQLITE_FILES.map((suffix) => path.slice(0, -1) + suffix) : [path],
+  );
+  return {
+    ...(isTable(server.env) ? server.env : {}),
+    CUA_REPL_ENABLED_SURFACES: "computer",
+    HOME: realHome,
+    ...(denied.length ? { NODE_REPL_DENIED_PATHS: denied.join(":") } : {}),
+  };
 }
 
 export function codexHomeConfig(realHome: string): string {

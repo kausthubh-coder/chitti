@@ -13,12 +13,20 @@ export const SERVICE_ACCOUNT_SETUP = {
   disconnect: "Chitti forgets the token. You need it, or a new one, to connect again.",
 };
 
+export function savedLine({ logins, cards }: { logins: number; cards: number }): string {
+  const count = (total: number, thing: string) => `${total} ${thing}${total === 1 ? "" : "s"}`;
+  return cards ? `${count(logins, "login")} · ${count(cards, "card")}` : count(logins, "login");
+}
+
 export function onePasswordLine(status: OnePasswordStatus): string {
   if (status.state === "off") return "Not connected. You sign in yourself when a site asks";
   if (status.state === "failing") return status.problem ?? "Not working";
-  const logins = status.vaults.reduce((total, vault) => total + vault.logins, 0);
+  const saved = {
+    logins: status.vaults.reduce((total, vault) => total + vault.logins, 0),
+    cards: status.vaults.reduce((total, vault) => total + vault.cards, 0),
+  };
   const vaults = status.vaults.length === 1 ? `${status.vaults[0]!.name} vault` : `${status.vaults.length} vaults`;
-  return `Connected · ${vaults} · ${logins === 1 ? "1 login" : `${logins} logins`}`;
+  return `Connected · ${vaults} · ${savedLine(saved)}`;
 }
 
 export function botsAllowedLogin(state: Pick<AppState, "bots" | "rules">, itemId: string): Bot[] {

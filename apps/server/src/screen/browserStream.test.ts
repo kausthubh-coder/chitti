@@ -3,6 +3,7 @@ import { type BrowserMessage, HUMAN } from "@chitti/core/protocol";
 import { openEventLog } from "../events/eventLog.ts";
 import { createBrowserStreams } from "./browserStream.ts";
 import type { Browsers } from "./browsers.ts";
+import { createPageDialogs } from "./pageDialogs.ts";
 
 type Frame = Extract<BrowserMessage, { type: "frame" }>;
 async function until(check: () => boolean) {
@@ -21,6 +22,9 @@ function fixture() {
   let screenshot = "first";
   let open = 0;
   let max = 0;
+  let duringCapture: (() => void) | null = null;
+  const captures: object[] = [];
+  const listeners = new Map<string, (event: object) => void>();
   const paused = Promise.withResolvers<void>();
   const chrome = {
     pages: async () => tabs,
@@ -30,11 +34,16 @@ function fixture() {
       max = Math.max(max, open);
       return {
         close: () => open--,
-        on: () => {},
+        on: (event: string, handle: (event: object) => void) => listeners.set(event, handle),
         send: async (method: string, params: { type: string }) => {
           if (method === "Page.getLayoutMetrics")
             return { cssVisualViewport: { clientWidth: 800, clientHeight: 600, pageX: 0, pageY: 0 } };
-          if (method === "Page.captureScreenshot") return { data: screenshot };
+          if (method === "Page.captureScreenshot") {
+            captures.push(params);
+            const data = screenshot;
+            duringCapture?.();
+            return { data };
+          }
           if (method.startsWith("Input.")) {
             sent.push({ tab: id, ...params });
             if (params.type === "mousePressed" || params.type === "keyDown") await paused.promise;
@@ -45,14 +54,15 @@ function fixture() {
     },
   };
   const streams = createBrowserStreams({
-    browsers: { peek: async () => chrome, watch: () => () => {} } as unknown as Browsers,
+    browsers: { peek: async () => chrome, chromeFor: async () => chrome, watch: () => () => {} } as unknown as Browsers,
     log,
+    dialogs: createPageDialogs(),
     giveBack: () => {},
   });
   const views: Array<ReturnType<typeof streams.watch>> = [];
-  const watch = () => {
+  const watch = (width = 1440) => {
     const frames: Frame[] = [];
-    const viewer = streams.watch("school", 1440, (message) => {
+    const viewer = streams.watch("school", width, (message) => {
       if (message.type === "frame") frames.push(message);
     });
     views.push(viewer);
@@ -80,10 +90,23 @@ function fixture() {
     take,
     give,
     sent,
+    captures,
     paused,
     change: (value: string) => {
       screenshot = value;
     },
+    paintDuringNextCapture(value: string) {
+      duringCapture = () => {
+        duringCapture = null;
+        screenshot = value;
+        listeners.get("Page.screencastFrame")?.({
+          sessionId: 1,
+          data: value,
+          metadata: { deviceWidth: 800, deviceHeight: 600 },
+        });
+      };
+    },
+    navigate: () => listeners.get("Page.frameNavigated")?.({ frame: {} }),
     max: () => max,
     [Symbol.dispose]() {
       paused.resolve();
@@ -93,6 +116,14 @@ function fixture() {
     },
   };
 }
+
+test("WatchingNeverResizesThePage: a small preview takes a plain picture, because a scaled one can leave Chrome's page at the preview's size", async () => {
+  using f = fixture();
+  const preview = f.watch(640);
+  await until(() => !!preview.latest());
+  expect(preview.latest()).toMatchObject({ width: 800, height: 600 });
+  expect(f.captures).toEqual([{ format: "jpeg", quality: 60 }]);
+});
 
 test("joining an existing stream and both control handoffs show the current still page", async () => {
   using f = fixture();
@@ -112,6 +143,18 @@ test("joining an existing stream and both control handoffs show the current stil
   await until(() => monitor.latest().data === "returned");
   expect(viewer.latest().viewId).toBeUndefined();
   expect(f.max()).toBe(1);
+});
+
+test("a page that paints while its first picture is taken still shows the new page", async () => {
+  using f = fixture();
+  const viewer = f.watch();
+  await until(() => viewer.latest()?.data === "first");
+  await Bun.sleep(20);
+  f.paintDuringNextCapture("new page");
+  f.navigate();
+  await until(() => viewer.frames.length > 1);
+  await Bun.sleep(20);
+  expect(viewer.latest().data).toBe("new page");
 });
 
 test("a delayed hold and click cannot reclaim a new takeover with the same lease epoch", async () => {

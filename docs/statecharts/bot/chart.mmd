@@ -1,5 +1,5 @@
 ---
-title: "A bot at work: messages, workers, take-overs, Stop, restarts"
+title: "A bot at work: messages, workers, pause, Stop, restarts"
 ---
 stateDiagram-v2
   state "Legend" as legend {
@@ -12,37 +12,30 @@ stateDiagram-v2
   class lg2 tan
   s0: Idle
   s1: Manager answering
-  s2: Paused: you have its browser
+  s2: Paused
   s3: Stopping
   s4: Worker on a job
-  s5: Paused: another bot has the apps
-  s6: Out of usage: waiting for the reset
+  s5: Out of usage: waiting for the reset
   [*] --> s0
   s0 --> s1: you write
-  s0 --> s2: take over
+  s0 --> s2: pause
   s1 --> s0: done
   s1 --> s3: Stop
   s1 --> s4: hands off a job
-  s1 --> s2: take over
-  s2 --> s0: give back or Chitti restarts or the bot picks back up
+  s1 --> s2: pause
+  s2 --> s0: resume
   s3 --> s0: restart [after Stop] or work stops
-  s3 --> s2: take over
+  s3 --> s2: pause
   s4 --> s1: worker reports
   s4 --> s3: Stop
-  s4 --> s2: take over
-  s1 --> s5: needs the apps
-  s1 --> s6: usage runs out mid-answer
-  s2 --> s1: restart [a message waits] or give back
-  s5 --> s2: take over
-  s6 --> s1: the reset time comes
-  s4 --> s5: needs the apps
+  s4 --> s2: pause
+  s1 --> s5: usage runs out mid-answer
+  s2 --> s1: resume [a message waits]
+  s5 --> s1: the reset time comes
   s3 --> s1: you write
-  s5 --> s1: apps free
-  s2 --> s5: give back [another bot still has the apps]
   class s0 tan
   class s1 teal
   class s2 orange
   class s3 tan
   class s4 teal
-  class s5 orange
-  class s6 tan
+  class s5 tan
