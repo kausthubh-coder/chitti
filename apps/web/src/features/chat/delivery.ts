@@ -8,7 +8,7 @@ import { loadPending, type Message, savePending } from "./deliveryStorage";
 import { clearDrafts, type Draft, type DraftStore, draftFor, forgetChatRecovery } from "./drafts";
 
 const owner = z.object({ user: z.string().min(1), deviceId: z.string().optional(), ledgerId: z.string().min(1) });
-type Delivery = {
+export type Delivery = {
   message: Message;
   status: Unsent["status"];
   onlyHere?: boolean;
@@ -291,18 +291,21 @@ export function createDelivery(
         return result.promise;
       });
     },
-    check(row: Delivery) {
+    check(id: string) {
       if (!connected) return connect();
-      return check(row, row.status === "missing");
+      const row = rows.get(id);
+      return row && check(row, row.status === "missing");
     },
-    review(row: Delivery, draft: DraftStore) {
-      if (!current(row) || row.status !== "rejected" || draft.read().uploading) return;
+    review(id: string, draft: DraftStore) {
+      const row = rows.get(id);
+      if (!row || !current(row) || row.status !== "rejected" || draft.read().uploading) return;
       draft.review(row.message.draft);
       if (row.error) draft.notice(row.error);
       remove(row);
     },
-    discard(row: Delivery) {
-      if (current(row)) remove(row);
+    discard(id: string) {
+      const row = rows.get(id);
+      if (row) remove(row);
     },
   };
 }

@@ -50,8 +50,10 @@ import { ApprovalGroupCard, useGroupOutcome } from "../../features/chat/Approval
 import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
+import { useUnsent } from "../../features/chat/outbox";
 import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
+import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { readAt, recordRead } from "../../features/chats/read";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
@@ -67,6 +69,7 @@ import { argb, OVERLAY } from "../../ui/bubble.logic";
 import { BlurTarget } from "../../ui/Glass";
 import { Fab, IconButton, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
+import { Offline } from "../../ui/Offline";
 
 function Dot({ delay }: { delay: number }) {
   const { c } = useTheme();
@@ -348,6 +351,7 @@ export default function Chat() {
   const screen = useWindowDimensions();
   const { state, live } = useChitti();
   const groupOutcome = useGroupOutcome(id);
+  const outgoing = useUnsent(id);
   const [groupView, setGroupView] = useState(() => ({
     cards: state.cards,
     botId: id,
@@ -410,6 +414,7 @@ export default function Chat() {
   }, [s, latest]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
+  const lastOutgoing = outgoing.at(-1)?.id;
   const heard = useRef(lastId);
   useEffect(() => {
     if (lastId === heard.current) return;
@@ -417,10 +422,10 @@ export default function Chat() {
     if (s?.items.at(-1)?.kind === "bot") feel.toggle();
   }, [lastId, s]);
   useEffect(() => {
-    if (!lastId || !lastMine) return;
+    if (!lastOutgoing && (!lastId || !lastMine)) return;
     stuck.current = true;
     scroll.current?.scrollToEnd({ animated: true });
-  }, [lastId, lastMine]);
+  }, [lastId, lastMine, lastOutgoing]);
   const showOriginal = (itemId: string) => {
     const y = positions.current.get(itemId) ?? cardSpots.current.get(itemId)?.y;
     if (y === undefined) {
@@ -624,6 +629,8 @@ export default function Chat() {
     );
   const streaming = Object.values(live).filter((l) => l.botId === id);
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} width={screen.width} />);
+  const unsent = outgoing.filter((row) => !ids.has(row.id));
+  for (const row of unsent) out.push(<UnsentMessage key={row.id} row={row} last={row === unsent.at(-1)} />);
   const doing = activity(s, streaming.length > 0);
   const firstReply = !streaming.length && firstReplyState(s);
   if (firstReply)
@@ -798,6 +805,7 @@ export default function Chat() {
                   {status}
                 </T>
               ) : null}
+              {inCall ? null : <Offline />}
             </Pressable>
             <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
               {onScreen ? (

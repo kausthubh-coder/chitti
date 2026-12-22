@@ -42,7 +42,6 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }}>
       {children}
-      <Offline />
     </KeyboardAvoidingView>
   );
 }
@@ -67,6 +66,7 @@ function Head({ onBack, children }: { onBack: () => void; children?: ReactNode }
         </Fab>
         {children}
       </View>
+      <Offline />
       <Divider />
     </>
   );

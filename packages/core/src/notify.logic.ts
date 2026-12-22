@@ -238,8 +238,7 @@ export function activityFor(state: AppState): ActivityPayload {
   ).filter((b) => b.status !== "done");
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
-  const workLine = (b: (typeof bots)[number]) =>
-    b.line === "Working…" ? (activity(b.s, false) ?? b.line) : b.line;
+  const workLine = (b: (typeof bots)[number]) => (b.line === "Working…" ? (activity(b.s, false) ?? b.line) : b.line);
   const front = needs[0] ?? working[0];
   const title = needs.length
     ? needs.length === 1

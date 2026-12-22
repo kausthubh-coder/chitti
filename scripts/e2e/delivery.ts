@@ -116,12 +116,13 @@ await checkChat("delivery", async ({ page, base, chitti, shot, touch }) => {
   } else await entry.press("Enter");
   await page.waitForFunction(() => window.replay.dropped);
   await entry.fill("New unsent thought");
-  const feedback = page.locator(".delivery-feedback");
-  await feedback.filter({ hasText: "Waiting for confirmation" }).waitFor();
-  await shot("waiting");
+  const sent = page.locator(".chat article.msg.me", { hasText: "Compare fares" });
+  await sent.waitFor();
+  assert.equal(await page.locator(".chat .unsent").count(), 0);
+  await shot("arrived");
   await page.evaluate(() => window.replay.reconnect?.());
   await page.waitForFunction(() => window.replay.ids.length === 2);
-  await feedback.waitFor({ state: "hidden" });
+  assert.equal(await sent.count(), 1);
   const ids = await page.evaluate(() => window.replay.ids);
   assert.equal(ids[0], ids[1]);
   assert.equal(await entry.inputValue(), "New unsent thought");

@@ -1,7 +1,8 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, isPinned } from "@chitti/core/bots.logic";
+import { unreadMark } from "@chitti/core/chat.logic";
 import { router } from "expo-router";
-import { Info, type LucideIcon, Pin, PinOff, Square } from "lucide-react-native";
+import { Info, type LucideIcon, MessageCircle, MessageSquareDot, Pin, PinOff, Square } from "lucide-react-native";
 import { useState } from "react";
 import { Modal, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn, useReducedMotion, ZoomIn } from "react-native-reanimated";
@@ -13,6 +14,7 @@ import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { GlassFace } from "../../ui/Glass";
 import { T, useFloat } from "../../ui/kit";
+import { isUnread, recordRead, setReadAt } from "./read";
 
 export type RowRect = { x: number; y: number; width: number; height: number };
 
@@ -37,6 +39,8 @@ export function RowMenu({
   const [height, setHeight] = useState(160);
   const { bot } = row.state;
   const pinned = isPinned(bot);
+  const unread = isUnread(row.state);
+  const mark = unreadMark(row.state.items);
   const pin = async () => {
     const receipt = await getClient().send({ type: "bot.pin", botId: bot.id, pinned: !pinned });
     if (receipt.ok) {
@@ -118,6 +122,14 @@ export function RowMenu({
               </T>
             </View>
           ) : null}
+          {unread || mark !== null
+            ? item(unread ? "Mark as read" : "Mark as unread", unread ? MessageCircle : MessageSquareDot, () => {
+                if (unread) recordRead(bot, row.state.items.at(-1)?.at ?? 0);
+                else if (mark !== null) setReadAt(bot, mark);
+                feel.toggle();
+                onClose();
+              })
+            : null}
           {item("Details", Info, () => {
             onClose();
             router.push({ pathname: "/details/[id]", params: { id: bot.id } });

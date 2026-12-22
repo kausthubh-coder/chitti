@@ -9,10 +9,11 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
-import { getClient, useApiResult, useChitti, useNow } from "../../lib/store";
+import { useApiResult, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
+import { sendMessage } from "../chat/outbox";
 import { PLACES } from "../settings/places";
 
 const TYPING_PAUSE_MS = 120;
@@ -183,7 +184,7 @@ export function SearchResults({ query, bots, onDone }: { query: string; bots: Ro
           label={`Send to ${botName(named.state.bot)}: ${rest}`}
           onPress={() => {
             onDone();
-            getClient().send({ type: "chat.send", botId: named.id, text: rest });
+            sendMessage({ botId: named.id, text: rest });
             openChat(named.id);
           }}
         >

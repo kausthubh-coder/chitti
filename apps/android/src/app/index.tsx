@@ -47,9 +47,12 @@ function Chats() {
     }, [searching]),
   );
   const title = (
-    <T v="large" style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
-      Chats
-    </T>
+    <>
+      <T v="large" style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
+        Chats
+      </T>
+      <Offline />
+    </>
   );
   const space = { paddingTop: insets.top, paddingBottom: insets.bottom + LIST_BAR_SPACE };
   return (
@@ -100,7 +103,6 @@ function Chats() {
         onQuery={setQuery}
         onSubmit={() => chatResults(bots, query.trim())[0]?.open()}
       />
-      <Offline />
       {held && heldRow ? <RowMenu row={heldRow} rect={held.rect} onClose={() => setHeld(null)} /> : null}
     </View>
   );

@@ -1,7 +1,7 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, isPinned, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
-import { type Bot, type BotState, INSTRUCTIONS_MAX } from "@chitti/core/protocol";
+import { type Bot, type BotState, type Command, INSTRUCTIONS_MAX } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
 import {
@@ -349,46 +349,66 @@ function Part({ part, s }: { part: PartName; s: BotState }) {
   }
 }
 
-function DeleteBot({ botId, name, onGone }: { botId: string; name: string; onGone: () => void }) {
+function ConfirmRow({
+  label,
+  title,
+  line,
+  act,
+  danger = false,
+  command,
+  onDone,
+}: {
+  label: string;
+  title: string;
+  line: string;
+  act: string;
+  danger?: boolean;
+  command: Command;
+  onDone: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const remove = async () => {
-    const receipt = await client.send({ type: "bot.delete", botId });
-    if (receipt.ok) onGone();
-    else setError(receipt.error);
+  const run = async () => {
+    const receipt = await client.send(command);
+    if (!receipt.ok) return setError(receipt.error);
+    setConfirming(false);
+    onDone();
   };
+  if (!confirming)
+    return (
+      <button type="button" className={`pr${danger ? " del" : ""}`} onClick={() => setConfirming(true)}>
+        <b className="grow">{label}</b>
+      </button>
+    );
   return (
-    <section className="sec" aria-label="Delete">
-      <div className="panel">
-        {confirming ? (
-          <div className="prrow setting">
-            <div className="pr">
-              <span className="grow">
-                <b>Delete {name}?</b>
-                <span>Its chat, folder and memory go too. This can't be undone</span>
-              </span>
-            </div>
-            <span className="row">
-              <button type="button" className="btn sm ghost" onClick={() => setConfirming(false)}>
-                Keep it
-              </button>
-              <button type="button" className="btn sm danger" onClick={remove}>
-                Delete
-              </button>
-            </span>
-          </div>
-        ) : (
-          <button type="button" className="pr del" onClick={() => setConfirming(true)}>
-            <b className="grow">Delete bot</b>
-          </button>
-        )}
+    <div className="prrow setting wide">
+      <div className="pr">
+        <span className="grow">
+          <b>{title}</b>
+          <span>{line}</span>
+        </span>
       </div>
+      <span className="row">
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={() => {
+            setConfirming(false);
+            setError(null);
+          }}
+        >
+          Cancel
+        </button>
+        <button type="button" className={`btn sm ${danger ? "danger" : "pri"}`} onClick={run}>
+          {act}
+        </button>
+      </span>
       {error ? (
         <p className="err" role="alert">
           {error}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -511,14 +531,30 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
               ))}
             </nav>
             <ChatPlace key={s.createdSeq} bot={s.bot} />
-            <DeleteBot
-              botId={botId}
-              name={name}
-              onGone={() => {
-                onClose();
-                navigate({ name: "home" });
-              }}
-            />
+            <section className="sec" aria-label="Start over or delete">
+              <div className="panel">
+                <ConfirmRow
+                  label="Start over"
+                  title={`Start over with ${name}?`}
+                  line="It stops what it's doing and forgets this conversation. The messages and its memory stay"
+                  act="Start over"
+                  command={{ type: "chat.reset", botId }}
+                  onDone={() => phone && onClose()}
+                />
+                <ConfirmRow
+                  label="Delete bot"
+                  title={`Delete ${name}?`}
+                  line="Its chat, folder and memory go too. This can't be undone"
+                  act="Delete"
+                  danger
+                  command={{ type: "bot.delete", botId }}
+                  onDone={() => {
+                    onClose();
+                    navigate({ name: "home" });
+                  }}
+                />
+              </div>
+            </section>
           </div>
         </LargePage>
       )}

@@ -26,10 +26,11 @@ import { useVisibleTiming } from "../../lib/paint";
 import { readAt, recordRead } from "../../lib/read";
 import { useReveal } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
-import { client, useChitti, useNow } from "../../lib/store";
+import { client, delivery, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import { Offline } from "../../ui/Offline";
 import { CallButton } from "../call/CallButton";
 import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
@@ -42,10 +43,12 @@ import { ApprovalGroupCard, useGroupOutcome } from "./ApprovalGroup";
 import { activityFor, restoreRequest } from "./activity.logic";
 import { Card } from "./Cards";
 import { Composer } from "./Composer";
+import type { Delivery } from "./delivery";
 import { type DraftStore, draftFor } from "./drafts";
 import { Exchange } from "./Exchange";
 import { FIND_IN_CHAT, FindChat } from "./FindChat";
 import { Message, type Opened, showOriginal } from "./Message";
+import { UnsentMessage } from "./UnsentMessage";
 import { useChatSwipe } from "./useChatSwipe";
 import { useReplySpeech } from "./useReplySpeech";
 import { WaitingJump } from "./WaitingJump";
@@ -155,8 +158,8 @@ const firstTasks = [
   ["Set a rule", "Please remember this rule. Ask me before "],
 ];
 function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
-  const { current, sending, saved } = useSyncExternalStore(draft.subscribe, draft.read);
-  const editable = !current.text && !current.files.length && !current.reply && !sending && !saved.length;
+  const { current, saved } = useSyncExternalStore(draft.subscribe, draft.read);
+  const editable = !current.text && !current.files.length && !current.reply && !saved.length;
   return (
     <div className="hello first-steps">
       <Avatar bot={s.bot} face="resting" size={68} dot={false} />
@@ -194,12 +197,14 @@ function ChatItems({
   s,
   live,
   unread,
+  unsent,
   draft,
   onCall,
 }: {
   s: BotState;
   live: Record<string, Live>;
   unread: string | null;
+  unsent: Delivery[];
   draft: DraftStore;
   onCall: boolean;
 }) {
@@ -306,6 +311,8 @@ function ChatItems({
   if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
   for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} />);
+  for (const row of unsent)
+    out.push(<UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />);
   const firstReply = !streaming.length && firstReplyState(s);
   if (firstReply)
     out.push(
@@ -321,7 +328,7 @@ function ChatItems({
         <i />
       </div>,
     );
-  if (!s.items.length && !s.turn && !s.partial && !streaming.length)
+  if (!s.items.length && !s.turn && !s.partial && !streaming.length && !unsent.length)
     out.push(<FirstConversation key="hello" s={s} draft={draft} />);
   return (
     <div className="chat" ref={chat}>
@@ -333,7 +340,7 @@ function ChatItems({
 
 const JUMP_AFTER_PX = 400;
 
-function useStickToBottom(bot: BotState | undefined) {
+function useStickToBottom(bot: BotState | undefined, unsent: string | undefined) {
   const last = bot?.items.at(-1);
   const lastId = last?.id;
   const lastMine = last?.kind === "user";
@@ -354,6 +361,9 @@ function useStickToBottom(bot: BotState | undefined) {
   useLayoutEffect(() => {
     if (lastId && lastMine) stuck.current = true;
   }, [lastId, lastMine]);
+  useLayoutEffect(() => {
+    if (unsent) stuck.current = true;
+  }, [unsent]);
   useLayoutEffect(() => {
     const container = ref.current;
     if (!positionKey || !container) return;
@@ -459,6 +469,16 @@ function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "c
   return { unread, markRead };
 }
 
+function useUnsent(s: BotState | undefined) {
+  const { rows } = useSyncExternalStore(delivery.subscribe, delivery.read);
+  const mine = rows.filter(({ message }) => message.botId === s?.bot.id && message.createdSeq === s?.createdSeq);
+  const arrived = mine.filter(({ message }) => s?.items.some((item) => item.id === message.id));
+  useEffect(() => {
+    for (const row of arrived) if (row.status !== "sending") delivery.discard(row.message.id);
+  }, [arrived]);
+  return mine.filter((row) => !arrived.includes(row));
+}
+
 const emptySubscription = () => () => {};
 
 export function ChatView({
@@ -476,7 +496,8 @@ export function ChatView({
 }) {
   const { state, live, via } = useChitti();
   const s = state.bots[botId];
-  const scroller = useStickToBottom(s);
+  const unsent = useUnsent(s);
+  const scroller = useStickToBottom(s, unsent.at(-1)?.message.id);
   const { unread, markRead } = useUnread(s, scroller.stuck, via);
   useOnChat(botId);
   const draft = s ? draftFor(s.bot) : null;
@@ -593,6 +614,7 @@ export function ChatView({
           </span>
         </>
       )}
+      {phone ? <Offline /> : null}
       {!inCall && s.meeting ? (
         <div className="callline">
           <MeetingStrip s={s} />
@@ -615,7 +637,7 @@ export function ChatView({
           markRead();
         }}
       >
-        <ChatItems s={s} live={live} unread={unread} draft={draft} onCall={onCall(call)} />
+        <ChatItems s={s} live={live} unread={unread} unsent={unsent} draft={draft} onCall={onCall(call)} />
       </div>
       {scroller.away ? (
         <Bubble type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">

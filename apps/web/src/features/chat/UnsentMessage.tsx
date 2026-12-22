@@ -35,17 +35,17 @@ export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: Draf
         <p className="receipt" role="status">
           {line}
           {row.status === "missing" || row.status === "unknown" ? (
-            <button type="button" disabled={!online} onClick={() => void delivery.check(row)}>
+            <button type="button" disabled={!online} onClick={() => void delivery.check(row.message.id)}>
               {row.status === "missing" ? "Resend" : "Check"}
             </button>
           ) : null}
           {row.status === "rejected" ? (
-            <button type="button" onClick={() => delivery.review(row, draft)}>
+            <button type="button" onClick={() => delivery.review(row.message.id, draft)}>
               Edit
             </button>
           ) : null}
           {settled || !online ? (
-            <button type="button" onClick={() => delivery.discard(row)}>
+            <button type="button" onClick={() => delivery.discard(row.message.id)}>
               Delete
             </button>
           ) : null}
