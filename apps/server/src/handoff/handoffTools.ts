@@ -1,5 +1,6 @@
 import { botName, jobLine } from "@chitti/core/bots.logic";
 import { acceptsHandoffs, pendingHandoff, sameBotPair } from "@chitti/core/handoffs.logic";
+import { routineOf } from "@chitti/core/origin.logic";
 import type { AppState, EventBody, Handoff, HandoffClosed, RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { answerForThread, looksLikeKey, threadIdOf } from "../cto/cto.logic.ts";
@@ -47,7 +48,12 @@ export function followUpHandoffs(deps: {
   const close = (h: Handoff, reason: HandoffClosed) => {
     log.append({ type: "handoff.closed", handoffId: h.id, reason });
     const threadId = h.thread ? threadIdOf(h.from) : "";
-    if (!h.thread) tell(h.from, closedText(h, reason), { type: "handoff", fromBotId: h.to });
+    if (!h.thread)
+      tell(h.from, closedText(h, reason), {
+        type: "handoff",
+        fromBotId: h.to,
+        ...(h.routineId ? { routineId: h.routineId } : {}),
+      });
     else if (threadId) {
       const bot = log.state().bots[h.to]?.bot;
       deps
@@ -119,6 +125,7 @@ export function handoffTools(deps: {
     }),
     async run({ bot, task, mode, follow_up_to }, ctx) {
       const { botId, origin } = ctx;
+      const routineId = origin && routineOf(origin);
       const state = log.state();
       const bots = Object.values(state.bots).filter((s) => acceptsHandoffs(s.bot, botId));
       if (!bot || !task)
@@ -180,6 +187,7 @@ export function handoffTools(deps: {
               task,
               ...(messageOnly ? { messageOnly: true as const } : {}),
               ...(follow_up_to ? { followUpTo: follow_up_to } : {}),
+              ...(routineId ? { routineId } : {}),
             },
           };
           const context = previous
@@ -250,6 +258,7 @@ export function handoffTools(deps: {
           type: "handoff",
           fromBotId: botId,
           handoffId: h.id,
+          ...(h.routineId ? { routineId: h.routineId } : {}),
         },
       );
       return `Sent to ${h.from}.`;

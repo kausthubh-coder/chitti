@@ -2844,7 +2844,7 @@ test("a settings card waits, denies without a change, and applies what it showed
   ).toBe(true);
   await c.until(idle("helper"));
   expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
-    text: expect.stringContaining('Kausthubh said no to "Change helper’s instructions, apps?"'),
+    text: expect.stringContaining('Kausthubh said no to "Change helper’s job, apps?"'),
   });
   expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
   const approved = await ask();
@@ -2860,9 +2860,7 @@ test("a settings card waits, denies without a change, and applies what it showed
   ).toBe(true);
   await c.until(idle("helper"));
   expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
-    text: expect.stringContaining(
-      'Kausthubh allowed "Change helper’s instructions, apps?". Result: Applied bot.update.',
-    ),
+    text: expect.stringContaining('Kausthubh allowed "Change helper’s job, apps?". Result: Applied bot.update.'),
   });
   expect(c.state().bots.helper!.bot).toMatchObject(change.patch);
   c.close();

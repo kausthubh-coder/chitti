@@ -77,6 +77,7 @@ export function createSignals(deps: SignalsDeps) {
         const signals = s.signals;
         if (!signals?.pending.length) return null;
         const first = signals.pending[0]!.signal;
+        const routineIds = signalRoutines(state.routines, signals.pending);
         origin ??= {
           type: "signal",
           kind:
@@ -87,8 +88,8 @@ export function createSignals(deps: SignalsDeps) {
                 : first.source,
           signalId: first.id,
           ...(first.source === "gmail" ? { from: first.from } : {}),
+          ...(routineIds[0] ? { routineId: routineIds[0] } : {}),
         };
-        const routineIds = signalRoutines(state.routines, signals.pending);
         taken = {
           entries: signals.pending,
           capped: signals.capped,

@@ -290,14 +290,16 @@ export const RunOrigin = z.discriminatedUnion("type", [
     kind: z.enum(["gmail", "webhook", "phone", "github"]),
     signalId: z.string(),
     from: z.string().optional(),
+    routineId: z.string().optional(),
   }),
   z.object({
     type: z.literal("handoff"),
     fromBotId: z.string(),
     handoffId: z.string().optional(),
     messageOnly: z.literal(true).optional(),
+    routineId: z.string().optional(),
   }),
-  z.object({ type: z.literal("card"), cardId: z.string() }),
+  z.object({ type: z.literal("card"), cardId: z.string(), routineId: z.string().optional() }),
 ]);
 export type RunOrigin = z.infer<typeof RunOrigin>;
 export const CHAT_ORIGIN = { type: "chat" } as const satisfies RunOrigin;
@@ -762,6 +764,7 @@ export type CardState = {
   postedSeq: number;
   postedAt?: number;
   fromThread?: { id: string; title: string };
+  routineId?: string;
   remindedAt?: number;
   turnId: string | null;
   waiter: CardWaiter;
@@ -801,6 +804,7 @@ export const Handoff = z.object({
   toSeq: z.number().optional(),
   messageOnly: z.literal(true).optional(),
   followUpTo: z.string().optional(),
+  routineId: z.string().optional(),
   id: z.string(),
   from: z.string(),
   to: z.string(),
@@ -1378,6 +1382,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     card: Card,
     answer: CardAnswer.nullable(),
     fromThread: z.object({ id: z.string(), title: z.string() }).optional(),
+    routineId: z.string().optional(),
     waits: z.boolean().optional(),
     waiter: CardWaiter.optional(),
     supersedes: z.array(z.string()).optional(),
@@ -1631,6 +1636,7 @@ export const EventBody = z.discriminatedUnion("type", [
       thread: true,
       messageOnly: true,
       followUpTo: true,
+      routineId: true,
     }),
   }),
   z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),

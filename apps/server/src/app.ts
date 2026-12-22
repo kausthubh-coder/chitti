@@ -602,7 +602,7 @@ export function createChitti(options: AppOptions) {
       dispatch(randomUUID(), { type: "screen.give", botId: null, heldMs, epoch, cancel: true }),
   });
 
-  log.subscribe((event) => {
+  log.subscribe((event, before) => {
     if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
@@ -628,6 +628,8 @@ export function createChitti(options: AppOptions) {
       browsers.setBusy(event.botId, false);
       closeWatchCards(log, event.botId, event.turnId);
     }
+    if (event.type === "takeover.ended")
+      for (const botId of before.takeOvers[event.resource]?.botIds ?? []) runner.deliverInbox(botId);
     if (event.type === "takeover.started")
       for (const botId of event.botIds) if (event.resource === browserResource(botId)) meetings.stop(botId);
     if (event.type === "card.closed") {

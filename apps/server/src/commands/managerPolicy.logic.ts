@@ -1,4 +1,5 @@
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
+import { startedByHim } from "@chitti/core/origin.logic";
 import { type AppState, CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
 
 type Policy = "free" | "approval" | { refuse: string };
@@ -46,7 +47,7 @@ const policies: {
           ? { refuse: "Only Kausthubh can change model settings." }
           : patch.paused === true && botId === caller
             ? { refuse: "Ask another bot to pause you so it can resume you later." }
-            : changesOwnJob(patch, botId, caller) && (origin.type === "chat" || origin.type === "card")
+            : changesOwnJob(patch, botId, caller) && startedByHim(origin)
               ? "free"
               : "approval",
   "skill.rename": () => ({ refuse: "Only Kausthubh can choose display names for skills." }),

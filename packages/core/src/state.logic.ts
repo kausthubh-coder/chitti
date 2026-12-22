@@ -4,6 +4,7 @@ import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
+import { routineThread } from "./origin.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type {
   AppState,
@@ -168,9 +169,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     }
     case "routine.removed": {
       const r = state.routines[event.routineId];
+      const bot = r && next.bots[r.botId];
       const removed = clearFailedRuns(
         {
           ...next,
+          ...(bot ? { bots: { ...next.bots, [bot.bot.id]: withoutThread(bot, routineThread(r.id)) } } : {}),
           routines: without(state.routines, event.routineId),
           activeRoutineRuns: Object.fromEntries(
             Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.routineId !== event.routineId),
@@ -399,6 +402,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         postedSeq: event.seq,
         postedAt: item.at,
         ...(item.fromThread ? { fromThread: item.fromThread } : {}),
+        ...(item.routineId ? { routineId: item.routineId } : {}),
         turnId: bot.turn?.id ?? null,
         waiter: item.waiter ?? legacyWaiter(item),
         heldBy: null,
@@ -801,6 +805,12 @@ function callResult(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended
     assignment: work?.assignment,
   };
   return { call: { ...s.call, results: [result, ...(s.call.results ?? [])].slice(0, 12) } };
+}
+
+function withoutThread(s: BotState, thread: string): BotState {
+  const { threads, ...rest } = s;
+  const { [thread]: _removed, ...others } = threads ?? {};
+  return Object.keys(others).length ? { ...rest, threads: others } : rest;
 }
 
 function reduceBot(s: BotState, event: ChittiEvent): BotState {
