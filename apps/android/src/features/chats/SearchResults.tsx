@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
-import { fetchChitti, useApiResult, useChitti, useNow } from "../../lib/store";
+import { fetchChitti, getClient, useApiResult, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
