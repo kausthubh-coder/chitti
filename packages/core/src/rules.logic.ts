@@ -4,6 +4,7 @@ import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
 import type {
   AppState,
+  ChatItemOf,
   Command,
   LoginAccess,
   Rule,
@@ -222,6 +223,9 @@ export function loosens(before: Rules, after: Rules): boolean {
     }),
   );
 }
+
+export const canUndo = ({ rules }: Pick<AppState, "rules">, line: ChatItemOf<"note">): boolean =>
+  !!line.rule && rules[line.rule.id]?.savedAt === line.at;
 
 const CAN: Record<RuleKind, string> = {
   read: "read",

@@ -22,6 +22,7 @@ import {
   WebhookSecret,
 } from "@chitti/core/protocol";
 import { ruleSentence } from "@chitti/core/rules.logic";
+import { whyAllowed } from "@chitti/core/settled.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router, usePathname } from "expo-router";
@@ -244,7 +245,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
   }
   if (card.type === "dynamic")
     return <DynamicCardView item={item} card={card} busy={busy} error={error} answer={answer} wide={wide} />;
-  if (item.answer) return null;
+  if (item.answer) return card.type === "approval" && card.allowedBy ? <WentAhead card={card} /> : null;
   if (card.type === "login-permission")
     return <SignInCard item={item} busy={busy} error={error} answer={answer} wide={wide} />;
   if (card.type === "question")
@@ -473,6 +474,31 @@ function CardBody({ item, working, wide = false }: CardProps) {
         )}
       </View>
       {err}
+    </View>
+  );
+}
+
+function WentAhead({ card }: { card: ApprovalCard }) {
+  const { c } = useTheme();
+  const box = useCardFrame();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={{ alignSelf: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 16 }}
+      >
+        <T v="meta" color={c.ink3} style={{ textAlign: "center" }}>
+          {whyAllowed(card)}
+        </T>
+      </Pressable>
+      {open ? (
+        <View style={box}>
+          <ApprovalBody card={card} />
+        </View>
+      ) : null}
     </View>
   );
 }

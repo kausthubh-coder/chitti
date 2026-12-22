@@ -15,7 +15,8 @@ import {
   type Talk,
   watchTileShows,
 } from "@chitti/core/chat.logic";
-import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
+import type { ChatItem, ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { canUndo } from "@chitti/core/rules.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { screenHolder } from "@chitti/core/today.logic";
 import { BlurTargetView } from "expo-blur";
@@ -233,6 +234,22 @@ function ThreadAskFor({ botId, title }: { botId: string; title: string }) {
   return <AskedBy title={title} botName={bot ? botName(bot) : botId} />;
 }
 
+function UndoRule({ line }: { line: ChatItemOf<"note"> }) {
+  const { state } = useChitti();
+  const { c } = useTheme();
+  return canUndo(state, line) ? (
+    <Pressable
+      accessibilityRole="button"
+      hitSlop={12}
+      onPress={() => getClient().send({ type: "rule.undo", botId: line.botId, itemId: line.id })}
+    >
+      <T v="meta" color={c.ink} style={{ fontWeight: "600" }}>
+        Undo
+      </T>
+    </Pressable>
+  ) : null;
+}
+
 const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
   const { c } = useTheme();
   const bubble = { maxWidth: "88%" as const, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 };
@@ -255,6 +272,7 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
           <T v="meta" color={c.ink3} style={{ flexShrink: 1, textAlign: "center" }}>
             {item.text}
           </T>
+          {item.rule ? <UndoRule line={item} /> : null}
         </View>
       );
     case "steps": {

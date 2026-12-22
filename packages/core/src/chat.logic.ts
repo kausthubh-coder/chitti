@@ -90,7 +90,12 @@ function shows(item: ChatItem): boolean {
   if (item.kind === "call") return item.assistant ? voiceSession(item) !== null : callOver(item);
   if (isTalk(item)) return !item.spoken;
   if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
-  if (item.kind === "card") return item.answer === null || item.answer.type === "values";
+  if (item.kind === "card")
+    return (
+      item.answer === null ||
+      item.answer.type === "values" ||
+      (item.card.type === "approval" && item.card.allowedBy !== undefined)
+    );
   return true;
 }
 

@@ -19,7 +19,14 @@ const rule = (says: RuleSays, more: Partial<RuleDraft> = {}): Rule => ({
   savedAt: 1,
 });
 const all = (...rules: Rule[]) => Object.fromEntries(rules.map((each) => [each.id, each]));
-const ask = (rules: Rule[], kind: ActKind = "submit", place = linkedin, origin = chat, botId = "jobs", judged = {}) =>
+const ask = (
+  rules: Rule[],
+  kind: ActKind = "submit",
+  place: Place = linkedin,
+  origin: RunOrigin = chat,
+  botId = "jobs",
+  judged = {},
+) =>
   decide(all(...rules), { botId, kinds: [kind], place, origin }, judged).says;
 
 test("a rule covers its own bot, kind and place, and nothing else", () => {
@@ -89,7 +96,7 @@ test("a condition has to be judged yes to loosen, and anything but a clear no ti
 });
 
 test("his own request can count only where nothing but the usual answer asks", () => {
-  const counts = (rules: Rule[], kinds: ActKind[], origin = chat) =>
+  const counts = (rules: Rule[], kinds: ActKind[], origin: RunOrigin = chat) =>
     decide(all(...rules), { botId: "jobs", kinds, place: linkedin, origin }).hisRequestCounts ?? false;
   expect(counts([], ["send"])).toBe(true);
   expect(counts([], ["submit"])).toBe(true);

@@ -24,7 +24,7 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
-import { replacedBy, sameScope, winsOver } from "@chitti/core/rules.logic";
+import { canUndo, replacedBy, sameScope, winsOver } from "@chitti/core/rules.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { alwaysOffer } from "@chitti/core/settled.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
@@ -623,12 +623,11 @@ export function decide(
       return [{ type: "rule.removed", ruleId: command.ruleId }];
     case "rule.undo": {
       const line = bot(command.botId).items.find((item) => item.id === command.itemId);
-      const change = line?.kind === "note" ? line.rule : undefined;
-      const saved = change && state.rules[change.id];
-      if (!change?.undo || !saved || saved.savedAt !== line?.at) throw new Rejected("That rule changed since then.");
+      if (line?.kind !== "note" || !line.rule || !canUndo(state, line))
+        throw new Rejected("That rule changed since then.");
       return [
-        { type: "rule.removed", ruleId: saved.id },
-        ...change.undo.map((rule) => ({ type: "rule.saved" as const, rule })),
+        { type: "rule.removed", ruleId: line.rule.id },
+        ...line.rule.undo.map((rule) => ({ type: "rule.saved" as const, rule })),
       ];
     }
     case "login.access":
