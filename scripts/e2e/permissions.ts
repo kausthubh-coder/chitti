@@ -90,26 +90,27 @@ try {
             await page.evaluate(
               () =>
                 document.documentElement.scrollWidth <= innerWidth + 1 &&
-                [...document.querySelectorAll(".acard,.cfold")].every(
+                [...document.querySelectorAll(".acard,.msg")].every(
                   (n) => n.getBoundingClientRect().right <= innerWidth + 2,
                 ),
             ),
           );
         };
         const card = (id: string) => page.locator(`#request-${id}`);
+        const reply = (id: string, text: string) => page.locator(`#reply-${id}`).getByText(text, { exact: true });
+        const always = (id: string) =>
+          page.locator(`#reply-${id}`).getByRole("button", { name: "Always allow this", exact: true });
         const rules = () => Object.values(chitti.log.state().rules).filter((rule) => rule.botId === botId);
         const action = (id: string, name: string) => card(id).getByRole("button", { name, exact: true });
         await shot("login");
         assert.equal(await card("grant").getByRole("button").count(), 2);
         await action("grant", "Use it").click();
-        await card("grant").getByText("You said yes").waitFor();
+        await reply("grant", "Yes").waitFor();
         assert.deepEqual(chitti.log.state().cards.grant?.close?.answer, { type: "login-permission", decision: "once" });
         assert.equal(chitti.log.state().loginAccess["travel:rail"], undefined);
         await shot("login-always");
-        await action("grant", "Always allow travel to use it").click();
-        await card("grant")
-          .getByText(/Allowed from now on/)
-          .waitFor();
+        await always("grant").click();
+        await always("grant").waitFor({ state: "detached" });
         assert.equal(chitti.log.state().loginAccess["travel:rail"], "allow");
         post("temporary", {
           type: "phone-access",
@@ -121,7 +122,7 @@ try {
         await action("temporary", "Allow").waitFor();
         await shot("phone");
         await action("temporary", "Not now").click();
-        await card("temporary").getByText("You said no").waitFor();
+        await reply("temporary", "Not now").waitFor();
         assert.equal(await card("temporary").getByRole("button").count(), 0);
         assert.deepEqual(chitti.log.state().cards.temporary?.close?.answer, { type: "access", decision: "no" });
         post("signin", {
@@ -135,7 +136,7 @@ try {
         await action("signin", "Take over").waitFor();
         await shot("signin");
         await action("signin", "Skip").click();
-        await card("signin").getByText("You skipped it").waitFor();
+        await reply("signin", "Not now").waitFor();
         assert.deepEqual(chitti.log.state().cards.signin?.close?.answer, { type: "dismissed" });
         post("review", {
           type: "approval",
@@ -164,7 +165,7 @@ try {
           .waitFor();
         assert(await action("review", "Send").isDisabled());
         await action("review", "Don't send").click();
-        await card("review").getByText("You said no").waitFor();
+        await reply("review", "Don't send it").waitFor();
         post("forms", {
           type: "approval",
           action: "submit",
@@ -182,21 +183,24 @@ try {
         assert.equal(await card("forms").getByRole("button").count(), 2);
         await shot("forms");
         await action("forms", "Allow once").click();
-        await card("forms").getByText("You said yes").waitFor();
+        await reply("forms", "Submit it").waitFor();
         assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve" });
         assert.deepEqual(rules(), []);
-        const always = card("forms").getByRole("button", { name: /^Always allow/ });
-        const covered = await always.evaluate((button) => {
+        const covered = await always("forms").evaluate((button) => {
           const box = button.getBoundingClientRect();
           const top = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
           return !button.contains(top) && !top?.contains(button);
         });
         assert.equal(covered, false, "Always allow sits under the message field");
         await shot("forms-always");
-        await always.click();
-        await card("forms")
-          .getByText(/Allowed from now on/)
+        await always("forms").click();
+        const sheet = page.getByRole("dialog");
+        await sheet
+          .getByText("travel can submit forms on travel.example.test without asking", { exact: true })
           .waitFor();
+        await shot("forms-always-sheet");
+        await sheet.getByRole("button", { name: "Save", exact: true }).click();
+        await always("forms").waitFor({ state: "detached" });
         assert.deepEqual(
           rules().map(({ says, botId, kinds, where }) => ({
             says,
@@ -225,13 +229,8 @@ try {
           execution: binding(120000),
         });
         await action("payment", "Allow once").click();
-        await card("payment").getByText("You said yes").waitFor();
-        assert.equal(
-          await card("payment")
-            .getByRole("button", { name: /Always/ })
-            .count(),
-          0,
-        );
+        await reply("payment", "Yes").waitFor();
+        assert.equal(await always("payment").count(), 0);
         post("choice", {
           type: "question",
           prompt: "Return trip?",

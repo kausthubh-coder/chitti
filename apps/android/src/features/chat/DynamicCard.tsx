@@ -526,16 +526,6 @@ export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: Dyn
   );
 }
 
-export function AnsweredForm({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
-  const lines = item.answer?.type === "values" ? answerLines(card, item.answer.values) : [];
-  return (
-    <>
-      <Blocks card={card} botId={item.botId} />
-      <Rows rows={lines.map((line) => [line.label, line.blank ? "Skipped" : line.text] as const)} />
-    </>
-  );
-}
-
 export function DynamicForm({ asked, card, wide }: { asked: CardState; card: DynamicCard; wide?: boolean }) {
   const { c } = useTheme();
   const { busy, error, answer } = useAnswer(asked);

@@ -1,6 +1,6 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
+import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { delivery, useChitti, useNow } from "../../lib/store";
+import { calls } from "../call/callSession";
 import type { DraftStore, Pending } from "./drafts";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
@@ -59,12 +60,14 @@ export function Composer({
   skillTitles,
   name,
   draft,
+  talking,
 }: {
   ref: Ref<HTMLDivElement>;
   botId: string;
   skillTitles: Bot["skillTitles"];
   name: string;
   draft: DraftStore;
+  talking: boolean;
 }) {
   const {
     current: { text, files: pending, reply, part },
@@ -431,15 +434,30 @@ export function Composer({
           />
           {listening ? (
             <Recording onStop={dictate} />
-          ) : text.trim() || pending.length ? (
-            <button type="button" className="snd" disabled={uploading || picking} onClick={send} aria-label="Send">
-              <ArrowUp className="i s" strokeWidth={2.5} />
-            </button>
-          ) : Speech ? (
-            <button type="button" className="mic" onClick={dictate} aria-label="Dictate">
-              <Mic className="i" />
-            </button>
-          ) : null}
+          ) : (
+            <span className="cend">
+              {Speech && !talking ? (
+                <button type="button" className="mic" onClick={dictate} aria-label="Dictate">
+                  <Mic className="i" />
+                </button>
+              ) : null}
+              {text.trim() || pending.length ? (
+                <button type="button" className="snd" disabled={uploading || picking} onClick={send} aria-label="Send">
+                  <ArrowUp className="i s" strokeWidth={2.5} />
+                </button>
+              ) : talking ? null : (
+                <button
+                  type="button"
+                  className="snd"
+                  onClick={() => calls.start(botId)}
+                  aria-label={`Call ${name}`}
+                  title={`Talk to ${name}`}
+                >
+                  <AudioLines className="i s" strokeWidth={2.25} />
+                </button>
+              )}
+            </span>
+          )}
         </div>
       </div>
     </div>

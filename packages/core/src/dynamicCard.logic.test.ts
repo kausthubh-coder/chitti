@@ -247,7 +247,7 @@ test("only a dynamic card with answer blocks can be answered by typing", () => {
 test("an answered card keeps its place in the chat, a dismissed one leaves", () => {
   const answered: ChatItem = { ...cardItem("f", form), answer: { type: "values", values: good } } as ChatItem;
   const dismissed: ChatItem = { ...cardItem("f", form), answer: { type: "dismissed" } } as ChatItem;
-  expect(chatRows(botState([answered]), 10).rows.map((row) => row.type)).toEqual(["stamp", "settled"]);
+  expect(chatRows(botState([answered]), 10).rows.map((row) => row.type)).toEqual(["stamp", "asked", "reply"]);
   expect(chatRows(botState([dismissed]), 10).rows).toEqual([]);
 });
 

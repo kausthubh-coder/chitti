@@ -43,6 +43,11 @@ export function useTheme(): Theme {
 }
 
 export const BUBBLE_PADDING = 14;
+export const bubbleCorners = (mine: boolean, last: boolean) => ({
+  borderRadius: 18,
+  borderBottomLeftRadius: last && !mine ? 6 : 18,
+  borderBottomRightRadius: last && mine ? 6 : 18,
+});
 export const bubbleWidth = (screen: number) => Math.min(screen * 0.78, 320);
 
 export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink", "olive"] as const;

@@ -8,7 +8,7 @@ import {
   type RunOrigin,
 } from "@chitti/core/protocol";
 import type { ActKind } from "@chitti/core/rules.logic";
-import { settled } from "@chitti/core/settled.logic";
+import { settled, whyAllowed } from "@chitti/core/settled.logic";
 import { appRule, saved } from "@chitti/core/testRules";
 import { postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -80,7 +80,7 @@ function fixture(answer: unknown = ALL_YES) {
   }
   const line = () => {
     const item = log.state().bots.inbox!.items.at(-1);
-    return item?.kind === "card" ? settled(item, "inbox")?.text : null;
+    return item?.kind === "card" && item.card.type === "approval" && settled(item) ? whyAllowed(item.card) : null;
   };
   return { log, permissions, questions, during, says, shows, send, line, [Symbol.dispose]: () => log.close() };
 }

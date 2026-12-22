@@ -98,7 +98,7 @@ function Main() {
       <ScreenBoundary>
         <ScreenOverlay phone={phone} />
       </ScreenBoundary>
-      <CallLayer phone={phone} />
+      <CallLayer phone={phone} covered={phone && (info || live !== null)} onUncover={closeInfo} />
     </div>
   );
 }

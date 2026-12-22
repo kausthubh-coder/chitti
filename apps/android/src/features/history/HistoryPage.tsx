@@ -1,13 +1,17 @@
 import { APPROVAL_PAGE_SIZE, readApprovalHistory } from "@chitti/core/approvalHistory";
 import { nameOf } from "@chitti/core/bots.logic";
 import { historyByDay, historyEntries } from "@chitti/core/history.logic";
+import type { ApprovalCard } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { Fragment, useCallback, useState } from "react";
 import { View } from "react-native";
 import { useApiResult, useChitti, useNow } from "../../lib/store";
 import { Page } from "../../ui/Page";
 import { ActRow, EmptyPage, Group, Note, Segments } from "../../ui/rows";
 import { ApprovalBody } from "../chat/Card";
+import { More } from "../chat/cardParts";
 import { WrittenAnswers } from "../chat/WrittenAnswers";
+import { RuleSheet } from "../rules/RuleSheet";
 
 const VIEWS = [
   { value: "all", label: "Everything" },
@@ -15,6 +19,21 @@ const VIEWS = [
 ] as const;
 
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+function RuleUsed({ card }: { card: ApprovalCard }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const rule = card.allowedBy && "rule" in card.allowedBy ? state.rules[card.allowedBy.rule] : undefined;
+  if (!rule) return null;
+  return (
+    <>
+      <More left onPress={() => setOpen(true)}>
+        Change this rule
+      </More>
+      {open ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
 
 export function HistoryPage() {
   const { state } = useChitti();
@@ -53,6 +72,7 @@ export function HistoryPage() {
                   <View style={{ gap: 10, paddingHorizontal: 16, paddingBottom: 14 }}>
                     <ApprovalBody card={unfolded.card} />
                     <WrittenAnswers card={unfolded.card} botId={unfolded.botId} written={unfolded.written} />
+                    <RuleUsed card={unfolded.card} />
                   </View>
                 ) : null}
               </Fragment>

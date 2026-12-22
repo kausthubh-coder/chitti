@@ -208,7 +208,8 @@ export function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
   if (item.kind === "bot") return !item.spoken;
   if (item.kind === "call") return !item.assistant && callOver(item);
-  if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
+  if (item.kind === "steps") return false;
+  if (item.kind === "note") return item.handoff?.role !== "asked";
   if (item.kind === "card") {
     if (item.card.type === "watch") return false;
     if (item.answer) return item.card.type === "dynamic" && item.answer.type === "values";
@@ -220,6 +221,14 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   if (!readAt) return null;
   const first = items.find((i) => i.at > readAt && showsAsNew(i));
   return first ? first.id : null;
+}
+
+export const AWAY_MS = 3_600_000;
+
+export function newSince(items: readonly ChatItem[], readAt: number, now: number): string | null {
+  const id = firstUnread(items, readAt);
+  const first = items.find((item) => item.id === id);
+  return first && now - first.at >= AWAY_MS ? id : null;
 }
 
 export const isUnread = ({ items, readAt = 0 }: BotState) => firstUnread(items, readAt) !== null;

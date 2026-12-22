@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { chatRows, lasted, openAsks, stepRows } from "./chatRows.logic.ts";
+import { chatRows, openAsks, stepRows } from "./chatRows.logic.ts";
 import type { AppState, BotState, CardState, ChatItem, ChatItemOf } from "./protocol.ts";
-import { settled } from "./settled.logic.ts";
+import { askedText, settled } from "./settled.logic.ts";
 
 const T0 = new Date(2026, 11, 21, 9, 28).getTime();
 const min = (n: number) => T0 + n * 60_000;
@@ -40,11 +40,9 @@ const question: ChatItemOf<"card"> = {
 };
 const closed = { status: "answered", why: "answer", by: "you", commandId: "c1" } as const;
 const shape = (items: ChatItem[], turn: BotState["turn"] = null) =>
-  chatRows(bot(items, turn), min(30)).rows.map((row) =>
-    row.type === "worked" ? `worked ${lasted(row.ms)}` : `${row.type} ${row.id}`,
-  );
+  chatRows(bot(items, turn), min(30)).rows.map((row) => `${row.type} ${row.id}`);
 
-test("ten minutes of steps become one line above the answer, counted from his message", () => {
+test("ten minutes of steps leave no row and open from the answer they led to", () => {
   const items = [
     me("ask", min(0)),
     did("s1", min(1), "Searched Amazon"),
@@ -52,9 +50,9 @@ test("ten minutes of steps become one line above the answer, counted from his me
     did("s2", min(8), "Read a review", "Read a review"),
     said("answer", min(12)),
   ];
-  expect(shape(items)).toEqual(["stamp stamp-ask", "talk ask", "talk also", "worked 12 min", "talk answer"]);
-  const worked = chatRows(bot(items), min(30)).rows.find((row) => row.type === "worked");
-  expect(worked?.type === "worked" && stepRows(worked.steps)).toEqual([
+  expect(shape(items)).toEqual(["stamp stamp-ask", "talk ask", "talk also", "talk answer"]);
+  const answer = chatRows(bot(items), min(30)).rows.at(-1);
+  expect(answer?.type === "talk" && stepRows(answer.did!.steps)).toEqual([
     { title: "Searched Amazon", count: 1, at: min(1) },
     { title: "Read a review", count: 2, at: min(8) },
   ]);
@@ -92,7 +90,7 @@ test("messages group into runs by sender; a time starts each new day and each ho
   ]);
 });
 
-test("quick answers get no worked line", () => {
+test("quick answers get no extra row", () => {
   expect(shape([me("ask", min(0)), did("s", min(0), "Read a file"), said("a", T0 + 20_000)])).toEqual([
     "stamp stamp-ask",
     "talk ask",
@@ -104,10 +102,10 @@ test("steps of the running turn stay out of the record until the bot answers", (
   const items = [me("ask", min(0)), did("s", min(2), "Read a review")];
   const { rows, working } = chatRows(bot(items, { id: "t", harness: "claude", startedAt: T0 }), min(9));
   expect(rows.map((row) => row.type)).toEqual(["stamp", "talk"]);
-  expect(working.map((step) => step.title)).toEqual(["Read a review"]);
+  expect(working.steps.map((step) => step.title)).toEqual(["Read a review"]);
 });
 
-test("an open card is not a row, and an answered one folds where he answered, without the echo of his pick", () => {
+test("an open card is not a row, and an answered one reads as a question and his reply where he answered, without the echo of his pick", () => {
   expect(shape([said("a", min(12)), question, me("later", min(14))])).toEqual([
     "stamp stamp-a",
     "talk a",
@@ -120,51 +118,60 @@ test("an open card is not a row, and an answered one folds where he answered, wi
   } as const;
   const echo = { ...me("echo", min(20), "A. Nulaxy C1, $24.99"), privateToChat: true } as ChatItem;
   const items = [said("a", min(12)), answered, me("later", min(14)), said("b", min(15)), echo, said("c", min(21))];
-  expect(shape(items)).toEqual(["stamp stamp-a", "talk a", "talk later", "talk b", "settled q", "talk c"]);
-  expect(settled(answered, "research")).toEqual({
-    tone: "yes",
-    asked: "Which stand should I order?",
-    text: "Nulaxy C1, $24.99",
-  });
+  expect(shape(items)).toEqual([
+    "stamp stamp-a",
+    "talk a",
+    "talk later",
+    "talk b",
+    "asked q",
+    "reply reply-q",
+    "talk c",
+  ]);
+  expect(askedText(answered)).toBe("Which stand should I order?");
+  expect(settled(answered)).toEqual({ thing: false, reply: "Nulaxy C1, $24.99", late: false });
 });
 
 test("cards from before cards kept a record still read right", () => {
   const picked = { ...question, answer: { type: "option", key: "B" } } as const;
-  expect(shape([picked])).toEqual(["stamp stamp-q", "settled q"]);
-  expect(settled(picked, "research")?.text).toBe("None of these");
+  expect(shape([picked])).toEqual(["stamp stamp-q", "asked q", "reply reply-q"]);
+  expect(settled(picked)?.reply).toBe("None of these");
   const unknown = { ...question, answer: { type: "dismissed" } } as const;
   expect(shape([unknown])).toEqual([]);
-  expect(settled(unknown, "research")).toBeNull();
+  expect(settled(unknown)).toBeNull();
 });
 
-test("a card that closed without his answer says why, and a replaced one leaves", () => {
+test("a card that ran out of time stays as a question he can bring back, and one the bot took back leaves", () => {
   const gone = (status: "expired" | "withdrawn" | "superseded", why: "timeout" | "withdrawn" | "newer-copy") =>
     ({
       ...question,
       answer: { type: "dismissed" },
       closed: { at: min(20), status, why, by: "chitti", commandId: null },
     }) as const;
-  expect(settled(gone("expired", "timeout"), "research")).toMatchObject({
-    tone: "late",
-    text: "No answer in time, so research left it",
-  });
-  expect(settled(gone("withdrawn", "withdrawn"), "research")?.text).toBe("research stopped asking");
+  expect(shape([gone("expired", "timeout")])).toEqual(["stamp stamp-q", "asked q"]);
+  expect(settled(gone("expired", "timeout"))).toMatchObject({ reply: null, late: true });
+  expect(shape([gone("withdrawn", "withdrawn")])).toEqual([]);
   expect(shape([gone("superseded", "newer-copy")])).toEqual([]);
 });
 
-test("cards he answered with one tap fold into one line", () => {
-  const send = (id: string): ChatItemOf<"card"> => ({
+test("cards he answered with one tap get one reply", () => {
+  const send = (id: string, rows: [string, string][]): ChatItemOf<"card"> => ({
     ...question,
     id,
-    card: { type: "approval", action: "send", title: id, rows: [], confirm: "Send", decline: "Not now" },
+    card: { type: "approval", action: "send", title: id, rows, confirm: "Send", decline: "Not now" },
     answer: { type: "approve" },
     closed: { ...closed, at: min(20) },
   });
-  const { rows } = chatRows(bot([send("maya"), send("jordan")]), min(30));
-  expect(rows.map((row) => (row.type === "settled" ? row.items.map((item) => item.id) : row.type))).toEqual([
+  const read = (items: ChatItem[]) =>
+    chatRows(bot(items), min(30)).rows.map((row) =>
+      row.type === "thing" ? row.items.map((item) => item.id) : "text" in row ? row.text : row.type,
+    );
+  const to: [string, string][] = [["To", "Maya"]];
+  expect(read([send("maya", to), send("jordan", to), send("lee", to)])).toEqual([
     "stamp",
-    ["maya", "jordan"],
+    ["maya", "jordan", "lee"],
+    "Yes, all 3",
   ]);
+  expect(read([send("maya", []), send("jordan", [])])).toEqual(["stamp", "maya", "jordan", "Yes, all 2"]);
 });
 
 test("open cards come oldest first, and the same kind of approval on one site is one list without payments", () => {
@@ -196,4 +203,58 @@ test("open cards come oldest first, and the same kind of approval on one site is
     ["domain"],
     ["maya", "jordan"],
   ]);
+});
+
+const approval = (more: object, item: object = {}): ChatItemOf<"card"> =>
+  ({
+    ...question,
+    card: {
+      type: "approval",
+      action: "submit",
+      title: "Submit your application to Bosch?",
+      rows: [["Resume", "Updated today"]],
+      confirm: "Submit",
+      decline: "Not now",
+      ...more,
+    },
+    answer: { type: "approve" },
+    closed: { ...closed, at: min(20) },
+    ...item,
+  }) as ChatItemOf<"card">;
+
+test("what a rule allowed leaves nothing in the chat; what his own message allowed keeps the thing, not a reply", () => {
+  const byChitti = { closed: { ...closed, by: "chitti", at: min(20) } };
+  const rule = { allowedBy: { rule: "r", text: "Jobs can submit forms anywhere without asking" } };
+  expect(shape([approval(rule, byChitti)])).toEqual([]);
+  expect(shape([approval({}, byChitti)])).toEqual([]);
+  const his = { allowedBy: { message: "m", said: "Submit it" } };
+  expect(shape([approval(his, byChitti)])).toEqual(["stamp stamp-q", "thing q"]);
+});
+
+test("a thing keeps its card and his words follow; writing again takes the offer under his reply away", () => {
+  const rows = (items: ChatItem[]) => chatRows(bot(items), min(30)).rows;
+  expect(rows([approval({})]).slice(1)).toMatchObject([{ type: "thing" }, { text: "Submit it", newest: true }]);
+  expect(rows([approval({}, { answer: { type: "decline" } })]).at(-1)).toMatchObject({ text: "Not yet" });
+  expect(rows([approval({}), me("next", min(21))]).slice(2)).toMatchObject([
+    { text: "Submit it", newest: false, first: true, last: false },
+    { id: "next", first: false, last: true },
+  ]);
+});
+
+test("a long letter in a question stays with the question, and his pick is his own bubble", () => {
+  const letter = Array.from({ length: 90 }, (_, i) => `word${i}`).join(" ");
+  const card = { ...question.card, prompt: "Send this cover letter?", body: letter } as typeof question.card;
+  const item = { ...question, card, answer: { type: "option", key: "A" }, closed: { ...closed, at: min(20) } } as const;
+  const [, asked, reply] = chatRows(bot([item]), min(30)).rows;
+  expect(asked).toMatchObject({ type: "asked", text: `Send this cover letter?\n${letter}` });
+  expect(reply).toMatchObject({ type: "reply", text: "Nulaxy C1, $24.99" });
+});
+
+test("asking another bot leaves no row; it opens from the answer it led to", () => {
+  const handoff = { id: "h", with: "cto", name: "cto", role: "asked", answered: true };
+  const note = { ...base, kind: "note", id: "n", at: min(2), text: "", handoff } as ChatItem;
+  expect(shape([me("ask", min(0)), note, said("a", min(3))])).toEqual(["stamp stamp-ask", "talk ask", "talk a"]);
+  expect(chatRows(bot([me("ask", min(0)), note, said("a", min(3))]), min(30)).rows.at(-1)).toMatchObject({
+    did: { handoffs: [{ id: "h" }] },
+  });
 });
