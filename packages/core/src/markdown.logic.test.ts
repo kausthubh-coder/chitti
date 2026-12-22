@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { blocks, columnWidths, inline, pageOf, plainLine, plainMarkdown, tableText } from "./markdown.logic.ts";
+import {
+  blocks,
+  columnFloors,
+  columnWidths,
+  inline,
+  pageOf,
+  plainLine,
+  plainMarkdown,
+  tableText,
+} from "./markdown.logic.ts";
 
 test("bot replies keep paragraphs, line breaks, lists and links", () => {
   expect(blocks("Dear Professor Lee, thanks.\n\nBest,\nKausthubh")).toEqual([
@@ -107,6 +116,12 @@ test("every row of a table gets the same column widths, sized by the longest cel
   const [short] = blocks("| A | Price |\n|---|---|\n| x | $12345678 |");
   if (short?.t !== "table") throw new Error("expected a table");
   expect(columnWidths(short, { perChar: 8, padding: 12, min: 72, max: 220 })).toEqual([72, 84]);
+});
+
+test("a shrinking table column keeps its longest word whole, up to a limit", () => {
+  const [table] = blocks("| | Lunch | Link |\n|---|---|---|\n| Mon | Chicken rice bowl | https://example.com/menu |");
+  if (table?.t !== "table") throw new Error("expected a table");
+  expect(columnFloors(table, { perChar: 7, padding: 10, max: 72 })).toEqual([31, 59, 72]);
 });
 
 test("a partial long fence keeps a shorter fence and a language hint", () => {

@@ -17,12 +17,13 @@ const CLOSE_VELOCITY = 900;
 type SheetProps = {
   title?: string;
   action?: { label: string; ready: boolean; run: () => void };
+  file?: { meta: string; tools: ReactNode };
   onClose?: () => void;
   tall?: boolean;
   children: ReactNode;
 };
 
-export function Sheet({ title, action, onClose = () => router.back(), tall, children }: SheetProps) {
+export function Sheet({ title, action, file, onClose = () => router.back(), tall, children }: SheetProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -55,8 +56,7 @@ export function Sheet({ title, action, onClose = () => router.back(), tall, chil
         accessibilityViewIsModal
         style={[
           {
-            maxHeight: "92%",
-            height: tall ? "92%" : undefined,
+            [file || tall ? "height" : "maxHeight"]: "92%",
             flexShrink: 1,
             backgroundColor: dark ? c.field : c.bg,
             borderTopLeftRadius: 30,
@@ -82,16 +82,21 @@ export function Sheet({ title, action, onClose = () => router.back(), tall, chil
                 <X size={21} color={c.ink} strokeWidth={2} />
               </Round>
               <View accessibilityRole="header" style={{ flex: 1 }}>
-                <T v="sub" lines={2} style={{ textAlign: "center" }}>
+                <T v={file ? "label" : "sub"} lines={file ? 1 : 2} style={{ textAlign: file ? "left" : "center" }}>
                   {title}
                 </T>
+                {file ? (
+                  <T v="meta" color={c.ink3} lines={1}>
+                    {file.meta}
+                  </T>
+                ) : null}
               </View>
               {action ? (
                 <Round label={action.label} onPress={action.run} done disabled={!action.ready}>
                   <Check size={21} color={action.ready ? c.onMe : c.ink3} strokeWidth={2.25} />
                 </Round>
               ) : (
-                <View style={{ width: 44 }} />
+                (file?.tools ?? <View style={{ width: 44 }} />)
               )}
             </View>
           ) : (
@@ -103,12 +108,16 @@ export function Sheet({ title, action, onClose = () => router.back(), tall, chil
             </View>
           )}
         </GestureDetector>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
-        >
+        {file ? (
           <OnSheet value={true}>{children}</OnSheet>
-        </ScrollView>
+        ) : (
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
+          >
+            <OnSheet value={true}>{children}</OnSheet>
+          </ScrollView>
+        )}
       </Animated.View>
     </KeyboardAvoidingView>
   );
