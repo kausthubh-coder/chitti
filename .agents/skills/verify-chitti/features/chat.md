@@ -3,14 +3,14 @@
 ## Sub-features
 
 - His messages are ink bubbles on the right, the bot's are soft grey on the left with markdown (paragraphs, lists, links, code). No tails, no glass. Back-to-back messages from one side sit closer. A time line starts each day and returns after an hour's quiet. His last message has its delivery line under it.
-- Working line (`.live-line`): the bot's face, what it is doing, and the time once it passes a minute. Press it for the steps, its helpers with a Stop each, "See its screen" and Stop. When only a waiting message is left it reads "Waiting to start", with the same Stop. After the turn, "Worked 12 min" above the answer opens the same steps.
+- Working line (`.live-line`): the bot's face, what it is doing. At rest only the face stays under the last message. Press it for the steps, its helpers with a Stop each, "See its screen" and Stop. When only a waiting message is left it reads "Waiting to start", with the same Stop. After the turn, "What it did" in the message's menu opens the same steps.
 - Live text streams in where the answer will be.
 - Header: Back with the count of other chats that need him (phone), the bot's face above its name, which opens the profile, its screen and Call. An open card is the last thing in the chat, so there is no waiting row. His photos show bare above his text bubble.
 - Composer: Enter sends, Shift+Enter is a new line, mic dictates (Chrome). "+" (web: one or more files; Android: the photo picker) and pasting an image upload into the bot's `files/` and show above the text; Send carries them as `attachments`, and image files reach the model as images. A message can be only attachments.
 - The manager writes chat replies and does the work itself. It uses `work` for parts that run in parallel. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
 - Message menu: hover a message for React and Reply (desktop), right-click or long-press for the emoji row and the menu. Replies show a quote above the message; tapping it scrolls to the original and flashes it. A reply right under the message it answers shows no quote.
 - Bots react and reply through the `react` and `reply` tools; the model sees `[msg <8 chars>]` tags and "Kausthubh reacted/replied ..." lines.
-- "New" divider where he stopped reading (`readAt` on the bot, shared by every device; set it with the `chat.read` command) and Jump to latest when scrolled up 400px. Routines are in the bot's profile.
+- "New" divider where he stopped reading, only when the oldest unread message has waited an hour (`readAt` on the bot, shared by every device; set it with the `chat.read` command) and Jump to latest when scrolled up 400px. Routines are in the bot's profile.
 
 ## How to get to it (user POV)
 

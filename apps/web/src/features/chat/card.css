@@ -336,61 +336,50 @@
   }
 }
 
-.cx .cfold {
-  align-self: flex-start;
-  max-width: min(100%, 380px);
-  margin-top: 10px;
-  border-radius: 18px;
-  background: var(--card);
-  box-shadow: var(--edge);
-  font: 400 15px / 20px var(--font);
-  overflow-wrap: anywhere;
+.cx .thing {
+  padding: 0 14px;
 
-  > .cline {
+  > button {
+    position: relative;
     display: grid;
-    grid-template-columns: 18px 1fr auto;
-    gap: 9px;
+    gap: 8px;
     width: 100%;
-    padding: 12px 14px;
+    padding: 11px 24px 11px 0;
   }
-  .cline > svg {
-    margin-top: 1px;
-    stroke-width: 2.1;
+  > button > svg {
+    position: absolute;
+    top: 14px;
+    right: 0;
     color: var(--ink3);
     transition: transform 200ms var(--out);
   }
-  &[data-tone="yes"] .cline > svg:first-child {
-    color: var(--good);
-  }
-  .cline[aria-expanded="true"] > svg:last-child {
+  > button[aria-expanded="true"] > svg {
     transform: rotate(180deg);
   }
-  .cmore,
-  > .cd {
-    margin: 0;
-    padding: 0 14px 12px 41px;
-    text-align: left;
+  b,
+  small {
+    display: block;
   }
-  .cin {
-    display: grid;
-    gap: 14px;
-    padding: 0 14px 14px 41px;
+  b {
+    font-weight: 600;
+  }
+  small {
+    font: 400 14px / 19px var(--font);
     color: var(--ink2);
-
-    > * > :first-child {
-      margin-top: 0;
-    }
-    > .cmore {
-      padding: 0;
-    }
   }
-}
-.cx.phone .cfold {
-  max-width: min(100%, 334px);
-}
-.cx .cq {
-  display: block;
-  color: var(--ink3);
+  > div {
+    padding-bottom: 14px;
+  }
+  > div + div {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  > div > :first-child {
+    margin-top: 0;
+  }
+  > .rc {
+    margin: 0 0 10px;
+  }
 }
 
 .cx .acard > .md {

@@ -131,6 +131,13 @@ await checkChat("pages", async ({ chitti, page, home, base, shot, touch }) => {
   await page.locator(`#request-${asked.id}`).waitFor({ state: "detached" });
   assert.equal(log.state().cards[asked.id]!.status, "answered");
 
+  if (touch) {
+    await page.goto(`${base}/b/research/live/${saved.id}`);
+    await live.getByText("Bosch").waitFor();
+    await page.getByRole("button", { name: "Call research" }).last().click();
+    await page.locator(".callbar").click();
+    await page.waitForURL(`${base}/b/research`);
+  }
   await page.goto(`${base}/b/research/live/${saved.id}`);
   await live.getByText("Bosch").waitFor();
   await page.getByRole("button", { name: "Page options" }).click();

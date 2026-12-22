@@ -12,10 +12,10 @@
   font: 600 15px / 20px var(--font);
   transition: transform 160ms var(--out);
 }
-.cx :is(.rb, .pair button):active {
+.cx .rb:active {
   transform: scale(0.96);
 }
-.cx :is(.rb, .pair) svg.i {
+.cx .rb svg.i {
   width: 20px;
   height: 20px;
 }
@@ -26,6 +26,7 @@
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr) 96px;
   align-items: start;
+  container-type: inline-size;
   padding: 14px 20px 24px;
   background: linear-gradient(var(--bg) 62%, color-mix(in oklch, var(--bg) 70%, transparent) 82%, transparent);
   pointer-events: none;
@@ -35,6 +36,9 @@
   }
   > .rb {
     justify-self: start;
+  }
+  > .rb.see {
+    justify-self: end;
   }
   > .rb:not(:has(> svg:only-child)) {
     padding: 0 14px 0 8px;
@@ -73,78 +77,10 @@
     background: var(--bg);
     mask-image: linear-gradient(var(--cover));
   }
-  .who {
-    position: relative;
-    isolation: isolate;
-  }
-  .who::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    top: -20px;
-    left: calc(50% - 42px);
-    width: 84px;
-    height: 84px;
-    background: var(--bg);
-    mask-image: radial-gradient(closest-side, rgb(0 0 0 / 0.8) 45%, transparent);
-  }
 }
-.cx.phone :is(.hd :is(.rb, .pair, .nm, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
+.cx.phone :is(.hd :is(.rb, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
   background: color-mix(in oklch, var(--field) 92%, transparent);
 }
-.cx .pair {
-  justify-self: end;
-  display: flex;
-  border-radius: 22px;
-  background: var(--field);
-  box-shadow: var(--float);
-
-  button {
-    display: grid;
-    place-items: center;
-    width: 46px;
-    height: 44px;
-    border-radius: 22px;
-  }
-  .calltime {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: auto;
-    padding: 0 14px;
-    background: var(--answer);
-    color: #fff;
-    font: 600 14px / 20px var(--font);
-    font-variant-numeric: tabular-nums;
-  }
-}
-.cx .hd .who {
-  justify-self: center;
-  display: grid;
-  justify-items: center;
-  max-width: 100%;
-  border-radius: 18px;
-}
-.cx .hd .nm {
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  max-width: 100%;
-  margin-top: -4px;
-  padding: 3px 8px 3px 12px;
-  border-radius: 14px;
-  background: var(--field);
-  box-shadow: var(--float);
-  font: 600 14px / 20px var(--font);
-
-  svg.i {
-    width: 14px;
-    height: 14px;
-    color: var(--ink3);
-  }
-}
-
 .cx .chat {
   display: flex;
   flex-direction: column;
@@ -207,8 +143,8 @@
   position: relative;
   min-width: 0;
   max-width: 100%;
-  padding: 8px 14px 9px;
-  border-radius: 18px;
+  padding: 8px 13px;
+  border-radius: 17px;
   background: var(--bubble);
   font: 400 15px / 21px var(--font);
   letter-spacing: -0.011em;
@@ -571,16 +507,11 @@
   max-width: 100%;
   min-height: 32px;
   margin-top: 12px;
-  font: 400 15px / 20px var(--font);
-  color: var(--ink2);
+  font: 400 14px / 20px var(--font);
+  color: var(--ink3);
 
   .av {
     margin-right: 2px;
-  }
-  .x {
-    flex: none;
-    color: var(--ink3);
-    font-variant-numeric: tabular-nums;
   }
 }
 .cx .wk {
@@ -643,8 +574,33 @@
     display: block;
   }
 }
-.cx .wk + .steps {
-  margin: 8px 0 6px;
+.cx .steps.did {
+  width: min(78%, 520px);
+  margin: 8px 0 6px 4px;
+}
+.cx .unfold-all {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.cx .fold {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-wrap;
+
+  &.open {
+    display: block;
+  }
+}
+.cx .mrow.last > .mline > .msg {
+  border-bottom-left-radius: 6px;
+
+  &.me {
+    border-bottom-left-radius: 17px;
+    border-bottom-right-radius: 6px;
+  }
 }
 .cx .ac {
   display: flex;
@@ -793,10 +749,15 @@
     display: grid;
     place-items: center;
   }
-  > button::after {
+  > button::after,
+  .cend > button::after {
     content: "";
     position: absolute;
     inset: -6px;
+  }
+  .cend {
+    display: flex;
+    gap: 8px;
   }
 }
 .cx .mic {

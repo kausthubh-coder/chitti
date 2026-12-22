@@ -118,10 +118,11 @@ await checkChat(
     postCard(log, "inbox", "apply", application, { kind: "none" });
     const card = page.locator("#request-apply");
     await card.getByRole("button", { name: "Allow once" }).click();
-    await card.getByRole("button", { name: /^Always allow: inbox can submit forms on jobs\.lever\.co/ }).waitFor();
+    const always = page.locator("#reply-apply").getByRole("button", { name: "Always allow this" });
+    await always.waitFor();
     await center(card);
     await shot("9-always-allow");
-    await card.getByRole("button", { name: "Change it first" }).click();
+    await always.click();
     await dialog.getByText("inbox can submit forms on jobs.lever.co without asking", { exact: true }).waitFor();
     assert.equal(
       await dialog.getByLabel("Where").locator("option:checked").textContent(),

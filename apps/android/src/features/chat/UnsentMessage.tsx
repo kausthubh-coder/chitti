@@ -31,6 +31,7 @@ export function UnsentMessage({ row }: { row: Unanswered }) {
       {row.replyTo ? <QuoteLine quote={row.replyTo} by={HUMAN} present={false} /> : null}
       <View style={{ maxWidth: bubbleWidth(width) }}>
         <Bubble
+          last
           item={{
             kind: "user",
             id: row.id,

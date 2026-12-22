@@ -165,6 +165,7 @@ export type Step = z.infer<typeof Step>;
 export const QuestionCard = z.object({
   type: z.literal("question"),
   prompt: z.string(),
+  body: z.string().max(12000).optional(),
   options: z
     .array(z.object({ key: z.string(), label: z.string() }))
     .min(2)

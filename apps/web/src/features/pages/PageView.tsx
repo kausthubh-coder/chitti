@@ -9,6 +9,7 @@ import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
 import { Alert } from "../../ui/kit";
+import { onCall, useCallSession } from "../call/useCall";
 import { Composer } from "../chat/Composer";
 import { draftFor } from "../chat/drafts";
 import { LiveFrame } from "./LiveFrame";
@@ -71,6 +72,7 @@ function OpenPage({
   onClose: () => void;
 }) {
   const draft = draftFor(s.bot);
+  const call = useCallSession();
   const { current } = useSyncExternalStore(draft.subscribe, draft.read);
   const status = pageStatus(page, useNow(60_000));
   const [shown, setShown] = useState(page.version);
@@ -115,7 +117,14 @@ function OpenPage({
       {phone ? (
         <div className="liveask">
           <Doing s={s} />
-          <Composer ref={null} botId={s.bot.id} skillTitles={s.bot.skillTitles} name={botName(s.bot)} draft={draft} />
+          <Composer
+            ref={null}
+            botId={s.bot.id}
+            skillTitles={s.bot.skillTitles}
+            name={botName(s.bot)}
+            draft={draft}
+            talking={onCall(call) && call.botId === s.bot.id}
+          />
         </div>
       ) : null}
     </>

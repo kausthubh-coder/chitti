@@ -5,13 +5,28 @@ const SILENT_MIC_MS = 4000;
 
 export type CallLevels = { bot: number; you: number };
 
+export type CallOutput = { chosen(): string; use(deviceId: string): Promise<void> };
+
 export type CallAudio = {
   play(frame: ArrayBuffer): void;
   flush(): void;
   mute(muted: boolean): void;
+  output: CallOutput | null;
   levels(): CallLevels;
   close(): void;
 };
+
+function outputOf(ctx: AudioContext & { setSinkId?: (id: string) => Promise<void> }): CallOutput | null {
+  if (!ctx.setSinkId) return null;
+  let chosen = "default";
+  return {
+    chosen: () => chosen,
+    async use(deviceId) {
+      await ctx.setSinkId?.(deviceId === "default" ? "" : deviceId);
+      chosen = deviceId;
+    },
+  };
+}
 
 function openMicrophone() {
   return navigator.mediaDevices.getUserMedia({
@@ -115,6 +130,7 @@ export async function openCallAudio(on: {
       if (silentSince !== null) silentSince = performance.now();
       for (const track of stream.getAudioTracks()) track.enabled = !muted;
     },
+    output: outputOf(ctx),
     levels: () => ({ bot: Math.min(1, speaker * 5), you: muted ? 0 : Math.min(1, mic * 8) }),
     close() {
       closed = true;

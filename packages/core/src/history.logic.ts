@@ -3,6 +3,7 @@ import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
 import type { ApprovalRecord, ToolUse } from "./protocol.ts";
 import { dayWord } from "./routineView.logic.ts";
+import { whyAllowed } from "./settled.logic.ts";
 
 export type HistoryEntry = {
   key: string;
@@ -64,8 +65,8 @@ export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string 
 
 const appName = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? brandName(app);
 
-const answerLine = ({ result, via }: ApprovalRecord) => {
-  if (via === "chitti" && result === "approved") return "You said yes to this for good";
+const answerLine = ({ card, result, via }: ApprovalRecord) => {
+  if (via === "chitti" && result === "approved") return whyAllowed(card);
   const said = result === "approved" ? "You said yes" : "You said no";
   return via === "call" ? `${said} on a call` : via === "notification" ? `${said} from a notification` : said;
 };
