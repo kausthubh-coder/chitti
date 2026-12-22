@@ -14,7 +14,7 @@ import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
 import { GitPullRequest, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
@@ -138,7 +138,16 @@ function MessageMenu({
   const current = myReaction(item);
   const bar = useRef<HTMLDivElement>(null);
   const actions = useRef<HTMLDivElement>(null);
-  useEffect(() => actions.current?.scrollIntoView({ block: "nearest" }), []);
+  useLayoutEffect(() => {
+    const list = actions.current;
+    const row = list?.closest<HTMLElement>(".mrow");
+    if (!list || !row) return;
+    const hidden = list.getBoundingClientRect().top + list.offsetHeight + 16 - innerHeight;
+    if (hidden > 0) row.style.translate = `0 ${-hidden}px`;
+    return () => {
+      row.style.translate = "";
+    };
+  }, []);
   useEffect(() => {
     if (matchMedia("(pointer: fine)").matches)
       bar.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });

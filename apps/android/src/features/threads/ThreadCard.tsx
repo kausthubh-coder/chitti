@@ -59,7 +59,7 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
       </Pressable>
       <ThreadFacts view={view} />
       <T v="meta" color={c.ink3} lines={1}>
-        {view.meta.join(" · ")}
+        {view.ago}
       </T>
       {replying ? (
         <View style={{ gap: 8 }}>

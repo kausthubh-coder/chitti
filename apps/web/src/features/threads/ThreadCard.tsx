@@ -123,7 +123,7 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
         {view.line}
       </p>
       <ThreadFacts view={view} />
-      <p className="cwho">{view.meta.join(" · ")}</p>
+      {view.ago ? <p className="cwho">{view.ago}</p> : null}
       {buttons()}
       {view.canStop && !replying ? (
         <button type="button" className="cmore" disabled={busy !== null} onClick={() => act("stop", {})}>

@@ -355,7 +355,9 @@ function CardBody({ asked }: { asked: CardState }) {
         <>
           <LivePicture botId={botId} screen={card.screen} itemId={id} name={name} />
           <p className="ct">{card.reason}</p>
-          <p className="cd">{card.goal ?? `${name} keeps going after that.`}</p>
+          {screenHolder(state, botId, card.screen)?.kind === "you" ? null : (
+            <p className="cd">{card.goal ?? `${name} keeps going after that.`}</p>
+          )}
           {card.link ? (
             <a className="cmore" href={card.link.url} target="_blank" rel="noreferrer">
               {card.link.label}
@@ -554,11 +556,11 @@ export function Rows({ rows }: { rows: readonly (readonly [string, string])[] })
 }
 
 function ApprovalHead({ card }: { card: ApprovalCard }) {
-  const amount = card.action === "pay" ? paymentView(card).amount : null;
+  const pay = card.action === "pay" ? paymentView(card) : null;
   return (
     <>
-      {amount ? <p className="camt">{amount}</p> : null}
-      <p className="ct">{card.title}</p>
+      {pay?.amount ? <p className="camt">{pay.amount}</p> : null}
+      <p className="ct">{pay?.title ?? card.title}</p>
     </>
   );
 }

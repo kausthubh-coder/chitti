@@ -78,7 +78,7 @@ export function WorkLine({ s, steps, streaming }: { s: BotState; steps: readonly
   };
   return (
     <>
-      <button type="button" className="live" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="live-line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={24} dot={false} />
         <span className={s.bot.paused ? "ell" : "ell shimmer"} role="status">
           {words}

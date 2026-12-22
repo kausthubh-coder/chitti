@@ -116,11 +116,16 @@ test("the payment sheet always has the amount, site and card, and warns about a 
     ["Site", "dash.cloudflare.com"],
     ["Card", "Visa ending 4242"],
   ];
-  expect(paymentView(pay)).toEqual({ amount: "$12.20", rows, warning: null });
+  expect(paymentView(pay)).toEqual({ title: "Renew kausthubh.dev?", amount: "$12.20", rows, warning: null });
+  expect(paymentView({ ...pay, title: "Pay $12.20 to renew kausthubh.dev?" }).title).toBe("Renew kausthubh.dev?");
+  expect(paymentView({ ...pay, title: "Pay $48.20 to renew kausthubh.dev?" }).title).toBe(
+    "Pay $48.20 to renew kausthubh.dev?",
+  );
   expect(paymentView({ ...pay, payment: { ...pay.payment!, pageTotal: "$48.20" } }).warning).toBe(
     "The page says $48.20, not $12.20. Check it before you pay.",
   );
   expect(paymentView({ ...pay, site: undefined, payment: undefined })).toEqual({
+    title: "Renew kausthubh.dev?",
     amount: null,
     rows: [
       ["Site", "Not given"],

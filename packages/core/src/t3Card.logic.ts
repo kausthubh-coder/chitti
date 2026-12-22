@@ -31,7 +31,7 @@ export type ThreadCardView = {
   tone: ThreadTone;
   status: string;
   line: string;
-  meta: string[];
+  ago: string | null;
   progress: string | null;
   changes: { files: string; additions: number; deletions: number } | null;
   checks: { label: string; tone: "ok" | "bad" | "busy" } | null;
@@ -125,15 +125,12 @@ export function threadCard(t: T3Thread, now: number): ThreadCardView {
           ? (t.error ?? t.line ?? fallback)
           : (t.line ?? (stage === "done" && t.pr ? `Opened PR #${t.pr.number}` : fallback));
   const updated = Date.parse(t.updatedAt);
-  const meta = [
+  const ago =
     t.lineAt !== undefined
       ? `Last reply ${agoLabel(t.lineAt, now)}`
       : Number.isNaN(updated)
         ? null
-        : `Updated ${agoLabel(updated, now)}`,
-    t.model ? modelLabel(t.model) : null,
-    t.worktree ? `worktree ${t.worktree}` : null,
-  ].filter((part): part is string => part !== null);
+        : `Updated ${agoLabel(updated, now)}`;
   return {
     stage,
     project: projectName(t.project),
@@ -141,7 +138,7 @@ export function threadCard(t: T3Thread, now: number): ThreadCardView {
     tone,
     status,
     line,
-    meta,
+    ago,
     progress:
       t.progress?.total && threadInProgress(t)
         ? `${t.progress.done} of ${plural(t.progress.total, "step")} done`
