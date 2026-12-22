@@ -9,7 +9,7 @@ import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
-import { type FakeLogin, fakeOp, totpNow } from "./fakeOp.ts";
+import { type FakeLogin, fakeOp, fakeToken, totpNow } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
@@ -42,7 +42,7 @@ const NEXT = "Chitti filled the saved login for student. This is on the page now
 const SIGNED_IN = "No sign-in fields on account.cengage.com, so this tab looks signed in.";
 const DECLINED = "Login permission declined.";
 
-function setup(logins: FakeLogin[] = []) {
+function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token") {
   const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
   const log = openEventLog(join(dir, "events.sqlite"));
   const abort = new AbortController();
@@ -141,7 +141,7 @@ function setup(logins: FakeLogin[] = []) {
   const service = loginTools({
     leases: createLeases(log),
     chromeFor: async () => chrome,
-    vault: onePassword("agent", op.command),
+    vault: onePassword(fakeToken(token), op.command),
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
     log,
     cards,
@@ -413,7 +413,6 @@ test("an allow card nobody answers tells the bot it wasn't answered", async () =
 test("two saved logins for the host need his private pick; the bot never sees account names", async () => {
   const other: FakeLogin = { ...SAVED, id: "second", title: "Cengage 2", username: "other-student" };
   const f = setup([SAVED, other]);
-  f.allow("school", "allow");
   const waiting = f.fill();
   const card = await f.waitCard();
   expect(card.card).toMatchObject({ type: "login-permission", owner: null });
@@ -424,6 +423,48 @@ test("two saved logins for the host need his private pick; the bot never sees ac
   expect(result).toStartWith("Chitti filled the saved login for other-student");
   expect(f.typed[0]).toEqual({ username: "other-student" });
   expect(f.service.choices(card.id)).toBeNull();
+});
+
+test("Always on one of several logins is remembered, so the next sign-in needs nothing from him", async () => {
+  const other: FakeLogin = { ...SAVED, id: "second", title: "Cengage 2", username: "other-student" };
+  const f = setup([SAVED, other]);
+  const waiting = f.fill();
+  const card = await f.waitCard();
+  const second = f.service.choices(card.id)!.find((choice) => choice.account === "other-student")!;
+  f.answer("school", card.id, { type: "login-permission", decision: "always", choice: second.ref });
+  expect(await waiting).toStartWith("Chitti filled the saved login for other-student");
+  expect(loginRuleFor(f.log.state(), "school", "second")).toBe("allow");
+  expect(loginRuleFor(f.log.state(), "school", SAVED.id)).toBe("ask");
+  expect(await f.fill()).toStartWith("Chitti filled the saved login for other-student");
+  f.setSteps([{ fields: ["username"] }, null]);
+  expect(await f.fill()).toStartWith("Chitti filled the saved login for other-student");
+  expect(Object.keys(f.log.state().cards)).toHaveLength(1);
+});
+
+test("two logins he always allows still need his pick", async () => {
+  const other: FakeLogin = { ...SAVED, id: "second", title: "Cengage 2", username: "other-student" };
+  const f = setup([SAVED, other]);
+  f.allow("school", "allow");
+  f.allow("school", "allow", "second");
+  const waiting = f.fill();
+  const card = await f.waitCard();
+  expect(f.service.choices(card.id)).toHaveLength(2);
+  f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await waiting).toBe(DECLINED);
+});
+
+test("without 1Password he gets the take over card, and no login is asked for", async () => {
+  const f = setup([SAVED], null);
+  f.allow("school", "allow");
+  expect(await f.fill()).toBe(UNANSWERED);
+  expect(Object.values(f.log.state().cards).map(({ card }) => card)).toMatchObject([
+    {
+      type: "blocked",
+      signIn: true,
+      reason: "1Password isn't connected. Take over and sign in to account.cengage.com, then give the tab back.",
+    },
+  ]);
+  expect(f.op.calls).toEqual([]);
 });
 
 test("a site that isn't a real host is refused before Chrome is touched", async () => {
@@ -460,11 +501,18 @@ test("sign_in waits while Kausthubh has the browser and fills once he gives it b
   expect(f.typed).toHaveLength(1);
 });
 
-test("a saved login with no password gives a specific next step", async () => {
+test("a saved login with no password goes to him as a take over card that says so", async () => {
   const f = setup([{ ...SAVED, password: "" }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["password"] }]);
-  expect(await f.fill()).toBe("failed: This saved login has no password. Check the saved login in Passwords.");
+  expect(await f.fill()).toBe(UNANSWERED);
+  expect(Object.values(f.log.state().cards).map(({ card }) => card)).toMatchObject([
+    {
+      type: "blocked",
+      reason: "The saved login has no password. Take over and sign in to account.cengage.com, then give the tab back.",
+    },
+  ]);
+  expect(f.typed).toEqual([]);
 });
 
 test("a vault account change after approval cancels the fill", async () => {

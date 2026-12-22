@@ -1,13 +1,8 @@
-import { stripSecrets } from "@chitti/core/assist.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { cardAsked, cardOutcome } from "@chitti/core/chat.logic";
-import type { AppState, Bot, ChatItem } from "@chitti/core/protocol";
+import { cardAsked } from "@chitti/core/chat.logic";
+import type { AppState, Bot } from "@chitti/core/protocol";
 import { screenAccessOf, scriptGrantOf, scriptsCan } from "@chitti/core/screenAccess.logic";
-import { callNote, relayOnly } from "../calls/calls.logic.ts";
-import { attachedPaths } from "../chat/chat.logic.ts";
 import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
-
-export const HANDOFF_ITEMS = 30;
 
 export const WORKER_TAG = "[Sol]";
 
@@ -124,36 +119,6 @@ export function instructionsNote(instructions: string): string {
   return instructions.trim()
     ? `\n\nYour instructions changed. They now read:\n${instructions.trim()}`
     : "\n\nYour instructions changed: Kausthubh removed his custom instructions for this bot.";
-}
-
-export function handoff(items: readonly ChatItem[]): string {
-  const lines: string[] = [];
-  let remaining = 12_000;
-  let steps = 0;
-  for (let i = items.length - 1; i >= 0 && lines.length < HANDOFF_ITEMS && remaining > 0; i--) {
-    const item = items[i]!;
-    let line: string;
-    if (item.kind === "user") line = `Kausthubh: ${item.text}${attachedPaths(item.attachments)}`;
-    else if (item.kind === "bot" && !relayOnly(item.text)) line = `You: ${item.text}`;
-    else if (item.kind === "steps" && steps < 3 && item.steps.length && items[i + 1]?.kind !== "steps") {
-      line = `(${item.steps
-        .slice(-3)
-        .map((s) => s.title)
-        .join("; ")})`;
-      steps++;
-    } else if (item.kind === "call" && item.status === "ended" && item.lines.length && !item.assistant)
-      line = callNote(item);
-    else if (item.kind === "card" && item.card.type !== "watch")
-      line = `(card: ${cardAsked(item.card)}, ${cardOutcome(item.card, item.answer)})`;
-    else continue;
-    line = stripSecrets(line);
-    if (line.length > 1600) line = `${line.slice(0, 900)} … [shortened, see chat_history] … ${line.slice(-650)}`;
-    if (line.length > remaining) break;
-    lines.unshift(line);
-    remaining -= line.length + 1;
-  }
-  if (!lines.length) return "";
-  return `\n\nYou're continuing this chat in a fresh session. The conversation so far:\n${lines.join("\n")}\nFor anything older, use chat_history.`;
 }
 
 export function assignmentContext(state: AppState, botId: string): string {

@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Cdp } from "./cdp.ts";
+import { keychainSecret } from "./keychain.ts";
 
 export type StoredCredential = {
   credentialId: string;
@@ -14,31 +14,15 @@ export type StoredCredential = {
 
 export type KeySource = () => Promise<Buffer>;
 
-export function keychainKey(service = "chitti-passkeys", account = "dabot"): KeySource {
+export function keychainKey(service = "chitti-passkeys"): KeySource {
+  const secret = keychainSecret(service, "Chitti passkeys");
   let cached: Buffer | null = null;
-  const read = () =>
-    new Promise<string | null>((resolve) => {
-      const p = spawn("security", ["find-generic-password", "-s", service, "-a", account, "-w"], {
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      let out = "";
-      p.stdout.on("data", (d) => {
-        out += d;
-      });
-      p.on("close", (code) => resolve(code === 0 ? out.trim() : null));
-    });
-  const write = (hex: string) =>
-    new Promise<boolean>((resolve) => {
-      const p = spawn("security", ["-i"], { stdio: ["pipe", "ignore", "ignore"] });
-      p.on("close", (code) => resolve(code === 0));
-      p.stdin.end(`add-generic-password -U -s ${service} -a ${account} -l "Chitti passkeys" -w ${hex}\n`);
-    });
   return async () => {
     if (cached) return cached;
-    let hex = await read();
+    let hex = await secret.read();
     if (!hex) {
       hex = randomBytes(32).toString("hex");
-      if (!(await write(hex))) throw new Error("couldn't save the passkey key in the keychain");
+      await secret.write(hex);
     }
     cached = Buffer.from(hex, "hex");
     return cached;

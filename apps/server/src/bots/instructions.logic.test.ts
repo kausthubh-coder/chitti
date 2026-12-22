@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Bot, ChatItem } from "@chitti/core/protocol";
-import { handoff, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import type { Bot } from "@chitti/core/protocol";
+import { managerInstructions, workerInstructions } from "./instructions.logic.ts";
 
 const bot = (id: string, template?: string): Bot => ({
   id,
@@ -53,40 +53,6 @@ test("only the research bot gets the shopping research rules", () => {
   expect(workerInstructions(bot("study"), "/s")).not.toContain(research);
 });
 
-test("a fresh session gets the recent chat as a readable transcript", () => {
-  const items: ChatItem[] = [
-    { kind: "user", id: "1", botId: "infra", at: 1, text: "Renew kausthubh.dev" },
-    {
-      kind: "steps",
-      id: "2",
-      botId: "infra",
-      at: 2,
-      steps: [{ kind: "browse", title: "Checked Cloudflare Registrar" }],
-      open: false,
-    },
-    { kind: "bot", id: "3", botId: "infra", at: 3, text: "It expires Thursday.", harness: "codex" },
-    {
-      kind: "card",
-      id: "4",
-      botId: "infra",
-      at: 4,
-      card: {
-        type: "approval",
-        action: "pay",
-        title: "Pay $12.20 to Cloudflare?",
-        rows: [],
-        confirm: "Pay $12.20",
-        decline: "Not now",
-      },
-      answer: null,
-    },
-  ];
-  expect(handoff(items)).toBe(
-    "\n\nYou're continuing this chat in a fresh session. The conversation so far:\nKausthubh: Renew kausthubh.dev\n(Checked Cloudflare Registrar)\nYou: It expires Thursday.\n(card: Pay $12.20 to Cloudflare?, still open)\nFor anything older, use chat_history.",
-  );
-  expect(handoff([])).toBe("");
-});
-
 test("only the manager can coordinate other bots or change settings", () => {
   const primary = { ...bot("travel"), primary: true };
   const manager = managerInstructions(primary, "/tmp/bot");
@@ -105,36 +71,4 @@ test("only the manager can coordinate other bots or change settings", () => {
   }
   expect(worker).toContain("latest revision");
   expect(worker).toContain("Report when you checked");
-});
-
-test("a fresh manager keeps the user's correction through a long run without copying sensitive fields or every step", () => {
-  const base = { botId: "school", at: 0 };
-  const transcript = handoff([
-    { ...base, kind: "user", id: "request", text: "Check my reading list. Do not buy anything." },
-    ...Array.from(
-      { length: 50 },
-      (_, i): ChatItem => ({
-        ...base,
-        id: `step-${i}`,
-        kind: "steps",
-        open: false,
-        steps: [{ kind: "browse", title: `Read page ${i}` }],
-      }),
-    ),
-    {
-      ...base,
-      id: "bot",
-      kind: "bot",
-      harness: "codex",
-      text: `I checked. ${"Read more. ".repeat(5000)}The due date is Friday.`,
-    },
-    { ...base, id: "later", kind: "user", text: "Only show me titles. api_key=example-private-value" },
-  ]);
-  expect(transcript).toContain("Do not buy anything.");
-  expect(transcript).toContain("Read page 49");
-  expect(transcript).not.toContain("Read page 28");
-  expect(transcript).toContain("The due date is Friday.");
-  expect(transcript).toContain("Only show me titles.");
-  expect(transcript).not.toContain("example-private-value");
-  expect(transcript.length).toBeLessThan(2400);
 });

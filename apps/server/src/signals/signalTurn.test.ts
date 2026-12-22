@@ -126,7 +126,7 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
     () => log.close(),
   );
   const bot = () => log.state().bots.errands!;
-  const signalTexts = () => harness.texts.filter((t) => t.includes("[Signal]"));
+  const signalTexts = () => harness.texts.filter((t) => t.startsWith("[Signal]"));
   const ran = () => log.since(0).filter((e) => e.type === "signals.ran").length;
   return {
     lives,
@@ -174,7 +174,8 @@ test("a failed try puts its signals back and the retry takes them again, counted
   await t.openBrowser();
   await until(() => t.signalTexts().length === 2, "the retry");
   await t.idle();
-  expect(t.signalTexts()[1]).toBe(t.signalTexts()[0]!);
+  const signalOf = (text: string) => text.split("\n\n")[0];
+  expect(signalOf(t.signalTexts()[1]!)).toBe(signalOf(t.signalTexts()[0]!));
   const returned = t.log.since(0).filter((e) => e.type === "signals.returned");
   expect(returned.map((e) => e.type === "signals.returned" && e.retrying)).toEqual([true]);
   expect(t.bot().signals!.runs.length).toBe(1);

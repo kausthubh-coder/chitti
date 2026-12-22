@@ -3,6 +3,7 @@ import type { AddAccountRequest, ConnectionsView, ConnectResult, NewLogin } from
 import type { z } from "zod";
 import type { Chitti } from "../app.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
+import { VaultProblem } from "../logins/vault.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { AliasAlreadyUsed, type Connection } from "./accounts.ts";
 import { appStatuses, botConnections, CATALOG, connectionAccount } from "./catalog.logic.ts";
@@ -22,6 +23,7 @@ type PendingSignIn = {
   expiresAt: number;
 };
 const SIGN_IN_MS = 10 * 60_000;
+const NO_ONE_PASSWORD = { state: "off" as const, problem: "1Password isn't set up on this Mac.", vaults: [] };
 const MISSING_ACCOUNTS = "Connections aren't set up on this Mac.";
 const cache = new WeakMap<ConnectionServices, { at: number; value: ReturnType<typeof build> }>();
 const changes = new WeakMap<ConnectionServices, Promise<unknown>>();
@@ -164,7 +166,7 @@ export async function stopAccountSignIns(chitti: ConnectionServices) {
 }
 
 async function build(chitti: ConnectionServices) {
-  const [data, items, passkeySites] = await Promise.all([
+  const [data, items, onePassword, passkeySites] = await Promise.all([
     chitti.accounts
       ? chitti.accounts
           .connections()
@@ -172,6 +174,7 @@ async function build(chitti: ConnectionServices) {
           .catch(() => ({ connections: [], accountsError: "Chitti couldn't load the connected accounts. Try again." }))
       : { connections: [], accountsError: MISSING_ACCOUNTS },
     chitti.logins?.source.list().catch(() => []) ?? [],
+    chitti.logins?.source.status() ?? NO_ONE_PASSWORD,
     chitti.logins?.passkeys.sites().catch(() => []) ?? [],
   ]);
   const logins: ConnectionsView["logins"] = items
@@ -183,9 +186,10 @@ async function build(chitti: ConnectionServices) {
       host: item.host!,
       site: siteOf(item.host!),
       method: passkeySites.some((site) => item.host!.endsWith(site)) ? ("passkey" as const) : ("password" as const),
+      vault: item.vault.name,
     }))
     .sort((a, b) => a.host.localeCompare(b.host) || (a.account ?? "").localeCompare(b.account ?? ""));
-  return { ...data, logins, vault: { name: "agent", items: items.length } };
+  return { ...data, logins, onePassword };
 }
 
 export async function connectionsView(chitti: ConnectionServices): Promise<ConnectionsView> {
@@ -196,7 +200,7 @@ export async function connectionsView(chitti: ConnectionServices): Promise<Conne
     entry = { at: Date.now(), value: build(chitti) };
     cache.set(chitti, entry);
   }
-  const { connections, accountsError, logins, vault } = await entry.value;
+  const { connections, accountsError, logins, onePassword } = await entry.value;
   const visible = visibleConnections(chitti, connections);
   const state = chitti.log.state();
   const bot = caller && state.bots[caller.botId];
@@ -205,7 +209,7 @@ export async function connectionsView(chitti: ConnectionServices): Promise<Conne
     accountsError,
     apps: appStatuses(caller ? botConnections(visible, grants) : visible, state.accountHealth),
     logins,
-    vault,
+    onePassword,
     kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
   };
 }
@@ -322,13 +326,39 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
   });
 }
 
+function refusal(error: unknown) {
+  return { error: error instanceof VaultProblem ? error.message : "Something went wrong." };
+}
+
+export async function connectOnePassword(chitti: ConnectionServices, token: string) {
+  if (!chitti.logins) return { ok: false as const, error: NO_ONE_PASSWORD.problem };
+  try {
+    await chitti.logins.source.connect(token);
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Couldn't connect. Try again." };
+  }
+  invalidateConnections(chitti);
+  return { ok: true as const };
+}
+
+export async function disconnectOnePassword(chitti: ConnectionServices) {
+  try {
+    await chitti.logins?.source.disconnect();
+  } catch {
+    return { ok: false as const, error: "Couldn't remove the token from the keychain. Try again." };
+  }
+  invalidateConnections(chitti);
+  return { ok: true as const };
+}
+
 export async function addLogin(chitti: ConnectionServices, request: NewLogin) {
-  if (!chitti.logins) return { ok: false as const, error: "1Password isn't set up on this Mac." };
+  if (!chitti.logins) return { ok: false as const, error: NO_ONE_PASSWORD.problem };
   const host = signInHost(request.host);
   if (!host) return { ok: false as const, error: "Enter the website's address, like github.com." };
-  const saved = await chitti.logins.source.save(host, request).catch(() => null);
-  if (!saved) return { ok: false as const, error: "1Password didn't save it. Try again." };
-  if (!saved.created) return { ok: false as const, error: `A login for ${host} is already in the agent vault.` };
+  const saved = await chitti.logins.source.save(host, request).catch((error: unknown) => refusal(error));
+  if ("error" in saved) return { ok: false as const, error: `${saved.error} The login wasn't saved.` };
+  if (!saved.created)
+    return { ok: false as const, error: `A login for ${host} is already in the ${saved.vault.name} vault.` };
   invalidateConnections(chitti);
   chitti.viewsChanged?.("signIns");
   return { ok: true as const, host, id: saved.id };

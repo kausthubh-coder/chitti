@@ -33,7 +33,7 @@ function connections(): ConnectionsView {
       },
     ],
     accountsError: null,
-    vault: { name: "test", items: 0 },
+    onePassword: { state: "connected", problem: null, vaults: [] },
     logins: [],
     kriyan: null,
   };

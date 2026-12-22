@@ -14,6 +14,7 @@ import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "../
 import { answerInput, TOOL_WAIT_MS } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
 import { CLAUDE_ERRORS, type ClaudeFailure, claudeFailure, resultFailure } from "./claudeFailure.logic.ts";
+import { readClaudeHistory } from "./claudeHistory.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 import { ClaudeProfile, claudeLimits } from "./claudeProfiles.ts";
 import { claudeSandbox, hasScriptGrant } from "./scriptSandbox.logic.ts";
@@ -197,7 +198,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async run(
-    request: TurnRequest & { profileHandoff?: () => string },
+    request: TurnRequest & { profileHandoff?: () => Promise<string> },
     emit: (event: HarnessEvent) => void,
   ): Promise<TurnResult> {
     const session = request.session;
@@ -210,7 +211,7 @@ export class ClaudeHarness implements Harness {
       let attempt = request;
       if (session && profile !== owner) {
         if (!request.profileHandoff) continue;
-        attempt = { ...request, session: null, instructions: request.instructions + request.profileHandoff() };
+        attempt = { ...request, session: null, text: request.text + (await request.profileHandoff()) };
       }
       const result = await this.runProfile(profile, attempt, emit);
       if (!result.retry) return result.turn;
@@ -307,7 +308,7 @@ export class ClaudeHarness implements Harness {
           },
           skills: botSkills(request.cwd),
           strictMcpConfig: true,
-          systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions },
+          systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
             [CHITTI_TOOL_SERVER]: {
               type: "http",
@@ -466,6 +467,11 @@ export class ClaudeHarness implements Harness {
   async steer(session: string, text: string, images: string[]) {
     const inbox = this.inboxes.get(session);
     return inbox ? inbox.push(await userContent(text, images), "now") : false;
+  }
+
+  async history(session: string) {
+    const owner = this.profiles.find((profile) => profile.owns(session));
+    return owner ? readClaudeHistory(owner.directory, session.slice(owner.prefix.length)) : [];
   }
 
   async limits(): Promise<Limits | null> {

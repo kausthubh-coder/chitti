@@ -299,6 +299,10 @@ export function createChitti(options: AppOptions) {
       const url = page ? URL.parse(page.url) : null;
       return url && (url.protocol === "http:" || url.protocol === "https:") ? url.hostname : null;
     },
+    async tabs(botId) {
+      const pages = (await (await browsers.peek(botId))?.pages()) ?? [];
+      return pages.map(({ title, url }) => ({ title, url }));
+    },
     log,
     leases,
     harnesses: options.harnesses,

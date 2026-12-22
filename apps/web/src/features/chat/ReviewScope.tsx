@@ -62,6 +62,7 @@ export function PermissionChoices({
   expiresAt,
   busy,
   onceOnly = false,
+  needsPick = false,
 }: {
   bot: string;
   scope: string;
@@ -71,6 +72,7 @@ export function PermissionChoices({
   expiresAt?: number;
   busy: string | null;
   onceOnly?: boolean;
+  needsPick?: boolean;
 }) {
   const expired = useExpired(expiresAt);
   const [confirm, setConfirm] = useState(false);
@@ -90,7 +92,12 @@ export function PermissionChoices({
             <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setConfirm(false)}>
               Back
             </Bubble>
-            <Bubble className="btn pri press" type="button" disabled={Boolean(busy)} onClick={() => onAnswer("always")}>
+            <Bubble
+              className="btn pri press"
+              type="button"
+              disabled={Boolean(busy) || needsPick}
+              onClick={() => onAnswer("always")}
+            >
               {busy === "always" ? "Confirming…" : "Always allow"}
             </Bubble>
           </>
@@ -104,13 +111,18 @@ export function PermissionChoices({
                 <Bubble
                   className="btn pri press"
                   type="button"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || needsPick}
                   onClick={() => onAnswer("once")}
                 >
                   {busy === "once" ? "Confirming…" : scope}
                 </Bubble>
                 {onceOnly ? null : (
-                  <Bubble className="btn press" type="button" disabled={Boolean(busy)} onClick={() => setConfirm(true)}>
+                  <Bubble
+                    className="btn press"
+                    type="button"
+                    disabled={Boolean(busy) || needsPick}
+                    onClick={() => setConfirm(true)}
+                  >
                     Always
                   </Bubble>
                 )}

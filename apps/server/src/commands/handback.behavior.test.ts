@@ -126,7 +126,7 @@ test("SameRun: taking over leaves the bot's turn, its worker and his messages ru
   expect(state().bots.school!.works).toMatchObject([{ id: work }]);
   chat("And next week?");
   await until(() =>
-    state().bots.school!.items.some((item) => item.kind === "bot" && item.text === "Also noted: And next week?"),
+    state().bots.school!.items.some((item) => item.kind === "bot" && item.text.endsWith(": And next week?")),
   );
   expect(state().leases[resource]?.holder).toBe("you");
   send(give(seq));

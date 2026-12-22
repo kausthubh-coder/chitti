@@ -15,6 +15,8 @@ import { fakeAsk } from "./harness/fakeAsk.logic.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
 import { startHttp } from "./http/server.ts";
 import { cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
+import { labVault } from "./logins/fakeOp.ts";
+import { keychainSecret } from "./logins/keychain.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { onePassword } from "./logins/vault.ts";
 import { kriyanAuth, kriyanMcp } from "./planner/kriyan.ts";
@@ -59,7 +61,10 @@ const chitti = createChitti({
   t3Db: config.t3Db,
   t3: config.t3,
   logins: {
-    source: onePassword(),
+    source:
+      config.seed === "lab"
+        ? labVault()
+        : onePassword(keychainSecret(config.onePasswordItem, "Chitti 1Password service account")),
     passkeys: passkeyStore(join(config.home, "passkeys.enc"), keychainKey()),
   },
   browse: config.harness === "real",

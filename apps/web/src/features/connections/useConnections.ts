@@ -90,6 +90,14 @@ export function addLogin(fields: { host: string; username: string; password: str
   return postPrivate("/api/logins", fields, "Couldn't save the login. Try again.");
 }
 
+export function connectOnePassword(token: string) {
+  return postPrivate("/api/one-password/connect", { token }, "Couldn't connect 1Password. Try again.");
+}
+
+export function disconnectOnePassword() {
+  return postPrivate("/api/one-password/disconnect", {}, "Couldn't disconnect 1Password. Try again.");
+}
+
 export function signOutBot(botId: string, site: string) {
   return postPrivate("/api/sign-ins/sign-out", { botId, site }, "Couldn't sign out. Try again.");
 }

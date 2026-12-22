@@ -13,7 +13,7 @@ import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
 import { type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
-import { checkLogin, type LoginItem, SignInFailure, type Vault } from "./vault.ts";
+import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
@@ -154,9 +154,12 @@ export function loginTools(deps: {
     if (!answer) return "waiting" as const;
     if (answer.type !== "login-permission" || answer.decision === "no") return false;
     const selected = choose ? options.get(answer.choice ?? "") : first;
-    if (!selected || (choose && answer.decision !== "once")) return false;
-    if (revoked(botId, host, selected)) return false;
-    checkLogin(await deps.vault.list(true), host, selected);
+    if (!selected || revoked(botId, host, selected)) return false;
+    checkLogin(
+      (await deps.vault.list(true)).find((entry) => entry.id === selected.id),
+      host,
+      selected,
+    );
     signal.throwIfAborted();
     const { previous } = claimApproval(
       deps.log,
@@ -275,6 +278,10 @@ export function loginTools(deps: {
       let login: LoginItem | null = null;
       let loginHost = host;
       let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
+      const release = () => {
+        cdp?.close();
+        permit.close();
+      };
       try {
         chrome = await deps.chromeFor(botId);
         const text = site.trim();
@@ -292,10 +299,6 @@ export function loginTools(deps: {
         stage = "page";
         cdp = await chrome.connect(target, permit.signal, check);
         await deps.passkeys.attach(cdp, host);
-        const release = () => {
-          cdp?.close();
-          permit.close();
-        };
         if (askHim) {
           release();
           return await handOver(botId, host, reason, askHim, signal);
@@ -334,11 +337,11 @@ export function loginTools(deps: {
           release();
           return await handOver(botId, host, reason, undefined, signal);
         }
+        const allowed = items.filter((item) => loginRuleFor(deps.log.state(), botId, item.id) === "allow");
         const signInKey = `${botId}:${siteOf(loginHost)}`;
         const kept = picks.get(signInKey);
         if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
-        else if (items.length === 1 && loginRuleFor(deps.log.state(), botId, items[0]!.id) === "allow")
-          login = items[0]!;
+        else if (allowed.length === 1) login = allowed[0]!;
         else {
           const picked = await askPermission(botId, loginHost, items, target, reason, signal);
           if (picked === "waiting") return UNANSWERED;
@@ -376,9 +379,12 @@ export function loginTools(deps: {
         if (error instanceof Error && [CHANGED, EXPIRED].includes(error.message)) return error.message;
         if (!permit.signal.aborted)
           deps.report?.(
-            `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof SignInFailure ? error.reason : "failed"}`,
+            `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof VaultProblem ? error.reason : "failed"}`,
           );
-        if (error instanceof SignInFailure) return `failed: ${error.message}`;
+        if (error instanceof VaultProblem && !permit.signal.aborted) {
+          release();
+          return await handOver(botId, host, reason, error.message, signal);
+        }
         return (
           "failed: " +
           {
