@@ -32,7 +32,7 @@ import { readClaudeHistory } from "./claudeHistory.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
 import { fromUsage, withTurnLimit } from "./claudeLimits.logic.ts";
 import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } from "./claudeLogin.ts";
-import { claudeSandbox, hasScriptGrant } from "./scriptSandbox.logic.ts";
+import { claudeSandbox, toolRefusal } from "./scriptSandbox.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
 const MODEL_FAMILY = "opus";
@@ -239,7 +239,7 @@ export class ClaudeHarness implements Harness {
               !context.blockedPath &&
               !context.matchedAskRule &&
               (name === "WebSearch" ||
-                (name === "Bash" && hasScriptGrant(request.scripts) && !input.dangerouslyDisableSandbox) ||
+                (name === "Bash" && !input.dangerouslyDisableSandbox) ||
                 registered.some(
                   (server) =>
                     server &&
@@ -248,10 +248,7 @@ export class ClaudeHarness implements Harness {
                 ))
             )
               return { behavior: "allow", updatedInput: input };
-            return {
-              behavior: "deny",
-              message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
-            };
+            return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
           },
           sandbox: claudeSandbox(request.scripts, this.denyRead()),
           ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
