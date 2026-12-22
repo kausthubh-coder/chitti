@@ -108,6 +108,25 @@ test("a page goes public only after his yes, stays as he saw it, and goes away w
   expect(t.command({ type: "page.unshare", pageId: t.page().id })).toMatchObject({ ok: false });
 });
 
+test("asking again leaves one card, for the newest copy", async () => {
+  const t = start();
+  await t.save("Bosch");
+  await t.app.sharing.askForHim(t.page().id);
+  const [older] = t.asked();
+  t.seen.words = "Cisco";
+  await t.app.sharing.askForHim(t.page().id);
+  const [newer] = t.asked();
+  expect(t.asked()).toHaveLength(1);
+  expect(newer!.id).not.toBe(older!.id);
+  await t.until(() => t.copies().length === 1);
+  t.answer("approve");
+  await t.until(() => t.page().share !== undefined);
+  expect(await (await t.open(t.page().share!.url)).text()).toContain("<p>Cisco</p>");
+
+  await t.app.sharing.askForHim(t.page().id);
+  expect(t.asked()[0]!.card).toMatchObject({ confirm: "Replace it", decline: "Keep the old copy" });
+});
+
 test("his no keeps the page private and throws the copy away", async () => {
   const t = start();
   await t.save("Bosch");

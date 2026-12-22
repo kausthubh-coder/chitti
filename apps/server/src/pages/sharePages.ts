@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { Permissions } from "../approvals/permissions.ts";
 import { saveApprovalShot } from "../approvals/shots.ts";
 import type { Cards } from "../cards/cards.ts";
-import { actionDigest } from "../cards/execution.ts";
+import { actionDigest, bindingOf } from "../cards/execution.ts";
+import { closeCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { secretLine } from "../memory/secrets.logic.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
@@ -38,7 +39,7 @@ const question = (page: LivePageState, shot?: string): ApprovalCard => ({
   answerOnCard: true,
   reviewInChat: true,
   confirm: page.share ? "Replace it" : "Make it public",
-  decline: "Keep it private",
+  decline: page.share ? "Keep the old copy" : "Keep it private",
 });
 
 export type SharePages = ReturnType<typeof createSharePages>;
@@ -95,8 +96,13 @@ export function createSharePages(deps: {
     await Bun.write(`${copyAt(id)}.part`, frozen.html, { mode: 0o600 });
     await rename(`${copyAt(id)}.part`, copyAt(id));
     const shot = await saveApprovalShot(home, botId, id, frozen.picture);
+    const requestDigest = actionDigest({ tool: "share_page", page: page.id });
+    for (const older of Object.values(log.state().cards))
+      if (older.status === "open" && bindingOf(older.card)?.requestDigest === requestDigest)
+        closeCard(log, older.id, { status: "superseded", why: "newer-copy", by: "chitti", via: "chitti" });
     const shown = cards.askApproval(ctx, botId, question(page, shot), digestOf(page, frozen.html), {
       id,
+      requestDigest,
       ...(quiet ? { quiet } : {}),
     });
     return shown ?? "";
