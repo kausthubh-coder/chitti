@@ -531,9 +531,15 @@ const extensionEmail = (title: string) => ({
 const QUESTION = "Review the outgoing message in chat. Should I go ahead? Say yes or no.";
 const cards = (s: AppState) => s.bots.school!.items.filter((i) => i.kind === "card");
 
-async function question(voice: FakeVoice, phone: Phone) {
-  await until(() => voice.said.includes(QUESTION), "the question");
-  await until(() => phone.state() === "listening", "the question to finish");
+async function finishes(phone: Phone, text: string, time = 1) {
+  await until(() => {
+    const heard = phone.events.flatMap((e, i) =>
+      e.type === "caption" && e.role === "bot" && e.text === text ? [i] : [],
+    );
+    const from = heard[time - 1];
+    const spoke = phone.events.slice(from).some((e) => e.type === "state" && e.state === "speaking");
+    return from !== undefined && spoke && phone.state() === "listening";
+  }, `"${text}" to finish playing`);
 }
 
 test("a spoken yes settles one small send approval, and the manager hears the approval once", async () => {
@@ -541,7 +547,7 @@ test("a spoken yes settles one small send approval, and the manager hears the ap
   const c = await withBot(port);
   const { phone } = await calling(port, voice);
   await solAsks(port, chitti, "school", extensionEmail("Send the extension email to Professor Lee?"));
-  await question(voice, phone);
+  await finishes(phone, QUESTION);
   expect(voice.said.join(" ")).not.toMatch(/Professor Lee|extension email/);
   await says(voice, phone, "Yeah, go ahead.");
   voice.emit({ type: "handoff", request: "He approved sending the email." });
@@ -564,13 +570,13 @@ test("a question cut off by a change of voice is asked again, and only a yes to 
   const c = await withBot(port);
   const { phone } = await calling(port, codex);
   await solAsks(port, chitti, "school", extensionEmail("Send the extension email?"));
-  await question(codex, phone);
+  await finishes(phone, QUESTION);
   codex.dies();
   await until(() => eleven.lines === 1, "the next voice");
   await says(eleven, phone, "Yes.");
   await settle(100);
   expect(cards(c.state())).toMatchObject([{ answer: null }]);
-  await question(eleven, phone);
+  await finishes(phone, QUESTION, 2);
   await settle(800);
   await says(eleven, phone, "Yes.");
   await c.until((s) => cards(s).some((i) => i.answer?.type === "approve"));
@@ -613,8 +619,8 @@ for (const [name, spoil] of [
   ],
   [
     "to a question his phone never played",
-    async (voice: FakeVoice, phone: Phone) => {
-      await question(voice, phone);
+    async (_: FakeVoice, phone: Phone) => {
+      await finishes(phone, QUESTION);
       await settle(200);
     },
   ],
@@ -639,7 +645,7 @@ test("NoStaleYes: a voice that never asked the question can't have it answered",
   const { phone } = await calling(port, voice);
   voice.onSay = () => "There's a message to look at.";
   await solAsks(port, chitti, "school", extensionEmail("Send the extension email?"));
-  await question(voice, phone);
+  await finishes(phone, "There's a message to look at.");
   await says(voice, phone, "Yes.");
   await settle();
   expect(cards(c.state())).toMatchObject([{ answer: null }]);
