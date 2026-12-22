@@ -2,6 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { brandOf } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
+import { pageStatus } from "@chitti/core/livePages.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
 import { lastRun } from "@chitti/core/routineView.logic";
 import { describeTrigger } from "@chitti/core/schedule.logic";
@@ -9,7 +10,7 @@ import { watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { router, useLocalSearchParams } from "expo-router";
-import { AudioLines, Bell, Monitor, Phone, Plug, Plus, Search, ShieldCheck } from "lucide-react-native";
+import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { BotEdit } from "../../../features/bots/BotEdit";
@@ -17,6 +18,7 @@ import { useUses } from "../../../features/bots/CanUse";
 import { opener } from "../../../features/bots/places";
 import { calls, onCall, useCall } from "../../../features/call/callStore";
 import { startWriting } from "../../../features/chat/Composer";
+import { openPage } from "../../../features/pages/PageCard";
 import { triggerIcon } from "../../../features/routines/RoutinePage";
 import { useBotRules } from "../../../features/rules/BotRules";
 import { screens } from "../../../features/screen/screenStore";
@@ -120,6 +122,7 @@ function Body({ s }: { s: BotState }) {
   const name = botName(bot);
   const open = opener(bot.id);
   const routines = Object.values(state.routines).filter((routine) => routine.botId === bot.id);
+  const pages = Object.values(state.pages ?? {}).filter((page) => page.botId === bot.id);
   const uses = [...new Set(useUses(bot).map(brandOf))];
   const rules = useBotRules(bot).count;
   const stopAsking = () => {
@@ -137,6 +140,20 @@ function Body({ s }: { s: BotState }) {
         onSave={(job) => save({ type: "bot.update", botId: bot.id, patch: { job } })}
       />
       {asking ? null : <Problem>{problem}</Problem>}
+      {pages.length ? (
+        <Group label="Pages">
+          {pages.map((page) => (
+            <OpenRow
+              key={page.id}
+              icon={LayoutPanelTop}
+              title={page.title}
+              sub={page.problem ? undefined : pageStatus(page, now)}
+              bad={page.problem ? pageStatus(page, now) : undefined}
+              onOpen={() => openPage(page.id)}
+            />
+          ))}
+        </Group>
+      ) : null}
       <Group label="Routines">
         {routines.length ? (
           routines.map((routine) => {

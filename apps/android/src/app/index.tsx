@@ -26,6 +26,7 @@ import { Spot } from "../features/chats/Spot";
 import type { OpenRow } from "../features/chats/SwipeRow";
 import { setHidden, setSkipped, useHidden, useSkipped } from "../features/chats/saved";
 import { useSettledOrder } from "../features/chats/useSettledOrder";
+import { NeedsYouRow } from "../features/pages/NeedsYouRow";
 import { useOrderedBots } from "../lib/bots";
 import { feel } from "../lib/haptics";
 import { serverChosen, useChitti, useNow } from "../lib/store";
@@ -266,6 +267,7 @@ function Chats() {
               <>
                 {title}
                 <UpdateBanner />
+                <NeedsYouRow />
                 {ask && spot ? (
                   <Animated.View
                     key={ask.card.id}

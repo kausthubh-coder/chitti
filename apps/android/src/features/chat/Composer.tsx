@@ -1,10 +1,10 @@
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
-import type { Attachment } from "@chitti/core/protocol";
+import type { Attachment, PagePart } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
-import { ArrowUp, Plus, X } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, LayoutPanelTop, Plus, X } from "lucide-react-native";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
@@ -40,12 +40,18 @@ export function Composer({
   onHeight,
   replying,
   onCancelReply,
+  part,
+  onCancelPart,
+  above,
 }: {
   botId: string;
   name: string;
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
+  part?: PagePart | null;
+  onCancelPart?: () => void;
+  above?: ReactNode;
 }) {
   const { c } = useTheme();
   const float = useFloat();
@@ -112,8 +118,10 @@ export function Composer({
       text: value,
       paths: pending.map(({ path }) => path),
       replyTo: replying ? quoteOf(replying) : null,
+      ...(part ? { part } : {}),
     });
     onCancelReply();
+    onCancelPart?.();
   };
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
@@ -136,6 +144,7 @@ export function Composer({
           paddingBottom: insets.bottom + 12,
         }}
       >
+        {above}
         {skills.length ? (
           <SkillMenu
             options={skills}
@@ -185,6 +194,38 @@ export function Composer({
                   justifyContent: "center",
                   backgroundColor: c.bubble,
                 }}
+              >
+                <X size={16} color={c.ink3} strokeWidth={2} />
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {part ? (
+          <View style={{ width: "100%", paddingLeft: 54 }}>
+            <View
+              style={[
+                {
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingLeft: 14,
+                  paddingRight: 6,
+                  paddingVertical: 6,
+                  borderRadius: 22,
+                },
+                pill,
+              ]}
+            >
+              <LayoutPanelTop size={16} color={c.ink3} strokeWidth={1.75} />
+              <T v="cap" color={c.ink2} lines={1} style={{ flex: 1 }}>
+                {part.name}
+              </T>
+              <Pressable
+                onPress={onCancelPart}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${part.name}`}
+                hitSlop={6}
+                style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" }}
               >
                 <X size={16} color={c.ink3} strokeWidth={2} />
               </Pressable>

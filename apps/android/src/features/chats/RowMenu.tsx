@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T, useFloat } from "../../ui/kit";
+import { MenuItem } from "../../ui/MenuItem";
 import { type RowAction, type RowActions, stopBot } from "./rowActions";
 import { ICONS } from "./SwipeRow";
 
@@ -37,25 +38,8 @@ export function RowMenu({
   const [refusal, setRefusal] = useState("");
   const [height, setHeight] = useState(160);
   const { bot } = row.state;
-  const item = (label: string, Icon: LucideIcon, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        minHeight: 48,
-        paddingHorizontal: 14,
-        borderRadius: 14,
-        backgroundColor: pressed ? c.select : "transparent",
-      })}
-    >
-      <T v="label" style={{ flex: 1 }}>
-        {label}
-      </T>
-      <Icon size={19} color={c.ink} strokeWidth={1.75} />
-    </Pressable>
+  const item = (label: string, icon: LucideIcon, onPress: () => void) => (
+    <MenuItem label={label} icon={icon} onPress={onPress} />
   );
   const choice = (action: RowAction | null) =>
     action

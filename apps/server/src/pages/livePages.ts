@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileType } from "@chitti/core/files.logic";
 import { pageStatus } from "@chitti/core/livePages.logic";
-import { type EventBody, type LivePage, type LivePageState, Schedule } from "@chitti/core/protocol";
+import { type EventBody, type FileLink, type LivePage, type LivePageState, Schedule } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -22,6 +23,8 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
+
+const notFound = () => new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
 
 async function loadFrame() {
   const [css, script, font] = await Promise.all([
@@ -90,6 +93,7 @@ async function selfContained(html: string, folder: Folder): Promise<string> {
   return rewritten.text();
 }
 
+const LINK_LIFETIME_MS = 15 * 60_000;
 const inFolder = (what: string) => z.string().trim().min(1).max(300).describe(what);
 
 export function createLivePages({ log, home, newId }: { log: EventLog; home: string; newId: () => string }) {
@@ -97,6 +101,7 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
   const storedAt = (page: LivePage) => join(folderOf(page.id), `${page.version}.html`);
   const pageOf = (pageId: string): LivePageState | undefined => log.state().pages?.[pageId];
   const saving = new Set<string>();
+  const links = new Map<string, { pageId: string; expiresAt: number }>();
   let loading: ReturnType<typeof loadFrame> | undefined;
   const frame = () => {
     loading ??= loadFrame();
@@ -233,25 +238,40 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
     },
   });
 
+  async function serve(pageId: string, wanted: string | null): Promise<Response> {
+    const page = pageOf(pageId);
+    const bot = page && log.state().bots[page.botId]?.bot;
+    const body =
+      page &&
+      (await Bun.file(storedAt(page))
+        .text()
+        .catch(() => null));
+    if (!bot || !body) return notFound();
+    const { css, script } = await frame();
+    const theme = PAGE_THEMES.find((name) => name === wanted) ?? null;
+    const { title } = page;
+    const status = pageStatus(page, Date.now());
+    return new Response(framedPage({ title, status, color: bot.color, theme, body, css, script }), {
+      headers: HEADERS,
+    });
+  }
+
   return {
     tool: savePage,
     close: unsubscribe,
-    async serve(pageId: string, wanted: string | null): Promise<Response> {
-      const page = pageOf(pageId);
-      const bot = page && log.state().bots[page.botId]?.bot;
-      const body =
-        page &&
-        (await Bun.file(storedAt(page))
-          .text()
-          .catch(() => null));
-      if (!bot || !body) return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
-      const { css, script } = await frame();
-      const theme = PAGE_THEMES.find((name) => name === wanted) ?? null;
-      const { title } = page;
-      const status = pageStatus(page, Date.now());
-      return new Response(framedPage({ title, status, color: bot.color, theme, body, css, script }), {
-        headers: HEADERS,
-      });
+    link(pageId: string): Response {
+      if (!pageOf(pageId)) return notFound();
+      const token = randomBytes(32).toString("base64url");
+      links.set(token, { pageId, expiresAt: Date.now() + LINK_LIFETIME_MS });
+      setTimeout(() => links.delete(token), LINK_LIFETIME_MS).unref();
+      const link: FileLink = { url: `/api/page-links/${token}` };
+      return Response.json(link, { headers: { "cache-control": "no-store" } });
     },
+    async redeem(token: string, wanted: string | null): Promise<Response> {
+      const link = links.get(token);
+      if (!link || link.expiresAt <= Date.now()) return notFound();
+      return serve(link.pageId, wanted);
+    },
+    serve,
   };
 }

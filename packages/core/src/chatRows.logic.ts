@@ -127,6 +127,15 @@ export function openAsks(state: AppState, botId: string): OpenAsk[] {
   ].sort((a, b) => a.cards.at(-1)!.postedSeq - b.cards.at(-1)!.postedSeq);
 }
 
+const newestAsk = ({ asks }: { asks: OpenAsk[] }) => asks.at(-1)?.cards.at(-1)?.postedSeq ?? 0;
+
+export function waitingBots(state: AppState): { s: BotState; asks: OpenAsk[] }[] {
+  return Object.values(state.bots)
+    .map((s) => ({ s, asks: openAsks(state, s.bot.id) }))
+    .filter(({ asks }) => asks.length)
+    .sort((a, b) => newestAsk(b) - newestAsk(a));
+}
+
 export type StepRow = { title: string; count: number; at: number };
 
 export function stepRows(steps: readonly Step[]): StepRow[] {

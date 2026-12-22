@@ -1,8 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { activity } from "@chitti/core/chat.logic";
-import { pageStatus } from "@chitti/core/livePages.logic";
-import { plainMarkdown } from "@chitti/core/markdown.logic";
+import { doingSince, pageStatus } from "@chitti/core/livePages.logic";
 import type { BotState, LivePageState, PagePart } from "@chitti/core/protocol";
 import { ChevronLeft, Ellipsis, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -126,9 +124,7 @@ function OpenPage({
 
 function Doing({ s }: { s: BotState }) {
   const [since] = useState(Date.now);
-  const doing = s.turn ? activity(s, false) || "Working…" : null;
-  const said = s.items.findLast((item) => item.kind === "bot" && item.at > since);
-  const line = doing ?? (said?.kind === "bot" ? plainMarkdown(said.text) : null);
+  const line = doingSince(s, since);
   return line ? (
     <p className="livedoing" role="status">
       <Avatar bot={s.bot} face={avatarFace(s)} size={24} />
