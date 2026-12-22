@@ -41,38 +41,11 @@ export function grantOffered(card: ApprovalCard): GrantAction | null {
   return ruleForOrigin(card.origin ?? { type: "chat" }, "allow", "submit") === "allow" ? action.data : null;
 }
 
-export function grantDetail(card: ApprovalCard, botName: string): string {
-  const action = GrantAction.safeParse(card.action);
-  if (!card.site || !action.success) return "";
-  return action.data === "use"
-    ? `${botName} can use ${siteLabel(card.site)} without asking. Remove this in its settings.`
-    : `${botName} can ${DOES[action.data]} on ${siteLabel(card.site)} without asking. Payments still ask. Remove this in its settings.`;
-}
-
 export function grantLabel(card: ApprovalCard, botName: string): string {
   const action = GrantAction.safeParse(card.action);
   if (!card.site || !action.success) return "";
   const site = siteLabel(card.site);
   return `Always allow ${botName} to ${action.data === "use" ? `use ${site}` : `${DOES[action.data]} on ${site}`}`;
-}
-
-export function isMeetingApproval(card: ApprovalCard): boolean {
-  return card.action === "submit" && card.rows.some(([, v]) => meetLink(v));
-}
-
-export function approvalFlag(card: ApprovalCard): string {
-  if (isMeetingApproval(card)) return "Approve to join";
-  if (card.action === "pay") return "Approve to pay";
-  if (card.action === "submit") return "Approve to submit";
-  if (card.action === "merge") return "Approve to merge";
-  if (card.action === "post") return "Approve to post";
-  if (card.action === "delete") return "Approve to delete";
-  if (card.action === "send") return card.about?.kind === "email" ? "Approve to send email" : "Approve to send";
-  return "Approve";
-}
-
-export function previewCaption(card: ApprovalCard): string {
-  return card.action === "send" ? "What will be sent" : "What will be submitted";
 }
 
 export type ChecksTone = "good" | "bad" | "wait" | "none";

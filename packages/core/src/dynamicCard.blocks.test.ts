@@ -11,10 +11,8 @@ import {
   hasFields,
   pickRangeDay,
   rangeLength,
-  rangeMark,
   sourceHost,
   timeChoices,
-  timeGroups,
   timelineGroups,
   timeText,
   typedAnswers,
@@ -175,17 +173,12 @@ test("the schema refuses findings without a source, bad times and scripts as lin
   expect(CardBlock.safeParse({ type: "timeline", items: [] }).success).toBe(false);
 });
 
-test("timeChoices steps through the allowed window and timeGroups splits it by hour", () => {
+test("timeChoices steps through the allowed window", () => {
   const dinner = trip.blocks[2] as Extract<CardBlock, { type: "time_input" }>;
   expect(timeChoices(dinner)).toEqual(["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00"]);
   const allDay = CardBlock.parse({ type: "time_input", id: "t", label: "When" }) as typeof dinner;
   expect(timeChoices(allDay)).toHaveLength(96);
   expect(timeChoices(allDay).at(-1)).toBe("23:45");
-  expect(timeGroups(["11:30", "12:00", "12:15", "00:00"])).toEqual([
-    { hour: "11 AM", times: ["11:30"] },
-    { hour: "12 PM", times: ["12:00", "12:15"] },
-    { hour: "12 AM", times: ["00:00"] },
-  ]);
   expect([timeText("00:05"), timeText("12:00"), timeText("23:59")]).toEqual(["12:05 AM", "12:00 PM", "11:59 PM"]);
 });
 
@@ -195,13 +188,6 @@ test("picking range days: first tap starts, second ends, an earlier tap restarts
   expect(pickRangeDay(["2026-12-26"], "2026-12-20")).toEqual(["2026-12-20"]);
   expect(pickRangeDay(["2026-12-26"], "2026-12-26")).toEqual(["2026-12-26", "2026-12-26"]);
   expect(pickRangeDay(["2026-12-26", "2026-12-29"], "2026-12-27")).toEqual(["2026-12-27"]);
-  const range = ["2026-12-26", "2026-12-29"];
-  expect(["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-29"].map((d) => rangeMark(range, d))).toEqual([
-    null,
-    "start",
-    "between",
-    "end",
-  ]);
   expect(rangeLength("2026-12-30", "2027-01-02", "nights")).toBe(3);
   expect(rangeLength("2026-12-30", "2027-01-02", "days")).toBe(4);
   expect(rangeLength("2026-03-07", "2026-03-09", "nights")).toBe(2);

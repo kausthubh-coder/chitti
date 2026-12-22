@@ -44,14 +44,34 @@ async function run(browser, width, theme) {
   const tag = `${browser.browserType().name()}-${width}-${theme}`;
   const shot = async (name) => page.screenshot({ path: join(out, `${tag}-${name}.png`), animations: "disabled" });
   let blocked = false;
+  const windows = () => [
+    { id: "example", label: "weekly", usedPercent: blocked ? 17 : 73, resetsAt: Date.now() + 3.5 * 86400000 },
+  ];
+  await page.route("**/api/subscriptions", (route) =>
+    route.fulfill({
+      json: {
+        subscriptions: [
+          {
+            id: "codex",
+            harness: "codex",
+            name: "Codex",
+            account: null,
+            plan: null,
+            signedIn: true,
+            windows: windows(),
+            backAt: null,
+          },
+        ],
+        found: [],
+      },
+    }),
+  );
   await page.route("**/api/usage", (route) =>
     route.fulfill({
       json: {
         codex: {
           blocked: false,
-          windows: [
-            { id: "example", label: "weekly", usedPercent: blocked ? 17 : 73, resetsAt: Date.now() + 3.5 * 86400000 },
-          ],
+          windows: windows(),
           share: { mine: 14, unknown: 2, friend: 40, parts: [{ who: "errands", pct: 14 }] },
         },
         claude: { windows: [], blocked: false },

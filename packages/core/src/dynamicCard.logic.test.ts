@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { asksForTypedAnswer } from "./cards.logic.ts";
-import { cardAsked, cardOutcome, needsHim, placeItems } from "./chat.logic.ts";
+import { cardAsked, cardOutcome, needsHim } from "./chat.logic.ts";
+import { chatRows } from "./chatRows.logic.ts";
 import {
   answerLines,
   answerProblem,
@@ -242,8 +243,8 @@ test("only a dynamic card with answer blocks can be answered by typing", () => {
 test("an answered card keeps its place in the chat, a dismissed one leaves", () => {
   const answered: ChatItem = { ...cardItem("f", form), answer: { type: "values", values: good } } as ChatItem;
   const dismissed: ChatItem = { ...cardItem("f", form), answer: { type: "dismissed" } } as ChatItem;
-  expect(placeItems([answered], 10)[0]!.stamp).not.toBeNull();
-  expect(placeItems([dismissed], 10)[0]!.stamp).toBeNull();
+  expect(chatRows(botState([answered]), 10).rows.map((row) => row.type)).toEqual(["stamp", "settled"]);
+  expect(chatRows(botState([dismissed]), 10).rows).toEqual([]);
 });
 
 test("history lines carry his answers", () => {

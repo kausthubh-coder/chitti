@@ -39,7 +39,7 @@ import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
-import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
 import { BlurTarget } from "../../ui/Glass";
