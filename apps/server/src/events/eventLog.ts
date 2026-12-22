@@ -6,7 +6,6 @@ import type {
   AppState,
   ChittiEvent,
   EventBody,
-  Notice,
   ToolUse,
 } from "@chitti/core/protocol";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
@@ -93,65 +92,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     { request_digest: string | null; result: string | null; error: string | null },
     [string]
   >("SELECT request_digest, result, error FROM approval_runs WHERE item_id = ?");
-
-  db.transaction(() => {
-    db.run(`CREATE TABLE IF NOT EXISTS alert_delivery (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      through_seq INTEGER NOT NULL
-    )`);
-    db.run("INSERT OR IGNORE INTO alert_delivery SELECT 1, COALESCE(MAX(seq), 0) FROM events");
-    db.run(`CREATE TABLE IF NOT EXISTS alert_device_delivery (
-      device_id TEXT PRIMARY KEY,
-      through_seq INTEGER NOT NULL
-    )`);
-  })();
-  const alertThrough = db.prepare<{ through_seq: number }, [string]>(`SELECT COALESCE(
-    (SELECT through_seq FROM alert_device_delivery WHERE device_id = ?1),
-    MAX(
-      (SELECT through_seq FROM alert_delivery WHERE id = 1),
-      COALESCE((SELECT MIN(seq) FROM events
-        WHERE type = 'device.registered' AND json_extract(payload, '$.device.id') = ?1), 0)
-    )
-  ) AS through_seq`);
-  const confirmAlerts = db.prepare(`INSERT INTO alert_device_delivery (device_id, through_seq) VALUES (?, ?)
-    ON CONFLICT (device_id) DO UPDATE SET through_seq = MAX(alert_device_delivery.through_seq, excluded.through_seq)`);
-  const alertEvents = db.prepare<Row, [number, number]>(`SELECT seq, at, payload FROM events
-    WHERE seq > ? AND seq <= ? AND (
-      type IN ('card.closed', 'card.answered')
-      OR (json_extract(payload, '$.status') = 'failed' AND (
-        type = 'routine.run.ended'
-        OR (type IN ('turn.ended', 'work.ended') AND json_type(payload, '$.failure') = 'object')
-      ))
-      OR (type = 'item.added' AND json_array_length(payload, '$.item.supersedes') > 0)
-    )
-    ORDER BY seq`);
-  db.run(`CREATE TABLE IF NOT EXISTS alert_reminders (
-    item_id TEXT NOT NULL,
-    device_id TEXT NOT NULL,
-    due_at INTEGER NOT NULL,
-    PRIMARY KEY (item_id, device_id)
-  )`);
-  db.run("CREATE INDEX IF NOT EXISTS alert_reminders_due ON alert_reminders(due_at)");
-  const scheduleReminder = db.prepare("INSERT OR IGNORE INTO alert_reminders VALUES (?, ?, ?)");
-  const nextReminder = db.prepare<{ due_at: number | null }, []>("SELECT MIN(due_at) AS due_at FROM alert_reminders");
-  const takeReminders = db.prepare<{ item_id: string; device_id: string }, [number]>(
-    "DELETE FROM alert_reminders WHERE due_at <= ? RETURNING item_id, device_id",
-  );
-  db.run(`CREATE TABLE IF NOT EXISTS held_notices (
-    key TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    due_at INTEGER NOT NULL,
-    notice TEXT NOT NULL,
-    PRIMARY KEY (key, seq)
-  )`);
-  db.run("CREATE INDEX IF NOT EXISTS held_notices_due ON held_notices(due_at)");
-  const holdNotice = db.prepare("INSERT OR IGNORE INTO held_notices VALUES (?, ?, ?, ?)");
-  const hasHeldNotice = db.prepare("SELECT 1 FROM held_notices WHERE key = ? LIMIT 1");
-  const nextHeld = db.prepare<{ due_at: number | null }, []>("SELECT MIN(due_at) AS due_at FROM held_notices");
-  const dueNotices = db.prepare<{ notice: string }, [number]>(
-    "SELECT notice FROM held_notices WHERE due_at <= ? ORDER BY due_at, seq",
-  );
-  const removeHeldNotice = db.prepare("DELETE FROM held_notices WHERE key = ? AND seq = ?");
 
   const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
     "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
@@ -319,6 +259,18 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     return events;
   }
 
+  if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'alert_delivery'").get()) {
+    const readAt = Date.now();
+    publish(
+      write(
+        Object.values(state.bots).map(({ bot }) => ({ type: "chat.read" as const, botId: bot.id, readAt })),
+        null,
+      ),
+    );
+    for (const table of ["alert_delivery", "alert_device_delivery", "alert_reminders", "held_notices"])
+      db.run(`DROP TABLE IF EXISTS ${table}`);
+  }
+
   return {
     state: () => state,
     noticeLedgerId,
@@ -333,34 +285,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       ),
     since: (seq: number) => since.all(seq).map(decode),
     writtenSince: (botId: string, seq: number) => Boolean(writtenSince.get(botId, seq)),
-    alertCloseThrough: (deviceId: string) => alertThrough.get(deviceId)!.through_seq,
-    confirmAlertCloses: (deviceId: string, seq: number) => {
-      confirmAlerts.run(deviceId, seq);
-    },
-    alertEvents: (after: number, through: number) => alertEvents.all(after, through).map(decode),
-    holdNotice: (notice: Notice, dueAt: number) => {
-      holdNotice.run(notice.key, notice.seq, dueAt, JSON.stringify(notice));
-    },
-    hasHeldNotice: (key: string) => Boolean(hasHeldNotice.get(key)),
-    nextHeldNotice: () => nextHeld.get()!.due_at,
-    dueNotices: (through: number) => dueNotices.all(through).map(({ notice }) => JSON.parse(notice) as Notice),
-    resolveHeldNotice(
-      { key, seq }: Notice,
-      outcome?: "released" | "suppressed",
-      reminder?: { itemId: string; devices: string[]; dueAt: number },
-    ) {
-      const events = db.transaction(() => {
-        if (!removeHeldNotice.run(key, seq).changes) return null;
-        if (reminder) for (const id of reminder.devices) scheduleReminder.run(reminder.itemId, id, reminder.dueAt);
-        return outcome ? write([{ type: "notice.resolved", key, noticeSeq: seq, outcome }], null) : [];
-      })();
-      return events ? (publish(events)[0]?.seq ?? seq) : null;
-    },
-    scheduleAlertReminder: (itemId: string, deviceId: string, dueAt: number) => {
-      scheduleReminder.run(itemId, deviceId, dueAt);
-    },
-    nextAlertReminder: () => nextReminder.get()!.due_at,
-    takeAlertReminders: (through: number) => takeReminders.all(through),
     botItem(botId: string, itemId: string) {
       const bot = state.bots[botId];
       const seq = itemSeq.get(botId, itemId)?.seq;

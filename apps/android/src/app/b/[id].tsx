@@ -25,7 +25,6 @@ import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
-import { readAt, recordRead } from "../../features/chats/read";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
@@ -201,15 +200,11 @@ export default function Chat() {
   );
   const decided = useRef(false);
   const [unread, setUnread] = useState<string | null>(null);
-  const latest = s?.items.at(-1)?.at ?? 0;
   useEffect(() => {
-    if (!s?.items.length || s.partial) return;
-    if (!decided.current) {
-      decided.current = true;
-      setUnread(firstUnread(s.items, readAt(s.bot)));
-    }
-    if (stuck.current) recordRead(s.bot, latest);
-  }, [s, latest]);
+    if (decided.current || !s?.items.length || s.partial) return;
+    decided.current = true;
+    setUnread(firstUnread(s.items, s.readAt ?? 0));
+  }, [s]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
   const lastOutgoing = outgoing.at(-1)?.id;

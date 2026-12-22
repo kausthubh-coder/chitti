@@ -1,10 +1,9 @@
 import { botName, isPinned } from "@chitti/core/bots.logic";
-import { unreadMark } from "@chitti/core/chat.logic";
+import { isUnread, unreadMark } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Eye, EyeOff, Mail, MailOpen, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { setHidden } from "./saved";
 
@@ -18,14 +17,10 @@ export type RowAction = {
   run: () => Promise<string | null> | null;
 };
 
-export function rowActions(
-  row: BotRow,
-  unread: boolean,
-  hidden: readonly string[],
-  onMove: (row: BotRow, hid: boolean) => void,
-) {
+export function rowActions(row: BotRow, hidden: readonly string[], onMove: (row: BotRow, hid: boolean) => void) {
   const { bot, items } = row.state;
   const pinned = isPinned(bot);
+  const unread = isUnread(row.state);
   const mark = unreadMark(items);
   const away = hidden.includes(botKey(bot));
   const pin: RowAction = {
@@ -43,8 +38,8 @@ export function rowActions(
           icon: unread ? "read" : "unread",
           label: unread ? "Mark as read" : "Mark as unread",
           run: () => {
-            if (unread) recordRead(bot, items.at(-1)?.at ?? 0);
-            else if (mark !== null) setReadAt(bot, mark);
+            if (unread) client.markRead(bot.id);
+            else if (mark !== null) void client.send({ type: "chat.read", botId: bot.id, readAt: mark });
             return null;
           },
         }

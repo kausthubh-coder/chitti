@@ -50,7 +50,7 @@ type Native = {
   assistantVoice(requestId: string, botId: string | null, context: string | null): Promise<void>;
   assistantKeepTalking(generation: number): Promise<string | null>;
   assistantFeedback(action: "open" | "tick" | "pick", strength: number): Promise<void>;
-  startCall(botId: string, color: string, blob: number): number | null;
+  startCall(botId: string, face: string): number | null;
   answerCall(botId: string, callId: string): void;
   endCall(generation: number): void;
   resumeCall(generation: number): void;
@@ -86,12 +86,9 @@ type Native = {
   pollDevicePairing(server: string): Promise<PairingResult>;
   cancelDevicePairing(server: string): Promise<null>;
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
-  receiveNotice(data: Record<string, string>): void;
-  syncNotices(ledgerId: string, asOf: number, latest: Record<string, string>[]): void;
+  showNotices(notices: string): void;
   clear(): void;
   takeSharedText(): string | null;
-  setBotOnScreen(botId: string | null): void;
-  markRead(botId: string, seq: number): void;
   openLiveUpdateSettings(): boolean;
   phoneConfigure(deviceId: string): void;
   phonePlugins(): NativePhonePlugin[];

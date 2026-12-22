@@ -1,25 +1,32 @@
-export const title = "One card's alert and the live notification on his phone";
-export const state = (v: any) => ({
-  Card: v.card === "none" ? "No card" : v.card === "open" ? "Card open" : "Card closed",
-  Shade: v.trayCard === "alert" ? "Alert showing" : "No alert",
-  Live: v.trayLive === "none" ? "Live: nothing" : v.trayLive === "need" ? "Live: needs you" : "Live: all caught up",
-});
-export const step = (action: string) =>
-  (
-    ({
-      BotPostsCard: "the bot posts a card",
-      CardCloses: "the card closes",
-      YouOpenTheChat: "you open the chat",
-      YouLeaveTheChat: "you leave the chat",
-      PublishLive: null,
-      ReplayClose: null,
-      PhoneChatChanges: null,
-      FcmArrives: "a notice arrives",
-      SocketArrives: "a notice arrives",
-      FcmDrops: null,
-      SocketDrops: null,
-      PhoneSyncs: "the app reconnects",
-      YouSwipeAway: "you swipe it away",
-      Done: null,
-    }) as Record<string, string | null>
-  )[action] ?? null;
+export const title = "One bot's news and his phone";
+export const state = (v: any) =>
+  v.tray !== 0
+    ? v.retrying
+      ? "On his phone, without the details"
+      : "On his phone"
+    : v.news === 0
+      ? "Nothing new"
+      : v.readAt >= v.news
+        ? "Read"
+        : v.gone >= v.news
+          ? "Swiped away"
+          : v.graced < v.news
+            ? "New, waiting four seconds"
+            : "Unread, on its way";
+export const step = (action: string, from: any, to: any) =>
+  state(from) === state(to)
+    ? null
+    : (({
+        BotNeedsYou: "a bot has news",
+        YouRead: "you read it in the chat",
+        GraceEnds: "four seconds pass",
+        PhoneSyncs:
+          to.tray === 0
+            ? "the phone hears you read it"
+            : from.readAt >= from.news
+              ? "a late answer from the Mac arrives"
+              : "the phone gets the words",
+        PhoneCannotReachMac: "the push arrives but the Mac can't be reached",
+        YouSwipeAway: "you swipe it away",
+        PhoneRestarts: "the phone restarts",
+      })[action] ?? null);

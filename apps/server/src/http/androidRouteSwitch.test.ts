@@ -58,6 +58,7 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   const home = mkdtempSync(join(tmpdir(), "chitti-device-route-review-"));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const chitti = createChitti({
+    noticeGraceMs: 1,
     home,
     toolsBaseUrl: "http://127.0.0.1:1",
     harnesses: { claude: new FakeHarness("claude", 5) },
@@ -81,19 +82,13 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   enrolledId = id;
   const { token } = devices.signInNative(id);
   const alerts: string[] = [];
-  const push = startPush(
-    chitti.log,
-    {
-      project: "fixture",
-      async send(address, data) {
-        if (address === pushToken && data.chitti_kind === "alert") alerts.push(data.item_id!);
-        return "sent";
-      },
+  const push = startPush(chitti.log, chitti.notices, {
+    project: "fixture",
+    async send(address, data) {
+      if (address === pushToken && data.bot_id) alerts.push(data.short!);
+      return "sent";
     },
-    undefined,
-    chitti.presence,
-    1,
-  );
+  });
   onTestFinished(push.stop);
   const server = startHttp({
     port: 0,
@@ -190,8 +185,8 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   }
 
   postSetup("before-removal");
-  await Bun.sleep(10);
-  expect(alerts).toEqual(["before-removal"]);
+  await Bun.sleep(100);
+  expect(alerts).toEqual(["needs you"]);
   const removed = await fetch(new URL(`/api/devices/${id}`, server.url), {
     method: "DELETE",
     headers: { "content-type": "application/json", "x-chitti": "1" },
@@ -204,6 +199,6 @@ test("removing the enrolled phone stops its alerts after it switches to Tailscal
   expect(rejected.status).toBe(401);
   expect(await rejected.json()).toEqual({ error: "device_removed" });
   postSetup("after-removal");
-  await Bun.sleep(10);
-  expect(alerts).toEqual(["before-removal"]);
+  await Bun.sleep(100);
+  expect(alerts).toEqual(["needs you"]);
 });

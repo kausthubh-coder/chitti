@@ -1,7 +1,7 @@
 import { askTitle } from "@chitti/core/ask.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
-import { timeLabel } from "@chitti/core/chat.logic";
+import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Pin, Search, Settings, SquarePen, X } from "lucide-react";
@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { useOrderedBots } from "../../lib/bots";
-import { useUnreadChats } from "../../lib/read";
 import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -145,7 +144,6 @@ export function ChatList({
 }) {
   const { state } = useChitti();
   const bots = useOrderedBots(state);
-  const unread = useUnreadChats(bots);
   const hidden = useHidden();
   const skipped = useSkipped();
   const now = useNow();
@@ -189,7 +187,7 @@ export function ChatList({
     revealMessage(id, cardId);
   };
   const actionsFor = (b: BotRow) =>
-    rowActions(b, unread.has(b.id), hidden, (row, hid) => {
+    rowActions(b, hidden, (row, hid) => {
       moveNow();
       setUndo(hid ? row : null);
     });
@@ -200,10 +198,10 @@ export function ChatList({
     "aria-current": current === b.id ? ("true" as const) : undefined,
     ...gestures(b.id),
   });
-  const faceOf = (b: BotRow) => avatarFace(b.state, b, unread.has(b.id));
+  const faceOf = (b: BotRow) => avatarFace(b.state, b, isUnread(b.state));
   const words = (b: BotRow) => (
     <span className="sr">
-      {rowWords(b, faceOf(b) === "error", unread.has(b.id), isPinned(b.state.bot))
+      {rowWords(b, faceOf(b) === "error", isUnread(b.state), isPinned(b.state.bot))
         .map((word) => `, ${word}`)
         .join("")}
     </span>
@@ -273,7 +271,7 @@ export function ChatList({
                       {b.card ? <span className="says ell">{askTitle(b.card.card)}</span> : null}
                       <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 84 : 64} />
                       <span className="pinname">
-                        {unread.has(b.id) ? <i className="unread" /> : null}
+                        {isUnread(b.state) ? <i className="unread" /> : null}
                         <span className="ell">{botName(b.state.bot)}</span>
                         {words(b)}
                       </span>
@@ -286,7 +284,7 @@ export function ChatList({
             {rows.map((b) => (
               <SwipeRow key={b.id} data-row={b.id} data-kind="row" {...actionsFor(b)}>
                 <button className="bot" {...chatProps(b)} data-failed={faceOf(b) === "error" || undefined}>
-                  <span className="gutter">{unread.has(b.id) ? <i className="unread" /> : null}</span>
+                  <span className="gutter">{isUnread(b.state) ? <i className="unread" /> : null}</span>
                   <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 52 : 44} />
                   <span className="lines">
                     <span className="nm">

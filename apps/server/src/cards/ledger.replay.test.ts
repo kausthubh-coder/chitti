@@ -3,7 +3,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activityFor } from "@chitti/core/notify.logic";
+import { noticesOf } from "@chitti/core/notices.logic";
 import type { Card, ChatItemOf, PhoneRequest } from "@chitti/core/protocol";
 import { type AppOptions, createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-function boot(home?: string, options?: Pick<Partial<AppOptions>, "harnesses" | "answerRetryMs">) {
+function boot(home?: string, options?: Pick<Partial<AppOptions>, "harnesses" | "answerRetryMs" | "noticeGraceMs">) {
   if (!home) {
     home = mkdtempSync(join(tmpdir(), "chitti-card-replay-"));
     homes.push(home);
@@ -228,59 +228,21 @@ test("OneCloseEvent: Stop wins over Give back and over a second closer", async (
   ]);
 });
 
-test("a web answer and a replacement clear the old alert and the phone's live view", async () => {
+test("a replacement card takes the old one's place on the phone, and a web answer clears it", async () => {
   const { app } = boot();
-  const notices: Record<string, string>[] = [];
-  app.log.append({
-    type: "device.registered",
-    device: { id: "test-pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 0 },
-  });
-  const push = startPush(
-    app.log,
-    {
-      project: "test",
-      send: async (_, data) => {
-        notices.push(data);
-        return "sent";
-      },
-    },
-    undefined,
-    app.presence,
-    1,
-  );
-  try {
-    const ask = () => tool(app, "ask_question", { question: "Which?", options: ["First", "Second"] });
-    const waitForAlert = async (id: string) => {
-      for (let i = 0; i < 20 && !notices.some((data) => data.chitti_kind === "alert" && data.item_id === id); i++)
-        await Bun.sleep(5);
-    };
-    await ask();
-    await waitForAlert(Object.values(app.log.state().cards)[0]!.id);
-    await ask();
-    const [older, latest] = Object.values(app.log.state().cards);
-    expect(older?.close?.supersededBy).toBe(latest?.id);
-    await waitForAlert(latest!.id);
-    expect(
-      app.dispatch("web-answer", {
-        type: "card.answer",
-        botId: "school",
-        itemId: latest!.id,
-        answer: { type: "option", key: "B" },
-      }).ok,
-    ).toBe(true);
-    await idle(app);
-    expect(
-      notices.filter((data) => data.chitti_kind?.startsWith("alert")).map((data) => [data.chitti_kind, data.item_id]),
-    ).toEqual([
-      ["alert", older!.id],
-      ["alert-closed", older!.id],
-      ["alert", latest!.id],
-      ["alert-closed", latest!.id],
-    ]);
-    expect(activityFor(app.log.state())).toMatchObject({ title: "All caught up", active: false });
-  } finally {
-    push.stop();
-  }
+  const showing = () =>
+    noticesOf(app.log.state(), "ledger", Date.now(), 0).bots.flatMap(({ choices }) =>
+      choices.map(({ itemId }) => itemId),
+    );
+  const ask = () => tool(app, "ask_question", { question: "Which?", options: ["First", "Second"] });
+  await ask();
+  await ask();
+  const [older, latest] = Object.values(app.log.state().cards);
+  expect(older?.close?.supersededBy).toBe(latest?.id);
+  expect(showing()).toEqual([latest!.id, latest!.id]);
+  pick(app, latest!.id);
+  await idle(app);
+  expect(showing()).toEqual([]);
 });
 
 for (const [kind, heard] of [
@@ -347,41 +309,32 @@ test("TakeOverKeepsWaiter (review): a desktop card holds its bot without an apps
   expect(app.log.state().cards[itemId]?.close?.why).toBe("took-over");
 });
 
-test("ClosedAlertIsRetried (review): a close committed before push died is resent once confirmed", async () => {
+test("ClosedAlertIsRetried (review): a close committed before push died reaches the phone after a restart", async () => {
   const first = boot();
   first.app.log.append({
     type: "device.registered",
     device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 1 },
   });
   post(first.app, "question", question);
-  expect(
-    first.app.dispatch("answer", {
-      type: "card.answer",
-      botId: "school",
-      itemId: "question",
-      answer: { type: "option", key: "B" },
-    }).ok,
-  ).toBe(true);
+  pick(first.app, "question");
   await idle(first.app);
   await first.app.close();
   apps.splice(apps.indexOf(first.app), 1);
-  const closes: string[] = [];
-  const sender = {
+  const { app } = boot(first.home, { noticeGraceMs: 1 });
+  const pushed = Promise.withResolvers<Record<string, string>>();
+  const push = startPush(app.log, app.notices, {
     project: "fake",
-    send: async (_: string, data: Record<string, string>) => {
-      if (data.chitti_kind === "alert-closed") closes.push(data.item_id!);
-      return "sent" as const;
+    send: async (_, data) => {
+      pushed.resolve(data);
+      return "sent";
     },
-  };
-  for (let restart = 0; restart < 2; restart++) {
-    const { app } = boot(first.home);
-    const push = startPush(app.log, sender);
-    await Bun.sleep(10);
+  });
+  try {
+    expect((await pushed.promise).chitti_kind).toBe("notices");
+    expect(app.notices.current().bots.flatMap(({ choices }) => choices)).toEqual([]);
+  } finally {
     push.stop();
-    await app.close();
-    apps.splice(apps.indexOf(app), 1);
   }
-  expect(closes).toEqual(["question"]);
 });
 
 function pick(app: ReturnType<typeof createChitti>, itemId: string) {
@@ -528,85 +481,6 @@ test("OnlyNewestCopyAsks: the kept phone request is dropped when a true re-ask r
   const requests = await phoneSends(app, 1);
   await idle(app);
   expect(requests.map(({ args }) => args.text)).toEqual(["Running late"]);
-});
-
-test("AlertMigrationStartsNow: upgrading an existing database skips historical closes and sends new ones", async () => {
-  const first = boot();
-  first.app.log.append({
-    type: "device.registered",
-    device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: "fake", at: 1 },
-  });
-  post(first.app, "old", question);
-  pick(first.app, "old");
-  await idle(first.app);
-  await first.app.close();
-  apps.splice(apps.indexOf(first.app), 1);
-  {
-    using db = new Database(join(first.home, "events.sqlite"));
-    db.run("DROP TABLE alert_delivery");
-  }
-  const { app } = boot(first.home);
-  const closes: string[] = [];
-  const push = startPush(app.log, {
-    project: "fake",
-    send: async (_, data) => {
-      if (data.chitti_kind === "alert-closed") closes.push(data.item_id!);
-      return "sent";
-    },
-  });
-  try {
-    post(app, "new", question);
-    pick(app, "new");
-    await until(() => closes.includes("new"));
-    await idle(app);
-    expect(closes).toEqual(["new"]);
-  } finally {
-    push.stop();
-  }
-});
-
-test("PhoneClosesAreIndependent: a failing phone cannot hold up later closes or replay them to a healthy phone", async () => {
-  const first = boot();
-  for (const id of ["bad", "good"])
-    first.app.log.append({
-      type: "device.registered",
-      device: { id, name: id, platform: "android", pushToken: id, at: 1 },
-    });
-  const closes: [string, string][] = [];
-  let badRecovers = false;
-  const sender = {
-    project: "fake",
-    send: async (token: string, data: Record<string, string>) => {
-      if (data.chitti_kind !== "alert-closed") return "sent" as const;
-      closes.push([token, data.item_id!]);
-      return token === "bad" && !badRecovers ? ("failed" as const) : ("sent" as const);
-    },
-  };
-  const push = startPush(first.app.log, sender);
-  try {
-    for (const id of ["first", "second"]) {
-      post(first.app, id, question);
-      pick(first.app, id);
-    }
-    await until(() => closes.some(([token, id]) => token === "good" && id === "second"));
-    await idle(first.app);
-  } finally {
-    push.stop();
-  }
-  await first.app.close();
-  apps.splice(apps.indexOf(first.app), 1);
-  badRecovers = true;
-  const { app } = boot(first.home);
-  const restarted = startPush(app.log, sender);
-  try {
-    await until(() => closes.some(([token, id]) => token === "bad" && id === "second"));
-    expect(closes.filter(([token]) => token === "good")).toEqual([
-      ["good", "first"],
-      ["good", "second"],
-    ]);
-  } finally {
-    restarted.stop();
-  }
 });
 
 test("DistinctActionsStayOpen: cancelling different alarms produces two approvals with the same title", async () => {

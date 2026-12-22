@@ -72,6 +72,7 @@ const examples: Examples = {
   "device.approve": [{ type: "device.approve", requestId: "11111111-1111-4111-8111-111111111111" }, "refused"],
   "device.deny": [{ type: "device.deny", requestId: "11111111-1111-4111-8111-111111111111" }, "refused"],
   "chat.react": [{ type: "chat.react", botId: "other", itemId: "message", emoji: "👍" }, "approval"],
+  "chat.read": [{ type: "chat.read", botId: "other", readAt: 1 }, "refused"],
   "call.end": [{ type: "call.end", botId: "other", callId: "call" }, "approval"],
   "call.decline": [{ type: "call.decline", botId: "other", callId: "call" }, "approval"],
 };

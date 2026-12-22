@@ -83,28 +83,11 @@ function theme(selector) {
 
 const tokens = { light: theme('[data-theme="light"]'), dark: theme('[data-theme="dark"]') };
 const body = `export const TOKENS = ${JSON.stringify(tokens, null, 2)} as const;\n\nexport type Tokens = Record<keyof (typeof TOKENS)["light"], string>;\n`;
-const nativeBody = [
-  "package dev.kausthubh.chitti.notifications",
-  "",
-  "internal val botFaceColors = mapOf(",
-  ...BOT_COLORS.map((color) => `  "${color}" to "${tokens.light[color]}",`),
-  ")",
-  "",
-].join("\n");
-const generated = [
-  ["packages/core/src/tokens.gen.ts", body],
-  [
-    "apps/android/modules/chitti-notifications/android/src/main/java/dev/kausthubh/chitti/notifications/BotFaceColors.kt",
-    nativeBody,
-  ],
-];
-for (const [path, contents] of generated) {
-  const out = join(root, path);
-  if (process.argv.includes("--check")) {
-    if (readFileSync(out, "utf8") !== contents) {
-      console.error(`${path} is out of date. Run bun run tokens.`);
-      process.exit(1);
-    }
-  } else writeFileSync(out, contents);
-}
+const out = join(root, "packages/core/src/tokens.gen.ts");
+if (process.argv.includes("--check")) {
+  if (readFileSync(out, "utf8") !== body) {
+    console.error("packages/core/src/tokens.gen.ts is out of date. Run bun run tokens.");
+    process.exit(1);
+  }
+} else writeFileSync(out, body);
 console.log(`tokens: ${Object.keys(tokens.light).length} colors, light and dark`);

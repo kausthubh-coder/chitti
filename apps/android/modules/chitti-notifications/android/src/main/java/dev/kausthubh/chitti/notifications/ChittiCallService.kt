@@ -104,7 +104,7 @@ class ChittiCallService : Service() {
   private fun build(state: ChittiCalls.State): Notification {
     val botId = state.botId!!
     val name = if (state.assistant) "Assistant · $botId" else botId
-    val caller = Person.Builder().setName(name).setIcon(ChittiRing.blobIcon(this, botId)).setImportant(true).build()
+    val caller = Person.Builder().setName(name).setIcon(ChittiRing.faceIcon(this, botId)).setImportant(true).build()
     val line = when {
       state.held -> "On hold"
       state.reconnecting -> "Reconnecting…"

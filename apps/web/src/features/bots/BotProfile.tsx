@@ -276,11 +276,11 @@ function Body({
           onOpen={() => open({ name: "voice" })}
         />
       </Group>
-      <Group help="It always tells you when it needs you.">
+      <Group help="On, its routines make a sound when they finish too. It always tells you when it needs you or finishes what you asked.">
         <SwitchRow
           icon={Bell}
           title="Tell me when it finishes"
-          on={bot.tellsWhenDone !== false}
+          on={bot.tellsWhenDone === true}
           disabled={off}
           onChange={(tellsWhenDone) => save({ type: "bot.update", botId: bot.id, patch: { tellsWhenDone } })}
         />
