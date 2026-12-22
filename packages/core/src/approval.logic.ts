@@ -49,6 +49,13 @@ export function grantDetail(card: ApprovalCard, botName: string): string {
     : `${botName} can ${DOES[action.data]} on ${siteLabel(card.site)} without asking. Payments still ask. Remove this in its settings.`;
 }
 
+export function grantLabel(card: ApprovalCard, botName: string): string {
+  const action = GrantAction.safeParse(card.action);
+  if (!card.site || !action.success) return "";
+  const site = siteLabel(card.site);
+  return `Always allow ${botName} to ${action.data === "use" ? `use ${site}` : `${DOES[action.data]} on ${site}`}`;
+}
+
 export function isMeetingApproval(card: ApprovalCard): boolean {
   return card.action === "submit" && card.rows.some(([, v]) => meetLink(v));
 }

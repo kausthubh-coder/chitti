@@ -143,6 +143,7 @@ export function loginTools(deps: {
     );
     if (previous) return false;
     deps.log.finishApproval(id, "Login permission accepted.", null);
+    if (choose) deps.log.append({ type: "card.login", botId, itemId: id, login: selected.id });
     if (answer.decision === "always")
       deps.log.append({ type: "rule.set", app: `login:${selected.id}`, group: "read", botId, action: "allow" });
     return selected;
