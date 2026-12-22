@@ -1,4 +1,4 @@
-import type { AppState, PluginId, RuleAction, ToolGroup } from "./protocol.ts";
+import type { AppState, Bot, PluginId, RuleAction, ToolGroup } from "./protocol.ts";
 
 export type ChittiPlugin = {
   id: PluginId;
@@ -54,6 +54,9 @@ export const chittiPluginOfApp = (app: string) =>
 export const pluginOn = (state: Pick<AppState, "plugins">, id: PluginId) => state.plugins[id] === true;
 
 export const botMayUsePlugin = (botApps: readonly string[], id: PluginId) => botApps.includes(pluginApp(id));
+
+export const botCanUsePlugin = (state: Pick<AppState, "plugins">, bot: Pick<Bot, "apps">, id: PluginId) =>
+  pluginOn(state, id) && botMayUsePlugin(bot.apps, id);
 
 export function togglePluginApp(botApps: readonly string[], id: PluginId): string[] {
   const app = pluginApp(id);

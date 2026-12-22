@@ -162,3 +162,18 @@ test("in a chat he started, a bot's new job waits for his yes on a card", async 
   expect(bot().bot.job).toBe(job);
   await app.close();
 });
+
+test("words about how a bot sounds move into its job once, even past the limit", async () => {
+  const voice = { voice: "ember", speed: "normal", language: "auto" } as const;
+  const job = "x".repeat(JOB_MAX);
+  const { boot } = oldHome(
+    { id: "jarvis", job, voiceSettings: { ...voice, persona: "Dry and brief." } },
+    { id: "plain", job: "Mine.", voiceSettings: { ...voice, persona: "" } },
+  );
+  const moved = `${job}\n\nHow to sound on calls: Dry and brief.`;
+  await boot().close();
+  const app = boot();
+  expect(app.log.state().bots.jarvis!.bot).toMatchObject({ job: moved, voiceSettings: { ...voice, persona: "" } });
+  expect(app.log.state().bots.plain!.bot.job).toBe("Mine.");
+  await app.close();
+});

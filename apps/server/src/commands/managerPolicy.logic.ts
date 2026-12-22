@@ -17,6 +17,8 @@ const policies: {
 } = {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
+  "plugin.give": () => ({ refuse: "Only Kausthubh can give a bot a plugin that is off." }),
+  "notifications.set": () => ({ refuse: "Only Kausthubh can turn notifications on or off." }),
   "bot.primary": () => ({ refuse: "Only Kausthubh can choose the primary bot." }),
   "bot.pin": () => ({ refuse: "Only Kausthubh can pin a chat." }),
   "bot.create": ({ firstRequest, handoffFrom, primary, screenAccess }) =>

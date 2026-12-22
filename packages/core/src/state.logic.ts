@@ -255,6 +255,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       });
     case "subscriptions.changed":
       return { ...next, subscriptions: event.subscriptions };
+    case "notifications.set":
+      return { ...next, notificationsOff: !event.on };
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
