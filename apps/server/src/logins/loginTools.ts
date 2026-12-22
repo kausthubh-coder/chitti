@@ -74,6 +74,7 @@ export function loginTools(deps: {
   log: EventLog;
   cards: Cards;
   emailedCode: EmailedCode;
+  scriptPageAt?: (botId: string, targetId: string) => number | null;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
@@ -344,7 +345,8 @@ export function loginTools(deps: {
         const tab = await signInPage(cdp, permit.signal);
         const page = await readWhenLoaded(tab);
         const siteKey = `${botId}:${siteOf(host)}`;
-        const since = stepBegan(siteKey, page, await tab.openedAt(), fields?.code);
+        const openedAt = deps.scriptPageAt?.(botId, target.id) ?? (await tab.openedAt());
+        const since = stepBegan(siteKey, page, openedAt, fields?.code);
         if (!hasFields(page) && fields)
           return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
         if (!hasFields(page))
