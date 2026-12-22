@@ -463,6 +463,12 @@ export function createChitti(options: AppOptions) {
       const s = log.state().bots[botId];
       if (s) runner.send(botId, itemId ? forModel(s, text, itemId) : text, itemId, [], false, undefined, origin);
     },
+    keepForRestart: (botId, text, itemId, origin) => {
+      const s = log.state().bots[botId];
+      if (!s) return;
+      const message = { text: itemId ? forModel(s, text, itemId) : text, itemId, images: [], origin };
+      log.append({ type: "queue.changed", botId, queue: [...(s.queue ?? []), message] });
+    },
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
     privateTurn: (botId) => runner.privateTurn(botId),

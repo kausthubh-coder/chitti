@@ -328,8 +328,9 @@ function take(s: Step, input: CallInput) {
       const line = voiceOf(s);
       if (!line) return;
       silence(s, line);
-      if (line.mouth.at === "asked" && isReply(line.mouth.owed)) c.talk.owed.unshift(line.mouth.owed);
+      if (line.mouth.at === "asked") askAgain(s, line);
       line.mouth = { at: "hushed" };
+      c.sound.heardHimAt = w.now;
       return;
     }
     case "hold":

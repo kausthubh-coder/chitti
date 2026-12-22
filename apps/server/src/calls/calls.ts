@@ -47,6 +47,7 @@ export type CallsDeps = {
   quick: AskQuick;
   newId: () => string;
   tell: (botId: string, text: string, itemId: string | null, origin: RunOrigin) => void;
+  keepForRestart: (botId: string, text: string, itemId: string | null, origin: RunOrigin) => void;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
   privateTurn: (botId: string) => boolean;
   modelOf: (botId: string) => string | null;
@@ -84,9 +85,10 @@ const LEFTOVER_MS = 8_000;
 export function createCalls(deps: CallsDeps) {
   const { log } = deps;
   const running = new Map<string, Running>();
-  const judging = new Set<AbortController>();
+  const judging = new Map<AbortController, () => void>();
   const inbox: { r: Running; input: CallInput }[] = [];
   let working = false;
+  let closing = false;
   void deps.voices?.choices();
 
   const world = (r: Running | null, botId: string): World => ({
@@ -98,6 +100,8 @@ export function createCalls(deps: CallsDeps) {
     joinMs: deps.joinMs ?? JOIN_MS,
     awayMs: deps.awayMs ?? AWAY_MS,
   });
+
+  const tell: CallsDeps["tell"] = (...message) => (closing ? deps.keepForRestart : deps.tell)(...message);
 
   function send(r: Running, input: CallInput) {
     inbox.push({ r, input });
@@ -125,7 +129,7 @@ export function createCalls(deps: CallsDeps) {
       case "show":
         return r.client?.event(effect.event);
       case "tell":
-        return deps.tell(botId, effect.text, effect.itemId, origin);
+        return tell(botId, effect.text, effect.itemId, origin);
       case "answer-card":
         return deps.answerCard(botId, effect.cardId, effect.answer);
       case "open":
@@ -162,19 +166,23 @@ export function createCalls(deps: CallsDeps) {
   }
 
   async function judge(call: Call, words: string) {
-    const limit = new AbortController();
-    judging.add(limit);
-    const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
-    const answer = await Promise.race([
-      deps.quick(LEFTOVER, { lines, words }, AbortSignal.any([limit.signal, AbortSignal.timeout(LEFTOVER_MS)])),
-      new Promise<null>((done) => limit.signal.addEventListener("abort", () => done(null))),
-    ]).catch(() => null);
-    if (!judging.delete(limit) || saidToBot(answer) === "no") return;
     const { botId, origin } = call.facts;
-    for (const effect of passLeftover(call, words, world(null, botId))) {
-      if (effect.do === "log") log.append(effect.event);
-      if (effect.do === "tell") deps.tell(botId, effect.text, effect.itemId, origin);
-    }
+    const limit = new AbortController();
+    judging.set(limit, () => {
+      judging.delete(limit);
+      for (const effect of passLeftover(call, words, world(null, botId))) {
+        if (effect.do === "log") log.append(effect.event);
+        if (effect.do === "tell") tell(botId, effect.text, effect.itemId, origin);
+      }
+    });
+    const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
+    const until = AbortSignal.any([limit.signal, AbortSignal.timeout(LEFTOVER_MS)]);
+    const answer = await Promise.race([
+      deps.quick(LEFTOVER, { lines, words }, until),
+      new Promise<null>((done) => until.addEventListener("abort", () => done(null))),
+    ]).catch(() => null);
+    if (saidToBot(answer) === "no") judging.delete(limit);
+    else judging.get(limit)?.();
   }
 
   async function open(r: Running, attempt: number, avoid: string[]) {
@@ -443,7 +451,11 @@ export function createCalls(deps: CallsDeps) {
     },
 
     close() {
-      for (const limit of judging) limit.abort();
+      closing = true;
+      for (const [limit, pass] of [...judging]) {
+        pass();
+        limit.abort();
+      }
       for (const r of [...running.values()]) send(r, { type: "suspended" });
     },
   };
