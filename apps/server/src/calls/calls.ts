@@ -376,7 +376,9 @@ export function createCalls(deps: CallsDeps) {
           deps.voices?.remember(a.voice, event.blocked);
           a.failed.add(a.voice);
           skip(a, a.voice, event.blocked);
-          deps.report?.(`${a.voice.label} voice for ${a.botId} dropped mid-call: ${event.blocked.why}`);
+          deps.report?.(
+            `${a.voice.label} voice for ${a.botId} dropped mid-call: ${event.blocked.detail || event.blocked.why}`,
+          );
         }
         void changeVoice(a);
     }

@@ -22,7 +22,9 @@ async function until(check: () => unknown, what: string) {
   }
 }
 
-function elevenLabs(broken?: { status: number; body: string }) {
+const VOICES: object[] = [{ voice_id: "v2" }, { voice_id: "v1" }];
+
+function elevenLabs(broken?: { status: number; body: string }, voices = VOICES) {
   const agents: { agent_id: string; name: string }[] = [];
   const created: Record<string, unknown>[] = [];
   const got: Record<string, unknown>[] = [];
@@ -35,7 +37,7 @@ function elevenLabs(broken?: { status: number; body: string }) {
       if (pathname === "/signed") return srv.upgrade(req) ? undefined : new Response(null, { status: 400 });
       if (broken) return new Response(broken.body, { status: broken.status });
       if (req.headers.get("xi-api-key") !== KEY) return new Response("bad key", { status: 401 });
-      if (pathname === "/v1/voices") return Response.json({ voices: [{ voice_id: "v2" }, { voice_id: "v1" }] });
+      if (pathname === "/v1/voices") return Response.json({ voices });
       if (pathname === "/v1/convai/agents")
         return Response.json({ agents: agents.filter((a) => a.name.includes(searchParams.get("search")!)) });
       if (pathname === "/v1/convai/agents/create") {
@@ -166,4 +168,28 @@ test("no key, a refused key, no credits and a dropped line each say why, and nev
   far.close("This request exceeds your quota limit.");
   await until(() => events.length, "the line to close");
   expect(events).toEqual([{ type: "closed", blocked: { why: "is out of credits" } }]);
+});
+
+test("a voice ElevenLabs refuses in calls is never picked, and the bots on other voices keep theirs", async () => {
+  const voiceOf = async (voices: object[], botId: string) => {
+    const { api, got } = elevenLabs(undefined, voices);
+    (await elevenLabsVoice(store(KEY), api).open({ ...brief, voice: botId }, () => {})).close();
+    return (got[0] as { conversation_config_override: { tts: { voice_id: string } } }).conversation_config_override.tts
+      .voice_id;
+  };
+  const bots = ["a", "b", "c", "jarvis"];
+  const all = await Promise.all(bots.map((bot) => voiceOf(VOICES, bot)));
+  expect(new Set(all)).toEqual(new Set(["v1", "v2"]));
+  const moderated = [
+    { voice_id: "v1", sharing: { live_moderation_enabled: true } },
+    { voice_id: "v2", sharing: null },
+  ];
+  expect(await Promise.all(bots.map((bot) => voiceOf(moderated, bot)))).toEqual(bots.map(() => "v2"));
+  const three = [...VOICES, { voice_id: "v3" }];
+  const before = await Promise.all(bots.map((bot) => voiceOf(three, bot)));
+  const after = await Promise.all(
+    bots.map((bot) => voiceOf([...VOICES, { voice_id: "v3", sharing: { live_moderation_enabled: true } }], bot)),
+  );
+  expect(before).toContain("v3");
+  expect(after).toEqual(before.map((voice) => (voice === "v3" ? "v1" : voice)));
 });
