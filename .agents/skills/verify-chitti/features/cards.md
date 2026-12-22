@@ -27,6 +27,8 @@ Open the bot that needs you; the card is the last thing in its chat. In the lab 
 `page.locator(".cop", { hasText: "LinkedIn Job Alerts" }).click()`; take over is `getByRole("button", { name: "Take over", exact: true })`, then wait for the picture and click "Hand back"; `page.getByRole("button", { name: "Pay $12.20", exact: true }).click()`. The card for an item is `#request-<item id>`.
 
 With `CHITTI_HARNESS=fake`, a message to a bot makes it post a real card: `ask: Question? | A, B, C`, `approve: Pay $5?`, `blocked: <reason>`, `email: Subject | a@b.com, c@d.com | body`, `submit: Title? | <markdown>`, `card: <show_card JSON>`. `browse: 600s` keeps a "Used Chrome" turn open so the screen has something to show.
+- `bun scripts/e2e/prompts.ts` (after `bun run build`; add `firefox` for Firefox): a form with several questions and one with a single question, answered, skipped and read back.
+- `bun scripts/e2e/prompts-android.ts <agent-device command>` (stop `bun run dev` first; it serves the port your debug build talks to): the same forms on the phone, answered by tapping, checked in the event log.
 - `bun scripts/e2e/card-blocks-polish.ts` (after `bun run build`): every form block at 390 and 1440 in both themes, calendar keys, the review step and what the model reads back.
 - `bun scripts/e2e/approvalReview.e2e.ts` (after `bun run build`): a draft that arrives while he reads the list stays out of the yes, and an added Bcc asks again.
 - Take over: `bun test apps/server/src/commands/handback.behavior.test.ts apps/server/src/screen/screenTools.test.ts`.
