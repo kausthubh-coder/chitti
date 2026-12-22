@@ -19,6 +19,7 @@ import { closeCard, postCard } from "./ledger.ts";
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
 export const CARD_REPEAT_MS = 30 * 60_000;
+export const CLOSE_STANDS_MS = 12 * 60 * 60_000;
 
 export type Cards = ReturnType<typeof createCards>;
 
@@ -50,7 +51,7 @@ export const STILL_UNANSWERED =
   "He didn't get to your last card for this page, and he hasn't written or acted since it closed, so Chitti didn't show another. Stop here and tell him in one short line what you needed; he can ask you to try again.";
 
 export const STILL_CLOSED =
-  "He closed your last card for this page and hasn't written since, so Chitti didn't show another. Stop here and tell him in one short line what you needed.";
+  "He closed your last card for this page less than 12 hours ago and hasn't written since, so Chitti didn't show another. Stop here and tell him in one short line what you needed. A later run may ask once more.";
 
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
@@ -95,7 +96,8 @@ export function createCards(
       answer?.type === "dismissed" ||
       (answer?.type === "login-permission" && answer.decision === "no") ||
       why === "take-over-closed";
-    if (!closed && !(why === "timeout" && last.closedAt && Date.now() - last.closedAt < repeatMs)) return null;
+    if (!closed && why !== "timeout") return null;
+    if (Date.now() - (last.closedAt ?? 0) >= (closed ? CLOSE_STANDS_MS : repeatMs)) return null;
     const wrote = state.bots[botId]?.items.findLast(
       (item) => item.kind === "user" && !item.privateToChat && !item.spoken,
     );
@@ -290,7 +292,7 @@ export function createCards(
     name: "need_you",
     loaded: true,
     description:
-      "The one way to hand Kausthubh a step only he can do on the Mac: a Duo or SMS check, a captcha, a passkey, a sign-in or card form Chitti can't fill. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and gives the screen back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he closed your last card for the same page, Chitti shows no other until he writes. If he didn't get to it, Chitti waits up to 30 minutes unless he writes or acts.",
+      "The one way to hand Kausthubh a step only he can do on the Mac: a Duo or SMS check, a captcha, a passkey, a sign-in or card form Chitti can't fill. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and gives the screen back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he closed your last card for the same page, Chitti shows no other for 12 hours unless he writes. If he didn't get to it, Chitti waits up to 30 minutes unless he writes or acts.",
     input: z.object({
       why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),

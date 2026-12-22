@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -364,6 +364,37 @@ test("after he closes a card, the bot can't ask for that page again until he wri
   expect(posted("jobs").map(({ status }) => status)).toEqual(["answered", "open"]);
   stop.abort();
   await again;
+});
+
+test("a card he closes stays closed for 12 hours, so a nightly run can ask once the next night", async () => {
+  const { log, call, posted } = needYouFixture(60_000);
+  const duo = { reason: "Approve the Duo push.", site: "duosecurity.com" };
+  const monday = Date.now();
+  const ask = async () => {
+    const waiting = call("jobs", duo);
+    await Bun.sleep(5);
+    const open = posted("jobs").find((card) => card.status === "open");
+    if (open)
+      closeCard(log, open.id, {
+        status: "answered",
+        why: "answer",
+        by: "you",
+        via: "web",
+        answer: { type: "dismissed" },
+      });
+    return waiting;
+  };
+  try {
+    expect(await ask()).toStartWith("Kausthubh closed the card without doing the step.");
+    setSystemTime(monday + 60 * 60_000);
+    expect(await ask()).toBe(STILL_CLOSED);
+    setSystemTime(monday + 24 * 60 * 60_000);
+    expect(await ask()).toStartWith("Kausthubh closed the card without doing the step.");
+    expect(await ask()).toBe(STILL_CLOSED);
+    expect(posted("jobs")).toHaveLength(2);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("the hold on a timed-out page lasts only for its window", async () => {

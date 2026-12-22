@@ -17,7 +17,7 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
   if (card.type === "question" && answer.type === "dismissed")
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
   if (card.type === "blocked" && answer.type === "dismissed")
-    return "Kausthubh closed the card without doing the step. Stop here. Don't ask again unless he brings it up.";
+    return "Kausthubh closed the card without doing the step. Stop here. Don't ask again for 12 hours unless he brings it up.";
   if (card.type === "login-permission" && card.saved && answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using a saved card."

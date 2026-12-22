@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -334,6 +334,12 @@ test("another bot gets an allow card naming who saved it; Once fills once, then 
   f.say("inbox", "Try again");
   f.allow("inbox", "never");
   expect(await f.fill("inbox")).toBe(DECLINED);
+  try {
+    setSystemTime(Date.now() + 30 * 24 * 60 * 60_000);
+    expect(await f.fill("inbox")).toBe(DECLINED);
+  } finally {
+    setSystemTime();
+  }
   expect(f.card("inbox")).toBeUndefined();
 });
 
