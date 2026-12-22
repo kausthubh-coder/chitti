@@ -96,6 +96,5 @@ export function viewerLine(s: BotState, driving: boolean): string {
   const card = openCard(s);
   if (card) return "Waiting for you";
   const doing = activity(s, false);
-  if (!doing) return `${name} isn't using it right now`;
-  return doing.charAt(0).toUpperCase() + doing.slice(1);
+  return doing ?? `${name} isn't using it right now`;
 }

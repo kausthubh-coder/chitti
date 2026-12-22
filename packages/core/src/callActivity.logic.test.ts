@@ -58,7 +58,7 @@ test("worker states take no attribution from step text, briefs or legacy default
     { type: "work.started", botId, workId: "legacy", task: "Private prompt" },
   );
   expect(rows(state).map((r) => [r.title, r.subtitle])).toEqual([
-    ["Writing · Review changes", "Chitti worker · Opus 2"],
+    ["Editing a file · Review changes", "Chitti worker · Opus 2"],
     ["Working", "Chitti worker"],
   ]);
   expect(JSON.stringify(rows(state))).not.toContain("Private");

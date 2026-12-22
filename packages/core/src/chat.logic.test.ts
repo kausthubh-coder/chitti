@@ -132,8 +132,8 @@ const working = (items: ChatItem[], works: BotState["works"] = []): BotState => 
 
 test("the status says what the bot is doing right now, in words, until the turn ends or it asks him", () => {
   const asked: ChatItem = { kind: "user", id: "u1", botId: "inbox", at: 9, text: "Find my train" };
-  expect(activity(working([asked]), false)).toBe("thinking…");
-  expect(activity(working([asked]), true)).toBe("typing…");
+  expect(activity(working([asked]), false)).toBe("Thinking it over…");
+  expect(activity(working([asked]), true)).toBe("Typing…");
   const searching: ChatItem = {
     kind: "steps",
     id: "s1",
@@ -146,8 +146,8 @@ test("the status says what the bot is doing right now, in words, until the turn 
       { kind: "search", title: "Searched the web for “9:40 to Oxford”" },
     ],
   };
-  expect(activity(working([asked, searching]), false)).toBe("searching…");
-  expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("thinking…");
+  expect(activity(working([asked, searching]), false)).toBe("Looking things up…");
+  expect(activity(working([asked, { ...searching, open: false }]), false)).toBe("Working it out…");
   expect(
     activity(
       working(
@@ -156,7 +156,7 @@ test("the status says what the bot is doing right now, in words, until the turn 
       ),
       false,
     ),
-  ).toBe("working…");
+  ).toBe("Working with a helper…");
   const question: ChatItem = {
     kind: "card",
     id: "c1",
@@ -176,7 +176,7 @@ test("the status says what the bot is doing right now, in words, until the turn 
   expect(activity({ ...working([asked]), turn: null }, false)).toBeNull();
 });
 
-test("the chat preview says browsing only while the live browser tile is still open", () => {
+test("the status says it is on a page only while the live browser tile is still open", () => {
   const tile: ChatItem = {
     kind: "card",
     id: "w1",
@@ -185,8 +185,8 @@ test("the chat preview says browsing only while the live browser tile is still o
     answer: null,
     card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
   };
-  expect(activity(working([tile]), false)).toBe("browsing…");
-  expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("thinking…");
+  expect(activity(working([tile]), false)).toBe("Looking through a page…");
+  expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("Thinking it over…");
 });
 
 test("the live browser tile hides while a blocked card shows the same screen", () => {
