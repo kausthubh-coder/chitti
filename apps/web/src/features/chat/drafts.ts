@@ -10,7 +10,7 @@ export function forgetChatRecovery() {
 export type Pending = Attachment & { name: string; preview: string | null; source?: string };
 export type Reply = { quote: Quote; selection?: boolean };
 export type Draft = { text: string; files: Pending[]; reply: Reply | null };
-type State = { current: Draft; saved: Draft[]; notice: string; uploading: boolean; sending: number; waiting: number };
+type State = { current: Draft; saved: Draft[]; notice: string; uploading: boolean };
 
 const empty = (): Draft => ({ text: "", files: [], reply: null });
 const occupied = (d: Draft) => Boolean(d.text || d.reply || d.files.length);
@@ -19,7 +19,7 @@ export function releaseFiles(files: Pending[]) {
 }
 
 function createDraft() {
-  let state: State = { current: empty(), saved: [], notice: "", uploading: false, sending: 0, waiting: 0 };
+  let state: State = { current: empty(), saved: [], notice: "", uploading: false };
   const listeners = new Set<() => void>();
   const update = (patch: Partial<State>) => {
     state = { ...state, ...patch };
@@ -58,12 +58,7 @@ function createDraft() {
       const sent = state.current;
       if (state.uploading || (!sent.text.trim() && !sent.files.length)) return;
       const cleared = empty();
-      update({ current: cleared, notice: "", sending: state.sending + 1 });
-      let delayed = false;
-      const timer = setTimeout(() => {
-        delayed = true;
-        update({ waiting: state.waiting + 1 });
-      }, 1800);
+      update({ current: cleared, notice: "" });
       let error: string;
       try {
         const receipt = await dispatch(sent);
@@ -74,9 +69,6 @@ function createDraft() {
         error = receipt.error;
       } catch {
         error = "Delivery is uncertain. Check the chat before trying again.";
-      } finally {
-        clearTimeout(timer);
-        update({ sending: state.sending - 1, waiting: state.waiting - (delayed ? 1 : 0) });
       }
       if (state.current === cleared && !state.uploading) update({ current: sent, notice: error });
       else update({ saved: [...state.saved, sent], notice: state.notice || error });

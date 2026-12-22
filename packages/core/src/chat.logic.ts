@@ -129,6 +129,31 @@ export function receipt(s: BotState): Receipt | null {
   return null;
 }
 
+export const LATE_AFTER_MS = 1800;
+
+export type Unsent = {
+  id: string;
+  text: string;
+  paths: string[];
+  status: "sending" | "checking" | "unknown" | "missing" | "rejected";
+  error?: string;
+};
+
+export function unsentLine(message: Pick<Unsent, "status" | "error">, late: boolean): string | null {
+  switch (message.status) {
+    case "sending":
+      return late ? "Not delivered yet" : null;
+    case "checking":
+      return "Checking if it was delivered";
+    case "unknown":
+      return "Not sure this was delivered";
+    case "missing":
+      return "Not delivered";
+    case "rejected":
+      return message.error ? `Not delivered. ${message.error}` : "Not delivered";
+  }
+}
+
 export function timeLabel(at: number, now: number): string {
   const { day, time } = stampLabel(at, now);
   if (day === "Today") return time;
@@ -232,6 +257,11 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   if (!readAt) return null;
   const first = items.find((i) => i.at > readAt && showsAsNew(i));
   return first ? first.id : null;
+}
+
+export function unreadMark(items: readonly ChatItem[]): number | null {
+  const last = items.findLast(showsAsNew);
+  return last ? last.at - 1 : null;
 }
 
 export const DOING: Record<Exclude<Step["kind"], "think">, string> = {

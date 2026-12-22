@@ -243,7 +243,7 @@ export function decide(
           type: "item.added",
           item: {
             kind: "user",
-            id: newId(),
+            id: commandId ?? newId(),
             botId: command.botId,
             at: now,
             text: s.call?.status === "live" ? scrubSpeech(command.text.trim()) : command.text.trim(),

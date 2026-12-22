@@ -45,14 +45,6 @@ const pastedName = (file: File, index: number) => {
   return `screenshot-${stamp}${index ? `-${index + 1}` : ""}.${ext}`;
 };
 
-const deliveryLabel = {
-  sending: "Sending",
-  checking: "Checking delivery",
-  rejected: "Send failed",
-  missing: "Unconfirmed",
-  unknown: "Delivery unknown",
-};
-
 export function Composer({
   ref,
   botId,
@@ -73,19 +65,9 @@ export function Composer({
     notice: note,
     saved,
     uploading,
-    sending,
-    waiting,
   } = useSyncExternalStore(draft.subscribe, draft.read);
-  const { status, state } = useChitti();
-  const { rows, sessionError } = useSyncExternalStore(delivery.subscribe, delivery.read);
-  const recoveries = rows.filter(
-    (row) =>
-      row.message.botId === botId &&
-      row.message.createdAt === state.bots[botId]?.bot.createdAt &&
-      row.message.createdSeq === state.bots[botId]?.createdSeq,
-  );
-  const recovered = recoveries[0];
-  const count = status === "online" ? waiting : sending;
+  const { status } = useChitti();
+  const { sessionError } = useSyncExternalStore(delivery.subscribe, delivery.read);
   const replying = reply?.quote;
   const [frame, setFrame] = useState<ScreenFrame | null>(null);
   const capture = useRef<AbortController | null>(null);
@@ -306,48 +288,11 @@ export function Composer({
           onPick={pickSkill}
         />
       ) : null}
-      {count > 0 ? (
-        <div className="compnote delivery-feedback" role="status">
-          {status === "online" ? "Waiting for confirmation" : "Waiting to reconnect"} · {count}{" "}
-          {count === 1 ? "message" : "messages"}.
-        </div>
-      ) : null}
-      {sessionError && !recovered && status === "online" ? (
+      {sessionError && status === "online" ? (
         <div className="compnote saved-draft" role="status">
           Can’t check saved messages on this device.
           <button type="button" onClick={() => void delivery.connect()}>
             Check again
-          </button>
-        </div>
-      ) : null}
-      {recovered ? (
-        <div className="compnote saved-draft recovery" role="status">
-          <span title={recovered.error || recovered.message.draft.text}>
-            {recoveries.length > 1 ? `1 of ${recoveries.length} · ` : ""}
-            {deliveryLabel[recovered.status]} · {recovered.message.draft.text || recovered.message.draft.files[0]?.name}
-          </span>
-          {recovered.status === "rejected" ? (
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => {
-                delivery.review(recovered, draft);
-                area.current?.focus();
-              }}
-            >
-              Review
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={status !== "online" || recovered.status === "checking" || recovered.status === "sending"}
-              onClick={() => void delivery.check(recovered)}
-            >
-              {recovered.status === "missing" ? "Retry" : "Check"}
-            </button>
-          )}
-          <button type="button" aria-label="Discard recovery" onClick={() => delivery.discard(recovered)}>
-            <X className="i s" />
           </button>
         </div>
       ) : null}
