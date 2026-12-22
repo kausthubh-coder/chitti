@@ -130,6 +130,7 @@ async function readFields(
   signal: AbortSignal,
   typedSecrets: string[],
 ): Promise<PageFields> {
+  const withoutSecrets = (text: string) => typedSecrets.reduce((kept, secret) => kept.replaceAll(secret, "••••"), text);
   const controls: PageControl[] = [];
   const texts = new Set<string>();
   const ready = await cdp.send<{ result: { value?: string } }>(
@@ -156,8 +157,8 @@ async function readFields(
         .catch(() => null);
       if (!seen) continue;
       const { text, value: _value, ...control } = seen;
-      controls.push({ ref: `${loaderId}-${node.backendNodeId}`, ...control });
-      if (text) texts.add(text);
+      controls.push({ ref: `${loaderId}-${node.backendNodeId}`, ...control, label: withoutSecrets(control.label) });
+      if (text) texts.add(withoutSecrets(text));
       if (controls.length === MAX_CONTROLS) break;
     }
   }

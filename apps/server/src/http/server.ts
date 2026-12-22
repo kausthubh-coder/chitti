@@ -29,6 +29,7 @@ import {
   PhoneExits,
   PhoneResult,
   PhoneSignals,
+  PrivateBoxEntry,
   type Receipt,
   RenameDeviceRequest,
   RuleWords,
@@ -694,6 +695,18 @@ export function startHttp(opts: {
     if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {
       const choices = chitti.signIns?.choices(url.searchParams.get("card") ?? "");
       return Response.json(choices ?? [], { headers: NO_STORE });
+    }
+    if (url.pathname === "/api/sign-in/enter" && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = PrivateBoxEntry.safeParse(form);
+      if (!input.success)
+        return Response.json({ ok: false, error: "Type it in the box first." }, { status: 400, headers: NO_STORE });
+      const result = (await chitti.signIns?.enter(input.data.card, input.data.value)) ?? {
+        ok: false,
+        error: "This card is no longer waiting.",
+      };
+      return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
     if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {

@@ -28,7 +28,7 @@ Use your browser tool for every website: it drives this bot's own Chrome on the 
 
 When a page asks him to sign in, in this order:
 1. A saved session: open the page; if it lands signed in, carry on.
-2. Call `sign_in` with the sign-in page's host, then again with the refs of the fields and button it lists. Chitti types the saved login for that site, only with permission for that login. When only he can finish, call `need_you` with that host as `site`: Kausthubh takes over and signs in on the tab himself. Cengage gets its own login; never try a Microsoft password on Cengage. If several logins match, Chitti asks Kausthubh to choose one privately.
+2. Call `sign_in` with the sign-in page's host, then again with the refs of the fields and button it lists. Chitti types the saved login for that site, only with permission for that login. When no saved login works, or a code went where you can't read it, call it with `ask_him` and only that field: he types it in a private box. Cengage gets its own login; never try a Microsoft password on Cengage. If several logins match, Chitti asks Kausthubh to choose one privately.
 3. Duo. Sign in to one site at a time, Moodle first; one Duo approval usually covers the other NC State sites afterwards.
    - Read the Duo page. It normally pushes by itself and says where, like `Sent to "Android" (•••-•••-4282)`. If it shows a list of options instead, choose "Duo Push" (or "Send Me a Push"); that only sends the request.
    - Call `need_you` with `site: "duosecurity.com"`, `until_left: "duosecurity.com"`, and a reason that quotes the page: "Moodle sign-in: Duo sent a push to "Android" (•••-4282). Open Duo Mobile on that phone and tap Approve." It pings his phone and clears by itself once that Duo tab shows success.

@@ -1,5 +1,5 @@
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, type LoginChoices } from "@chitti/core/protocol";
+import { browserResource, type Card, type LoginChoices, type PrivateBox } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -12,13 +12,19 @@ import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
 import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
-import { type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
+import { type FillResult, type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
-const HE_SIGNS_IN = "Call need_you so he can take over and sign in on this tab himself.";
+const ASK_HIM =
+  "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
+const BOX_CLOSED = "He closed the card without typing it. Stop here. Don't ask again unless he brings it up.";
+const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
+
+type Typed = FillResult | "failed";
+type Box = { type: (value: string) => Promise<Typed>; typed: Promise<Typed> | null };
 
 class LoginRevoked extends Error {}
 
@@ -71,6 +77,7 @@ export function loginTools(deps: {
   const active = new Set<string>();
   const picks = new Map<string, { login: LoginItem; until: number }>();
   const listedOn = new Map<string, string>();
+  const boxes = new Map<string, Box>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -150,6 +157,73 @@ export function loginTools(deps: {
     return selected;
   }
 
+  async function askInBox(
+    botId: string,
+    host: string,
+    box: PrivateBox,
+    goal: string | undefined,
+    signal: AbortSignal,
+    type: Box["type"],
+  ) {
+    const refusal = deps.cards.refusal(
+      botId,
+      ({ card }) => card.type === "blocked" && Boolean(card.box) && card.target === host,
+    );
+    if (refusal) return refusal === "closed" ? BOX_CLOSED : STILL_UNANSWERED;
+    const id = crypto.randomUUID();
+    const entry: Box = { type, typed: null };
+    boxes.set(id, entry);
+    try {
+      const answer = await deps.cards.ask(
+        botId,
+        {
+          type: "blocked",
+          reason: `${host} wants ${box.kind === "password" ? "the password" : "a code"}${box.account ? ` for ${box.account}` : ""}.`,
+          ...(goal ? { goal } : {}),
+          screen: "tab",
+          target: host,
+          box,
+        },
+        signal,
+        null,
+        id,
+      );
+      if (entry.typed) return { typed: await entry.typed };
+      if (!answer) return UNANSWERED;
+      return answer.type === "dismissed" ? BOX_CLOSED : HE_DID_IT;
+    } finally {
+      boxes.delete(id);
+    }
+  }
+
+  async function enter(cardId: string, value: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const box = boxes.get(cardId);
+    const card = deps.log.state().cards[cardId];
+    if (!box || box.typed || card?.status !== "open" || card.heldBy)
+      return { ok: false, error: "This card is no longer waiting." };
+    box.typed = box.type(value).catch(() => "failed" as const);
+    const typed = await box.typed;
+    const done = typed === "submitted" || typed === "filled" || typed === "disabled";
+    closeCard(
+      deps.log,
+      cardId,
+      done
+        ? {
+            status: "answered",
+            why: "answer",
+            by: "you",
+            via: "chitti",
+            answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+          }
+        : { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" },
+    );
+    if (done) return { ok: true };
+    return {
+      ok: false,
+      error: typed === "changed" ? "The page changed, so nothing was typed." : "Couldn't tell if it was typed.",
+    };
+  }
+
   function refused(botId: string, host: string, savedCard: boolean) {
     const answer = deps.cards.refusal(
       botId,
@@ -175,7 +249,7 @@ export function loginTools(deps: {
     name: "sign_in",
     loaded: true,
     description:
-      "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call need_you. Never ask for a password or code in chat.",
+      "Sign in on the page open in your Chitti Chrome. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti types the login saved in 1Password for that field's site, presses the button and returns what the page shows next. Name the fields again for each next step. When no saved login works, or a code went where you can't read it, set ask_him: he types it in a private box. You never see passwords or codes. Never ask for one in chat.",
     input: z.object({
       site: z
         .string()
@@ -204,8 +278,12 @@ export function loginTools(deps: {
         .refine((fields) => fields.username || fields.password || fields.code, "Name at least one field.")
         .optional()
         .describe("Refs from the last sign_in result"),
+      ask_him: z
+        .object({ account: z.string().trim().max(200).nullable().describe("The account the page names, for his card") })
+        .optional()
+        .describe("Ask him for the one password or code field you name. Type the username yourself first."),
     }),
-    async run({ site, reason, fields }, { botId, signal }) {
+    async run({ site, reason, fields, ask_him }, { botId, signal }) {
       const host = signInHost(site);
       if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
       if (siteOff(deps.log.state(), siteOf(host)))
@@ -251,7 +329,7 @@ export function loginTools(deps: {
         if (!hasFields(page) && fields)
           return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
         if (!hasFields(page))
-          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first. If only he can finish, call need_you.`;
+          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first.`;
         if (!fields) return controlLines(page, host);
         const names = (["username", "password", "code"] as const).filter((name) => fields[name]);
         const locate = async () => {
@@ -266,10 +344,48 @@ export function loginTools(deps: {
         };
         const changed = async () =>
           `The page changed, so nothing was filled. Name the fields again.\n${controlLines(await readWhenLoaded(tab), host)}`;
+        const shown = async (what: string, result: FillResult, before: PageFields) => {
+          if (result === "disabled")
+            return `Chitti typed ${what}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
+          stage = "after";
+          const after = await readAfterSubmit(tab, before, permit.signal);
+          permit.check();
+          if (!hasFields(after)) {
+            picks.delete(`${botId}:${siteOf(loginHost)}`);
+            return `Chitti filled ${what} and the sign-in form is gone. Look at the page before you continue.`;
+          }
+          return `Chitti filled ${what}. This is on the page now. Name the next fields. If it rejected that, don't fill it again: set ask_him, or call need_you for a captcha, a passkey or a tap on his phone.\n${controlLines(after, host)}`;
+        };
         const seen = await locate();
         if (!seen) return await changed();
         loginHost = seen[names[0]!]!.host;
         check();
+        if (ask_him) {
+          const [kind] = names;
+          if (names.length > 1 || !kind || kind === "username")
+            return "failed: with ask_him, name one field, the password or the code, and its button.";
+          let before = page;
+          const asked = await askInBox(
+            botId,
+            loginHost,
+            { kind, account: ask_him.account || null },
+            reason,
+            permit.signal,
+            async (value) => {
+              stage = "fill";
+              check();
+              const found = await locate();
+              if (!found || found[kind]!.host !== loginHost) return "changed";
+              before = await tab.read();
+              return tab.fill(loginHost, { [kind]: value }, found);
+            },
+          );
+          permit.check();
+          if (typeof asked === "string") return asked;
+          if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
+          if (asked.typed === "changed") return await changed();
+          return await shown("what he typed", asked.typed, before);
+        }
         stage = "vault";
         const matching = (await deps.vault.list(true)).filter(
           (item) => item.category === "LOGIN" && item.hosts.some((h) => matchesHost(h, loginHost)),
@@ -278,7 +394,7 @@ export function loginTools(deps: {
         const saved = exact.length ? exact : matching;
         const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
         if (saved.length && !items.length) return DECLINED;
-        if (!items.length) return `No saved login for ${loginHost}. ${HE_SIGNS_IN}`;
+        if (!items.length) return `No saved login for ${loginHost}. ${ASK_HIM}`;
         const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
         const signInKey = `${botId}:${siteOf(loginHost)}`;
         const kept = picks.get(signInKey);
@@ -301,20 +417,10 @@ export function loginTools(deps: {
         if (result === "changed") return await changed();
         if (result === "no-code") {
           picks.delete(signInKey);
-          return `The saved login has no authenticator code. ${HE_SIGNS_IN}`;
+          return `The saved login has no authenticator code. ${ASK_HIM}`;
         }
         used(botId, loginHost);
-        const who = `the saved login${login.account ? ` for ${login.account}` : ""}`;
-        if (result === "disabled")
-          return `Chitti typed ${who}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
-        stage = "after";
-        const after = await readAfterSubmit(tab, before, permit.signal);
-        permit.check();
-        if (!hasFields(after)) {
-          picks.delete(signInKey);
-          return `Chitti filled ${who} and the sign-in form is gone. Look at the page before you continue.`;
-        }
-        return `Chitti filled ${who}. This is on the page now. Name the next fields. If it rejected the login or needs something only he can do, call need_you instead of filling it again.\n${controlLines(after, host)}`;
+        return await shown(`the saved login${login.account ? ` for ${login.account}` : ""}`, result, before);
       } catch (error) {
         if (error instanceof LoginRevoked) return DECLINED;
         if (error instanceof ScreenUnavailable) throw error;
@@ -323,7 +429,7 @@ export function loginTools(deps: {
           deps.report?.(
             `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof VaultProblem ? error.reason : "failed"}`,
           );
-        if (error instanceof VaultProblem && !permit.signal.aborted) return `${error.message} ${HE_SIGNS_IN}`;
+        if (error instanceof VaultProblem && !permit.signal.aborted) return `${error.message} ${ASK_HIM}`;
         return (
           "failed: " +
           {
@@ -331,7 +437,7 @@ export function loginTools(deps: {
             page: "Could not read this page. Check the host and wait for navigation to finish.",
             vault: "Could not list saved logins. Check vault access.",
             fill: "Could not confirm the sign-in step. Look at the page before trying again. It may already have gone through.",
-            after: "Chitti filled the saved login but couldn't read the next page. Look at it before trying again.",
+            after: "Chitti filled it but couldn't read the next page. Look at it before trying again.",
           }[stage]
         );
       } finally {
@@ -349,6 +455,7 @@ export function loginTools(deps: {
 
   return {
     tools: [signIn, savedCards.tool],
+    enter,
     choices(cardId: string): LoginChoices | null {
       const cards = savedCards.choices(cardId);
       if (cards) return cards;
