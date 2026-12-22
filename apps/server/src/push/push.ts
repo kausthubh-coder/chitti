@@ -7,6 +7,7 @@ import type { NoticesFeed } from "./notices.ts";
 
 const RETRY_MS = 5_000;
 const LONGEST_RETRY_MS = 5 * 60_000;
+const LIVE_TEXT_EVERY_MS = 3 * 60_000;
 const RINGS: Delivery = { priority: "HIGH", ttl: "300s" };
 const ALERTS: Delivery = { priority: "HIGH", ttl: "86400s" };
 const REFRESHES: Delivery = { priority: "NORMAL", ttl: "86400s", collapse_key: "chitti-notices" };
@@ -87,9 +88,16 @@ export function startPush(
   }
 
   const loudTold = new Map<string, number>();
-  const offNotices = notices.onChange(({ bots }) => {
+  let told = "";
+  let toldAt = 0;
+  const offNotices = notices.onChange(({ bots, live }) => {
     const loud = bots.filter(({ botId, loudAt }) => loudAt > (loudTold.get(botId) ?? 0));
     for (const { botId, loudAt } of loud) loudTold.set(botId, loudAt);
+    const news = JSON.stringify([bots, live?.startedAt, live?.stops]);
+    const onlyLiveText = news === told && !loud.length;
+    if (onlyLiveText && Date.now() < toldAt + LIVE_TEXT_EVERY_MS) return;
+    told = news;
+    toldAt = Date.now();
     for (const phone of phones()) void poke(phone, loud);
   });
   const offEvents = log.subscribe((event, _before, after) => {

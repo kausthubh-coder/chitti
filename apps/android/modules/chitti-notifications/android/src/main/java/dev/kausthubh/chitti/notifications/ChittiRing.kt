@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -13,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.graphics.drawable.IconCompat
+import org.json.JSONObject
 
 object ChittiRing {
   const val CHANNEL_CALLS = "chitti-calls"
@@ -58,23 +58,15 @@ object ChittiRing {
     )
   }
 
-  fun remember(context: Context, botId: String, color: String?, blob: Int?) {
-    val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-    if (color != null) edit.putString("$botId.color", color)
-    if (blob != null) edit.putInt("$botId.blob", blob)
-    edit.apply()
+  fun remember(context: Context, botId: String, face: String?) {
+    if (face != null) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("$botId.face", face).apply()
   }
 
-  fun colorOf(context: Context, botId: String): Int =
-    ChittiFaces.color(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("$botId.color", "blue"))
+  fun faceOf(context: Context, botId: String): JSONObject? =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("$botId.face", null)?.let(::JSONObject)
 
-  fun blobBitmap(context: Context, botId: String, size: Int): Bitmap {
-    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    return ChittiFaces.face(Face(prefs.getString("$botId.color", "blue") ?: "blue", prefs.getInt("$botId.blob", 0), "need"), size)
-  }
-
-  fun blobIcon(context: Context, botId: String): IconCompat =
-    IconCompat.createWithBitmap(blobBitmap(context, botId, 192))
+  fun faceIcon(context: Context, botId: String): IconCompat? =
+    ChittiFace.circle(faceOf(context, botId), 192)?.let(IconCompat::createWithBitmap)
 
   private fun ringIntent(context: Context, data: Map<String, String>, answer: Boolean, code: Int): PendingIntent {
     val intent = Intent(context, ChittiRingActivity::class.java)
@@ -90,7 +82,7 @@ object ChittiRing {
     channels(context)
     val botId = data["bot_id"] ?: return
     val callId = data["call_id"] ?: return
-    remember(context, botId, data["bot_color"], data["bot_blob"]?.toIntOrNull())
+    remember(context, botId, data["face"])
     if (ChittiCalls.state.callId == callId) return
     if (ChittiNotifications.appInForeground()) return
     val code = callId.hashCode()
@@ -103,7 +95,7 @@ object ChittiRing {
         .putExtra("call_id", callId),
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val caller = Person.Builder().setName(botId).setIcon(blobIcon(context, botId)).setImportant(true).build()
+    val caller = Person.Builder().setName(botId).setIcon(faceIcon(context, botId)).setImportant(true).build()
     val builder = NotificationCompat.Builder(context, CHANNEL_CALLS)
       .setSmallIcon(R.drawable.chitti_mark)
       .setContentTitle(botId)
@@ -125,11 +117,10 @@ object ChittiRing {
     channels(context)
     val botId = data["bot_id"] ?: return
     val callId = data["call_id"] ?: return
-    if (ChittiNotifications.appInForeground() && ChittiNotifications.botOnScreen == botId) return
     val code = callId.hashCode()
     val builder = NotificationCompat.Builder(context, CHANNEL_MISSED)
       .setSmallIcon(R.drawable.chitti_mark)
-      .setLargeIcon(blobBitmap(context, botId, 192))
+      .setLargeIcon(ChittiFace.circle(faceOf(context, botId), 192))
       .setContentTitle(data["title"] ?: "Missed call from $botId")
       .setContentText(data["body"] ?: "")
       .setStyle(NotificationCompat.BigTextStyle().bigText(data["body"] ?: ""))

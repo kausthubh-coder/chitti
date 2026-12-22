@@ -12,13 +12,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
 
-class Mark : Record {
-  @Field val d: String = ""
-  @Field val fill: Int? = null
-  @Field val stroke: Int? = null
-  @Field val width: Float = 0f
-  @Field val opacity: Float = 1f
-}
+class Mark(
+  @Field val d: String = "",
+  @Field val fill: Int? = null,
+  @Field val stroke: Int? = null,
+  @Field val width: Float = 0f,
+  @Field val opacity: Float = 1f,
+) : Record
 
 class FaceDrawing {
   var values = FloatArray(0)

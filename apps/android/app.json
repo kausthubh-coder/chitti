@@ -59,7 +59,7 @@
         {
           "icon": "./assets/icons/adaptive-monochrome.png",
           "color": "#1d1b18",
-          "defaultChannel": "chitti-alerts"
+          "defaultChannel": "chitti-bots"
         }
       ],
       "expo-font",

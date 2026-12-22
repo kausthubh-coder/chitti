@@ -50,7 +50,7 @@ type Native = {
   assistantVoice(requestId: string, botId: string | null, context: string | null): Promise<void>;
   assistantKeepTalking(generation: number): Promise<string | null>;
   assistantFeedback(action: "open" | "tick" | "pick", strength: number): Promise<void>;
-  startCall(botId: string, color: string, blob: number): number | null;
+  startCall(botId: string, face: string): number | null;
   answerCall(botId: string, callId: string): void;
   endCall(generation: number): void;
   resumeCall(generation: number): void;

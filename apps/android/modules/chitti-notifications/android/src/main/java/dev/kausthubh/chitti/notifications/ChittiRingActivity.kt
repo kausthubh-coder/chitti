@@ -75,7 +75,8 @@ class ChittiRingActivity : Activity() {
     val bg = if (dark) Color.parseColor("#121110") else Color.WHITE
     val ink = if (dark) Color.parseColor("#EDEAE5") else Color.parseColor("#1C1A17")
     val ink2 = if (dark) Color.parseColor("#B9B4AC") else Color.parseColor("#4A4741")
-    val wash = ColorUtils.blendARGB(bg, ChittiRing.colorOf(this, botId), 0.3f)
+    val face = ChittiRing.faceOf(this, botId)
+    val wash = ColorUtils.blendARGB(bg, ChittiFace.color(face) ?: bg, 0.3f)
     window.statusBarColor = Color.TRANSPARENT
     val root = FrameLayout(this).apply {
       background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(wash, bg, bg))
@@ -87,10 +88,10 @@ class ChittiRingActivity : Activity() {
     }
     column.addView(text("Chitti call", 13f, ink2, false), LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
     val blob = ImageView(this).apply {
-      setImageBitmap(ChittiRing.blobBitmap(this@ChittiRingActivity, botId, dp(128f).toInt()))
+      setImageBitmap(ChittiFace.plain(face, dp(224f).toInt()))
       contentDescription = botId
     }
-    column.addView(blob, LinearLayout.LayoutParams(dp(128f).toInt(), dp(128f).toInt()).apply { topMargin = dp(48f).toInt() })
+    column.addView(blob, LinearLayout.LayoutParams(dp(224f).toInt(), dp(224f).toInt()))
     ObjectAnimator.ofPropertyValuesHolder(
       blob,
       PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f, 0.96f, 1f),
@@ -102,7 +103,7 @@ class ChittiRingActivity : Activity() {
       repeatMode = ObjectAnimator.RESTART
       start()
     }
-    column.addView(text(botId, 30f, ink, true), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(20f).toInt() })
+    column.addView(text(botId, 30f, ink, true), LinearLayout.LayoutParams(-2, -2))
     if (!reason.isNullOrBlank())
       column.addView(
         text("“$reason”", 16f, ink2, false).apply { gravity = Gravity.CENTER },

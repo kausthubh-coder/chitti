@@ -2192,6 +2192,7 @@ export type LiveNotice = z.infer<typeof LiveNotice>;
 export const NoticesMessage = z.object({
   type: z.literal("notices"),
   ledgerId: z.string(),
+  takenAt: z.number(),
   asOf: z.number().int().nonnegative(),
   bots: z.array(BotNotice),
   live: LiveNotice.nullable(),

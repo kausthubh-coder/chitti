@@ -317,16 +317,19 @@ test("PhonesAreIndependent: a phone Google can't reach is retried alone", async 
   expect(tries.filter((token) => token === "bad")).toHaveLength(4);
 });
 
-test("live work reaches the phone after a minute, at most every ten seconds, and goes at once when the job ends", () => {
+test("live work reaches the phone after a minute, new words every ten seconds over the socket and every three minutes by push, and it goes at once when the job ends", () => {
   jest.useFakeTimers();
   onTestFinished(() => {
     jest.useRealTimers();
   });
   const rig = pushRig();
   const live = () => rig.notices.current().live?.text;
+  const socket: (string | undefined)[] = [];
+  rig.notices.onChange((notices) => socket.push(notices.live?.text));
   jest.advanceTimersByTime(100);
   const from = Date.now();
   rig.sent.length = 0;
+  socket.length = 0;
   rig.turn("t1");
   jest.advanceTimersByTime(LIVE_AFTER_MS - 100);
   expect([rig.sent.length, live()]).toEqual([0, undefined]);
@@ -341,9 +344,15 @@ test("live work reaches the phone after a minute, at most every ten seconds, and
   jest.advanceTimersByTime(1_000);
   step("s2", "search");
   jest.advanceTimersByTime(1_000);
-  expect(rig.sent).toHaveLength(1);
+  expect(socket).toEqual(["Thinking it over"]);
   jest.advanceTimersByTime(10_000);
-  expect([rig.sent.length, live()]).toEqual([2, "Looking things up"]);
+  expect(socket).toEqual(["Thinking it over", "Looking things up"]);
+  expect(rig.sent).toHaveLength(1);
+  jest.advanceTimersByTime(180_000);
+  step("s3", "browse");
+  jest.advanceTimersByTime(1_000);
+  expect(socket).toHaveLength(3);
+  expect(rig.sent).toHaveLength(2);
   rig.ended("t1", "interrupted");
   jest.advanceTimersByTime(100);
   expect([rig.sent.length, live()]).toEqual([3, undefined]);

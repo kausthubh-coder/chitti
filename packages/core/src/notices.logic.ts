@@ -305,6 +305,7 @@ export function noticesOf(state: AppState, ledgerId: string, now: number, graceM
     type: "notices",
     ledgerId,
     asOf: state.seq,
+    takenAt: now,
     bots: bots.sort((a, b) => Number(b.needsHim) - Number(a.needsHim) || b.at - a.at),
     live: liveNotice(state, now),
   };
