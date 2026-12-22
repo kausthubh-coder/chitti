@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ApprovalCard, CardClose, RuleDraft } from "@chitti/core/protocol";
+import type { Locator } from "playwright-core";
 import { postCard } from "../../apps/server/src/cards/ledger.ts";
 import { labComposio } from "../../apps/server/src/connections/labComposio.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
@@ -41,6 +42,10 @@ await checkChat(
           if (Date.now() > end) throw error;
         }
       }
+    };
+    const center = async (card: Locator) => {
+      await card.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(400);
     };
     const save = async () => {
       await dialog.getByRole("button", { name: "Save" }).click();
@@ -114,6 +119,7 @@ await checkChat(
     const card = page.locator("#request-apply");
     await card.getByRole("button", { name: "Allow once" }).click();
     await card.getByRole("button", { name: /^Always allow: inbox can submit forms on jobs\.lever\.co/ }).waitFor();
+    await center(card);
     await shot("9-always-allow");
     await card.getByRole("button", { name: "Change it first" }).click();
     await dialog.getByLabel("Where").selectOption({ label: "On any lever.co page" });
@@ -150,7 +156,7 @@ await checkChat(
     );
     const loosen = page.locator("#request-loosen");
     await loosen.getByRole("button", { name: "Change it first" }).waitFor();
-    await loosen.scrollIntoViewIfNeeded();
+    await center(loosen);
     await shot("11-rule-card");
     await loosen.getByRole("button", { name: "Change it first" }).click();
     await dialog.getByText("A stricter rule comes first: “Every bot asks before posting anywhere”").waitFor();
