@@ -150,6 +150,16 @@ try {
     `ok pages open between the bot's calls in ${opened.join(", ")} ms (${untouched.join(", ")} ms in a tab the bot never used), and its next call sees them`,
   );
 
+  const button = /(\d+) button Agree/.exec(await js("await mine.getAXState({ disableDiffing: true });"))?.[1];
+  await Bun.sleep(1000);
+  await js(`await mine.setValue(${button} - 1, "Rowan"); nodeRepl.write("typed")`);
+  await js(`await mine.click(${button} - 1)`);
+  assert.match(
+    await js('nodeRepl.write(await mine.playwright.evaluate(() => document.querySelector("[name=note]").value))'),
+    /Rowan/,
+  );
+  console.log("ok element numbers from one call still work in the next ones");
+
   const saved = await js(`var download = mine.playwright.waitForEvent("download", { timeoutMs: 8000 });
     await mine.playwright.getByRole("link", { name: "Statement" }).click({});
     await download;

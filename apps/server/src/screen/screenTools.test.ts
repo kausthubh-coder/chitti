@@ -8,7 +8,7 @@ import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
-import type { ScreenEvent } from "./screenTools.ts";
+import type { RestEvent, ScreenEvent } from "./screenTools.ts";
 
 type Surface = "browser" | "computer";
 type Card = ReturnType<ReturnType<typeof createChitti>["log"]["state"]>["cards"][string];
@@ -69,17 +69,22 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
       signal,
     });
 
-  function call(botId: string, surface: Surface, options: { since?: number; worker?: string } = {}) {
+  function call(botId: string, surface: Surface, options: { since?: number; worker?: string; resting?: true } = {}) {
     const controller = new AbortController();
-    const events: ScreenEvent[] = [];
+    const events: (ScreenEvent | RestEvent)[] = [];
     const ended = (async () => {
-      const response = await guard(botId, { surface, since: options.since }, controller.signal, options.worker);
+      const response = await guard(
+        botId,
+        { surface, since: options.since, resting: options.resting },
+        controller.signal,
+        options.worker,
+      );
       let buffer = "";
       for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
         buffer += chunk;
         const lines = buffer.split("\n");
         buffer = lines.pop()!;
-        for (const line of lines) if (line) events.push(JSON.parse(line) as ScreenEvent);
+        for (const line of lines) if (line) events.push(JSON.parse(line) as ScreenEvent | RestEvent);
       }
     })().catch(() => {});
     const types = () => events.map(({ type }) => type);
@@ -87,7 +92,7 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
       events,
       types,
       ended,
-      heard: async (type: ScreenEvent["type"]) => {
+      heard: async (type: (ScreenEvent | RestEvent)["type"]) => {
         await until(() => types().includes(type));
         return events.find((event) => event.type === type)!;
       },
@@ -346,4 +351,39 @@ test("DownloadsPerSite: a yes covers one site for one turn, and switching downlo
   expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
   access("school", { downloads: "allow" });
   expect(await prompt("school", "browser", downloadPrompt(site))).toBe(true);
+});
+
+test("KeepsTabsWhileWorking: a resting bot keeps its tabs until he, Chitti or the end of its work needs them", async () => {
+  const { app, call, waitingCall, startTurn, endTurn, send } = boot();
+  const resting = () => waitingCall("school", "browser", { resting: true });
+  startTurn("school");
+
+  const beside = await resting();
+  const other = call("school", "browser", { worker: "ana" });
+  await other.heard("held");
+  expect(beside.types()).toEqual([]);
+  await other.finish();
+  await until(() => !app.log.state().leases[browserResource("school")]);
+  expect(beside.types()).toEqual([]);
+  await beside.finish();
+
+  const taken = await resting();
+  send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
+  await taken.heard("let-go");
+  await taken.finish();
+  send({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
+
+  const typedFor = await resting();
+  const permit = await app.leases.waitForScreen(browserResource("school"), "school", new AbortController().signal);
+  await typedFor.heard("let-go");
+  permit.close();
+  const next = await waitingCall("school", "browser");
+  await typedFor.finish();
+  await next.heard("held");
+  await next.finish();
+
+  const finished = await resting();
+  endTurn("school");
+  await finished.heard("let-go");
+  await finished.finish();
 });

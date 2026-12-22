@@ -10,7 +10,7 @@ type Guarded = {
     surface: string;
     since?: number;
     done?: { tool: string; outcome: string };
-    dialogs?: "now" | "closed";
+    resting?: true;
   };
 };
 
@@ -26,19 +26,16 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
   const log = join(root, "runtime.log");
   writeFileSync(log, "");
   const asked: Guarded["params"][] = [];
-  const dialog = { open: false, closed: Promise.withResolvers<void>() };
   const screens: ReadableStreamDefaultController<string>[] = [];
+  const rests: ReadableStreamDefaultController<string>[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const { params } = (await request.json()) as Guarded;
-      if (params.dialogs) {
-        if (params.dialogs === "closed") await dialog.closed.promise;
-        return Response.json({ open: dialog.open });
-      }
       asked.push(params);
       if (params.done) return Response.json({ ok: true });
-      return new Response(new ReadableStream<string>({ start: (stream) => void screens.push(stream) }));
+      const calls = params.resting ? rests : screens;
+      return new Response(new ReadableStream<string>({ start: (stream) => void calls.push(stream) }));
     },
   });
   const { command, args, env } = withScreenLease(
@@ -61,7 +58,7 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
     env: { ...process.env, ...env, TMPDIR: temp },
   });
   open.push(() => {
-    runtime.kill();
+    runtime.kill("SIGKILL");
     server.stop(true);
     rmSync(root, { recursive: true, force: true });
   });
@@ -93,7 +90,6 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
       .map((line) => JSON.parse(line));
   return {
     runtime,
-    dialog,
     temp,
     root,
     heard,
@@ -106,6 +102,7 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
     },
     screen: async (turn: number, event: object) =>
       (await until(() => screens[turn])).enqueue(`${JSON.stringify(event)}\n`),
+    letGo: async (rest: number) => (await until(() => rests[rest])).enqueue(`${JSON.stringify({ type: "let-go" })}\n`),
     reply: (id: number) => until(() => replies.get(id)),
     replied: (id: number) => replies.has(id),
     outcomes: async (count: number) => {
@@ -192,32 +189,24 @@ test("DeadBrowser: when the runtime can't see the bot's Chrome, the call says so
   expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
 });
 
-test("LetsGoOfTheTabs: the runtime gives up its tabs before the bot hears a result, and right after a call is cut", async () => {
+test("LetsGoOfTheTabs: the runtime keeps its tabs between calls, and gives them up when told to or when he takes over", async () => {
   const bot = startRuntime();
   const ended = () =>
     bot.heard().flatMap(({ params }) => (params?.name === "turn_ended" ? [params.arguments.turn_id as string] : []));
-  bot.call(1, "click");
+  bot.call(1, "read");
   await bot.screen(0, { type: "held", seq: 5 });
   await bot.reply(1);
-  expect(ended().length).toBe(1);
-  bot.call(2, "hang");
+  bot.call(2, "click");
   await bot.screen(1, { type: "held", seq: 6 });
+  await bot.reply(2);
+  expect(ended()).toEqual([]);
+  await bot.letGo(1);
+  await bot.until(() => ended().length === 1);
+  bot.call(3, "hang");
+  await bot.screen(2, { type: "held", seq: 7 });
   await bot.until(() => ran(bot.heard()).includes("hang"));
-  await bot.screen(1, { type: "taken", seq: 7 });
+  await bot.screen(2, { type: "taken", seq: 8 });
   await bot.until(() => ended().length === 2);
-  expect(bot.replied(2)).toBe(false);
+  expect(bot.replied(3)).toBe(false);
   expect(new Set(ended()).size).toBe(2);
-});
-
-test("KeepsADialogTab: a page showing a dialog keeps its tab until the dialog is answered", async () => {
-  const bot = startRuntime();
-  const ended = () => bot.heard().filter(({ params }) => params?.name === "turn_ended").length;
-  bot.dialog.open = true;
-  bot.call(1, "click");
-  await bot.screen(0, { type: "held", seq: 5 });
-  await bot.reply(1);
-  expect(ended()).toBe(0);
-  bot.dialog.open = false;
-  bot.dialog.closed.resolve();
-  await bot.until(() => ended() === 1);
 });

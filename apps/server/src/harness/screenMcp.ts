@@ -52,7 +52,9 @@ let current: Call | null = null;
 let browserSeen = surface !== "browser";
 let checking: Promise<boolean> | null = null;
 let handingBack = Promise.resolve();
-let kernelReady = false;
+let holdingTabs = false;
+let reattach = false;
+let resting = new AbortController();
 const heard = new Map<Message["id"], (reply: Reply) => void>();
 const HAND_BACK_LIMIT_MS = 5000;
 const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
@@ -148,36 +150,36 @@ async function seesBrowser() {
   return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
 }
 
-const dialogOpen = (dialogs: "now" | "closed") =>
-  guard({ dialogs }, new AbortController().signal)
-    .then(async (response) => ((await response.json()) as { open?: boolean }).open === true)
-    .catch(() => false);
-
-async function detachTabs() {
-  if (await dialogOpen("now")) {
-    void dialogOpen("closed").then(() => {
-      if (!current?.running) void handBackTabs();
-    });
-    return;
-  }
+async function letGoOfTabs() {
+  if (!holdingTabs) return;
+  holdingTabs = false;
   const { result } = await ask("js", { code: KEEP_TABS_OPEN });
   await ask("turn_ended", { hook_event_name: "Stop", session_id: session, turn_id: turn });
   turn = randomUUID();
-  kernelReady = !result?.content?.some((part) => part.text);
-  if (!kernelReady && !result?.isError) await ask("js_reset", {});
+  reattach = !result?.content?.some((part) => part.text);
+  if (!reattach && !result?.isError) await ask("js_reset", {});
 }
 
 function handBackTabs() {
-  if (surface === "browser")
-    handingBack = handingBack.then(() => Promise.race([detachTabs(), Bun.sleep(HAND_BACK_LIMIT_MS)]));
+  handingBack = handingBack.then(() => Promise.race([letGoOfTabs(), Bun.sleep(HAND_BACK_LIMIT_MS)]));
   return handingBack;
 }
 
-function stopRuntime(call: Call) {
-  if (call.running) {
-    toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: call.id } });
-    void handBackTabs();
+async function rest() {
+  if (!holdingTabs) return;
+  resting.abort();
+  const rested = new AbortController();
+  resting = rested;
+  try {
+    const response = await guard({ resting: true }, rested.signal);
+    await eachLine(response.body!, () => void handBackTabs().then(() => rested.abort()));
+  } catch {
+    if (!rested.signal.aborted) await handBackTabs();
   }
+}
+
+function stopRuntime(call: Call) {
+  if (call.running) toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: call.id } });
   call.running = false;
   call.prompts.abort();
 }
@@ -199,6 +201,7 @@ async function act(message: Message) {
       stopRuntime(call);
       reply?.();
       lease.abort();
+      void rest();
     },
   };
   const start = async (dialogShown: boolean) => {
@@ -211,9 +214,14 @@ async function act(message: Message) {
     }
     await handingBack;
     if (current !== call || !held) return;
+    resting.abort();
     if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
     call.running = true;
-    if (kernelReady && !dialogShown) await ask("js", { code: ATTACH_TABS });
+    holdingTabs = surface === "browser";
+    if (reattach && !dialogShown) {
+      reattach = false;
+      await ask("js", { code: ATTACH_TABS });
+    }
     if (!call.running) return;
     toRuntime({ ...message, params: withSession(message.params) });
   };
@@ -228,6 +236,7 @@ async function act(message: Message) {
       else if (event.type === "taken") {
         held = false;
         stopRuntime(call);
+        void handBackTabs();
       } else
         call.finish(event.type === "refused" ? "refused" : "taken-over", () =>
           answer(call.id, event.text, event.type === "refused"),
@@ -252,13 +261,13 @@ const replies = eachLine(runtime.stdout, (line) => {
   else if (current?.id === message.id && current?.running) {
     const call = current;
     call.running = false;
-    void handBackTabs().then(() => call.finish(outcomeOf(message), () => toBot(line)));
+    call.finish(outcomeOf(message), () => toBot(line));
   }
 }).finally(() => process.exit());
 
 process.on("SIGTERM", () => {
   if (current) stopRuntime(current);
-  void handingBack.then(() => process.exit());
+  void handBackTabs().then(() => process.exit());
 });
 
 let calls = Promise.resolve();
@@ -275,6 +284,6 @@ await eachLine(Bun.stdin.stream(), (line) => {
     else cancelled.add(id);
   } else toRuntime(message);
 });
-await handingBack;
+await handBackTabs();
 runtime.stdin.end();
 await replies;

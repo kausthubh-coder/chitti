@@ -12,6 +12,8 @@ export type ScreenEvent =
   | { type: "note"; seq: number; text: string }
   | { type: "refused"; text: string };
 
+export type RestEvent = { type: "let-go" };
+
 export type ScreenTools = ReturnType<typeof createScreenTools>;
 
 export type GuardRequest = {
@@ -19,7 +21,7 @@ export type GuardRequest = {
   since?: unknown;
   prompt?: unknown;
   done?: unknown;
-  dialogs?: unknown;
+  resting?: unknown;
 };
 
 const Done = z.object({ tool: z.string().max(60), outcome: ScreenOutcome, ms: z.number().int().nonnegative() });
@@ -35,6 +37,8 @@ export function createScreenTools(
   connectBrowser?: (botId: string) => Promise<unknown>,
 ) {
   const givenBack = new Map<string, { seq: number; text: string }>();
+  const driving = new Map<string, number>();
+  const lettingGo = new Map<string, Set<Promise<void>>>();
   const unsubscribe = log.subscribe((event) => {
     if (event.type !== "takeover.ended") return;
     const said =
@@ -50,6 +54,26 @@ export function createScreenTools(
     });
   });
 
+  function untilLetGo(botId: string, signal: AbortSignal) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let answered = false;
+    const check = () => {
+      const { leases, bots } = log.state();
+      const bot = bots[botId];
+      const holder = leases[browserResource(botId)]?.holder;
+      if (dialogs.open(botId).length) answered = true;
+      else if (holder === HUMAN) resolve();
+      else if (driving.get(botId)) return;
+      else if (answered || holder || dialogs.loading(botId) || (!bot?.turn && !bot?.works?.length)) resolve();
+    };
+    const stop = [log.subscribe(check), dialogs.onChange((changed) => changed === botId && check())];
+    signal.addEventListener("abort", () => resolve(), { once: true });
+    check();
+    return promise.finally(() => {
+      for (const end of stop) end();
+    });
+  }
+
   return {
     async guard(botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) {
       const surface = request.surface as ScreenSurface;
@@ -57,10 +81,6 @@ export function createScreenTools(
       if (request.done !== undefined) {
         record({ botId, surface, ...Done.parse(request.done) });
         return Response.json({ ok: true });
-      }
-      if (request.dialogs !== undefined) {
-        if (request.dialogs === "closed") await dialogs.closed(botId, signal);
-        return Response.json({ open: dialogs.open(botId).length > 0 });
       }
       if (request.prompt !== undefined)
         return Response.json({ ok: await prompts.decide(botId, surface, origin, request.prompt, signal) });
@@ -77,16 +97,34 @@ export function createScreenTools(
             const write = (text: string) => {
               if (!signal.aborted) stream.enqueue(encoder.encode(`${text}\n`));
             };
-            const send = (event: ScreenEvent) => write(JSON.stringify(event));
+            const send = (event: ScreenEvent | RestEvent) => write(JSON.stringify(event));
             const heartbeat = setInterval(() => write(""), HEARTBEAT_MS);
             const note = (text: string) => send({ type: "note", seq: log.state().seq, text });
             let permit: Permit | undefined;
+            const letGo = async () => {
+              await untilLetGo(botId, signal);
+              if (signal.aborted) return;
+              const { promise, resolve } = Promise.withResolvers<void>();
+              const waits = lettingGo.get(botId) ?? new Set();
+              lettingGo.set(botId, waits.add(promise));
+              signal.addEventListener("abort", () => resolve(), { once: true });
+              send({ type: "let-go" });
+              await promise;
+              waits.delete(promise);
+            };
+            const drive = (change: number) => {
+              if (surface === "browser") driving.set(botId, (driving.get(botId) ?? 0) + change);
+            };
             const run = async () => {
+              drive(1);
               const since = typeof request.since === "number" ? request.since : log.state().seq;
               permit = await leases.waitForScreen(resource, botId, signal);
               const used = usedSince(since);
               if (used) return note(`${used} This call did not run. Look again, then continue.`);
-              if (surface === "browser") await connectBrowser?.(botId);
+              if (surface === "browser") {
+                await Promise.all(lettingGo.get(botId) ?? []);
+                await connectBrowser?.(botId);
+              }
               permit.check();
               const started = log.state().seq;
               send({ type: "held", seq: started, dialogOpen: surface === "browser" && dialogs.open(botId).length > 0 });
@@ -102,7 +140,7 @@ export function createScreenTools(
                 `${usedSince(started)} He took over in the middle of this call, so part of it may have happened and its variables are gone. Look again, then continue.`,
               );
             };
-            void run()
+            void (request.resting ? letGo() : run().finally(() => drive(-1)))
               .catch((error) => send({ type: "refused", text: error instanceof Error ? error.message : String(error) }))
               .finally(() => {
                 clearInterval(heartbeat);

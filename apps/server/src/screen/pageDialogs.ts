@@ -7,7 +7,7 @@ import type { ChittiChrome } from "../logins/chittiChrome.ts";
 import { defineTool } from "../tools/gateway.ts";
 
 type Open = PageDialog & { sessionId: string };
-type Watch = { cdp: Cdp; pages: Map<string, string>; open: Map<string, Open> };
+type Watch = { cdp: Cdp; pages: Map<string, string>; open: Map<string, Open>; loading: Set<string> };
 
 export type PageDialogs = ReturnType<typeof createPageDialogs>;
 
@@ -24,8 +24,9 @@ export function createPageDialogs() {
       cdp: new Cdp((await chrome.version()).webSocketDebuggerUrl),
       pages: new Map(),
       open: new Map(),
+      loading: new Set(),
     };
-    const { cdp, pages, open } = watch;
+    const { cdp, pages, open, loading } = watch;
     cdp.on("Target.attachedToTarget", (event) => {
       const { sessionId, targetInfo } = event as { sessionId: string; targetInfo: { targetId: string } };
       pages.set(sessionId, targetInfo.targetId);
@@ -34,7 +35,19 @@ export function createPageDialogs() {
     });
     cdp.on("Target.detachedFromTarget", ({ sessionId }) => {
       pages.delete(String(sessionId));
+      loading.delete(String(sessionId));
       if (open.delete(String(sessionId))) changed(botId);
+    });
+    cdp.on("Page.frameStartedNavigating", ({ frameId, navigationType }, sessionId = "") => {
+      if (frameId !== pages.get(sessionId) || navigationType === "sameDocument") return;
+      loading.add(sessionId);
+      changed(botId);
+    });
+    cdp.on("Page.frameNavigated", ({ frame }, sessionId = "") => {
+      if ((frame as { id: string }).id === pages.get(sessionId)) loading.delete(sessionId);
+    });
+    cdp.on("Page.frameStoppedLoading", ({ frameId }, sessionId = "") => {
+      if (frameId === pages.get(sessionId)) loading.delete(sessionId);
     });
     cdp.on("Page.javascriptDialogOpening", (event, sessionId = "") => {
       const { type, message, defaultPrompt } = event as {
@@ -87,16 +100,7 @@ export function createPageDialogs() {
       settled.set(botId, await starting);
     },
     open,
-    async closed(botId: string, signal: AbortSignal) {
-      if (!open(botId).length) return;
-      const { promise, resolve } = Promise.withResolvers<void>();
-      const stopListening = onChange(() => {
-        if (!open(botId).length) resolve();
-      });
-      signal.addEventListener("abort", () => resolve(), { once: true });
-      await promise;
-      stopListening();
-    },
+    loading: (botId: string) => (settled.get(botId)?.loading.size ?? 0) > 0,
     async answer(botId: string, id: string, accept: boolean, text?: string) {
       const watch = settled.get(botId);
       const dialog = [...(watch?.open.values() ?? [])].find((entry) => entry.id === id);

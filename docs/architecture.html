@@ -766,8 +766,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>waitForScreen</code> in <code>leases/leases.ts</code> queues calls in arrival order, per bot for Chrome and across bots for the Mac’s apps. Stop, or turning the access off, ends a waiting call.</li>
 <li>The usage database keeps one row per screen call: bot, tool, how it ended and how long it took. No page data.</li>
 <li>When two workers call <code>need_you</code> for the same screen and target, they wait on one card. Separate sign-in links stay separate. After a timeout Chitti suppresses another request for 30 minutes or until you write, answer or take over. Restart clears this timer.</li>
-<li>While the runtime has a tab open it holds every page load in it, and answers only during its own calls. So <code>harness/screenMcp.ts</code> makes it let go of all tabs after each call, before the bot hears the result, and as soon as you take over. Links, forms, sign-ins and pop-ups then open at once, and the tabs stay open for the next call.</li>
-<li>A tab that shows a dialog can't be let go of. <code>screen/pageDialogs.ts</code> watches for dialogs, and the runtime lets go once somebody has answered.</li>
+<li>Between calls the runtime keeps its tabs, so the element numbers a bot has read still work in its next call. But while it has a tab open it holds every page load in it, and it answers only during its own calls.</li>
+<li>So Chitti makes it let go of all tabs when the page starts to load, you or Chitti (<code>sign_in</code>, <code>fill_card</code>) use the screen, a page dialog is answered, or the bot's work ends. The tabs stay open and the next call picks them up. <code>screen/screenTools.ts</code> decides when, <code>screen/pageDialogs.ts</code> watches the pages, and <code>harness/screenMcp.ts</code> does it.</li>
 <li>If the runtime dies, the call fails with the reason and the next call starts a new one.</li>
 </ol>
 <div class="shots">
