@@ -79,6 +79,17 @@ test("OnlySelectedStep: finishing one browser card never reports a second tab as
   expect(state().cards.books?.status).toBe("open");
 });
 
+test("OnlySelectedStep: a delayed Take over from a closed card is refused and leaves a new blocker waiting", () => {
+  const { app, block, take, send, state } = fixture();
+  block("books", "books.example.test");
+  send(give(take("books")));
+  expect(state().cards.books?.status).toBe("answered");
+  block("quiz");
+  expect(app.dispatch("stale-take", { type: "screen.take", botId, itemId: "books", screen: "tab" }).ok).toBe(false);
+  expect(state().leases[resource]).toBeUndefined();
+  expect(state().cards.quiz).toMatchObject({ status: "open", heldBy: null });
+});
+
 test("BoundReturn: an old takeover cannot report completion to a replacement bot with the same name", async () => {
   const { app, take, send, chat, resumed, state } = fixture();
   chat("Read the quiz instructions");
