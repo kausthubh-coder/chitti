@@ -27,7 +27,7 @@ export function offlineLine(why: OfflineReason) {
   return "Can't reach the Mac. Retrying…";
 }
 
-const CHECK_EVERY_MS = 5_000;
+const CHECK_EVERY_MS = 2_000;
 const RECEIPT_MS = 400;
 const ANSWER_MS = 1_200;
 const STALE_ATTEMPT_MS = 1_500;

@@ -72,7 +72,7 @@ const commands = (line: Line) => line.sent.filter(({ type }) => type === "comman
 test("a line that dies without closing is replaced in seconds, and he never sees it go", () => {
   const { client, lines, statuses, online } = phone();
   online();
-  jest.advanceTimersByTime(5_000);
+  jest.advanceTimersByTime(2_000);
   expect(lines[0]!.sent.at(-1)).toMatchObject({ type: "hello", after: 9 });
   jest.advanceTimersByTime(1_200);
   expect(lines).toHaveLength(2);
@@ -86,7 +86,7 @@ test("a line that dies without closing is replaced in seconds, and he never sees
 test("a slow answer keeps the line he has and drops the spare", () => {
   const { client, lines, statuses, online } = phone();
   online();
-  jest.advanceTimersByTime(6_200);
+  jest.advanceTimersByTime(3_200);
   expect(lines).toHaveLength(2);
   lines[0]!.caughtUp();
   expect(lines[1]!.readyState).toBe(3);
@@ -138,12 +138,12 @@ test("a line that opens but never answers its first hello is replaced", () => {
 test("the hourly sign-in limit is renewed ahead of time without a gap", () => {
   const { client, lines, statuses, online } = phone();
   online();
-  for (let at = 0; at < 50 * 60_000; at += 5_000) {
-    jest.advanceTimersByTime(5_000);
+  for (let at = 0; at < 50 * 60_000; at += 2_000) {
+    jest.advanceTimersByTime(2_000);
     lines[0]!.caughtUp();
   }
   expect(lines).toHaveLength(1);
-  jest.advanceTimersByTime(5_000);
+  jest.advanceTimersByTime(2_000);
   expect(lines).toHaveLength(2);
   lines[0]!.receive({ type: "changed", views: [] });
   expect(lines[1]!.readyState).toBe(0);
@@ -156,8 +156,8 @@ test("the hourly sign-in limit is renewed ahead of time without a gap", () => {
 test("a renewal that fails leaves the working line alone", () => {
   const { client, lines, statuses, online } = phone();
   online();
-  for (let at = 0; at <= 50 * 60_000; at += 5_000) {
-    jest.advanceTimersByTime(5_000);
+  for (let at = 0; at <= 50 * 60_000; at += 2_000) {
+    jest.advanceTimersByTime(2_000);
     lines[0]!.caughtUp();
   }
   lines[1]!.drop();
