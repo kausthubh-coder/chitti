@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { primaryTarget } from "@chitti/core/bots.logic";
 import { phoneFor } from "@chitti/core/phone.logic";
 import { botCanUsePlugin } from "@chitti/core/plugins.logic";
 import type { ChittiEvent } from "@chitti/core/protocol";
@@ -389,7 +388,7 @@ test("two chats may rename different skills and cannot silently overwrite anothe
   expect(removed.bots.meals?.bot.skillTitles).toEqual([{ name: "会議", title: "పాఠాలు" }]);
 });
 
-test("switching primary preserves history and access and refuses stale selections", () => {
+test("a new bot starts with its look and first request, and refuses senders that changed since he picked them", () => {
   let state = emptyState();
   function run(command: Parameters<typeof decide>[1]) {
     let seq = state.seq;
@@ -397,39 +396,21 @@ test("switching primary preserves history and access and refuses stale selection
     for (const event of events) state = applyEvent(state, { ...event, at: 100, seq: ++seq } as ChittiEvent);
     return events;
   }
-  const a = {
-    type: "bot.create" as const,
+  const created = run({
+    type: "bot.create",
     id: "trip",
     name: "Trip",
-    color: "teal" as const,
+    color: "teal",
     blob: 2,
     job: "",
     apps: ["gmail/travel"],
     firstRequest: "Check prices",
-    primary: true as const,
-  };
-  expect(run(a).map((e) => e.type)).toEqual(["bot.created", "item.added", "queue.changed"]);
-  const first = primaryTarget(state);
+  });
+  expect(created.map((e) => e.type)).toEqual(["bot.created", "item.added", "queue.changed"]);
   const trip = state.bots.trip!;
-  expect(trip.bot).toMatchObject({ name: "Trip", color: "teal", blob: 2, primary: true });
+  expect(trip.bot).toMatchObject({ name: "Trip", color: "teal", blob: 2 });
   expect(trip.items).toHaveLength(1);
   expect(trip.queue).toHaveLength(1);
-  expect(() => run({ ...a, id: "scout", name: "Scout" })).toThrow("already chosen");
-  run({ type: "bot.create", id: "scout", apps: [], job: "" });
-  const replacement = {
-    type: "bot.primary" as const,
-    botId: "scout",
-    createdSeq: state.bots.scout!.createdSeq!,
-    previous: first,
-  };
-  expect(() => run({ ...replacement, createdSeq: 0 })).toThrow("bot list changed");
-  expect(() => run({ ...replacement, previous: null })).toThrow("bot list changed");
-  expect(run(replacement)).toHaveLength(2);
-  expect(primaryTarget(state)?.id).toBe("scout");
-  expect(run({ ...replacement, previous: primaryTarget(state) })).toEqual([]);
-  expect(() => run(replacement)).toThrow("bot list changed");
-  expect(state.bots.trip).toEqual({ ...trip, bot: { ...trip.bot, primary: false } });
-  expect(state.bots.scout!.bot.apps).toEqual([]);
   expect(() =>
     run({
       type: "bot.create",

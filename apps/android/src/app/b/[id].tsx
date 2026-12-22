@@ -1,7 +1,6 @@
 import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { firstReplyState } from "@chitti/core/botSetup.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, firstReplyState } from "@chitti/core/bots.logic";
 import { callOver } from "@chitti/core/call.logic";
 import {
   activity,
@@ -18,7 +17,6 @@ import {
 import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { screenHolder } from "@chitti/core/today.logic";
-import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor } from "lucide-react-native";
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -34,7 +32,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { GlassBackdrop } from "../../../modules/chitti-glass";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
 import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
@@ -58,10 +55,9 @@ import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
-import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { FONTS, MSG_FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { argb, OVERLAY } from "../../ui/bubble.logic";
-import { BlurTarget } from "../../ui/Glass";
+import { EdgeFade } from "../../ui/EdgeFade";
 import { Fab, IconButton, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
@@ -300,25 +296,6 @@ const LANDING_MS = 3000;
 const SCROLL_REST_MS = 150;
 const HEAD_HEIGHT = 86;
 
-function BotGround({ color, background }: { color: string; background: string }) {
-  return (
-    <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Defs>
-        <RadialGradient id="ground-top" cx="50%" cy="-6%" rx="120%" ry="46%">
-          <Stop offset="0" stopColor={color} stopOpacity={0.3} />
-          <Stop offset="1" stopColor={background} stopOpacity={0} />
-        </RadialGradient>
-        <RadialGradient id="ground-bottom" cx="50%" cy="106%" rx="120%" ry="38%">
-          <Stop offset="0" stopColor={color} stopOpacity={0.22} />
-          <Stop offset="1" stopColor={background} stopOpacity={0} />
-        </RadialGradient>
-      </Defs>
-      <Rect width="100%" height="100%" fill="url(#ground-top)" />
-      <Rect width="100%" height="100%" fill="url(#ground-bottom)" />
-    </Svg>
-  );
-}
-
 function StreamedReply({ live, width }: { live: Live; width: number }) {
   const { c } = useTheme();
   const visibility = useVisibleTiming(Boolean(live.timing), () => getClient().replyDrawn(live));
@@ -359,9 +336,7 @@ export default function Chat() {
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const viewer = useScreenView();
-  const seeThrough = useBubbles();
   const scroll = useRef<ScrollView>(null);
-  const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
   const measuredHeight = useRef(0);
   const grew = useRef(false);
@@ -648,27 +623,13 @@ export default function Chat() {
   const headerSolid = insets.top + headHeight + meetSpace + (waitingRow ? WAITING_ROW : 0);
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
-  const edgeOptics = {
-    radius: 0,
-    bezel: 1,
-    thickness: 0,
-    ior: 1,
-    curve: 3,
-    gain: 0,
-    zoom: 0,
-    split: 0,
-    saturate: OVERLAY.saturate,
-  };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <BlurTarget value={blurTarget}>
         <View
           style={{ flex: 1 }}
           importantForAccessibility={viewer?.botId === id && viewer.full ? "no-hide-descendants" : "auto"}
         >
-          <BlurTargetView ref={blurTarget} style={{ flex: 1, backgroundColor: c.bg }}>
-            {seeThrough ? <BotGround color={c[s.bot.color]} background={c.bg} /> : null}
             <ScrollView
               ref={scroll}
               innerViewRef={content}
@@ -718,11 +679,8 @@ export default function Chat() {
               }}
               keyboardShouldPersistTaps="handled"
             >
-              <BlurTarget value={null}>
                 <TimesPull value={timesPull}>{out}</TimesPull>
-              </BlurTarget>
             </ScrollView>
-          </BlurTargetView>
           <View
             style={{
               position: "absolute",
@@ -736,15 +694,7 @@ export default function Chat() {
               alignItems: "flex-start",
             }}
           >
-            <GlassBackdrop
-              target={blurTarget}
-              {...edgeOptics}
-              blur={OVERLAY.blur}
-              tint={argb(c.bg, seeThrough ? OVERLAY.tint : 1)}
-              edge="top"
-              edgeSolid={headerSolid / headerHeight}
-              style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
-            />
+            <EdgeFade edge="top" height={headerHeight} solid={headerSolid} />
             <View style={{ flex: 1, flexDirection: "row" }}>
               <IconButton
                 label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
@@ -848,15 +798,7 @@ export default function Chat() {
             </View>
           ) : null}
           {s.meeting ? <MeetingStrip s={s} top={insets.top + headHeight + 4} /> : null}
-          <GlassBackdrop
-            target={blurTarget}
-            {...edgeOptics}
-            blur={OVERLAY.blur}
-            tint={argb(c.bg, seeThrough ? OVERLAY.tint : 1)}
-            edge="bottom"
-            edgeSolid={footerSolid / (footerSolid + FADE)}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid + FADE }}
-          />
+          <EdgeFade edge="bottom" height={footerSolid + FADE} solid={footerSolid} />
           {away ? (
             <View
               style={{
@@ -893,7 +835,6 @@ export default function Chat() {
             />
           ) : null}
         </View>
-      </BlurTarget>
       {viewer?.botId === id ? (
         <ScreenViewer s={s} view={viewer} composerTop={screen.height - composerHeight - keyboard.height} />
       ) : null}

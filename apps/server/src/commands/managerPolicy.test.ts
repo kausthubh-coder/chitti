@@ -31,7 +31,6 @@ const examples: Examples = {
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "plugin.give": [{ type: "plugin.give", plugin: "cto", botId: "other" }, "refused"],
   "notifications.set": [{ type: "notifications.set", on: false }, "refused"],
-  "bot.primary": [{ type: "bot.primary", botId: "other", createdSeq: 1, previous: null }, "refused"],
   "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
   "bot.create": [{ type: "bot.create", id: "next", job: "", apps: [] }, "approval"],
   "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],
@@ -106,10 +105,4 @@ test("a manager cannot give a new bot its first request on the user's behalf", (
   expect(
     commandPolicy({ type: "bot.create", id: "jobs", job: "", apps: [], firstRequest: "Send mail" }, state, "manager"),
   ).toEqual({ refuse: "Only Kausthubh can start a new bot with a first request." });
-});
-
-test("no manager can install itself or another bot as primary", () => {
-  expect(
-    commandPolicy({ type: "bot.create", id: "next", job: "", apps: [], primary: true }, state, "manager"),
-  ).toMatchObject({ refuse: expect.stringContaining("primary") });
 });

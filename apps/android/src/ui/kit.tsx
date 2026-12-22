@@ -1,13 +1,17 @@
-import { TOKENS } from "@chitti/core/tokens.gen";
-import { ChevronRight } from "lucide-react-native";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useEffect } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { CardInset, TYPE, useBubbles, useTheme } from "../lib/theme";
-import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
+import { CardInset, TYPE, useTheme } from "../lib/theme";
 
-const GlassPressable = Animated.createAnimatedComponent(Pressable);
+const SquishPressable = Animated.createAnimatedComponent(Pressable);
 
 type Variant = keyof typeof TYPE;
 
@@ -32,22 +36,24 @@ export function T({
   );
 }
 
-export function useMessageBody(mine: boolean): ViewStyle {
-  const { c, dark } = useTheme();
-  const bubble = useBubbles();
-  if (!bubble) return { backgroundColor: mine ? c.me : c.bubble };
-  const drop = dark ? "0 6px 18px -8px rgba(0,0,0,0.7)" : "0 6px 18px -8px rgba(0,0,0,0.18)";
-  if (mine)
-    return {
-      backgroundColor: c.me,
-      boxShadow: `inset 0 0 0 0.5px rgba(255,255,255,${dark ? 0.12 : 0.06}), inset 0 1.5px 1px -0.5px rgba(255,255,255,${dark ? 0.2 : 0.22}), ${drop}`,
-    };
+export function usePress(to = 0.97) {
+  const still = useReducedMotion();
+  const press = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: 1 - (1 - to) * press.value }] }));
   return {
-    backgroundColor: (dark ? TOKENS.dark : TOKENS.light).bubble2,
-    boxShadow: dark
-      ? `inset 0 0 0 0.5px rgba(255,255,255,0.1), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.14), ${drop}`
-      : `inset 0 0 0 0.5px rgba(0,0,0,0.07), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.95), ${drop}`,
+    style: still ? null : style,
+    onPressIn: () => {
+      press.value = withTiming(1, { duration: 100 });
+    },
+    onPressOut: () => {
+      press.value = withSpring(0, { stiffness: 420, damping: 30 });
+    },
   };
+}
+
+export function useMessageBody(mine: boolean): ViewStyle {
+  const { c } = useTheme();
+  return { backgroundColor: mine ? c.me : c.bubble };
 }
 
 export function useCardFrame(): ViewStyle {
@@ -58,19 +64,11 @@ export function useCardFrame(): ViewStyle {
 
 export function useFloat(): ViewStyle {
   const { dark } = useTheme();
-  const bubble = useBubbles();
-  if (bubble) return { boxShadow: dark ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(0,0,0,0.12)" };
-  return dark
-    ? {
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: "rgba(255,255,255,0.09)",
-        boxShadow: "0 6px 22px rgba(0,0,0,0.45)",
-      }
-    : {
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: "rgba(0,0,0,0.05)",
-        boxShadow: "0 4px 20px rgba(0,0,0,0.07)",
-      };
+  return {
+    boxShadow: dark
+      ? "inset 0 0 0 1px rgba(255,255,255,0.07), 0 8px 24px rgba(0,0,0,0.4)"
+      : "0 0 0 1px rgba(0,0,0,0.05), 0 6px 20px rgba(0,0,0,0.08)",
+  };
 }
 
 export function IconButton({
@@ -113,7 +111,7 @@ type FabProps = { onPress?: () => void; label: string; children: ReactNode; size
 export function Fab({ onPress, label, children, size = 44, flat = false }: FabProps) {
   const { c } = useTheme();
   const float = useFloat();
-  const squish = useGlassPress();
+  const squish = usePress();
   return (
     <Pressable
       onPress={
@@ -138,15 +136,13 @@ export function Fab({ onPress, label, children, size = 44, flat = false }: FabPr
             borderRadius: size / 2,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: flat ? c.bubble : undefined,
+            backgroundColor: flat ? c.bubble : c.field,
           },
           flat ? null : float,
           squish.style,
         ]}
       >
-        {flat ? null : <LiquidFill radius={size / 2} rim={false} />}
         {children}
-        <GlassSheen radius={size / 2} press={squish.press} />
       </Animated.View>
     </Pressable>
   );
@@ -178,11 +174,10 @@ export function Button({
   haptic?: boolean;
 }) {
   const { c } = useTheme();
-  const squish = useGlassPress([1.03, 1.05]);
-  const bubble = useBubbles();
+  const squish = usePress();
   const radius = tall ? 26 : small ? 17 : 22;
   return (
-    <GlassPressable
+    <SquishPressable
       onPress={() => {
         if (haptic) feel.toggle();
         onPress?.();
@@ -202,7 +197,7 @@ export function Button({
           justifyContent: "center",
           gap: 6,
           backgroundColor: primary ? c.ink : quiet ? "transparent" : c.bubble2,
-          borderWidth: primary || quiet || bubble ? 0 : 1,
+          borderWidth: primary || quiet ? 0 : 1,
           borderColor: c.line2,
           opacity: disabled ? 0.4 : 1,
         },
@@ -214,28 +209,7 @@ export function Button({
       <T v="label" color={primary ? c.onInk : quiet ? c.ink2 : c.ink} style={{ fontSize: small ? 14 : 15 }}>
         {title}
       </T>
-      {quiet ? null : <GlassSheen radius={radius} press={squish.press} solid={primary} />}
-    </GlassPressable>
-  );
-}
-
-export function Chip({ children, need = false }: { children: ReactNode; need?: boolean }) {
-  const { c } = useTheme();
-  return (
-    <View
-      style={{
-        height: 26,
-        paddingHorizontal: 10,
-        borderRadius: 13,
-        justifyContent: "center",
-        backgroundColor: need ? `${c.need}1f` : c.bubble,
-        maxWidth: 170,
-      }}
-    >
-      <T v="cap" color={need ? c.need : c.ink3} lines={1}>
-        {children}
-      </T>
-    </View>
+    </SquishPressable>
   );
 }
 
@@ -249,137 +223,51 @@ export function Divider() {
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />;
 }
 
-export function Section({
-  title,
-  aside,
-  action,
-  children,
-}: {
-  title?: string;
-  aside?: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
+const SWITCH_W = 48;
+const SWITCH_H = 29;
+const KNOB = 25;
+const TRAVEL = SWITCH_W - KNOB - 4;
+
+export function SwitchMark({ on }: { on: boolean }) {
   const { c } = useTheme();
+  const still = useReducedMotion();
+  const at = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    at.value = still ? (on ? 1 : 0) : withSpring(on ? 1 : 0, { stiffness: 380, damping: 32 });
+  }, [on, still, at]);
+  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(at.value, [0, 1], [c.line2, c.ok]) }));
+  const knob = useAnimatedStyle(() => ({ transform: [{ translateX: TRAVEL * at.value }] }));
   return (
-    <View style={{ gap: 8 }}>
-      {title || aside || action ? (
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: title ? "space-between" : "flex-end",
-            alignItems: "center",
-            paddingHorizontal: 4,
-            minHeight: action ? 40 : undefined,
-          }}
-        >
-          {title ? (
-            <T v="cap" color={c.ink2}>
-              {title}
-            </T>
-          ) : null}
-          {aside ? (
-            <T v="meta" color={c.ink3}>
-              {aside}
-            </T>
-          ) : null}
-          {action}
-        </View>
-      ) : null}
-      {children}
-    </View>
+    <Animated.View style={[{ width: SWITCH_W, height: SWITCH_H, borderRadius: SWITCH_H / 2, padding: 2 }, track]}>
+      <Animated.View
+        style={[
+          {
+            width: KNOB,
+            height: KNOB,
+            borderRadius: KNOB / 2,
+            backgroundColor: "#fff",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+          },
+          knob,
+        ]}
+      />
+    </Animated.View>
   );
 }
 
-export function SettingRow({
-  icon,
-  title,
-  line,
-  children,
-  stack = false,
-}: {
-  icon?: ReactNode;
-  title: string;
-  line?: string;
-  children?: ReactNode;
-  stack?: boolean;
-}) {
-  const { c } = useTheme();
-  return (
-    <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, minHeight: 56, justifyContent: "center" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        {icon}
-        <View style={{ flex: 1 }}>
-          <T v="label">{title}</T>
-          {line ? (
-            <T v="meta" color={c.ink3}>
-              {line}
-            </T>
-          ) : null}
-        </View>
-        {stack ? null : children}
-      </View>
-      {stack ? <View style={{ marginLeft: icon ? 30 : 0, alignSelf: "flex-start" }}>{children}</View> : null}
-    </View>
-  );
-}
-
-export function NavRow({
-  icon,
-  title,
-  line,
-  value,
-  expanded,
-  onPress,
-  accessibilityLabel,
-}: {
-  icon?: ReactNode;
-  title: string;
-  line?: string;
-  value?: string;
-  expanded?: boolean;
-  onPress: () => void;
-  accessibilityLabel?: string;
-}) {
-  const { c } = useTheme();
+export function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
     <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityValue={value ? { text: value } : undefined}
-      accessibilityState={expanded === undefined ? undefined : { expanded }}
-      android_ripple={{ color: c.line2 }}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        minHeight: 56,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        backgroundColor: pressed || expanded ? c.hover : "transparent",
-      })}
+      onPress={() => {
+        feel.toggle();
+        onChange(!on);
+      }}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={label}
+      hitSlop={10}
     >
-      {icon}
-      <View style={{ flex: 1 }}>
-        <T v="label">{title}</T>
-        {line ? (
-          <T v="meta" color={c.ink3}>
-            {line}
-          </T>
-        ) : null}
-      </View>
-      {value ? (
-        <T v="meta" color={c.ink2} lines={1} style={{ maxWidth: "45%" }}>
-          {value}
-        </T>
-      ) : null}
-      <ChevronRight
-        size={17}
-        color={c.ink3}
-        strokeWidth={1.75}
-        style={expanded ? { transform: [{ rotate: "90deg" }] } : undefined}
-      />
+      <SwitchMark on={on} />
     </Pressable>
   );
 }

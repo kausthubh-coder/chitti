@@ -11,7 +11,7 @@ import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, useChitti } from "../../lib/store";
-import { CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { FONTS, useTheme } from "../../lib/theme";
 import { Button, T, useMessageBody } from "../../ui/kit";
 import { ApprovalBody } from "./Cards";
 
@@ -43,15 +43,7 @@ function outcomeText(answer: "approve" | "decline", done: number, dropped: numbe
 
 type Props = { group: ChatApprovalGroup; botName: string; onReview: () => void };
 
-export function ApprovalGroupCard(props: Props) {
-  return (
-    <CardSurface value={useBubbles()}>
-      <GroupBody {...props} />
-    </CardSurface>
-  );
-}
-
-function GroupBody({ group, botName, onReview }: Props) {
+export function ApprovalGroupCard({ group, botName, onReview }: Props) {
   const { c } = useTheme();
   const body = useMessageBody(false);
   const { state } = useChitti();

@@ -8,7 +8,6 @@ import Animated, { FadeIn, useReducedMotion, ZoomIn } from "react-native-reanima
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { GlassFace } from "../../ui/Glass";
 import { T, useFloat } from "../../ui/kit";
 import { isUnread } from "./read";
 import { type RowAction, type RowActions, stopBot } from "./rowActions";
@@ -110,7 +109,6 @@ export function RowMenu({
             float,
           ]}
         >
-          <GlassFace radius={20} />
           {choice(actions.pin)}
           {refusal ? (
             <View accessibilityLiveRegion="assertive" style={{ paddingHorizontal: 14, paddingBottom: 8 }}>

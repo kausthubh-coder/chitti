@@ -10,10 +10,8 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { fetchChitti, getClient } from "../../lib/store";
-import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
-import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
-import { Fab, T, useFloat } from "../../ui/kit";
-import { SoapFace } from "../../ui/soap/SoapFilm";
+import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
+import { Fab, T, useFloat, usePress } from "../../ui/kit";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
@@ -44,8 +42,7 @@ export function Composer({
 }) {
   const { c } = useTheme();
   const float = useFloat();
-  const squish = useGlassPress();
-  const bubbles = useBubbles();
+  const squish = usePress();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
   const [pending, setPending] = useState<Pending[]>(() => pendingDrafts.get(botId) ?? []);
@@ -225,22 +222,21 @@ export function Composer({
           </Fab>
         </View>
         <View
-          style={[
-            {
-              flex: 1,
-              minHeight: 44,
-              borderRadius: 22,
-              overflow: "hidden",
-              flexDirection: "row",
-              alignItems: "flex-end",
-              paddingLeft: 16,
-              paddingRight: 4,
-              paddingVertical: 3,
-            },
-            bubbles ? float : { borderWidth: 1, borderColor: c.line2, backgroundColor: c.bg },
-          ]}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            borderRadius: 22,
+            overflow: "hidden",
+            flexDirection: "row",
+            alignItems: "flex-end",
+            paddingLeft: 16,
+            paddingRight: 4,
+            paddingVertical: 3,
+            borderWidth: 1,
+            borderColor: c.line2,
+            backgroundColor: c.bg,
+          }}
         >
-          {bubbles ? <LiquidFill radius={22} dense /> : null}
           <TextInput
             ref={input}
             value={text}
@@ -283,7 +279,6 @@ export function Composer({
                 ]}
               >
                 <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
-                <GlassSheen radius={14} press={squish.press} solid />
               </Animated.View>
             </Pressable>
           ) : working ? (
@@ -304,7 +299,6 @@ export function Composer({
                 backgroundColor: c.bubble,
               }}
             >
-              {bubbles ? <SoapFace radius={16} look="quiet" /> : null}
               <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
           ) : null}

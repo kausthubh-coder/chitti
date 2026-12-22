@@ -4,6 +4,7 @@ import { Video } from "lucide-react-native";
 import { useEffect } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
+  interpolateColor,
   cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
@@ -14,7 +15,6 @@ import Animated, {
 import { feel } from "../../lib/haptics";
 import { getClient, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
-import { mixHex } from "../../ui/bubble.logic";
 import { T } from "../../ui/kit";
 
 export const MEET_STRIP_HEIGHT = 58;
@@ -60,7 +60,7 @@ export function MeetingStrip({ s, top }: { s: BotState; top: number }) {
         paddingLeft: 10,
         paddingRight: 8,
         borderRadius: 29,
-        backgroundColor: mixHex(c.bg, c[s.bot.color], 0.12),
+        backgroundColor: interpolateColor(0.12, [0, 1], [c.bg, c[s.bot.color]]),
         boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
       }}
     >

@@ -36,15 +36,6 @@ export function newBotAppearance(state: AppState) {
   };
 }
 
-export function primaryBot(state: AppState) {
-  return Object.values(state.bots).find(({ bot }) => bot.primary === true);
-}
-
-export function primaryTarget(state: AppState) {
-  const current = primaryBot(state);
-  return current ? { id: current.bot.id, seq: current.createdSeq ?? 0 } : null;
-}
-
 export const MAX_PINS = 3;
 export const PIN_LIMIT = `You can pin ${MAX_PINS} chats. Unpin one first.`;
 

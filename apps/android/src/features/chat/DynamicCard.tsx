@@ -25,8 +25,7 @@ import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
-import { GlassSwitch } from "../../ui/Glass";
-import { Button, T, useCardFrame } from "../../ui/kit";
+import { Button, Switch, T, useCardFrame } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
 import { Changes, Checklist, DateRangeField, Findings, RankedChoice, TimeField, Timeline } from "./CardBlocks";
@@ -310,7 +309,7 @@ function Field({
       <View style={{ gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
           <T style={{ flex: 1 }}>{field.label}</T>
-          <GlassSwitch on={value === true} label={field.label} onChange={onChange} />
+          <Switch on={value === true} label={field.label} onChange={onChange} />
         </View>
         {help}
       </View>

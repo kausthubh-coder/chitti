@@ -1,6 +1,6 @@
 import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
-import { botName, MAX_PINS, newBotAppearance, PIN_LIMIT, pinnedBots, primaryTarget } from "@chitti/core/bots.logic";
+import { botName, MAX_PINS, newBotAppearance, PIN_LIMIT, pinnedBots } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/core/chat.logic";
 import { NEW_CODING_ACCESS } from "@chitti/core/coding.logic";
@@ -70,21 +70,6 @@ export function decide(
   switch (command.type) {
     case "assist.context":
       return [];
-    case "bot.primary": {
-      const current = primaryTarget(state);
-      const next = bot(command.botId);
-      if (
-        (next.createdSeq ?? 0) !== command.createdSeq ||
-        current?.id !== command.previous?.id ||
-        current?.seq !== command.previous?.seq
-      )
-        throw new Rejected("Your bot list changed. Check the primary bot again.");
-      if (current?.id === command.botId) return [];
-      const changes: EventBody[] = [];
-      if (current) changes.push({ type: "bot.updated", botId: current.id, patch: { primary: false } });
-      changes.push({ type: "bot.updated", botId: command.botId, patch: { primary: true } });
-      return changes;
-    }
     case "bot.pin": {
       const target = bot(command.botId).bot;
       if (command.pinned === (typeof target.pinnedAt === "number")) return [];
@@ -107,8 +92,6 @@ export function decide(
         if (JSON.stringify(command.peerGuard) !== JSON.stringify(expected))
           throw new Rejected("Your bots changed. Review the senders again.");
       }
-      if (command.primary && primaryTarget(state))
-        throw new Rejected("A primary bot was already chosen. Review the bot list first.");
       const name = command.name?.trim();
       const reserved = new Set([
         TEAM,
@@ -132,7 +115,6 @@ export function decide(
             blob: command.blob ?? appearance.blob,
             ...(command.accessory ? { accessory: command.accessory } : {}),
             ...(name && name !== command.id ? { name } : {}),
-            ...(command.primary ? { primary: true } : {}),
             job,
             task: "",
             apps: command.apps,

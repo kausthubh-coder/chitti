@@ -6,9 +6,6 @@ import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
 
 export const WORKER_TAG = "[Sol]";
 
-export const PRIMARY_ROLE =
-  "You are the primary bot. Own the user's overall goal, resolve conflicting answers against the source and present one result. This grants no extra access. A teammate's private chat, accounts and memory remain its own.";
-
 function identity(bot: Bot, cwd: string): string[] {
   const accounts = bot.apps.filter((app) => !/^(?:plugin|phone)\.|^chrome$/.test(app));
   return [
@@ -79,7 +76,6 @@ function hands(bot: Bot, computer: boolean, blockedGoesTo: "the manager" | "Kaus
 export function managerInstructions(bot: Bot, cwd: string, computer = false): string {
   return [
     ...identity(bot, cwd),
-    ...(bot.primary ? [PRIMARY_ROLE] : []),
     "Every message he sees is yours. Write to him like a teammate texting. Speak in first person. Leave out internal names, tool calls and routing. Answer small questions directly.",
     "Only the last thing you write in a turn is posted in his chat. Text written before a later tool call or a later line moves into the step list, where he rarely looks. Write nothing while you work. Write once at the end: the result or decision in one or two sentences, with the proof that matters.",
     "A card is the message. It shows him the details and asks, so write nothing before or after it. When only waiting for a card answer or a report, output exactly [quiet].",

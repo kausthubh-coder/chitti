@@ -4,7 +4,6 @@ import type {
   ApprovalHistory,
   ApprovalRecord,
   AppState,
-  CallHistoryPage,
   ChittiEvent,
   EventBody,
   Notice,
@@ -379,16 +378,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       return event?.type === "item.added" ? event.item : null;
     },
     itemSeq: (botId: string, itemId: string) => itemSeq.get(botId, itemId)?.seq ?? null,
-    pastCalls(botId: string, createdSeq: number, before?: number): CallHistoryPage | null {
-      const bot = state.bots[botId];
-      if (!bot || bot.createdSeq !== createdSeq) return null;
-      const ends = callEnds.all(botId, createdSeq, before ?? state.seq + 1);
-      const records = ends.slice(0, 20).flatMap(({ id, seq }) => {
-        const record = replayCall(bot, callEvents.all(botId, id, createdSeq, seq).map(decode));
-        return record ? [record] : [];
-      });
-      return { createdSeq, records, next: ends.length > 20 ? ends[19]!.seq : null };
-    },
     approvals(before: number | undefined, limit: number): ApprovalHistory {
       const rows = approvalHistory.all(before ?? state.seq + 1, limit + 1);
       const records = rows.slice(0, limit).map(({ card, together, ...record }) => ({

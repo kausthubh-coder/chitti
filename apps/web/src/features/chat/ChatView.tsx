@@ -1,5 +1,4 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName, jobLine } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
@@ -101,10 +100,6 @@ function StreamedReply({ live }: { live: Live }) {
 
 const firstTasks = [
   ["Set a goal", "I want your help with "],
-  [
-    "Work together",
-    "Help me split this job into tasks. Check what each bot can access before asking it for help. The job is ",
-  ],
   ["Set a rule", "Please remember this rule. Ask me before "],
 ];
 function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
@@ -118,7 +113,6 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
       {editable ? (
         <fieldset className="first-actions" aria-label="Start a message">
           {firstTasks
-            .filter(([label]) => label !== "Work together" || s.bot.primary)
             .map(([label, example]) => (
               <button
                 type="button"

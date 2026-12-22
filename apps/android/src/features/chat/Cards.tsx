@@ -42,7 +42,7 @@ import { Clipboard, Linking, Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { fetchChitti, getClient, useChitti } from "../../lib/store";
-import { CardInset, CardSurface, FONTS, useBubbles, useTheme } from "../../lib/theme";
+import { CardInset, FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T, useCardFrame } from "../../ui/kit";
@@ -184,15 +184,7 @@ export function LiveScreen({
 
 type CardProps = { item: CardItem; working: boolean; wide?: boolean };
 
-export function Card(props: CardProps) {
-  return (
-    <CardSurface value={useBubbles()}>
-      <CardBody {...props} />
-    </CardSurface>
-  );
-}
-
-function CardBody({ item, working, wide = false }: CardProps) {
+export function Card({ item, working, wide = false }: CardProps) {
   const { c } = useTheme();
   const frame = useCardFrame();
   const { busy, error, answer } = useAnswer(item);
