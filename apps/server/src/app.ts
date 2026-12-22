@@ -77,6 +77,7 @@ import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { rememberTool } from "./memory/rememberTool.ts";
 import { createFiles } from "./pages/files.ts";
+import { createLivePages } from "./pages/livePages.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
 import { makePdfTool } from "./pdf/makePdf.ts";
 import { createPhone } from "./phone/phone.ts";
@@ -504,6 +505,7 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
+  const pages = createLivePages({ log, home: options.home, newId });
   const search = openChatSearch(
     log,
     (botId) => botFolder(options.home, botId),
@@ -530,6 +532,7 @@ export function createChitti(options: AppOptions) {
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
       ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
+      pages.tool,
       approvals.tool,
       changeRuleTool({ log, cards, newId }),
       showRulesTool({ log, newId }),
@@ -922,6 +925,7 @@ export function createChitti(options: AppOptions) {
       }
     },
     search,
+    pages,
     files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
@@ -965,6 +969,7 @@ export function createChitti(options: AppOptions) {
       notices.stop();
       signals.close();
       search.close();
+      pages.close();
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();

@@ -74,6 +74,11 @@ const policies: {
   "routine.update": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
+  "page.remove": ({ pageId }, state, botId) => {
+    const owner = state.pages?.[pageId]?.botId;
+    if (!owner) return { refuse: "That page is gone." };
+    return owner === botId ? "free" : { refuse: "Only its own bot or Kausthubh can remove a page." };
+  },
   "rule.save": viaChangeRule,
   "rule.remove": viaChangeRule,
   "rule.undo": () => ({ refuse: "Only Kausthubh can undo a rule." }),

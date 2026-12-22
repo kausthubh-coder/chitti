@@ -4,6 +4,7 @@ import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
+import { refreshEnded, refreshStarted, withoutRoutine } from "./livePages.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { routineThread, startedByHim } from "./origin.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -116,12 +117,20 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "routine.run.started": {
       if (!state.routines[event.routineId]) return next;
       const { id, routineId, botId, title } = event;
-      return { ...next, activeRoutineRuns: { ...state.activeRoutineRuns, [id]: { routineId, botId, title } } };
+      return {
+        ...next,
+        activeRoutineRuns: { ...state.activeRoutineRuns, [id]: { routineId, botId, title } },
+        pages: refreshStarted(state.pages, routineId, id),
+      };
     }
     case "routine.run.ended": {
       const run = state.activeRoutineRuns?.[event.id];
       if (!run) return next;
-      const ended = { ...next, activeRoutineRuns: without(state.activeRoutineRuns ?? {}, event.id) };
+      const ended = {
+        ...next,
+        activeRoutineRuns: without(state.activeRoutineRuns ?? {}, event.id),
+        pages: refreshEnded(state.pages, event),
+      };
       if (event.status === "done")
         return clearFailedRuns(ended, (failure) => failure.kind === "routine" && failure.routineId === run.routineId);
       if (event.status !== "failed") return ended;
@@ -181,11 +190,16 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           activeRoutineRuns: Object.fromEntries(
             Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.routineId !== event.routineId),
           ),
+          pages: withoutRoutine(state.pages, event.routineId),
         },
         (failure) => failure.kind === "routine" && failure.routineId === event.routineId,
       );
       return r ? withWatchablePending(removed) : removed;
     }
+    case "page.saved":
+      return { ...next, pages: { ...state.pages, [event.page.id]: event.page } };
+    case "page.removed":
+      return { ...next, pages: without(state.pages ?? {}, event.pageId) };
     case "signal.matched": {
       if (alreadySeen(state, event.signal)) return next;
       let bots = state.bots;
@@ -569,6 +583,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           activeRoutineRuns: Object.fromEntries(
             Object.entries(state.activeRoutineRuns ?? {}).filter(([, run]) => run.botId !== event.botId),
           ),
+          pages: Object.fromEntries(Object.entries(state.pages ?? {}).filter(([, page]) => page.botId !== event.botId)),
         },
         (failure) => failure.botId === event.botId,
       );

@@ -576,6 +576,16 @@ export function decide(
       const github = routine.webhook?.github;
       return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
     }
+    case "page.remove": {
+      const page = state.pages?.[command.pageId];
+      if (!page) throw new Rejected("That page is gone.");
+      return [
+        { type: "page.removed", pageId: page.id },
+        ...(page.routineId && state.routines[page.routineId]
+          ? [{ type: "routine.removed" as const, routineId: page.routineId }]
+          : []),
+      ];
+    }
     case "device.register": {
       const known = state.devices[command.device.id];
       if (known && sameRegistration(known, command.device, now)) return [];

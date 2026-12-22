@@ -20,7 +20,18 @@ import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
-const Read = z.enum(["bots", "routines", "runs", "rules", "plugins", "usage", "devices", "connections", "skills"]);
+const Read = z.enum([
+  "bots",
+  "routines",
+  "runs",
+  "pages",
+  "rules",
+  "plugins",
+  "usage",
+  "devices",
+  "connections",
+  "skills",
+]);
 
 const SECRET_VALUE =
   /\b(?:password|passcode|otp|(?:verification|security)[_ -]?code|(?:api|access|refresh)[_ -]?key|(?:api[_ -]?|access[_ -]?|refresh[_ -]?)?token|webhook[_ -]?secret|authorization)\s*[:=]\s*\S|\bBearer\s+[A-Za-z0-9_.-]{12,}|\b(?:sk-[\w-]{20,}|gh[pousr]_[\w-]{20,}|github_pat_[\w-]{20,}|eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+)\b/i;
@@ -206,6 +217,7 @@ export function managerTools(deps: {
             routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
+            pages: () => Object.values(state.pages ?? {}).filter((page) => page.botId === botId),
             rules: () => ({
               toShowHim: "Call show_rules. It puts this list in the chat, where he can tap a rule to change it.",
               rules: Object.values(state.rules).map((rule) => ({

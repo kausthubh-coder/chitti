@@ -1377,6 +1377,21 @@ export const Routine = z.object({
 });
 export type Routine = z.infer<typeof Routine>;
 
+export const LivePage = z.object({
+  id: z.string(),
+  botId: z.string(),
+  title: z.string().min(1).max(80),
+  file: z.string(),
+  version: z.number().int().positive(),
+  updatedAt: z.number(),
+  routineId: z.string().optional(),
+});
+export type LivePage = z.infer<typeof LivePage>;
+export type LivePageState = LivePage & {
+  updating?: string;
+  problem?: { at: number; reason: string };
+};
+
 export const RoutineRunCause = z.object({
   type: z.enum(["schedule", "email", "phone", "webhook"]),
   sourceId: z.string(),
@@ -1546,6 +1561,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
       .optional(),
   }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
+  z.object({ ...ItemBase, kind: z.literal("page"), pageId: z.string(), title: LivePage.shape.title }),
   z.object({
     ...ItemBase,
     kind: z.literal("note"),
@@ -1735,6 +1751,8 @@ export const EventBody = z.discriminatedUnion("type", [
     failure: RunFailure.optional(),
     reason: z.string(),
   }),
+  z.object({ type: z.literal("page.saved"), page: LivePage }),
+  z.object({ type: z.literal("page.removed"), pageId: z.string() }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
@@ -2044,6 +2062,7 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
+  z.object({ type: z.literal("page.remove"), pageId: z.string() }),
   z.object({ type: z.literal("rule.save"), draft: RuleDraft, id: z.string().optional() }),
   z.object({ type: z.literal("rule.remove"), ruleId: z.string() }),
   z.object({ type: z.literal("rule.undo"), botId: BotId, itemId: z.string() }),
@@ -2475,6 +2494,7 @@ export type AppState = {
   routines: Record<string, Routine>;
   activeRoutineRuns?: Record<string, Pick<RoutineRun, "routineId" | "botId" | "title">>;
   failedRuns?: Record<string, FailedRun>;
+  pages?: Record<string, LivePageState>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
   takeOvers: Record<
