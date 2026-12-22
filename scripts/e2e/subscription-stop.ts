@@ -40,7 +40,7 @@ try {
   const bot = () => app.log.state().bots.infra!;
   assert.equal(bot().turn, null);
   assert.equal(bot().queue?.length, 1);
-  await page.locator(".live-line").click();
+  await page.locator("button.live-line").click();
   const stop = page.locator(".steps .ac").getByRole("button", { name: "Stop", exact: true });
   await stop.click({ timeout: 3000 });
   await stop.waitFor({ state: "hidden" });

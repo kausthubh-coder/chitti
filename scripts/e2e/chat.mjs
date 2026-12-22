@@ -119,7 +119,7 @@ await page.waitForURL(`${base}/b/money`);
 await page.getByLabel("Message money").fill("Find my Netflix receipts and plan what to cancel");
 await page.keyboard.press("Enter");
 await page.locator(".mrow.me .msg", { hasText: "Find my Netflix receipts" }).waitFor();
-await page.locator(".live-line, .mrow:not(.me) .msg").first().waitFor();
+await page.locator("button.live-line, .mrow:not(.me) .msg").first().waitFor();
 await shot("4-money-working");
 await page.locator(".mrow:not(.me) .msg", { hasText: "Got it: Find my Netflix receipts" }).waitFor({ timeout: 15000 });
 step("money: made from the ready-made one, answered a message");

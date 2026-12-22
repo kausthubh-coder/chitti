@@ -196,7 +196,7 @@ try {
         assert((await page.locator("#request-apply").evaluate((el) => el.getBoundingClientRect().height)) < 80);
         await shot("booking-done");
         await page.locator("#request-apply > button").click();
-        await page.locator("#request-apply").getByText("Why Bosch, 180 words").waitFor();
+        await page.locator("#request-apply dd").getByText("Why Bosch, 180 words").waitFor();
         await shot("booking-open");
         assert.deepEqual(errors, []);
         console.log(
