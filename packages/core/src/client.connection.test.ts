@@ -144,6 +144,16 @@ test("coming back drops an attempt that began while he was away and starts a new
   client.close();
 });
 
+test("opening the app keeps its first attempt when the phone says it's in front a moment later", () => {
+  let visible = false;
+  const { client, lines } = phone({ visible: () => visible });
+  visible = true;
+  client.reconnectNow(true);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]!.readyState).toBe(0);
+  client.close();
+});
+
 test("a spare that fails before the old line answers costs nothing", () => {
   const { client, lines, statuses, online } = phone();
   online();

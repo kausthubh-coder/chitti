@@ -250,7 +250,7 @@ export function createClient(options: ClientOptions) {
     const limit = setTimeout(() => failed(null), attemptLimit(attempt));
     const attempted = {
       at: Date.now(),
-      away: options.visible?.() === false,
+      away: connectedBefore && options.visible?.() === false,
       spare: false,
       stop() {
         clearTimeout(limit);
