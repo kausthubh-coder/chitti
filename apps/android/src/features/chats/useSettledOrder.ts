@@ -9,7 +9,7 @@ const AFTER_TOUCH_MS = 260;
 
 const keyOf = ({ spot, pins, rest }: Order) => JSON.stringify([spot?.id, spot?.card.id, pins, rest]);
 
-export function useSettledOrder(wanted: Order) {
+export function useSettledOrder(wanted: Order, showing: boolean) {
   const [shown, setShown] = useState(wanted);
   const [pressed, setPressed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -18,6 +18,9 @@ export function useSettledOrder(wanted: Order) {
   const late = keyOf(wanted) !== keyOf(shown);
   const empty = !shown.spot && !shown.pins.length && !shown.rest.length;
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (showing) setScrolled(false);
+  }, [showing]);
   useEffect(() => {
     if (!late || ((pressed || scrolled) && !mine.current && !empty)) return;
     mine.current = false;

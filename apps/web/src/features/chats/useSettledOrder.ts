@@ -61,7 +61,7 @@ function glide(list: HTMLElement, before: Map<string, Place>) {
   }
 }
 
-export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement | null>) {
+export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement | null>, showing: boolean) {
   const [shown, setShown] = useState(wanted);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -72,7 +72,9 @@ export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement 
 
   useEffect(() => {
     const list = scroll.current;
-    if (!list) return;
+    setScrolled(false);
+    setBusy(false);
+    if (!list || !showing) return;
     let timer: ReturnType<typeof setTimeout>;
     let pressed = false;
     const settle = (ms: number) => {
@@ -104,7 +106,7 @@ export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement 
       removeEventListener("pointerup", release);
       removeEventListener("pointercancel", release);
     };
-  }, [scroll]);
+  }, [scroll, showing]);
 
   useLayoutEffect(() => {
     if (scroll.current && before.current) glide(scroll.current, before.current);

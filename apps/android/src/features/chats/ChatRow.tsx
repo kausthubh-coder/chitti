@@ -92,7 +92,7 @@ export function ChatRow({
       <SwipePressable
         {...press}
         onPress={() => {
-          if (openRow.current?.id === b.id) openRow.current.close();
+          if (openRow.current) openRow.current.close();
           else openChat(b.id);
         }}
         accessibilityLabel={`${words}. ${line}. ${time}`}

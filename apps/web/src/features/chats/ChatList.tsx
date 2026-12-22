@@ -161,6 +161,7 @@ export function ChatList({
   const current = route.name === "bot" ? route.botId : null;
   const byId = new Map(bots.map((b) => [b.id, b]));
 
+  const searching = finding || query.trim().length > 0;
   const plan = chatList(bots, { skipped, open: phone ? null : current });
   const quiet = withoutHidden(plan.rest, hidden);
   const wanted: Order = {
@@ -168,7 +169,7 @@ export function ChatList({
     pins: plan.pins.map((b) => b.id),
     rest: (showHidden ? plan.rest : quiet.shown).map((b) => b.id),
   };
-  const { shown, scrolled, moveNow } = useSettledOrder(wanted, scroll);
+  const { shown, scrolled, moveNow } = useSettledOrder(wanted, scroll, !searching);
   const live = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const spot = shown.spot && byId.get(shown.spot.id);
   const pins = live(shown.pins);
@@ -214,7 +215,6 @@ export function ChatList({
     setFinding(false);
     search.current?.blur();
   };
-  const searching = finding || query.trim().length > 0;
   const scoped = scope ? byId.get(scope) : undefined;
   const menuRow = menu ? byId.get(menu.botId) : undefined;
   return (

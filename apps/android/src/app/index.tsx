@@ -159,18 +159,21 @@ function Chats() {
   const [undo, setUndo] = useState<BotRow | null>(null);
   const [held, setHeld] = useState<{ id: string; rect: RowRect } | null>(null);
   const byId = new Map(bots.map((b) => [b.id, b]));
+  const searching = finding || query.trim().length > 0;
   const plan = chatList(bots, { skipped });
   const quiet = withoutHidden(plan.rest, hidden);
-  const { shown, scrolled, moveNow, touches, onScroll } = useSettledOrder({
-    spot: plan.spot?.card ? { id: plan.spot.id, card: plan.spot.card } : null,
-    pins: plan.pins.map((b) => b.id),
-    rest: (showHidden ? plan.rest : quiet.shown).map((b) => b.id),
-  });
+  const { shown, scrolled, moveNow, touches, onScroll } = useSettledOrder(
+    {
+      spot: plan.spot?.card ? { id: plan.spot.id, card: plan.spot.card } : null,
+      pins: plan.pins.map((b) => b.id),
+      rest: (showHidden ? plan.rest : quiet.shown).map((b) => b.id),
+    },
+    !searching,
+  );
   const live = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const ask = shown.spot;
   const spot = ask && byId.get(ask.id);
   const pins = live(shown.pins);
-  const searching = finding || query.trim().length > 0;
   const heldRow = held ? byId.get(held.id) : undefined;
   const hold = (id: string, rect: RowRect) => setHeld({ id, rect });
   const actionsFor = (b: BotRow) =>
