@@ -99,6 +99,7 @@ type Active = {
   telling: Owed | null;
   room: Room;
   heardHimAt: number | null;
+  wordsAt: number;
   shut: { until: number; pcm: Int16Array[] } | null;
   talkingBack: boolean;
   hushed: boolean;
@@ -116,6 +117,7 @@ const TRANSCRIPT_MS = 1_200;
 const SAID_BY_MS = 6_000;
 const JOIN_MS = 2_000;
 const UNSETTLED_MS = 3_000;
+const NO_NEW_WORDS_MS = 4_000;
 const LONGEST_JOIN_MS = 15_000;
 const SAME_REQUEST_MS = 20_000;
 const SHUT_MS = 2_500;
@@ -378,7 +380,8 @@ export function createCalls(deps: CallsDeps) {
     const quietMs = now - (a.heardHimAt ?? 0);
     const settled = a.utterances.every((u) => !u.text || (u.final && (u.handed || u.answered)));
     const done = quietMs >= (deps.joinMs ?? JOIN_MS) + (settled ? 0 : UNSETTLED_MS);
-    if (done || now - a.request.since >= LONGEST_JOIN_MS) sendRequest(a);
+    const onlySound = now - Math.max(a.request.since, a.wordsAt) >= NO_NEW_WORDS_MS;
+    if (done || onlySound || now - a.request.since >= LONGEST_JOIN_MS) sendRequest(a);
   }
 
   function sendRequest(a: Active) {
@@ -434,6 +437,7 @@ export function createCalls(deps: CallsDeps) {
       open = { text: "", final: false, handed: false, answered: false };
       a.utterances.push(open);
     }
+    if (open.text !== text) a.wordsAt = Date.now();
     open.text = text;
     emit(a, { type: "caption", role: "you", text: scrubSpeech(text) });
   }
@@ -655,6 +659,7 @@ export function createCalls(deps: CallsDeps) {
       telling: null,
       room: newRoom(),
       heardHimAt: null,
+      wordsAt: 0,
       shut: null,
       talkingBack: false,
       hushed: false,

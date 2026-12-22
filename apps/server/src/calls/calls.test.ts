@@ -307,6 +307,20 @@ test("what he says to other people never becomes a request, not with the next on
 const patient = () => boot(undefined, undefined, undefined, 2_000);
 const sent = (harness: FakeHarness) => harness.heard.filter((text) => text.includes("[Call] He said this out loud"));
 
+test("a request starts within five seconds while people keep talking near him", async () => {
+  const { port, voice, harnesses } = patient();
+  await withBot(port);
+  const { phone } = await calling(port, voice);
+  const stop = keepSending(() => phone.talk());
+  await asksFor(voice, phone, "When is PS4 due?");
+  const askedAt = Date.now();
+  while (!harnesses.claude.heard.length) {
+    expect(Date.now() - askedAt).toBeLessThan(5_000);
+    await settle(20);
+  }
+  stop();
+}, 20_000);
+
 test("a request he pauses inside reaches the manager once, whole, even when the voice hands off twice", async () => {
   const { port, voice, harnesses } = patient();
   const c = await withBot(port);
