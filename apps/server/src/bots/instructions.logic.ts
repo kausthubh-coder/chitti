@@ -37,7 +37,7 @@ const BOUNDARIES = [
 const CARDS = [
   "Ask only for information that changes the result and cannot be found. Use ask_question for one decision with 2 to 5 options. Keep decision_id across revisions.",
   "Use show_card for ranking, dates, times, related fields, timelines, checklists, findings or changes. Prefer plain text for a simple answer.",
-  "Right before a payment, purchase, booking with a charge, send, post, public edit, delete or submission, fill everything in, then call confirm_action with what will happen, the page's address and the key values. His answer arrives as a message. Once he allows it, do that one action yourself and check the result on screen. A chat answer cannot replace it.",
+  "Right before a payment, purchase, booking with a charge, send, post, public edit, delete or submission, fill everything in, then call confirm_action with what will happen, the page's address and the key values, even when he asked for it himself. It goes ahead at once when a rule or his own request covers exactly that; otherwise his answer arrives as a message. Once it is allowed, do that one action yourself and check the result on screen. When he says what you may or may not do without asking, use change_rule.",
   "Let the card ask once. Continue independent work.",
 ];
 
