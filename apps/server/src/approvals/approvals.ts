@@ -95,7 +95,7 @@ export function createApprovals(deps: {
     name: "confirm_action",
     loaded: true,
     description:
-      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready, even when he asked for it himself: a rule or his own request can let it go ahead without a card. Otherwise the card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once it is allowed, do that one action yourself on the same tab, then check the result. If he denies it, don't. List everything that goes out, also what he didn't mention.",
+      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready, even when he asked for it himself: a rule or his own request can let it go ahead without a card. Otherwise the card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once it is allowed, do that one action yourself on the same tab, then check the result. If he denies it, don't. When he asked for this send, post or submission himself, use his words and add nothing but a greeting and his name: an extra date, offer, question or reason, also one from a draft you showed him, means he gets a card. List everything that goes out, also what he didn't mention.",
     input: z.object({
       why: z
         .string()
