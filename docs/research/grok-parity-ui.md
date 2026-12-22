@@ -16,6 +16,85 @@ Claims about Chitti marked **[seen]** were seen in a running build with the lab'
 
 Code shows what the app can do, not what every account gets. Some of it sits behind switches the server controls.
 
+<!-- gaps:start -->
+## Ranked gaps
+
+"You" is Kausthubh, as the person using Chitti. Small: one place in the code. Medium: several files, or web and Android both. Large: a new part of the system. Sizes are guesses from reading the code. The same list with pictures is in `C:\Users\kaust\.t3\reference\grok-bot\ui-parity.html` on the laptop.
+
+### The ten that matter most
+
+| # | Gap | What you'd notice | Kind | Size | Screen |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Your laptop never tells you | A bot waits for you and the laptop stays silent. Only the tab title changes, to "(3) Chitti". Grok Bot sends "{bot} is waiting for you" with a sound, and stays silent when a bot just finishes. | Missing | medium | Web app, notifications |
+| 2 | A message sent offline disappears | You press Send with no connection and your words leave the chat. All that's left is "Waiting to reconnect · 1 message". Grok Bot keeps the bubble with "Not delivered yet" under it, then Resend and Delete. | Different and worse | small | Chat |
+| 3 | A card never says if it happened | An answered card vanishes and leaves "You approved $12.20". Whether it was paid or sent comes only if the bot writes it. Grok Bot folds the card to one line with the result, opens it again on a click, and says "Nothing was charged" or "May have been sent. Check before sending it again." | Different and worse | medium | Cards |
+| 4 | You can't fix a draft yourself | One wrong word in an email means a message to the bot and a new card. In Grok Bot you click the text, change it and send. What the bot changed is highlighted. | Missing | medium | Cards |
+| 5 | Three approvals fill the whole screen | "Allow all 3" sits at the bottom, away from the emails it covers. Grok Bot shows one at a time, "‹ 1 of 3 ›", and moves on as you answer. | Different and worse | medium | Cards |
+| 6 | The Routines page looks unfinished | It's an empty page with a drop-down. The data behind it is better than Grok Bot's: what started each run, every step and why it stopped. | Different and worse | medium | Settings, Routines |
+| 7 | "browsing…" says very little | Grok Bot uses a short sentence for each kind of work ("Clicking through pages", "Reading the file", "Waiting on results") and shows how long it has taken. | Different and worse | small | Chat header, chat list |
+| 8 | No dictation in Zen | Chitti borrows the browser's speech recognition. Firefox's engine has none, so the mic isn't there at all. Grok Bot has its own, with hold Ctrl+D to talk. | Missing | medium | Composer |
+| 9 | Making a bot asks for too much | Plugins, accounts, Chrome, Mac apps and downloads come before the bot exists. Grok Bot asks for a name, a shape and a colour, and has about 40 ready jobs to start from. | Different and worse | small | New bot |
+| 10 | Questions ignore the letter you press | The rows say A to E, but pressing B types a "b" in the message box. Nothing says you can answer in your own words. Grok Bot takes the letter, and its last row is "Something else". | Different and worse | small | Cards |
+
+### Also missing
+
+| Gap | What you'd notice | Size | Screen |
+| --- | --- | --- | --- |
+| A list of files a bot made | Finding last week's PDF means scrolling the chat. | medium | Bot profile |
+| Mark as unread | No way to keep a chat for later. | small | Chat list |
+| Mute one bot | Android's own notification settings are the only way. | small | Bot profile |
+| A way back to a call | From another chat you see "On a call" in the list, with no chip in the header. No tones for "needs a decision" or "ended". | small | Calls |
+| Replies read out by screen readers | Nothing is announced when a bot answers or asks. | small | Chat |
+| Teach by doing | Do a chore once on the bot's screen while it watches and learns. Take over is already half of it. | large | Computer view |
+| Pause routines when you've been away | "Keep my routines running?" protects the weekly limit. | medium | Routines |
+| What is using the limit | Subscriptions shows how much is left. It doesn't say which bot or routine used it. | medium | Settings, Subscriptions |
+| Folded long messages | A long paste fills the chat. Grok Bot folds yours with "Show more". | small | Chat |
+| Shortcuts | No keys for the next bot, bot 1 to 9, mark unread or dictate, and no list of keys. | small | Web app |
+| Settings in search | Typing "dark" or "passwords" finds nothing. | small | Chat list |
+
+### Also different and worse
+
+| Gap | What you'd notice | Size | Screen |
+| --- | --- | --- | --- |
+| The offline notice covers the bot's name | On the phone, "Can't reach the Mac. Retrying…" sits on the header. | small | Chat |
+| The live screen box is empty | Before there's a picture, a card spends 200 px on a grey box and "The browser opens when this bot needs it." | small | Computer view |
+| Always allow doesn't show its rule | Grok Bot shows the exact rule in words before you agree, and lets you edit it after. | medium | Cards |
+| Watching doesn't answer a click | Grok Bot says "Take control to click and type" and the button pulses. Chitti has one fixed hint line. | small | Computer view |
+| Tool activity shows code names | "gmail.users.messages.send" instead of "Sent an email". | small | Settings, Tool activity |
+| "Calls are off" lists three reasons | Say one reason and the one button that fixes it. | small | Calls |
+| "How it's running" in the call card | Limits and service names belong in Settings. | small | Calls |
+
+### Different and better in Chitti: keep these
+
+| What | Why | Screen |
+| --- | --- | --- |
+| The list tells you what's asked | Two-line previews show the question itself: "Pay $12.20 to renew kausthubh.dev?" | Chat list |
+| Hide until it needs you | A hidden bot comes back by itself. Grok Bot's hidden bots stay hidden. | Chat list |
+| The profile is a contact page | Face, name, job, four buttons. Grok Bot has a tabbed panel. | Bot profile |
+| "Read" | You know the bot has your message. | Chat |
+| Press and hold | The Messages gesture, with the rest of the screen blurred and three short actions. | Chat |
+| Paying | Amount, site, card and a fingerprint, and never an "always allow". | Cards |
+| Logins | The card says why the bot wants it and that it never sees the password. | Cards |
+| "I'm stuck" | When you hand the screen back, you can say it didn't work. | Computer view |
+| Activity | Who is working, what waits for you, and a Stop for each. | Bot profile |
+| Approvals history | What you approved, denied, and when. | Settings, Approvals |
+| Routines you can edit | Grok Bot makes you ask in chat, even to move a time. | Routines |
+| An empty chat | The bot's face, its job, "Set a goal" and "Set a rule". | Chat |
+| Faces with moods | Fewer shapes, but the eyes say more. | Everywhere |
+
+### Not worth copying
+
+| What | Why |
+| --- | --- |
+| Group chats | Grok Bot is closing its own. The build carries 1 January 2027 as the date. |
+| Shopping, flight and hotel cards | A browser and one payment card do the same job for one person. |
+| Teams, sharing and roles | There is one of you. |
+| Reply threads | One bot, one conversation. |
+| Changing a routine only by chat | Moving a time by an hour shouldn't need a message. |
+| The opening tour and surveys | Four screens before the first message. |
+| A time label every 15 minutes | Messages waits an hour, and bots write in bursts. |
+<!-- gaps:end -->
+
 ## Chat list
 
 | What | Grok Bot 1.14.0 | Chitti main | Chitti new design | Better |
@@ -199,7 +278,7 @@ Offsets for every line: `C:\Users\kaust\.t3\reference\grok-bot\ui\notes\cards-co
 | After you answer | The card folds to one line: icon, source, result ("Terminal · Allowed once"). A click opens the whole card again. | The card disappears. A small centred line stays ("You approved $12.20"), or his choice becomes his bubble ("A. Medium Daily Digest"). [seen] | Grok, for approvals: he can check what he agreed to, in place. Chitti, for questions: a bubble reads like a reply. |
 | The answer didn't arrive | "Your answer didn't go through. Check your connection and try again." The buttons come back. | An error line under the card | Equal |
 | Too late | "Expired. No answer in time, so {bot} didn't do this", and still offers "Always allow next time" | An expired approval is marked | Grok, for the second half |
-| Did it happen? | Every failure says so: "nothing was sent", "Nothing was charged", "May have been sent. Check Messages before sending it again." | Plain errors | Grok. Cheap, and it matters most for bots that act for him. |
+| Did it happen? | Every failure says so: "nothing was sent", "Nothing was charged", "May have been sent. Check Messages before sending it again." | The server tells the **bot** when it can't confirm an action (`execution.ts`). The card itself only says "You approved $12.20". He learns the result if the bot writes it. [seen, code] | Grok. It matters most for bots that act for him. |
 
 ### Approvals
 
@@ -278,7 +357,7 @@ The call card is being rebuilt now, so this compares Grok with those pictures (`
 | What | Grok Bot 1.14.0 | Chitti new design | Better |
 | --- | --- | --- | --- |
 | Dictating | Tap the mic or hold Ctrl+D. The button widens to a stop square, a timer and moving bars. Words appear as you speak. Send works straight away. Stops at 5 minutes. | Tap the mic; words appear | Grok |
-| Where it works | Everywhere in its own app | **Not in Zen or Firefox.** Chitti uses the browser's speech recognition, and in Firefox's engine the mic isn't shown at all. [seen, in Firefox] | Grok. The browser open on his laptop is Zen. |
+| Where it works | Everywhere in its own app | **Not in Zen or Firefox.** Chitti uses the browser's speech recognition, and in Firefox's engine the mic isn't shown at all. [seen, in Firefox] Android has no mic in the message box either; the keyboard's own mic does the job. [seen] | Grok. The browser open on his laptop is Zen. |
 | Voice memos | Recording is switched off in this build. It plays the bot's replies with a waveform, speed and lit-up words. | Reads replies aloud from the message menu | Equal |
 
 ## First run and empty screens
