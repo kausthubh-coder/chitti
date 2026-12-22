@@ -39,6 +39,7 @@ export function UnsentMessage({ row }: { row: Unanswered }) {
             at: 0,
             text: row.text,
             attachments: row.paths.map((path) => ({ path })),
+            ...(row.part ? { part: { ...row.part, title: "", file: "" } } : {}),
           }}
         />
       </View>

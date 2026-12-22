@@ -26,8 +26,10 @@ import {
   NATIVE_DEVICE_HEADER,
   NewLogin,
   OnePasswordToken,
+  PhoneExits,
   PhoneResult,
   PhoneSignals,
+  PrivateBoxEntry,
   type Receipt,
   RenameDeviceRequest,
   RuleWords,
@@ -76,6 +78,8 @@ const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
 const LIVE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)$/;
+const MINT_PAGE_LINK_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)\/link$/;
+const PAGE_LINK_PATH = /^\/api\/page-links\/([A-Za-z0-9_-]{43})$/;
 const PAST_ITEMS_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/past$/;
 const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
 const FILE_LINK_PREFIX = "/api/file-links/";
@@ -388,7 +392,9 @@ export function startHttp(opts: {
   }
 
   const tailnetOnly = () => new Response("Chitti only answers to you on the tailnet.", { status: 403 });
-  function redeemFileLink(req: Request, url: URL) {
+  function redeemLink(req: Request, url: URL) {
+    const page = PAGE_LINK_PATH.exec(url.pathname);
+    if (page) return chitti.pages.redeem(page[1]!, url.searchParams.get("theme"));
     const link = FILE_LINK_PATH.exec(url.pathname);
     return link
       ? chitti.files.redeem(req, link[1]!, link[2]!, url.searchParams.get("download") === "1")
@@ -676,6 +682,11 @@ export function startHttp(opts: {
       );
     const livePage = LIVE_PAGE_PATH.exec(url.pathname);
     if (livePage && req.method === "GET") return chitti.pages.serve(livePage[1]!, url.searchParams.get("theme"));
+    const mintPageLink = MINT_PAGE_LINK_PATH.exec(url.pathname);
+    if (mintPageLink && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      return form instanceof Response ? form : chitti.pages.link(mintPageLink[1]!);
+    }
     const mintFileLink = MINT_FILE_LINK_PATH.exec(url.pathname);
     if (mintFileLink && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);
@@ -693,6 +704,18 @@ export function startHttp(opts: {
     if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {
       const choices = chitti.signIns?.choices(url.searchParams.get("card") ?? "");
       return Response.json(choices ?? [], { headers: NO_STORE });
+    }
+    if (url.pathname === "/api/sign-in/enter" && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = PrivateBoxEntry.safeParse(form);
+      if (!input.success)
+        return Response.json({ ok: false, error: "Type it in the box first." }, { status: 400, headers: NO_STORE });
+      const result = (await chitti.signIns?.enter(input.data.card, input.data.value)) ?? {
+        ok: false,
+        error: "This card is no longer waiting.",
+      };
+      return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
     if (url.pathname === "/api/sign-ins") return Response.json(await signInsView(chitti), { headers: NO_STORE });
     if (url.pathname === "/api/sign-ins/sign-out" && req.method === "POST") {
@@ -868,6 +891,12 @@ export function startHttp(opts: {
       if (!received) return Response.json({ ok: false, error: "notifications are off on this phone" }, { status: 409 });
       return Response.json({ ok: true, received });
     }
+    if (url.pathname === "/api/phone/exits" && req.method === "POST") {
+      const posted = PhoneExits.safeParse(await req.json().catch(() => null));
+      if (!posted.success) return Response.json({ ok: false, error: "bad phone exits" }, { status: 400 });
+      chitti.phoneClosed(posted.data.exits);
+      return Response.json({ ok: true });
+    }
     if (url.pathname === "/api/phone/results" && req.method === "POST") {
       const result = PhoneResult.safeParse(await req.json().catch(() => null));
       if (!result.success) return Response.json({ ok: false, error: "bad phone result" }, { status: 400 });
@@ -1026,14 +1055,14 @@ export function startHttp(opts: {
       const nativeToken = req.headers.get(NATIVE_DEVICE_HEADER);
       const trackDeviceActivity = url.pathname !== "/api/devices" || req.method !== "GET";
       const safeRead = req.method === "GET" || req.method === "HEAD";
-      const fileLink = safeRead && url.pathname.startsWith(FILE_LINK_PREFIX);
+      const link = safeRead && (url.pathname.startsWith(FILE_LINK_PREFIX) || PAGE_LINK_PATH.test(url.pathname));
       const webhook = req.method === "POST" ? WEBHOOK_PATH.exec(url.pathname) : null;
       if (webhook && (marked || publicHost)) return chitti.webhooks.deliver(req, webhook[1]!);
       if (!marked && !publicHost && !asserted) {
         const identity = await opts.whoIs(req, peer);
         if (identity && (!publicIngress || identity.route === "tailscale" || identity.route === "local")) {
           if (webhook) return chitti.webhooks.deliver(req, webhook[1]!);
-          if (fileLink) return redeemFileLink(req, url);
+          if (link) return redeemLink(req, url);
           if (
             nativeToken === "renew" &&
             nativeAuth?.paths.has(url.pathname) &&
@@ -1087,7 +1116,7 @@ export function startHttp(opts: {
         return forbidden();
       const access = publicIngress.access ? await publicIngress.access(req, peer) : null;
       if (publicIngress.access && !access) return forbidden();
-      if (fileLink) return redeemFileLink(req, url);
+      if (link) return redeemLink(req, url);
 
       const browserOrigin = req.headers.get("origin");
       const socket = url.pathname === "/ws" || url.pathname === "/vnc" || url.pathname.startsWith("/browser/");

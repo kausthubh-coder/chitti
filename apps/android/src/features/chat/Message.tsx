@@ -52,9 +52,16 @@ export function Bubble({ item, last }: { item: Talk; last: boolean }) {
         }}
       >
         {mine ? (
-          <T v="msg" color={c.onMe}>
-            {item.text}
-          </T>
+          <>
+            {item.kind === "user" && item.part ? (
+              <T v="meta" color={c.onMe} lines={1} style={{ fontSize: 12, lineHeight: 16, opacity: 0.68 }}>
+                {item.part.name}
+              </T>
+            ) : null}
+            <T v="msg" color={c.onMe}>
+              {item.text}
+            </T>
+          </>
         ) : item.kind === "bot" && item.voiceNote ? (
           <VoiceNote item={item} note={item.voiceNote} />
         ) : (

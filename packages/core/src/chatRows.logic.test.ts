@@ -153,6 +153,23 @@ test("a card that ran out of time stays as a question he can bring back, and one
   expect(shape([gone("superseded", "newer-copy")])).toEqual([]);
 });
 
+test("a private box he used reads as Entered it, never as a takeover", () => {
+  const box = {
+    ...question,
+    card: {
+      type: "blocked",
+      reason: "account.cengage.com wants the password.",
+      screen: "tab",
+      target: "account.cengage.com",
+      box: { kind: "password", account: null },
+    },
+    answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+    closed: { ...closed, at: min(20) },
+  } as const;
+  expect(askedText(box)).toBe("account.cengage.com wants the password.");
+  expect(settled(box)?.reply).toBe("Entered it");
+});
+
 test("cards he answered with one tap get one reply", () => {
   const send = (id: string, rows: [string, string][]): ChatItemOf<"card"> => ({
     ...question,
@@ -257,4 +274,46 @@ test("asking another bot leaves no row; it opens from the answer it led to", () 
   expect(chatRows(bot([me("ask", min(0)), note, said("a", min(3))]), min(30)).rows.at(-1)).toMatchObject({
     did: { handoffs: [{ id: "h" }] },
   });
+});
+
+test("a card with blank words never leaves an empty bubble", () => {
+  const blank = {
+    type: "question" as const,
+    prompt: " ",
+    options: [
+      { key: "A", label: " " },
+      { key: "B", label: "No" },
+    ],
+  };
+  const form = {
+    type: "dynamic" as const,
+    title: "Which days?",
+    blocks: [
+      {
+        type: "choice" as const,
+        id: "days",
+        label: "Days",
+        multiple: true,
+        options: [{ label: "Monday" }, { label: "Friday" }],
+      },
+    ],
+    submit: "Send",
+    dismiss: "Not now",
+  };
+  const texts = (item: Partial<ChatItemOf<"card">>) =>
+    chatRows(bot([{ ...question, closed, ...item } as ChatItem]), min(30)).rows.flatMap((row) =>
+      row.type === "asked" || row.type === "reply" ? [row.text] : [],
+    );
+  expect(texts({ card: blank, answer: { type: "option", key: "A" } })).toEqual(["A"]);
+  expect(texts({ card: form as never, answer: { type: "values", values: { days: [""] } } })).toEqual([
+    "Which days?",
+    "Done",
+  ]);
+  expect(
+    texts({
+      card: blank,
+      answer: { type: "dismissed" },
+      closed: { ...closed, status: "expired", why: "expired" } as never,
+    }),
+  ).toEqual(["I asked you something here."]);
 });

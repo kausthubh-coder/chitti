@@ -1,5 +1,7 @@
 import { accountsOn, canUse, defaultAccount } from "@chitti/core/access.logic";
+import { nameOf as botNameOf } from "@chitti/core/bots.logic";
 import { appKeyOf, appName } from "@chitti/core/brands";
+import { inWords, plainLabel } from "@chitti/core/cardFacts.logic";
 import { accountLabel } from "@chitti/core/connections.logic";
 import { mcpIdOf } from "@chitti/core/mcp.logic";
 import {
@@ -38,11 +40,20 @@ const WORKING_REFRESH_MS = 60_000;
 const PRIVATE_FIELD =
   /password|passcode|secret|token|api[_-]?key|authorization|cookie|cvv|card[_-]?number|^otp$|^pin$/i;
 
-function approvalPreview(value: unknown): string | undefined {
-  const json = JSON.stringify(value, (key, entry) => (PRIVATE_FIELD.test(key) ? "[private]" : entry), 2);
-  if (!json || json === "{}") return undefined;
+const WRAPPER = /^(?:body|path|query|params|parameters|arguments|input)$/i;
+
+function argumentRows(args: Record<string, unknown>): [string, string][] {
+  const json = JSON.stringify(args, (key, entry) => (PRIVATE_FIELD.test(key) ? "Hidden, it is private" : entry));
   if (json.length > 11_980) throw new Error("This action has too much to show on an approval card.");
-  return ["```json", json, "```"].join("\n");
+  const rows = Object.entries(JSON.parse(json) as Record<string, unknown>).flatMap(([key, value]) =>
+    WRAPPER.test(key) && value && typeof value === "object" && !Array.isArray(value)
+      ? Object.entries(value)
+      : [[key, value] as const],
+  );
+  return rows.flatMap(([key, value]): [string, string][] => {
+    const words = inWords(value, key);
+    return words ? [[plainLabel(key), words]] : [];
+  });
 }
 
 const CHANGED_DRAFT = "The draft changed after Kausthubh saw it, so it wasn't sent. Ask him again with the new draft.";
@@ -365,7 +376,7 @@ export function gatewayTools(
         : gmailSend && "attachments" in gmailSend
           ? gmailSend.attachments
           : [];
-      const title = why || `Let ${botId} use ${tool}?`;
+      const title = why || `Let ${botNameOf(log.state(), botId)} use ${nameOf(app)}?`;
       const scope = {
         kinds: kinds.filter((kind) => kind !== "pay" && kind !== "merge"),
         where: server ? { type: "app" as const, app } : { type: "app" as const, app, account },
@@ -396,9 +407,9 @@ export function gatewayTools(
             title,
             rows: [
               [server ? "Server" : "Account", shownAccount],
-              ["Tool", address.method],
+              ["Does", plainLabel(address.method.replace(new RegExp(`^${app}_`, "i"), ""))],
+              ...argumentRows(args),
             ],
-            preview: approvalPreview(args),
             ...(action === "pay" || action === "merge" ? {} : { scope }),
             confirm: "Allow",
             decline: "Don't",

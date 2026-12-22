@@ -1,5 +1,6 @@
-import { stampLabel } from "./chat.logic.ts";
-import type { AppState, LivePageState, RoutineRunStatus } from "./protocol.ts";
+import { activity, stampLabel } from "./chat.logic.ts";
+import { plainMarkdown } from "./markdown.logic.ts";
+import type { AppState, BotState, LivePageState, RoutineRunStatus } from "./protocol.ts";
 
 type Pages = Pick<AppState, "pages">;
 
@@ -62,4 +63,10 @@ export function pageStatus(page: LivePageState, now: number): string {
   if (page.updating) return "Updating…";
   if (page.problem) return `Couldn't update ${when(page.problem.at, now)}. This is from ${when(page.updatedAt, now)}.`;
   return `Updated ${when(page.updatedAt, now)}`;
+}
+
+export function doingSince(s: BotState, since: number): string | null {
+  if (s.turn) return activity(s, false) || "Working…";
+  const said = s.items.findLast((item) => item.kind === "bot" && item.at > since);
+  return said?.kind === "bot" ? plainMarkdown(said.text) : null;
 }

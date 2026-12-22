@@ -29,7 +29,8 @@ import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { ChatImage } from "../files/ChatImage";
 import { openFile } from "../files/FileCards";
-import { Buttons, Rows, useAnswer } from "./Card";
+import { Buttons, useAnswer } from "./Card";
+import { Rows } from "./CardFacts";
 
 const STATE_WORD: Record<string, string> = {
   doing: "In progress",

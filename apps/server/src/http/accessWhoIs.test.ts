@@ -840,6 +840,39 @@ test("a public Android session can link a page and its assets for 15 minutes", a
   expect((await fromPage("style.css")).status).toBe(404);
 });
 
+test("a public Android session opens a live page with a link that lasts 15 minutes", async () => {
+  const app = await nativeFixture();
+  const { deviceId } = await app.enroll((await app.issue("android")).code);
+  const { challenge } = await app.challenge(deviceId);
+  const signedIn = await app.post("session", { deviceId, challenge, signature: app.prove(challenge) });
+  const { token } = (await signedIn.json()) as { token: string };
+  const publicHeaders = { "x-chitti-public-origin": origin };
+  const nativeHeaders = { ...publicHeaders, [NATIVE_DEVICE_HEADER]: token };
+  const now = Date.now();
+  app.chitti.log.append({
+    type: "page.saved",
+    page: { id: "jobs", botId: "infra", title: "Jobs", file: "pages/jobs.html", version: 1, updatedAt: now },
+  });
+  await Bun.write(join(dirname(app.path), "pages", "jobs", "1.html"), "<p>Bosch</p>");
+  expect((await app.request("/api/pages/jobs", { headers: publicHeaders })).status).toBe(401);
+  expect((await app.write("/api/pages/jobs/link", {}, { ...publicHeaders, origin })).status).toBe(401);
+  expect((await app.write("/api/pages/other/link", {}, nativeHeaders)).status).toBe(404);
+
+  setSystemTime(new Date(now));
+  const { url } = FileLink.parse(await (await app.write("/api/pages/jobs/link", {}, nativeHeaders)).json());
+  expect(url).toMatch(/^\/api\/page-links\/[A-Za-z0-9_-]{43}$/);
+  const opened = await app.request(`${url}?theme=dark`, { headers: publicHeaders });
+  expect(opened.status).toBe(200);
+  expect(opened.headers.get("content-security-policy")).toStartWith("sandbox ");
+  const html = await opened.text();
+  expect(html).toContain('data-theme="dark"');
+  expect(html).toContain("<p>Bosch</p>");
+  expect((await app.request(`/api/page-links/${"A".repeat(43)}`, { headers: publicHeaders })).status).toBe(404);
+  expect((await app.request(url, { method: "POST", headers: publicHeaders })).status).toBe(403);
+  setSystemTime(new Date(now + 15 * 60_000));
+  expect((await app.request(url, { headers: publicHeaders })).status).toBe(404);
+});
+
 test("a public Android notification answer passes the device guard and catches up with its card close", async () => {
   const native = await nativeFixture();
   const { deviceId } = await native.enroll((await native.issue()).code);

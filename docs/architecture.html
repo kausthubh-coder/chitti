@@ -766,7 +766,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Give back includes the event number from Take over. A delayed reply with an older number cannot end a newer take-over.</li>
 <li><code>waitForScreen</code> in <code>leases/leases.ts</code> queues calls in arrival order, per bot for Chrome and across bots for the Mac’s apps. Stop, or turning the access off, ends a waiting call.</li>
 <li>The usage database keeps one row per screen call: bot, tool, how it ended and how long it took. No page data.</li>
-<li><code>need_you</code> is the only way a bot hands you a step on a screen: a captcha, a Duo check, a sign-in it can't finish. It posts one card, waits up to 25 minutes for you to act, and returns to the same call.</li>
+<li><code>need_you</code> is the only way a bot hands you a step on a screen: a captcha, a Duo check, a passkey. It posts one card, waits up to 25 minutes for you to act, and returns to the same call.</li>
 <li>When two workers call it for the same screen and target, they wait on one card. Separate sign-in links stay separate. If the card times out, Chitti shows no other for that page for 30 minutes, or until you write, answer or take over. If you press Not now, it shows no other for 12 hours, or until you write. Both hold after a restart.</li>
 <li>If the app restarts while you have the screen, opening it gives you control again. If another device is using it, this one only watches until you press Take over.</li>
 <li>The card keeps showing the live page while the viewer is small.</li>
@@ -790,9 +790,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 10 -->
 <h2 id="s10"><span class="n">10</span>Sign-in and passwords</h2>
-<p class="what">Bots sign in with one tool, <code>sign_in</code>. The bot points at the fields, Chitti types the saved login into them, or you take over the tab. The bot never sees the secret.</p>
+<p class="what">Bots sign in with one tool, <code>sign_in</code>. The bot points at the fields, Chitti types the saved login into them, or you type it in a private box on a card. The bot never sees the secret.</p>
 <div class="fig"><svg class="dia" viewBox="0 0 760 450" role="img" aria-labelledby="f-si">
-<title id="f-si">sign_in: no form means signed in; the bot names the fields and Chitti fills a saved, allowed login; for anything only you can do, the bot calls need_you and you take over</title>
+<title id="f-si">sign_in: no form means signed in; the bot names the fields and Chitti fills a saved, allowed login; when only you have the password or code, you type it in a private box</title>
 <defs><marker id="a8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
 <rect x="210" y="10" width="340" height="46" rx="12" class="so"/><text x="380" y="38" text-anchor="middle" font-weight="600" font-size="14">Bot calls sign_in("account.cengage.com")</text>
 <path d="M380 56V78" class="ln" marker-end="url(#a8)"/>
@@ -808,7 +808,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M210 173H90V398" class="ln"/><text x="150" y="166" text-anchor="middle" font-size="12">no</text>
 <path d="M600 251H690V398" class="ln"/><text x="650" y="244" text-anchor="middle" font-size="12">stuck</text>
 <path d="M90 398H230M690 398H530" class="ln" marker-end="url(#a8)"/>
-<rect x="230" y="376" width="300" height="62" rx="12" class="nd"/><text x="380" y="400" text-anchor="middle" font-weight="600" font-size="14">Bot calls need_you</text><text x="380" y="418" text-anchor="middle" class="m" font-size="12">Take over, sign in yourself, give back</text>
+<rect x="230" y="376" width="300" height="62" rx="12" class="nd"/><text x="380" y="400" text-anchor="middle" font-weight="600" font-size="14">Bot sets ask_him</text><text x="380" y="418" text-anchor="middle" class="m" font-size="12">You type it in a private box on the card</text>
 </svg></div>
 <ol class="steps">
 <li>A bot calls <code>sign_in</code> with the page's host, plus <code>tabId</code> when several tabs share it.</li>
@@ -816,8 +816,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The bot calls <code>sign_in</code> again with the refs of the username, password or code field and of the button. Codex signs in the same way: the model points, trusted code checks and types.</li>
 <li>A saved 1Password login for the site of that field's frame is used if this bot may use it. A login saved for the exact host goes before one saved for another host of the site. The bot that saved it gets Allow. Other bots get a card: No, Once, Always. Several matches: you pick one on the card. Always on that pick covers later sign-ins and routines.</li>
 <li>Chitti types the values, presses the button, waits for the page to change and returns what it shows now. An answer of Once lasts for all steps of that sign-in, up to 10 minutes.</li>
-<li>When only you can finish (a captcha, a wrong password, a code sent to your phone or email, a passkey), the bot calls <code>need_you</code> (section 9). <code>sign_in</code> tells it to when no login is saved for the site, the login has no authenticator code, or 1Password isn't connected or doesn't answer.</li>
-<li>You take over and sign in on the live tab while the call waits. After <b>Hand back</b> the bot looks at the page and continues on the same tab.</li>
+<li>When no saved login works, or a code went where the bot can't read it, the bot calls <code>sign_in</code> with <code>ask_him</code> and that one field. <code>sign_in</code> tells it to when no login is saved for the site, the login has no authenticator code, or 1Password isn't connected or doesn't answer.</li>
+<li>The card names the site and the account and has one private box. What you type goes to <code>/api/sign-in/enter</code>, and <code>enter</code> in <code>logins/loginTools.ts</code> types it into the page while the call waits. If the field moved to another host, nothing is typed.</li>
+<li>For a captcha, a passkey or a tap on your phone, the bot calls <code>need_you</code> (section 9) and you take over.</li>
 <li>At a checkout, the bot calls <code>fill_card</code> the same way (<code>logins/cardTools.ts</code>). You pick a saved card in the chat every time, Chitti types it, and the bot never sees the number. It presses no button. Paying needs its own approval card.</li>
 </ol>
 <div class="wrap"><table>
@@ -826,7 +827,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Username, then password on the next page</td><td>Fills each one when the bot names it, one call per page.</td></tr>
 <tr><td>A list of accounts</td><td>Leaves it to the bot, which clicks the account like any other link.</td></tr>
 <tr><td>An authenticator code field</td><td>Types the saved TOTP code if the login has one.</td></tr>
-<tr><td>A code sent somewhere, a captcha, a passkey, anything else</td><td>Nothing. The bot calls <code>need_you</code>.</td></tr>
+<tr><td>A password or code only you have</td><td>Shows you a card with one private box.</td></tr>
+<tr><td>A captcha, a passkey, anything else</td><td>Nothing. The bot calls <code>need_you</code>.</td></tr>
 </tbody></table></div>
 <ul class="rules">
 <li>Chitti types only into a visible field in a frame on the saved login's site (<code>matchesHost</code>, which uses the Public Suffix List), over HTTPS or http on localhost. It checks the host again in the page at the moment it types. A password goes only into a password field.</li>
@@ -1261,6 +1263,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF the run ends without a save, THEN the page says it couldn't update and shows when its facts are from.</li>
 <li>IF you click a part, THEN your next message carries its name and words. The bot sees them marked as page content, apart from your own words.</li>
 <li><code>/api/pages/&lt;id&gt;</code> serves the page in a sandbox with <code>connect-src 'none'</code> and its own empty origin. It can only send the app which part was clicked, how far it scrolled and that it is ready.</li>
+<li>The Android app asks <code>/api/pages/&lt;id&gt;/link</code> for a private link first. It opens that one page for 15 minutes, so the page's web view never gets the phone's key.</li>
 </ol>
 
 <!-- 17 -->
@@ -1289,6 +1292,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Which login a bot uses</td><td><code>bots/crew.logic.ts</code>, <code>bots/runner.ts</code>, <code>subscriptions/subscriptions.ts</code></td></tr>
 <tr><td>The working line and its steps</td><td><code>activity()</code> in <code>packages/core/src/chat.logic.ts</code>, <code>stepRows()</code> in <code>chatRows.logic.ts</code>, <code>features/chat/Work.tsx</code></td></tr>
 <tr><td>A card on the web, open or answered</td><td><code>features/chat/Card.tsx</code>, <code>DynamicCard.tsx</code>, <code>packages/core/src/settled.logic.ts</code></td></tr>
+<tr><td>The words and folds on a card, and which facts always show</td><td><code>cardFacts()</code> in <code>packages/core/src/cardFacts.logic.ts</code>, web <code>features/chat/CardFacts.tsx</code></td></tr>
+<tr><td>What a settings card says</td><td><code>settingsCard()</code> in <code>apps/server/src/commands/settingsCard.logic.ts</code></td></tr>
 <tr><td>The order of a chat: answered cards, open cards, steps</td><td><code>packages/core/src/chatRows.logic.ts</code></td></tr>
 <tr><td>The computer view</td><td><code>features/screen/Viewer.tsx</code></td></tr>
 <tr><td>Web drafts, search and read positions</td><td><code>features/chat/drafts.ts</code>, <code>FindChat.tsx</code>, <code>ChatView.tsx</code> and <code>apps/web/src/lib/read.ts</code></td></tr>
@@ -1299,7 +1304,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>What a bot asks before it acts, and what the tool says back</td><td><code>confirm_action</code> in <code>approvals/approvals.ts</code>, <code>cards/answers.logic.ts</code></td></tr>
 <tr><td>Where a bot's scripts may write, and whether they reach the internet</td><td><code>bots/scriptAccess.ts</code> (the tool and folder rule), <code>harness/claude/scriptSandbox.logic.ts</code>, <code>writableRoots</code> in <code>codexHarness.ts</code>, <code>screenControls()</code> in <code>packages/core/src/screenAccess.logic.ts</code></td></tr>
-<tr><td>Live pages: the tool, the packed copy, what a page may load, its look and clicking a part</td><td><code>pages/livePages.ts</code> (<code>save_page</code>, storage, serving), <code>pages/livePage.logic.ts</code> (the sandbox policy and theme), <code>pages/frame.css</code> and <code>pages/frame.js</code> (what Chitti adds to every page), <code>livePages.logic.ts</code> in core (updating and failed), the <code>pages</code> bot skill, and <code>features/pages/</code> on the web (the card, the open page, Needs you)</td></tr>
+<tr><td>Live pages: the tool, the packed copy, what a page may load, its look and clicking a part</td><td><code>pages/livePages.ts</code> (<code>save_page</code>, storage, serving), <code>pages/livePage.logic.ts</code> (the sandbox policy and theme), <code>pages/frame.css</code> and <code>pages/frame.js</code> (what Chitti adds to every page), <code>livePages.logic.ts</code> in core (updating and failed), the <code>pages</code> bot skill, and <code>features/pages/</code> on the web and Android (the card, the open page, Needs you), with Android's screens in <code>app/live/[id].tsx</code> and <code>app/needs.tsx</code></td></tr>
 <tr><td>How a bot turns an HTML file into a PDF, and what that page may load</td><td><code>pdf/makePdf.ts</code> (the tool and path rule), <code>pdf/renderPdf.ts</code> (the confined Chrome and its page server), <code>pdf/makePdf.logic.ts</code> (allowed requests, limits, page count)</td></tr>
 <tr><td>What a bot may do without asking</td><td><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code>, used through <code>approvals/permissions.ts</code>. The screens are in <code>features/rules/</code> in <code>apps/web/src</code> and <code>apps/android/src</code>, with their words in <code>packages/core/src/ruleEdit.logic.ts</code></td></tr>
 <tr><td>What your own request covers</td><td><code>HIS_REQUEST_COVERS</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>

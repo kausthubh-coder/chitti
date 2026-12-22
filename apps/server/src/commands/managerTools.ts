@@ -1,16 +1,7 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
 import { siteOff } from "@chitti/core/logins.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
-import {
-  type ApprovalCard,
-  type AppState,
-  Bot,
-  type BotState,
-  Command,
-  type Receipt,
-  type Routine,
-  TEAM,
-} from "@chitti/core/protocol";
+import { type AppState, Bot, type BotState, Command, type Receipt, type Routine } from "@chitti/core/protocol";
 import { loginAccessFor, loginKey, ruleSentence } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
@@ -19,6 +10,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import type { webhookRoutines } from "../routines/webhookRoutines.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { commandPolicy } from "./managerPolicy.logic.ts";
+import { settingsCard } from "./settingsCard.logic.ts";
 
 const Read = z.enum([
   "bots",
@@ -109,78 +101,9 @@ function current(command: Command, state: AppState) {
   }
 }
 
-function approvalSummary(command: Command, state: AppState, caller: string, before: unknown) {
-  const target = targetBotId(command, state);
-  if (!target || target === caller || target === TEAM) return before;
-  if ("routineId" in command) {
-    const routine = state.routines[command.routineId];
-    return routine && routineMetadata(routine);
-  }
-  if (command.type === "login.access") return before;
-  const bot = state.bots[target];
-  if (!bot) return undefined;
-  if (command.type === "bot.delete")
-    return {
-      bot: botMetadata(bot),
-      routines: Object.values(state.routines)
-        .filter((r) => r.botId === target)
-        .map(routineMetadata),
-      memories: state.memory[target]?.length ?? 0,
-    };
-  return botMetadata(bot);
-}
-
-function approvalTitle(command: Command, state: AppState) {
-  const target = targetBotId(command, state);
-  const bot = target && state.bots[target];
-  const name = bot ? botName(bot.bot) : target === TEAM ? "Everyone" : target;
-  switch (command.type) {
-    case "bot.create":
-      return `Create bot ${command.id}?`;
-    case "bot.update": {
-      const labels: Record<string, string> = {
-        paused: "pause setting",
-      };
-      return `Change ${name}’s ${
-        Object.keys(command.patch)
-          .map((key) => labels[key] ?? key)
-          .join(", ") || "settings"
-      }?`;
-    }
-    case "bot.delete":
-      return `Delete ${name} and its routines and memories?`;
-    case "account.name":
-      return command.label ? `Call this account "${command.label}"?` : "Remove this account's name?";
-    case "plugin.set":
-      return `Turn ${PLUGINS.find((plugin) => plugin.id === command.plugin)?.name ?? command.plugin} ${command.on ? "on" : "off"}?`;
-    case "login.access":
-      return `Set a saved login to ${command.access} for ${name}?`;
-    case "site.signIn":
-      return `Stop every bot signing in to ${command.site}?`;
-    case "routine.add":
-      return `Add routine "${command.title}" for ${name}?`;
-    case "routine.update":
-    case "routine.remove":
-    case "routine.run": {
-      const action = command.type === "routine.update" ? "Edit" : command.type === "routine.remove" ? "Remove" : "Run";
-      return `${action} ${name}’s routine "${state.routines[command.routineId]?.title ?? command.routineId}"?`;
-    }
-    case "chat.send":
-      return `Send a message to ${name}?`;
-    case "chat.react":
-      return `Set your reaction in ${name}’s chat to ${command.emoji ?? "none"}?`;
-    case "call.end":
-      return `End the call with ${name}?`;
-    case "call.decline":
-      return `Decline the call from ${name}?`;
-    case "turn.stop":
-      return `Stop ${name}’s turn?`;
-    default:
-      return `Approve ${command.type}?`;
-  }
-}
-
-const display = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+const HIDDEN = "Hidden, because it looks like a password or key";
+const withoutSecrets = (rows: [string, string][]) =>
+  rows.map(([label, value]): [string, string] => [label, secretValue(value) ? HIDDEN : value]);
 
 export function managerTools(deps: {
   log: EventLog;
@@ -259,14 +182,9 @@ export function managerTools(deps: {
         if (policy === "approval" || ctx.approval) {
           const before = command ? current(command, state) : undefined;
           const target = command ? targetBotId(command, state) : undefined;
-          const summary = command ? approvalSummary(command, state, botId, before) : undefined;
-          const rows: ApprovalCard["rows"] = Object.entries(command ?? {}).flatMap<[string, string]>(([key, value]) => {
-            if (key === "type") return [];
-            if (key === "patch")
-              return Object.entries(value).map(([field, next]): [string, string] => [field, display(next)]);
-            return [[key, display(value)]];
-          });
-          if (summary !== undefined) rows.push(["Current", secretValue(summary) ? "[hidden]" : display(summary)]);
+          const card = command
+            ? settingsCard(command, state)
+            : { title: "Change a setting?", rows: [], confirm: "Save", decline: "Don't" };
           const digest = actionDigest({
             tool: "chitti_settings",
             command,
@@ -280,12 +198,10 @@ export function managerTools(deps: {
             {
               type: "approval",
               action: "other",
-              title: command ? (webhook?.title ?? approvalTitle(command, state)) : "Change a setting?",
+              ...card,
+              ...(card.now ? { now: withoutSecrets(card.now) } : {}),
+              ...(webhook ? { title: webhook.title, answerOnCard: true as const } : {}),
               reviewInChat: true,
-              ...(webhook ? { answerOnCard: true as const } : {}),
-              rows,
-              confirm: "Approve",
-              decline: "Don't",
             },
             digest,
             {
