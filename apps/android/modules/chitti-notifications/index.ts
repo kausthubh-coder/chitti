@@ -99,6 +99,8 @@ type Native = {
   phoneOpenSettings(id: string): boolean;
   phonePull(): void;
   versionCode(): number;
+  saveFile(source: string, name: string): Promise<"photos" | "downloads">;
+  shareFile(source: string, name: string): Promise<void>;
   downloadUpdate(
     url: string,
     sha256: string,

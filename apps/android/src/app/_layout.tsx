@@ -30,6 +30,12 @@ import { stirFaces } from "../ui/liveFace";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+const OVER = {
+  presentation: "transparentModal",
+  animation: "fade",
+  contentStyle: { backgroundColor: "transparent" },
+} as const;
+
 function Shell() {
   const { c, dark } = useTheme();
   const client = useClient();
@@ -89,11 +95,11 @@ function Shell() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
           <Stack.Screen name="index" options={{ animation: "none" }} />
-          <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="card/[bot]/[item]" options={OVER} />
+          <Stack.Screen name="new" options={OVER} />
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
-          <Stack.Screen name="file/[bot]" options={{ animation: "fade_from_bottom" }} />
-          <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen name="file/[bot]" options={OVER} />
+          <Stack.Screen name="share" options={OVER} />
           <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
         </Stack>
       </RoomForCall>
