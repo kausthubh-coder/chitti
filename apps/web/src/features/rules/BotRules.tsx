@@ -1,8 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
-import { siteOff } from "@chitti/core/logins.logic";
 import type { Bot } from "@chitti/core/protocol";
-import { ruleGroups } from "@chitti/core/ruleEdit.logic";
-import { loginAccessFor } from "@chitti/core/rules.logic";
+import { rulesOfBot } from "@chitti/core/ruleEdit.logic";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Group, Problem, Row } from "../../ui/kit";
@@ -13,18 +11,7 @@ import { RuleRows } from "./RuleRows";
 
 export function useBotRules(bot: Bot) {
   const { state } = useChitti();
-  const view = useConnections();
-  const groups = ruleGroups(state, bot.id);
-  const logins = (view?.logins ?? []).filter(
-    (login) => loginAccessFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site),
-  );
-  const count = groups.reduce((sum, { rules }) => sum + rules.length, logins.length);
-  return {
-    own: groups.find(({ botId }) => botId)?.rules ?? [],
-    every: groups.find(({ botId }) => !botId),
-    logins,
-    count,
-  };
+  return rulesOfBot(state, bot.id, useConnections()?.logins ?? []);
 }
 
 export function BotRules({ bot }: { bot: Bot }) {
@@ -39,9 +26,9 @@ export function BotRules({ bot }: { bot: Bot }) {
         <RuleRows rules={own} />
         <AddRule botId={bot.id} />
       </Group>
-      {every ? (
+      {every.length ? (
         <Group label="Every bot">
-          <RuleRows rules={every.rules} />
+          <RuleRows rules={every} />
         </Group>
       ) : null}
       {logins.length ? (

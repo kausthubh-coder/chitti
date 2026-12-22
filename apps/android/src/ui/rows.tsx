@@ -298,11 +298,13 @@ export function Segments<V extends string>({
   options,
   picked,
   onPick,
+  wide = false,
 }: {
   label: string;
   options: readonly { value: V; label: string }[];
   picked: V;
   onPick: (value: V) => void;
+  wide?: boolean;
 }) {
   const { c, dark } = useTheme();
   return (
@@ -327,6 +329,8 @@ export function Segments<V extends string>({
               paddingVertical: 7,
               paddingHorizontal: 12,
               borderRadius: 9,
+              flexGrow: wide ? 1 : 0,
+              flexBasis: wide ? 0 : "auto",
               alignItems: "center",
               backgroundColor: on ? (dark ? c.line2 : c.field) : "transparent",
               boxShadow: on ? "0 1px 3px rgba(0,0,0,0.12)" : undefined,

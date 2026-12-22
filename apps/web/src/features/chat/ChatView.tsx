@@ -4,6 +4,7 @@ import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
 import type { BotState, ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -23,7 +24,7 @@ import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
-import { draftOf, RuleRows } from "../rules/RuleRows";
+import { RuleRows } from "../rules/RuleRows";
 import { RuleSheet } from "../rules/RuleSheet";
 import { seeScreen } from "../screen/screenStore";
 import { ThreadCard } from "../threads/ThreadCard";
