@@ -365,7 +365,8 @@ export function useChitti() {
   const state = useSyncExternalStore(c.subscribe, () => c.getSnapshot().state);
   const status = useSyncExternalStore(c.subscribe, () => c.getSnapshot().status);
   const hasState = useSyncExternalStore(c.subscribe, () => c.getSnapshot().hasState);
-  return { state, status, hasState };
+  const offline = useSyncExternalStore(c.subscribe, () => c.getSnapshot().offline);
+  return { state, status, offline, hasState };
 }
 
 export function useLive() {
