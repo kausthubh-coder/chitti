@@ -475,6 +475,7 @@ function Control({
             placeholder={field.type === "text_input" ? field.placeholder : undefined}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             style={[
               TYPE.body,
               {

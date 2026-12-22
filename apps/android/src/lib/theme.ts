@@ -37,11 +37,15 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
+export const OnSheet = createContext(false);
+const DARK_SHEET = { ...TOKENS.dark, card: TOKENS.dark.bubble2 };
+
 export function useTheme(): Theme {
+  const sheet = useContext(OnSheet);
   const system = useColorScheme();
   const { choice } = useContext(ThemeChoiceContext);
   const dark = choice === "system" ? system === "dark" : choice === "dark";
-  return { c: dark ? TOKENS.dark : TOKENS.light, dark };
+  return { c: !dark ? TOKENS.light : sheet ? DARK_SHEET : TOKENS.dark, dark };
 }
 
 export const BOT_COLORS = ["blue", "teal", "orange", "purple", "green", "pink", "olive"] as const;

@@ -670,6 +670,7 @@ export function AssistantSheet({
               placeholder={`Message ${name}`}
               placeholderTextColor={c.ink3}
               cursorColor={c.ink}
+              selectionHandleColor={c.ink}
               style={[styles.barText, textColor, { padding: 0 }]}
               value={draft}
               onChangeText={setDraft}

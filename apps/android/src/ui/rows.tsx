@@ -378,6 +378,7 @@ export function Field({ label, style, ...input }: { label: string } & TextInputP
         autoCorrect={false}
         placeholderTextColor={c.ink3}
         cursorColor={c.ink}
+        selectionHandleColor={c.ink}
         accessibilityLabel={label}
         {...input}
         style={[TYPE.body, { color: c.ink, minHeight: 36, paddingVertical: 4, paddingHorizontal: 0 }, style]}

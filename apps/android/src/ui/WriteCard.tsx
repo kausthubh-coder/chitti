@@ -82,6 +82,7 @@ export function WriteCard({
             placeholder={empty}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             accessibilityLabel={label}
             style={[
               TYPE.body,

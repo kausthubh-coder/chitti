@@ -38,6 +38,7 @@ export function SearchBox({
         placeholder={placeholder}
         placeholderTextColor={c.ink3}
         cursorColor={c.ink}
+        selectionHandleColor={c.ink}
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}

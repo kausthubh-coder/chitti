@@ -97,6 +97,7 @@ function Questions({ ask, busy, act }: Props) {
             placeholder={q.options.length ? "Or type your own answer" : "Type your answer"}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             value={draft.typed[q.id] ?? ""}
             onChangeText={(text) => setDraft(typeAnswer(draft, q, text))}
             style={[

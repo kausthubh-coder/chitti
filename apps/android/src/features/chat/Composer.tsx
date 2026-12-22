@@ -257,6 +257,7 @@ export function Composer({
             placeholder={`Message ${name}`}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             multiline
             accessibilityLabel={`Message ${name}`}
             style={[

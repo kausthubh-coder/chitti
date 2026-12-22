@@ -7,7 +7,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, SlideInDown, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChitti } from "../../lib/store";
-import { FONTS, useTheme } from "../../lib/theme";
+import { FONTS, OnSheet, useTheme } from "../../lib/theme";
 import { useSave } from "../../lib/useSave";
 import { BlobFace } from "../../ui/Avatar";
 import { Round, T } from "../../ui/kit";
@@ -16,7 +16,7 @@ import { LookPicker } from "./LookPicker";
 import { NameField } from "./NameField";
 
 export function NewBot({ first = false }: { first?: boolean }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const { state } = useChitti();
   const still = useReducedMotion();
   const insets = useSafeAreaInsets();
@@ -26,7 +26,6 @@ export function NewBot({ first = false }: { first?: boolean }) {
   const [look, setLook] = useState(() => ownLook(state));
   const [name, setName] = useState("");
   const [at, setAt] = useState(0);
-  const [swipes, setSwipes] = useState(true);
   const [made, setMade] = useState<string | null>(null);
   const reel = useRef<ScrollView>(null);
   const field = useRef<TextInput>(null);
@@ -114,7 +113,7 @@ export function NewBot({ first = false }: { first?: boolean }) {
         ref={reel}
         horizontal
         pagingEnabled
-        scrollEnabled={swipes && !waiting}
+        scrollEnabled={!waiting}
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
@@ -161,12 +160,7 @@ export function NewBot({ first = false }: { first?: boolean }) {
             <T color={taken ? c.bad : c.ink2} style={{ fontSize: 17, lineHeight: 24, textAlign: "center" }}>
               {taken ?? "Give it a name. It asks you the rest."}
             </T>
-            <View
-              onTouchStart={() => setSwipes(false)}
-              onTouchEnd={() => setSwipes(true)}
-              onTouchCancel={() => setSwipes(true)}
-              style={{ alignSelf: "stretch", marginTop: 18 }}
-            >
+            <View style={{ alignSelf: "stretch", marginTop: 18 }}>
               <LookPicker look={look} onPick={setLook} />
             </View>
           </>,
@@ -233,11 +227,11 @@ export function NewBot({ first = false }: { first?: boolean }) {
           marginTop: insets.top + 12,
           borderTopLeftRadius: 30,
           borderTopRightRadius: 30,
-          backgroundColor: c.bg,
+          backgroundColor: dark ? c.field : c.bg,
           overflow: "hidden",
         }}
       >
-        {body}
+        <OnSheet value={true}>{body}</OnSheet>
       </Animated.View>
     </KeyboardAvoidingView>
   );

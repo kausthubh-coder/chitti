@@ -113,6 +113,7 @@ export function ListBar({
             placeholder={scope ? "" : "Search"}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             accessibilityLabel="Search bots and messages"
             autoCorrect={false}
             autoCapitalize="none"

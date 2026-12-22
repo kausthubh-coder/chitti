@@ -2,7 +2,7 @@ import { ACCESSORIES, type Accessory } from "@chitti/core/accessories.logic";
 import { BotColor } from "@chitti/core/protocol";
 import type { Look } from "@chitti/core/readyBots.logic";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { useTheme } from "../../lib/theme";
 import { BlobFace } from "../../ui/Avatar";
@@ -17,9 +17,9 @@ export function LookPicker({ look, onPick }: { look: Look; onPick: (look: Look) 
     feel.toggle();
     onPick({ ...look, ...next });
   };
-  const face = (key: string, label: string, on: boolean, next: Partial<Look>, art: ReactNode) => (
+  const face = (label: string, on: boolean, next: Partial<Look>, art: ReactNode) => (
     <Pressable
-      key={key}
+      key={label}
       onPress={() => pick(next)}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -66,7 +66,6 @@ export function LookPicker({ look, onPick }: { look: Look; onPick: (look: Look) 
         <Line />
         {SHAPES.map((blob) =>
           face(
-            `${blob}`,
             `Shape ${blob + 1}`,
             blob === look.blob,
             { blob },
@@ -74,23 +73,18 @@ export function LookPicker({ look, onPick }: { look: Look; onPick: (look: Look) 
           ),
         )}
       </View>
-      <View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8, paddingHorizontal: 12, paddingVertical: 12 }}>
         <Line />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingVertical: 12 }}
-        >
-          {WEARS.map((accessory) =>
-            face(
-              accessory ?? "nothing",
+        {WEARS.map((accessory) => (
+          <View key={accessory ?? "nothing"} style={{ width: `${100 / 6}%`, alignItems: "center" }}>
+            {face(
               accessory ? ACCESSORIES[accessory].label : "Nothing",
               accessory === look.accessory,
               { accessory },
               <BlobFace blob={look.blob} color={look.color} accessory={accessory} face="resting" size={42} />,
-            ),
-          )}
-        </ScrollView>
+            )}
+          </View>
+        ))}
       </View>
     </Group>
   );

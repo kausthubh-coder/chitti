@@ -7,7 +7,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { useTheme } from "../lib/theme";
+import { OnSheet, useTheme } from "../lib/theme";
 import { Round, T } from "./kit";
 
 const CLOSE_DISTANCE = 120;
@@ -104,7 +104,7 @@ export function Sheet({ title, action, onClose = () => router.back(), children }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
         >
-          {children}
+          <OnSheet value={true}>{children}</OnSheet>
         </ScrollView>
       </Animated.View>
     </KeyboardAvoidingView>

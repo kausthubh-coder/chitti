@@ -12,6 +12,7 @@ export function NameField({ input, ...props }: { input?: Ref<TextInput> } & Text
       returnKeyType="done"
       placeholderTextColor={c.ink3}
       cursorColor={c.ink}
+      selectionHandleColor={c.ink}
       {...props}
       style={{
         alignSelf: "stretch",

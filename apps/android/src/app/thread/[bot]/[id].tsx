@@ -221,6 +221,7 @@ function Composer({
         placeholder={hint}
         placeholderTextColor={c.ink3}
         cursorColor={c.ink}
+        selectionHandleColor={c.ink}
         accessibilityLabel={hint}
         style={[TYPE.body, { flex: 1, maxHeight: 160, paddingVertical: 10, color: c.ink }]}
       />
