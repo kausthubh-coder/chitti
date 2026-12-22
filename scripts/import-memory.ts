@@ -1,5 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { JOB_MAX, MemoryEntry, TEAM } from "@chitti/core/protocol";
 import { z } from "zod";
@@ -22,6 +32,7 @@ const Undo = z.object({
   memory: z.array(z.object({ scope: z.string(), id: z.string() })),
   jobs: z.record(z.string(), z.string()),
   added: z.array(z.string()),
+  replaced: z.record(z.string(), z.string()),
 });
 type Undo = z.infer<typeof Undo>;
 
@@ -115,8 +126,7 @@ export function apply(home: string, given: unknown) {
         Object.keys(files).flatMap((path) => {
           const folder = botFolder(home, id);
           const file = resolve(folder, path);
-          if (!file.startsWith(folder + sep)) return [`${path} is outside ${id}'s folder.`];
-          return existsSync(file) ? [`${id} already has ${path}.`] : [];
+          return file.startsWith(folder + sep) ? [] : [`${path} is outside ${id}'s folder.`];
         }),
       ),
       ...(Object.values(state.memory).some((kept) => kept.length) ? ["These bots already have the new memory."] : []),
@@ -127,6 +137,7 @@ export function apply(home: string, given: unknown) {
     const before = join(home, UNDO);
     mkdirSync(before, { recursive: true });
     const added: string[] = [];
+    const replaced: Record<string, string> = {};
     const add = (file: string, text: string, at?: Date) => {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, text);
@@ -138,12 +149,22 @@ export function apply(home: string, given: unknown) {
       const notes = ownNotes(folder);
       const kept = join(folder, "notes", "old-notes.md");
       if (notes && !existsSync(kept)) add(kept, `${notes.text}\n`, notes.at);
-      for (const [path, text] of Object.entries(picks.files[id] ?? {})) add(join(folder, path), text);
+      for (const [path, text] of Object.entries(picks.files[id] ?? {})) {
+        const file = join(folder, path);
+        if (existsSync(file)) {
+          const old = join(folder, "notes", "old", path);
+          mkdirSync(dirname(old), { recursive: true });
+          renameSync(file, old);
+          replaced[file] = old;
+        }
+        add(file, text);
+      }
     }
     const undo: Undo = {
       memory: entries.map(({ scope, entry }) => ({ scope, id: entry.id })),
       jobs: Object.fromEntries(Object.keys(picks.instructions).map((id) => [id, log.state().bots[id]!.bot.job])),
       added,
+      replaced,
     };
     writeFileSync(join(before, "undo.json"), JSON.stringify(undo));
     log.append(
@@ -153,6 +174,7 @@ export function apply(home: string, given: unknown) {
         botId,
         patch: { job: jobFrom({ ...log.state().bots[botId]!.bot, instructions }) },
       })),
+      ...Object.keys(state.bots).map((botId) => ({ type: "chat.reset" as const, botId })),
     );
     return Object.fromEntries(
       [...new Set(entries.map(({ scope }) => scope))].map((scope) => [
@@ -187,6 +209,7 @@ export function undo(home: string) {
     log.close();
   }
   for (const file of saved.added) rmSync(file, { force: true });
+  for (const [file, old] of Object.entries(saved.replaced)) renameSync(old, file);
   rmSync(before, { recursive: true });
   return saved.memory.length;
 }
