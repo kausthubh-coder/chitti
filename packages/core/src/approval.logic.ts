@@ -1,12 +1,6 @@
 import { nameOf } from "./bots.logic.ts";
 import { startedByHim } from "./origin.logic.ts";
-import {
-  type ApprovalCard,
-  type AppState,
-  type PullRequestFacts,
-  type RuleDraft,
-  type RunOrigin,
-} from "./protocol.ts";
+import type { ApprovalCard, AppState, PullRequestFacts, RuleDraft, RunOrigin } from "./protocol.ts";
 
 export function meetLink(value: string): { href: string; code: string } | null {
   const match = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})\/?(?:\?.*)?$/i.exec(value.trim());

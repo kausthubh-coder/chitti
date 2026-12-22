@@ -648,14 +648,14 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     {
       at: ago(240),
       body: {
-        type: "grant.added",
-        botId: "school",
-        grant: {
+        type: "rule.saved",
+        rule: {
           id: "4b0e6c1a-2f8d-4e3b-9a51-7c6d2e1f0a93",
-          site: "moodle.school.edu",
-          action: "submit",
-          grantedAt: ago(240),
-          cardId: null,
+          says: "does",
+          botId: "school",
+          kinds: ["submit"],
+          where: { type: "domain", domain: "moodle.school.edu" },
+          savedAt: ago(240),
         },
       },
     },

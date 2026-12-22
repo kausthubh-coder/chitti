@@ -17,7 +17,7 @@ export function BotRoutines({ botId }: { botId: string }) {
       {routines.length ? (
         <Panel>
           {routines.map((r, i) => {
-            const why = r.enabled ? watchStopReason(state, s?.bot.apps ?? [], r.schedule) : null;
+            const why = r.enabled ? watchStopReason(state, r.botId, s?.bot.apps ?? [], r.schedule) : null;
             return (
               <View key={r.id}>
                 {i ? <Divider /> : null}

@@ -64,10 +64,21 @@ function ruleNow(event: OldRules, at: number): EventBody {
     return { type: "site.signIn", site: app.slice("site:".length), on: action !== "never" };
   const kind = group === "write" ? "edit" : group;
   const id = `${botId ? `${botId}:` : ""}${app}:${kind}`;
-  const hadNoEffect = botId || (kind === "send" && !app.startsWith("phone.") && !(app === "plugin.t3" && action === "never"));
+  const hadNoEffect =
+    botId || (kind === "send" && !app.startsWith("phone.") && !(app === "plugin.t3" && action === "never"));
   const command = hadNoEffect ? null : appRuleCommand({}, app, kind, SAYS[action]);
   return command?.type === "rule.save"
-    ? { type: "rule.saved", rule: { ...command.draft, id, savedAt: at } }
+    ? {
+        type: "rule.saved",
+        rule: {
+          ...command.draft,
+          ...(kind === "delete" && action === "allow" && !app.startsWith("phone.")
+            ? { inRoutines: true as const }
+            : {}),
+          id,
+          savedAt: at,
+        },
+      }
     : { type: "rule.removed", ruleId: id };
 }
 

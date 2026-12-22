@@ -1,15 +1,14 @@
 import { botName } from "@chitti/core/bots.logic";
 import {
   botMayUsePhone,
-  PHONE_GROUP_LABELS,
+  PHONE_KIND_LABELS,
   PHONE_PLUGINS,
   type PhonePlugin,
   phoneApp,
-  phoneRuleFor,
-  pluginGroups,
+  phoneKinds,
   togglePhoneApp,
 } from "@chitti/core/phone.logic";
-import type { RuleAction } from "@chitti/core/protocol";
+import { appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
 import { useFocusEffect } from "expo-router";
 import {
   AlarmClock,
@@ -63,12 +62,6 @@ const HINTS: Partial<Record<string, string>> = {
   location: "Bots see your location only when they ask, and each ask shows up in activity.",
 };
 
-const ACTIONS: [RuleAction, string][] = [
-  ["allow", "Allow"],
-  ["ask", "Ask"],
-  ["never", "Never"],
-];
-
 type Bot = ReturnType<typeof useChitti>["state"]["bots"][string]["bot"];
 
 const readPlugins = () => ChittiNotifications?.phonePlugins() ?? [];
@@ -101,12 +94,12 @@ function Rules({ plugin }: { plugin: PhonePlugin }) {
   const { state } = useChitti();
   return (
     <View style={{ gap: 2 }}>
-      {pluginGroups(plugin).map((g) => {
-        const current = phoneRuleFor(state, plugin.id, g);
+      {phoneKinds(plugin).map((g) => {
+        const current = saysFor(state, phoneApp(plugin.id), g);
         return (
           <View key={g}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
-              <T style={{ flex: 1, fontSize: 15 }}>{PHONE_GROUP_LABELS[g]}</T>
+              <T style={{ flex: 1, fontSize: 15 }}>{PHONE_KIND_LABELS[g]}</T>
               <View
                 style={{
                   flexDirection: "row",
@@ -118,14 +111,15 @@ function Rules({ plugin }: { plugin: PhonePlugin }) {
                   borderColor: c.line,
                 }}
               >
-                {ACTIONS.map(([a, label]) => (
+                {SAYS_CHOICES.map(({ value: a, label }) => (
                   <Pressable
                     key={a}
                     onPress={() => {
                       feel.toggle();
-                      getClient().send({ type: "rule.set", app: phoneApp(plugin.id), group: g, action: a });
+                      const command = appRuleCommand(state.rules, phoneApp(plugin.id), g, a);
+                      if (command) getClient().send(command);
                     }}
-                    accessibilityLabel={`${label}: ${PHONE_GROUP_LABELS[g]} on ${plugin.name}`}
+                    accessibilityLabel={`${label}: ${PHONE_KIND_LABELS[g]} on ${plugin.name}`}
                     accessibilityState={{ selected: current === a }}
                     style={{
                       height: 34,
@@ -137,7 +131,7 @@ function Rules({ plugin }: { plugin: PhonePlugin }) {
                       borderColor: c.line2,
                     }}
                   >
-                    <T v="cap" color={current === a ? (a === "ask" ? c.need : c.ink) : c.ink3}>
+                    <T v="cap" color={current === a ? (a === "asks" ? c.need : c.ink) : c.ink3}>
                       {label}
                     </T>
                   </Pressable>

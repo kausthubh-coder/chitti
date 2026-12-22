@@ -1,36 +1,27 @@
-import { PHONE_GROUP_LABELS, phoneRuleFor, pluginGroups, pluginOfApp } from "@chitti/core/phone.logic";
-import { chittiPluginOfApp, pluginRuleFor, pluginRuleGroups } from "@chitti/core/plugins.logic";
-import type { AppState, RuleAction, ToolGroup } from "@chitti/core/protocol";
-import { GROUP_LABELS, RULE_CHOICES, ruleFor } from "@chitti/core/rules.logic";
+import { PHONE_KIND_LABELS, phoneKinds, pluginOfApp } from "@chitti/core/phone.logic";
+import { chittiPluginOfApp, pluginKinds } from "@chitti/core/plugins.logic";
+import type { AppState, RuleKind, RuleSays } from "@chitti/core/protocol";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Group, PickRow, Problem } from "../../ui/kit";
 
-type SharedRule = { group: ToolGroup; label: string; current: RuleAction; fixed: boolean };
+type SharedRule = { kind: RuleKind; label: string; current: RuleSays; fixed: boolean };
 
 function sharedRules(state: AppState, app: string): SharedRule[] {
   const phone = pluginOfApp(app);
   const plugin = chittiPluginOfApp(app);
-  if (phone)
-    return pluginGroups(phone).map((group) => ({
-      group,
-      label: PHONE_GROUP_LABELS[group],
-      current: phoneRuleFor(state, phone.id, group),
-      fixed: false,
-    }));
-  if (plugin)
-    return pluginRuleGroups(plugin).map((group) => ({
-      group,
-      label: plugin.groups[group]!,
-      current: pluginRuleFor(state, plugin.id, group),
-      fixed: false,
-    }));
-  return (["read", "write", "send", "delete"] as const).map((group) => ({
-    group,
-    label: GROUP_LABELS[group],
-    current: ruleFor(state, app, group),
-    fixed: group === "send",
+  const labels: [RuleKind, string][] = phone
+    ? phoneKinds(phone).map((kind) => [kind, PHONE_KIND_LABELS[kind]!])
+    : plugin
+      ? pluginKinds(plugin).map((kind) => [kind, plugin.kinds[kind]!])
+      : ACCOUNT_KINDS.map((kind) => [kind, ACCOUNT_KIND_LABELS[kind]]);
+  return labels.map(([kind, label]) => ({
+    kind,
+    label,
+    current: saysFor(state, app, kind),
+    fixed: kind === "send" && !phone && !plugin,
   }));
 }
 
@@ -38,8 +29,8 @@ export function SharedRules({ app, name }: { app: string; name: string }) {
   const { state } = useChitti();
   const { off, problem, save } = useSave();
   const rules = sharedRules(state, app);
-  const read = rules.find((rule) => rule.group === "read")?.current ?? "allow";
-  const stopped = read === "allow" ? 0 : watchesStoppedBy(state, app);
+  const read = rules.find((rule) => rule.kind === "read")?.current ?? "does";
+  const stopped = read === "does" ? 0 : watchesStoppedBy(state, app);
   return (
     <>
       <Group
@@ -53,15 +44,15 @@ export function SharedRules({ app, name }: { app: string; name: string }) {
           </>
         }
       >
-        {rules.map(({ group, label, current, fixed }) => (
+        {rules.map(({ kind, label, current, fixed }) => (
           <PickRow
-            key={group}
+            key={kind}
             title={label}
             name={`${label}, ${name}`}
-            options={fixed ? RULE_CHOICES.filter(({ value }) => value === "ask") : RULE_CHOICES}
+            options={fixed ? SAYS_CHOICES.filter(({ value }) => value === "asks" || value === current) : SAYS_CHOICES}
             picked={current}
             disabled={off}
-            onPick={(action) => save({ type: "rule.set", app, group, action: action as RuleAction })}
+            onPick={(says) => save(appRuleCommand(state.rules, app, kind, says as RuleSays))}
           />
         ))}
       </Group>

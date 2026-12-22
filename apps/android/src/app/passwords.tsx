@@ -2,17 +2,17 @@ import { botName } from "@chitti/core/bots.logic";
 import {
   botsAllowedLogin,
   expiryLine,
+  LOGIN_CHOICES,
   loginAccessLine,
   matchesLogin,
   offSites,
   onePasswordLine,
   SERVICE_ACCOUNT_SETUP,
   savedLine,
-  siteApp,
   siteOff,
 } from "@chitti/core/logins.logic";
 import type { Bot, ConnectionsView, OnePasswordStatus } from "@chitti/core/protocol";
-import { loginRuleFor } from "@chitti/core/rules.logic";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { KeyRound, Plus } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
@@ -107,7 +107,7 @@ function SiteSwitch({ site }: { site: string }) {
         on={on}
         label={`Bots can sign in to ${site}`}
         onChange={(next) => {
-          getClient().send({ type: "rule.set", app: siteApp(site), group: "read", action: next ? "allow" : "never" });
+          getClient().send({ type: "site.signIn", site, on: next });
         }}
       />
     </View>
@@ -428,9 +428,7 @@ export default function Passwords() {
                   <Button
                     title="Turn on"
                     accessibilityLabel={`Turn sign-in back on for ${site}`}
-                    onPress={() =>
-                      getClient().send({ type: "rule.set", app: siteApp(site), group: "read", action: "allow" })
-                    }
+                    onPress={() => getClient().send({ type: "site.signIn", site, on: true })}
                     style={{ paddingHorizontal: 14 }}
                   />
                 </View>
@@ -469,16 +467,9 @@ export default function Passwords() {
                       label={botName(b)}
                       icon={<Avatar bot={b} face="resting" size={20} />}
                       where={l.host}
-                      current={loginRuleFor(state, b.id, l.id)}
-                      pick={(a) =>
-                        getClient().send({
-                          type: "rule.set",
-                          app: `login:${l.id}`,
-                          group: "read",
-                          botId: b.id,
-                          action: a,
-                        })
-                      }
+                      choices={LOGIN_CHOICES}
+                      current={loginAccessFor(state, b.id, l.id)}
+                      pick={(a) => getClient().send({ type: "login.access", botId: b.id, login: l.id, access: a })}
                     />
                   ))}
                   <T v="meta" color={c.ink3}>

@@ -155,7 +155,7 @@ export function handoffTools(deps: {
         return `You already have ${OPEN_HANDOFFS_PER_BOT} questions out to other bots. Wait for their answers first.`;
       return gate.perform(
         "handoff",
-        "write",
+        "edit",
         botId,
         ctx,
         {

@@ -1,5 +1,5 @@
 import { botName } from "./bots.logic.ts";
-import type { AppState, Bot, OnePasswordStatus } from "./protocol.ts";
+import type { AppState, Bot, LoginAccess, OnePasswordStatus } from "./protocol.ts";
 import { loginAccessFor } from "./rules.logic.ts";
 
 export const SERVICE_ACCOUNT_SETUP = {
@@ -12,6 +12,12 @@ export const SERVICE_ACCOUNT_SETUP = {
   change: "1Password fixes the vaults when you create the token. To change them, connect a new one.",
   disconnect: "Chitti forgets the token. You need it, or a new one, to connect again.",
 };
+
+export const LOGIN_CHOICES: { value: LoginAccess; label: string }[] = [
+  { value: "allow", label: "Does it" },
+  { value: "ask", label: "Asks you" },
+  { value: "never", label: "Never" },
+];
 
 export function savedLine({ logins, cards }: { logins: number; cards: number }): string {
   const count = (total: number, thing: string) => `${total} ${thing}${total === 1 ? "" : "s"}`;

@@ -5,7 +5,6 @@ import {
   phoneDevice,
   phoneFor,
   phonePlugin,
-  phoneRuleFor,
 } from "@chitti/core/phone.logic";
 import {
   type ApprovalCard,
@@ -15,10 +14,12 @@ import {
   type ChatItemOf,
   type PhoneRequest,
   type PhoneResult,
+  type Rule,
   type RunOrigin,
   type ToolUse,
 } from "@chitti/core/protocol";
-import { ruleForOrigin } from "@chitti/core/rules.logic";
+import type { Act } from "@chitti/core/rules.logic";
+import type { Permissions } from "../approvals/permissions.ts";
 import { type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
@@ -47,6 +48,7 @@ type Held = {
 export type PhoneDeps = {
   log: EventLog;
   cards: Cards;
+  permissions: Permissions;
   newId: () => string;
   tellBot: (botId: string, text: string, origin?: RunOrigin) => void;
   grant: (botId: string, app: string) => void;
@@ -57,7 +59,7 @@ export type PhoneDeps = {
 export type Phone = ReturnType<typeof createPhone>;
 
 export function createPhone(deps: PhoneDeps) {
-  const { log, cards, newId } = deps;
+  const { log, cards, permissions, newId } = deps;
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
   const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held; approvalId?: string }>();
@@ -100,10 +102,17 @@ export function createPhone(deps: PhoneDeps) {
     return actionDigest({ tool: h.plugin.id, action: h.action, deviceId, input: h.input });
   }
 
-  function askToAct(h: Held) {
+  const actOf = (botId: string, plugin: PhonePlugin, action: string, origin: RunOrigin = CHAT_ORIGIN): Act => ({
+    botId,
+    kinds: [plugin.actions[action]!],
+    place: { app: phoneApp(plugin.id) },
+    origin,
+  });
+
+  function cardFor(h: Held): ApprovalCard {
     const what = describe(h.plugin.id, h.action, h.args);
     const text = typeof h.args.text === "string" ? h.args.text : null;
-    const card: ApprovalCard = {
+    return {
       type: "approval",
       action: h.plugin.actions[h.action] === "send" ? "send" : "other",
       ...(h.phoneStep ? { phoneStep: h.phoneStep } : {}),
@@ -123,10 +132,14 @@ export function createPhone(deps: PhoneDeps) {
         }),
       ],
       ...(text ? { preview: text } : {}),
+      scope: { kinds: [h.plugin.actions[h.action]!], where: { type: "app", app: phoneApp(h.plugin.id) } },
       confirm: h.plugin.actions[h.action] === "send" ? "Send" : "Allow",
       decline: "Don't",
     };
-    return cards.askApproval(h.ctx, h.botId, card, phoneDigest(h, phoneFor(log.state(), h.plugin.id)?.id), {
+  }
+
+  function askToAct(h: Held) {
+    return cards.askApproval(h.ctx, h.botId, cardFor(h), phoneDigest(h, phoneFor(log.state(), h.plugin.id)?.id), {
       use: { app: phoneApp(h.plugin.id), tool: `${h.plugin.id}.${h.action}` },
     })!;
   }
@@ -135,7 +148,7 @@ export function createPhone(deps: PhoneDeps) {
     const state = log.state();
     const allowed =
       botMayUsePhone(state.bots[botId]?.bot.apps ?? [], plugin.id) || (once.get(`${botId}:${plugin.id}`) ?? 0) > now();
-    return allowed && phoneRuleFor(state, plugin.id, plugin.actions[action]!) !== "never";
+    return allowed && permissions.now(actOf(botId, plugin, action)).says !== "never";
   }
 
   async function execute(
@@ -244,11 +257,13 @@ export function createPhone(deps: PhoneDeps) {
     const state = log.state();
     const bot = state.bots[botId]?.bot;
     if (!bot) return "No such bot.";
-    const rule = ruleForOrigin(origin ?? CHAT_ORIGIN, phoneRuleFor(state, plugin.id, group), "phone");
-    if (rule === "never" && !approval) {
+    const act = actOf(botId, plugin, input.action, origin);
+    const refused = (rule: Rule | undefined) => {
       record(botId, plugin.id, input.action, "refused", origin);
-      return `Kausthubh's rules don't allow bots to ${describe(plugin.id, input.action, args)}. Tell him what you wanted instead.`;
-    }
+      return permissions.refusal(rule, describe(plugin.id, input.action, args));
+    };
+    const first = permissions.now(act);
+    if (first.says === "never" && !approval) return refused(first.rule);
     if (!phoneDevice(state))
       return "Kausthubh hasn't set up the Chitti app on his phone, so phone tools don't work yet.";
     if (!phoneFor(state, plugin.id))
@@ -271,12 +286,15 @@ export function createPhone(deps: PhoneDeps) {
         plugin: plugin.id,
         ...(origin ? { origin } : {}),
         action: describe(plugin.id, input.action, args),
-        ...(group === "send" && rule === "ask" ? { reviewBeforeSend: true } : {}),
+        ...(group === "send" && first.says === "asks" ? { reviewBeforeSend: true } : {}),
         ...(why ? { reason: why } : {}),
       });
       return ACCESS_ASKED;
     }
-    if (rule === "ask") return askToAct(h);
+    const ruling = await permissions.check(act, { plugin: plugin.id, action: input.action, args, why }, signal);
+    if (ruling.says === "never") return refused(ruling.rule);
+    if (ruling.says === "asks") return askToAct(h);
+    if (ruling.rule) permissions.letThrough(botId, cardFor(h), ruling.rule);
     return execute(h, "allowed", signal);
   }
 
@@ -296,12 +314,7 @@ export function createPhone(deps: PhoneDeps) {
 
   function proceed(h: Held, decision: "once" | "always", approvalId: string) {
     const what = describe(h.plugin.id, h.action, h.args);
-    const rule = ruleForOrigin(
-      h.origin ?? CHAT_ORIGIN,
-      phoneRuleFor(log.state(), h.plugin.id, h.plugin.actions[h.action]!),
-      "phone",
-    );
-    if (rule === "ask") {
+    if (permissions.now(actOf(h.botId, h.plugin, h.action, h.origin)).says === "asks") {
       askToAct(h);
       return;
     }

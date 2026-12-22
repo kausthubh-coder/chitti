@@ -1,4 +1,4 @@
-import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
+import { approvalScreen, ruleOffered } from "@chitti/core/approval.logic";
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
 import { botName, MAX_PINS, newBotAppearance, PIN_LIMIT, pinnedBots, primaryTarget } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
@@ -19,9 +19,12 @@ import {
   type EventBody,
   HUMAN,
   JOB_MAX,
+  type Rule,
+  type RuleDraft,
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
+import { replacedBy, sameScope, winsOver } from "@chitti/core/rules.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { alwaysOffer } from "@chitti/core/settled.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
@@ -52,6 +55,30 @@ export function watchRefusal(apps: readonly string[], trigger: Trigger): string 
   const needs = watchNeeds(apps, trigger);
   return needs ? `This bot can't use ${needs} yet, so it can't watch it. Give it access first.` : null;
 }
+
+export const MAX_RULES = 200;
+
+export function saveRule(state: AppState, draft: RuleDraft, id: string, now: number): EventBody[] {
+  const { rules } = state;
+  if (draft.botId && !state.bots[draft.botId]) throw new Rejected(`There's no bot named ${draft.botId}.`);
+  const { [id]: _, ...others } = rules;
+  const winner = winsOver(others, draft);
+  if (winner) throw new Rejected("A stricter rule covers this already. Change or remove that one first.");
+  const replaced = replacedBy(others, draft);
+  if (Object.keys(others).length - replaced.length >= MAX_RULES)
+    throw new Rejected("There are too many rules. Remove one first.");
+  const { inRoutines, ...plain } = draft;
+  const rule: Rule = {
+    ...plain,
+    ...(inRoutines && draft.says === "does" ? { inRoutines } : {}),
+    kinds: [...new Set(draft.kinds)],
+    id,
+    savedAt: now,
+  };
+  return [...replaced.map((old) => ({ type: "rule.removed" as const, ruleId: old.id })), { type: "rule.saved", rule }];
+}
+
+const sameRule = (a: Rule, b: Rule) => a.id === b.id && a.says === b.says && sameScope(a, b);
 
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
@@ -322,7 +349,7 @@ export function decide(
         throw new Rejected(EXPIRED);
       if (
         c.type === "approval" &&
-        c.scriptAccess &&
+        (c.scriptAccess || c.ruleChange) &&
         a.type === "approve" &&
         (command.via === "notification" || command.via === "call")
       )
@@ -337,8 +364,15 @@ export function decide(
       const always = a.type === "approve" && a.always === true;
       if (always && (command.via === "notification" || command.via === "call"))
         throw new Rejected("Open the chat to always allow this.");
-      const grant = always && c.type === "approval" ? grantOffered(c) : null;
-      if (always && !grant) throw new Rejected("Always allow doesn't cover this approval.");
+      const offered = always && c.type === "approval" ? ruleOffered(c, command.botId) : null;
+      const change = a.type === "approve" && c.type === "approval" ? c.ruleChange : undefined;
+      if (a.type === "approve" && a.rule && !change?.draft)
+        throw new Rejected("That answer does not belong to this card.");
+      const was = change?.was;
+      const current = was && state.rules[was.id];
+      if (was && (!current || !sameRule(current, was)))
+        throw new Rejected("That rule changed. Ask the bot again, or change it yourself in Settings.");
+      if (always && !offered) throw new Rejected("Always allow doesn't cover this approval.");
       if (
         c.type === "question" &&
         a.type !== "dismissed" &&
@@ -390,15 +424,12 @@ export function decide(
           },
           commandId,
         ),
-        ...(grant && c.type === "approval" && c.site
-          ? [
-              {
-                type: "grant.added" as const,
-                botId: command.botId,
-                grant: { id: newId(), site: c.site, action: grant, grantedAt: now, cardId: card.id },
-              },
-            ]
-          : []),
+        ...(offered ? saveRule(state, offered, newId(), now) : []),
+        ...(change?.draft && a.type === "approve"
+          ? saveRule(state, a.rule ?? change.draft, was?.id ?? newId(), now)
+          : change && was
+            ? [{ type: "rule.removed" as const, ruleId: was.id }]
+            : []),
         ...(a.type === "approve" && c.type === "approval" && c.scriptAccess
           ? [
               {
@@ -447,17 +478,9 @@ export function decide(
       const card = state.cards[command.itemId];
       const offer = card?.botId === command.botId ? alwaysOffer(state, card) : null;
       if (!offer) throw new Rejected("Always allow doesn't cover this card.");
-      const { botId, itemId } = command;
-      if (offer.kind === "grant")
-        return [
-          {
-            type: "grant.added",
-            botId,
-            grant: { id: newId(), site: offer.site, action: offer.action, grantedAt: now, cardId: itemId },
-          },
-        ];
-      if (offer.kind === "login")
-        return [{ type: "rule.set", app: `login:${offer.login}`, group: "read", botId, action: "allow" }];
+      const { botId } = command;
+      if (offer.kind === "rule") return saveRule(state, offer.rule, newId(), now);
+      if (offer.kind === "login") return [{ type: "login.access", login: offer.login, botId, access: "allow" }];
       return [{ type: "bot.updated", botId, patch: { apps: [...s.bot.apps, phoneApp(offer.plugin)] } }];
     }
     case "work.stop": {
@@ -592,20 +615,27 @@ export function decide(
         ...(pluginOn(state, command.plugin) ? [] : [{ type: "plugin.set" as const, plugin: command.plugin, on: true }]),
       ];
     }
-    case "grant.remove":
-      if (!state.bots[command.botId]?.grants?.some((grant) => grant.id === command.grantId))
-        throw new Rejected("That saved approval is gone.");
-      return [{ type: "grant.removed", botId: command.botId, grantId: command.grantId }];
-    case "rule.set":
+    case "rule.save":
+      if (command.id && !state.rules[command.id]) throw new Rejected("That rule is gone.");
+      return saveRule(state, command.draft, command.id ?? newId(), now);
+    case "rule.remove":
+      if (!state.rules[command.ruleId]) throw new Rejected("That rule is gone.");
+      return [{ type: "rule.removed", ruleId: command.ruleId }];
+    case "rule.undo": {
+      const line = bot(command.botId).items.find((item) => item.id === command.itemId);
+      const change = line?.kind === "note" ? line.rule : undefined;
+      const saved = change && state.rules[change.id];
+      if (!change?.undo || !saved || saved.savedAt !== line?.at) throw new Rejected("That rule changed since then.");
       return [
-        {
-          type: "rule.set",
-          app: command.app,
-          group: command.group,
-          action: command.action,
-          ...(command.botId ? { botId: command.botId } : {}),
-        },
+        { type: "rule.removed", ruleId: saved.id },
+        ...change.undo.map((rule) => ({ type: "rule.saved" as const, rule })),
       ];
+    }
+    case "login.access":
+      bot(command.botId);
+      return [command];
+    case "site.signIn":
+      return [command];
     case "screen.take": {
       if (command.botId) bot(command.botId);
       const screen = command.screen ?? "desktop";

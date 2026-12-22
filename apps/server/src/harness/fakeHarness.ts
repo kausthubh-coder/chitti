@@ -77,6 +77,7 @@ export class FakeHarness implements Harness {
   limitsValue: Limits | null = null;
   accountValue: Account = { signedIn: true, name: null, plan: null };
   contextTokens = 0;
+  quickAnswer: ((text: string) => string) | null = null;
   compactMs = 15;
 
   constructor(
@@ -84,6 +85,11 @@ export class FakeHarness implements Harness {
     private readonly delayMs = 15,
     private readonly stopMs = 0,
   ) {}
+
+  async quick({ text }: { text: string }) {
+    if (!this.quickAnswer) throw new Error("No quick answer was set.");
+    return this.quickAnswer(text);
+  }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const result = await this.turn(request, emit).catch((error) => {

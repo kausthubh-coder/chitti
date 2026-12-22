@@ -3,11 +3,10 @@ import {
   approvalOrigin,
   approvalScreen,
   checksSummary,
-  grantDetail,
-  grantOffered,
   isMeetingApproval,
   meetLink,
   previewCaption,
+  ruleOffered,
   shortLink,
   siteLabel,
 } from "@chitti/core/approval.logic";
@@ -22,6 +21,7 @@ import {
   type PullRequestFacts,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { ruleSentence } from "@chitti/core/rules.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import * as LocalAuthentication from "expo-local-authentication";
 import { router, usePathname } from "expo-router";
@@ -300,7 +300,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
       </View>
     );
   if (card.type === "approval") {
-    const always = grantOffered(card) !== null;
+    const always = ruleOffered(card, item.botId);
     const screen = approvalScreen(card);
     const shot = () => openScreen("watch");
     if (screen && screenHolder(state, item.botId, screen)?.kind === "you")
@@ -322,7 +322,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
         <View style={box} collapsable={false} {...approval}>
           <ApprovalBody card={card} onShot={shot} />
           <T v="sub">Always allow {nameOf(state, item.botId)}?</T>
-          <T color={c.ink2}>{grantDetail(card, nameOf(state, item.botId))}</T>
+          <T color={c.ink2}>{ruleSentence(always, (id) => nameOf(state, id))}</T>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             <Button title="Back" disabled={Boolean(busy)} onPress={() => setLasting(false)} />
             <Button

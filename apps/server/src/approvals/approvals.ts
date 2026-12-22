@@ -6,11 +6,11 @@ import { botFile } from "../bots/folders.ts";
 import { pageOf } from "../bots/workers.logic.ts";
 import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
-import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
+import { type ApprovalAction, siteOf } from "./approvals.logic.ts";
 import { saysAmount } from "./pageTotal.logic.ts";
+import type { Permissions } from "./permissions.ts";
 
 export type Shot = { url: string; total: string | null };
 export type Shoot = (botId: string, cardId: string, site: string, address: string) => Promise<Shot | null>;
@@ -33,12 +33,13 @@ export type ApprovalRequest = {
 export function createApprovals(deps: {
   log: EventLog;
   cards: Cards;
+  permissions: Permissions;
   newId: () => string;
   botsHome: string;
   shoot?: Shoot;
   claim?: (botId: string, page: string) => string | null;
 }) {
-  const { log, cards, newId } = deps;
+  const { log, cards, permissions, newId } = deps;
 
   async function review(
     botId: string,
@@ -68,30 +69,22 @@ export function createApprovals(deps: {
       confirm: confirm ?? "Allow once",
       decline: "Deny",
     };
-    const granted = !!grantFor(log.state().bots[botId]?.grants, request.site, request.action, origin);
-    if (granted)
-      postDecided(
-        log,
-        botId,
-        id,
-        card,
-        { kind: "none" },
-        { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
-        {
-          kind: "steps",
-          id: newId(),
-          botId,
-          at: Date.now(),
-          steps: [{ kind: "you", title: `Allowed by your saved approval: ${request.action} on ${request.site}` }],
-          open: false,
-        },
-      );
-    return { id, card, granted };
+    const { shot: _shot, confirm: _confirm, decline: _decline, ...content } = card;
+    const { says, rule } = await permissions.check(
+      { botId, kinds: [request.action], place: { site: request.site }, origin },
+      content,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (generation !== log.state().bots[botId]?.createdSeq || !sameWork())
+      throw new Error("The assignment changed before the card was shown. Check the new request first.");
+    if (says === "does" && rule) permissions.letThrough(botId, card, rule, id);
+    return { id, card, says, rule };
   }
 
   async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
-    const { id, card, granted } = await review(botId, request, origin, signal);
-    if (granted) return true;
+    const { id, card, says } = await review(botId, request, origin, signal);
+    if (says !== "asks") return says === "does";
     const answer = await cards.ask(botId, card, cards.approvalSignal(botId, signal), null, id);
     return answer ? answer.type === "approve" : null;
   }
@@ -160,7 +153,7 @@ export function createApprovals(deps: {
     async run({ why, action, title, site, details, payment, preview, email, file }, ctx) {
       if (action === "pay" && !payment)
         throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
-      const where = grantSite(site);
+      const where = siteOf(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const page = pageOf(site);
       const owner = page && deps.claim?.(ctx.botId, page);
@@ -168,7 +161,7 @@ export function createApprovals(deps: {
         return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
-      const { id, card, granted } = await review(
+      const { id, card, says, rule } = await review(
         ctx.botId,
         {
           action,
@@ -189,8 +182,8 @@ export function createApprovals(deps: {
           return current?.id === work?.id && current?.revision === work?.revision;
         },
       );
-      if (granted)
-        return `Allowed by his saved approval for ${action} on ${where}. Do it now yourself, then check the result on screen.`;
+      if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
+      if (says === "does") return "His rule allows this. Do it now yourself, then check the result on screen.";
       cards.show(
         ctx.botId,
         {

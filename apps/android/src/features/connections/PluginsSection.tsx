@@ -3,11 +3,11 @@ import {
   botMayUsePlugin,
   PLUGINS,
   pluginApp,
+  pluginKinds,
   pluginOn,
-  pluginRuleFor,
-  pluginRuleGroups,
   togglePluginApp,
 } from "@chitti/core/plugins.logic";
+import { appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
 import { Activity, ArrowLeftRight, Code2, ServerCog } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -128,15 +128,17 @@ export function PluginsSection() {
                   <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
                     Rules for every bot
                   </T>
-                  {pluginRuleGroups(plugin).map((g) => (
+                  {pluginKinds(plugin).map((g) => (
                     <RulePicker
                       key={g}
-                      label={plugin.groups[g]!}
+                      label={plugin.kinds[g]!}
                       where={plugin.name}
-                      current={pluginRuleFor(state, plugin.id, g)}
-                      pick={(a) =>
-                        getClient().send({ type: "rule.set", app: pluginApp(plugin.id), group: g, action: a })
-                      }
+                      current={saysFor(state, pluginApp(plugin.id), g)}
+                      choices={SAYS_CHOICES}
+                      pick={(says) => {
+                        const command = appRuleCommand(state.rules, pluginApp(plugin.id), g, says);
+                        if (command) getClient().send(command);
+                      }}
                     />
                   ))}
                 </View>

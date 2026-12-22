@@ -23,6 +23,9 @@ import {
 import { applyEvent } from "@chitti/core/state.logic";
 import { viewsChangedBy } from "@chitti/core/sync.logic";
 import { createApprovals } from "./approvals/approvals.ts";
+import { createJudge } from "./approvals/judge.ts";
+import { createPermissions } from "./approvals/permissions.ts";
+import { changeRuleTool } from "./approvals/ruleTool.ts";
 import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
@@ -261,7 +264,9 @@ export function createChitti(options: AppOptions) {
         );
     },
   });
+  const permissions = createPermissions(log, createJudge(log, options.harnesses), newId);
   const approvals = createApprovals({
+    permissions,
     log,
     cards,
     newId,
@@ -289,7 +294,7 @@ export function createChitti(options: AppOptions) {
   for (const [resource, lease] of Object.entries(log.state().leases))
     if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
   const notices = createNotices(log, options.noticeGraceMs);
-  const gate = pluginGate(log, cards, newId);
+  const gate = pluginGate(log, cards, permissions, newId);
   openHarnesses(log, options.harnesses, options.openHarness);
   const runner = createRunner({
     manager: options.manager,
@@ -420,6 +425,7 @@ export function createChitti(options: AppOptions) {
     awayMs: options.callAwayMs,
   });
   const phone = createPhone({
+    permissions,
     log,
     cards,
     newId,
@@ -505,6 +511,7 @@ export function createChitti(options: AppOptions) {
       ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       approvals.tool,
+      changeRuleTool({ log, cards, newId }),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
       searchTool(log, (botId) => botFolder(options.home, botId)),
@@ -513,7 +520,7 @@ export function createChitti(options: AppOptions) {
         log,
         cards,
         prepareWebhook: routineWebhooks.prepare,
-        dispatch: (command) => dispatch(newId(), command),
+        dispatch: (command) => dispatch(newId(), command, false, "bot"),
         usage,
         skills,
         connections: async () => {
@@ -550,7 +557,7 @@ export function createChitti(options: AppOptions) {
       }),
       ...callTools(() => calls),
       ...meetings.tools,
-      ...gatewayTools(log, cards, options.accounts ?? null, newId),
+      ...gatewayTools(log, cards, permissions, options.accounts ?? null, newId),
       ...phoneTools(() => phone),
       ...(options.kriyan
         ? plannerTools({
@@ -680,7 +687,7 @@ export function createChitti(options: AppOptions) {
     commandId: string,
     command: Command,
     timings = false,
-    source: "client" | "voice" = "client",
+    source: "client" | "voice" | "bot" = "client",
   ): Receipt {
     if (command.type === "assist.context") {
       const assist = assistContext(log.state(), command);
@@ -717,7 +724,11 @@ export function createChitti(options: AppOptions) {
         if (!current || current.revision !== revision)
           throw new Rejected("The skill files changed. Review the current list and try again.");
       }
-      const events = decide(state, command, now, newId, commandId);
+      const events = decide(state, command, now, newId, commandId).map((event) =>
+        source === "bot" && event.type === "item.added" && event.item.kind === "user"
+          ? { ...event, item: { ...event.item, notHisWords: true as const } }
+          : event,
+      );
       const folderProblem = newScriptFolderProblem(state, events, homedir());
       if (folderProblem) throw new Rejected(folderProblem);
       if (

@@ -297,6 +297,7 @@ export const RuleDraft = z.strictObject({
   kinds: z.array(RuleKind).min(1).max(8),
   where: RuleWhere,
   when: z.string().trim().min(1).max(300).optional(),
+  inRoutines: z.literal(true).optional(),
 });
 export type RuleDraft = z.infer<typeof RuleDraft>;
 export const Rule = RuleDraft.extend({
@@ -306,7 +307,7 @@ export const Rule = RuleDraft.extend({
 });
 export type Rule = z.infer<typeof Rule>;
 export const RuleChange = z.strictObject({
-  id: z.string().min(1).max(400).optional(),
+  was: Rule.optional(),
   draft: RuleDraft.nullable(),
   said: z.string().min(1).max(600),
 });

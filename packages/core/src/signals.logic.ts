@@ -202,7 +202,7 @@ export function watchedGmailAccounts(state: Pick<AppState, "bots" | "routines" |
   const accounts = new Set<string>();
   for (const r of Object.values(state.routines)) {
     const bot = state.bots[r.botId]?.bot;
-    if (bot && r.enabled && r.schedule.kind === "gmail" && readsAutomatically(state, bot.apps, r.schedule))
+    if (bot && r.enabled && r.schedule.kind === "gmail" && readsAutomatically(state, bot.id, bot.apps, r.schedule))
       accounts.add(r.schedule.account);
   }
   return [...accounts].sort();

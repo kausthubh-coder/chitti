@@ -1,4 +1,4 @@
-import { botGrants } from "@chitti/core/botAccess.logic";
+import { doesWithoutAsking } from "@chitti/core/botAccess.logic";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
 import type { Bot, VoiceSettings } from "@chitti/core/protocol";
 import { VOICE_CHOICES, voiceSettingsOf } from "@chitti/core/voice.logic";
@@ -10,7 +10,7 @@ import { useConnections } from "../connections/useConnections";
 
 export const useGrants = (bot: Bot) => {
   const { state } = useChitti();
-  return botGrants(state, bot, useConnections());
+  return doesWithoutAsking(state, bot, useConnections());
 };
 
 export function DoesWithoutAsking({ bot }: { bot: Bot }) {
@@ -23,18 +23,17 @@ export function DoesWithoutAsking({ bot }: { bot: Bot }) {
         help={grants.length ? "When you tap Always allow on something it asks, it shows up here." : undefined}
       >
         {grants.length ? (
-          grants.map(({ key, what, where, remove }) => (
+          grants.map(({ key, text, remove }) => (
             <Row
               key={key}
               icon={ShieldCheck}
-              title={what}
-              sub={where}
+              title={text}
               end={
                 <button
                   type="button"
                   className="ksmall"
                   disabled={off}
-                  aria-label={`Ask me again: ${what}, ${where}`}
+                  aria-label={`Ask me again: ${text}`}
                   onClick={() => save(remove)}
                 >
                   Ask me

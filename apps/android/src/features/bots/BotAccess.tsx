@@ -3,10 +3,11 @@ import {
   type AccessRow,
   accessCommand,
   botAccess,
-  botGrants,
+  doesWithoutAsking,
   ruleLabel,
 } from "@chitti/core/botAccess.logic";
-import { type Bot, type Command, type ConnectionsView, RuleAction, type ScreenAccess } from "@chitti/core/protocol";
+import { type Bot, type Command, type ConnectionsView, LoginAccess, type ScreenAccess } from "@chitti/core/protocol";
+import { SAYS_CHOICES } from "@chitti/core/rules.logic";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { router } from "expo-router";
 import {
@@ -92,7 +93,7 @@ export function BotPermissions({ bot }: { bot: Bot }) {
   const { c } = useTheme();
   const { data } = useApiResult<ConnectionsView>("/api/connections");
   const { online, busy, error, save } = useSave();
-  const grants = botGrants(state, bot, data);
+  const grants = doesWithoutAsking(state, bot, data);
   return (
     <Section title="Always allowed">
       <Panel>
@@ -100,15 +101,11 @@ export function BotPermissions({ bot }: { bot: Bot }) {
           grants.map((grant, i) => (
             <Fragment key={grant.key}>
               {i ? <Divider /> : null}
-              <SettingRow
-                icon={<ShieldCheck size={18} color={c.ink2} strokeWidth={1.75} />}
-                title={grant.what}
-                line={grant.where}
-              >
+              <SettingRow icon={<ShieldCheck size={18} color={c.ink2} strokeWidth={1.75} />} title={grant.text}>
                 <Button
                   small
                   title="Remove"
-                  accessibilityLabel={`Stop allowing: ${grant.what}, ${grant.where}`}
+                  accessibilityLabel={`Stop allowing: ${grant.text}`}
                   disabled={busy || !online}
                   onPress={() => save(grant.remove)}
                 />
@@ -159,7 +156,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
           role="radio"
           height={44}
           value={change.current}
-          segments={RuleAction.options.map((action) => ({
+          segments={LoginAccess.options.map((action) => ({
             value: action,
             label: ruleLabel[action],
             a11y: `${ruleLabel[action]} for ${row.title}, ${row.subtitle}`,
@@ -310,7 +307,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
                                     <T v="meta" color={c.ink2} style={{ flex: 1 }}>
                                       {rule.label}
                                     </T>
-                                    <T v="cap">{ruleLabel[rule.action]}</T>
+                                    <T v="cap">{SAYS_CHOICES.find(({ value }) => value === rule.says)?.label}</T>
                                   </View>
                                 ))}
                               </View>

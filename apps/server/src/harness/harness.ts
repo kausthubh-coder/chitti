@@ -69,6 +69,7 @@ export interface Harness {
   readonly computerUse?: boolean;
   run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult>;
   steer(session: string, text: string, images: string[]): Promise<boolean>;
+  quick?(request: { instructions: string; text: string; signal: AbortSignal }): Promise<string>;
   limits(): Promise<Limits | null>;
   account(): Promise<Account | null>;
   signIn(): Promise<SignIn>;

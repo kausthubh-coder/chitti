@@ -4,7 +4,7 @@ import { accountRows } from "@chitti/core/connections.logic";
 import { inboxCommand } from "@chitti/core/handoffs.logic";
 import { botCanUsePlugin, chittiPluginOfApp, pluginOn } from "@chitti/core/plugins.logic";
 import type { AppState, Bot } from "@chitti/core/protocol";
-import { loginRuleFor } from "@chitti/core/rules.logic";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { AppWindow, Download, Folder, Globe, type LucideIcon, Plus, Sparkles, Terminal } from "lucide-react";
@@ -73,7 +73,7 @@ export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }
   const [giving, setGiving] = useState(false);
   const mine = (rows: AccessRow[]) => rows.filter((row) => hasAccess(state, bot, row));
   const known = accountRows(view?.apps ?? []);
-  const logins = (view?.logins ?? []).filter(({ id }) => loginRuleFor(state, bot.id, id) === "allow");
+  const logins = (view?.logins ?? []).filter(({ id }) => loginAccessFor(state, bot.id, id) === "allow");
   const things = [...mine(plugins), ...mine(phone)];
   const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
   const askable = others.length > 0 && (pluginOn(state, "handoff") || bot.handoffFrom !== undefined);

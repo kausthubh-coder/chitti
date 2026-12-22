@@ -6,13 +6,7 @@ import { matchesLogin, siteOff } from "./logins.logic.ts";
 import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneKinds } from "./phone.logic.ts";
 import { PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
 import type { AppState, Bot, Command, ConnectionsView, LoginAccess, RuleSays } from "./protocol.ts";
-import {
-  ACCOUNT_KIND_LABELS,
-  ACCOUNT_KINDS,
-  loginAccessFor,
-  ruleSentence,
-  saysFor,
-} from "./rules.logic.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, loginAccessFor, ruleSentence, saysFor } from "./rules.logic.ts";
 import { githubWebhookTarget, isWatch, readsAutomatically } from "./signals.logic.ts";
 
 export const ruleLabel = { allow: "Allow", ask: "Ask", never: "Never" };
@@ -218,7 +212,10 @@ function phones(state: AppState, bot: Bot): AccessRow[] {
   return PHONE_PLUGINS.map((p) => {
     const key = phoneApp(p.id);
     const assigned = bot.apps.includes(key);
-    const rules = phoneKinds(p).map((kind) => ({ label: PHONE_KIND_LABELS[kind]!, says: saysFor(state, key, kind, bot.id) }));
+    const rules = phoneKinds(p).map((kind) => ({
+      label: PHONE_KIND_LABELS[kind]!,
+      says: saysFor(state, key, kind, bot.id),
+    }));
     return {
       key,
       title: p.name,
@@ -273,7 +270,9 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
     {
       title: "Accounts",
       summary: !view ? "Loading…" : view.accountsError ? "Unavailable" : assigned(accountList),
-      note: view?.accountsError ?? "A bot asks before it sends or submits, unless a rule says otherwise. Payments always ask.",
+      note:
+        view?.accountsError ??
+        "A bot asks before it sends or submits, unless a rule says otherwise. Payments always ask.",
       rows: accountList,
     },
     {

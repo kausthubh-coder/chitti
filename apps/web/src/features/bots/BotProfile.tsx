@@ -210,7 +210,7 @@ function Body({
       <Group label="Routines">
         {routines.length ? (
           routines.map((routine) => {
-            const stopped = routine.enabled ? watchStopReason(state, bot.apps, routine.schedule) : null;
+            const stopped = routine.enabled ? watchStopReason(state, bot.id, bot.apps, routine.schedule) : null;
             const last = lastRun(state, routine, now);
             return (
               <OpenRow

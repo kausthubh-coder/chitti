@@ -1,4 +1,5 @@
-import { botName } from "@chitti/core/bots.logic";
+import { botName, nameOf } from "@chitti/core/bots.logic";
+import { siteOff } from "@chitti/core/logins.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
 import {
   AddAccountRequest,
@@ -11,6 +12,7 @@ import {
   type Routine,
   TEAM,
 } from "@chitti/core/protocol";
+import { loginAccessFor, loginKey, ruleSentence } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
@@ -91,10 +93,10 @@ function current(command: Command, state: AppState) {
       const routine = state.routines[command.routineId];
       return routine && routineDefinition(routine);
     }
-    case "rule.set":
-      return state.rules[
-        command.botId ? `${command.botId}:${command.app}:${command.group}` : `${command.app}:${command.group}`
-      ];
+    case "login.access":
+      return loginAccessFor(state, command.botId, command.login);
+    case "site.signIn":
+      return siteOff(state, command.site) ? "off" : "on";
     case "plugin.set":
       return state.plugins[command.plugin] ?? false;
     case "turn.stop":
@@ -111,7 +113,7 @@ function approvalSummary(command: Command, state: AppState, caller: string, befo
     const routine = state.routines[command.routineId];
     return routine && routineMetadata(routine);
   }
-  if (command.type === "rule.set") return before;
+  if (command.type === "login.access") return before;
   const bot = state.bots[target];
   if (!bot) return undefined;
   if (command.type === "bot.delete")
@@ -146,8 +148,10 @@ function approvalTitle(command: Command, state: AppState) {
       return `Delete ${name} and its routines and memories?`;
     case "plugin.set":
       return `Turn ${PLUGINS.find((plugin) => plugin.id === command.plugin)?.name ?? command.plugin} ${command.on ? "on" : "off"}?`;
-    case "rule.set":
-      return `Set ${command.app} ${command.group} to ${command.action}${name ? ` for ${name}` : ""}?`;
+    case "login.access":
+      return `Set a saved login to ${command.access} for ${name}?`;
+    case "site.signIn":
+      return `Stop every bot signing in to ${command.site}?`;
     case "routine.add":
       return `Add routine "${command.title}" for ${name}?`;
     case "routine.update":
@@ -191,7 +195,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. Read rules answers what bots do without asking; change_rule changes them. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -209,7 +213,18 @@ export function managerTools(deps: {
             routines: () => Object.values(state.routines).map((r) => (r.botId === botId ? r : routineMetadata(r))),
             runs: () =>
               Object.values(state.routines).map(({ id, title, botId, lastRunAt }) => ({ id, title, botId, lastRunAt })),
-            rules: () => state.rules,
+            rules: () => ({
+              rules: Object.values(state.rules).map((rule) => ({
+                ...rule,
+                sentence: ruleSentence(rule, (id) => nameOf(state, id)),
+              })),
+              withoutARule:
+                "Reading and editing run. Sending, posting, submitting and everything on a web page ask first. Deleting in a connected account is never done. Payments always ask.",
+              logins: Object.fromEntries(
+                Object.entries(state.loginAccess).filter(([key]) => key.startsWith(loginKey(botId, ""))),
+              ),
+              sitesOff: Object.keys(state.sitesOff),
+            }),
             plugins: () => PLUGINS.map((plugin) => ({ ...plugin, on: state.plugins[plugin.id] ?? false })),
             usage: deps.usage,
             devices: deps.devices,

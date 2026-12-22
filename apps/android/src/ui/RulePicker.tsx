@@ -1,30 +1,23 @@
-import type { RuleAction } from "@chitti/core/protocol";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useTheme } from "../lib/theme";
 import { GlassSegments } from "./GlassSegments";
 import { T } from "./kit";
 
-const ACTIONS: [RuleAction, string][] = [
-  ["allow", "Allow"],
-  ["ask", "Ask"],
-  ["never", "Never"],
-];
-
-export function RulePicker({
+export function RulePicker<V extends string>({
   label,
   icon,
   where,
   current,
   pick,
-  askOnly = false,
+  choices,
 }: {
   label: string;
   icon?: ReactNode;
   where: string;
-  current: RuleAction;
-  pick: (a: RuleAction) => void;
-  askOnly?: boolean;
+  current: V;
+  pick: (value: V) => void;
+  choices: readonly { value: V; label: string }[];
 }) {
   const { c } = useTheme();
   return (
@@ -36,10 +29,10 @@ export function RulePicker({
       <GlassSegments
         value={current}
         onPick={pick}
-        segments={ACTIONS.filter(([a]) => !askOnly || a === "ask").map(([a, text]) => ({
-          value: a,
+        segments={choices.map(({ value, label: text }) => ({
+          value,
           label: text,
-          color: a === "ask" ? c.need : undefined,
+          color: value === "ask" || value === "asks" ? c.need : undefined,
           a11y: `${text}: ${label} on ${where}`,
         }))}
       />

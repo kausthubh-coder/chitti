@@ -64,15 +64,18 @@ function withoutARule({ kind, place }: OneAct): RuleSays {
   return kind === "delete" && !phone ? "never" : "asks";
 }
 
-function mayActAlone({ kind, place, origin }: OneAct): boolean {
-  return startedByHim(origin) || ((kind === "read" || kind === "edit") && !isPhone(place));
-}
+const runsAnyway = ({ kind, place, origin }: OneAct) =>
+  startedByHim(origin) || ((kind === "read" || kind === "edit") && !isPhone(place));
 
 function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   if (act.kind === "pay" || act.kind === "merge") return { says: "asks", judge: [] };
-  const base = withoutARule(act);
+  const usual = withoutARule(act);
+  const base = usual === "does" && !runsAnyway(act) ? "asks" : usual;
   const found = Object.values(rules).filter(
-    (rule) => matches(rule, act) && (base !== "never" || rule.says === "never" || rule.where.type === "app"),
+    (rule) =>
+      matches(rule, act) &&
+      (usual !== "never" || rule.says === "never" || rule.where.type === "app") &&
+      (rule.says !== "does" || runsAnyway(act) || (rule.inRoutines === true && act.origin.type === "routine")),
   );
   const verdict = (rule: Rule) => (rule.when ? judged[rule.id] : "yes");
   const sure = (says: RuleSays) => found.find((rule) => rule.says === says && verdict(rule) === "yes");
@@ -85,12 +88,11 @@ function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   if (asks) return { says: "asks", rule: asks, judge: open("never") };
   const does = sure("does");
   const settled = does ? "does" : base;
-  const alone = settled !== "does" || mayActAlone(act) ? settled : "asks";
-  const says = unsure ? stricter(alone, "asks") : alone;
+  const says = unsure ? stricter(settled, "asks") : settled;
   return {
     says,
     ...(does && says === "does" && base !== "does" ? { rule: does } : {}),
-    judge: [...open("never"), ...open("asks"), ...(does || base === "does" || !mayActAlone(act) ? [] : open("does"))],
+    judge: [...open("never"), ...open("asks"), ...(settled === "does" ? [] : open("does"))],
   };
 }
 
@@ -265,7 +267,7 @@ export function ruleSentence(rule: RuleDraft, nameOf: (botId: string) => string)
   const when = rule.when ? `, if ${rule.when}` : "";
   if (rule.says === "asks") return `${who} asks before ${says(BEFORE, "downloading files")} ${where}${when}`;
   if (rule.says === "never") return `${who} can’t ${says(CAN, "download files")} ${where}${when}`;
-  return `${who} can ${says(CAN, "download files")} ${where} without asking${when}`;
+  return `${who} can ${says(CAN, "download files")} ${where} without asking${when}${rule.inRoutines ? ", also in its routines" : ""}`;
 }
 
 export const SAYS_CHOICES: { value: RuleSays; label: string }[] = [
