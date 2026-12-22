@@ -7,13 +7,14 @@ import type { Connection } from "./accounts.ts";
 import { mergeHealth } from "./health.logic.ts";
 
 const APP_KEY = /^[a-z0-9_]{1,80}$/;
+const SERVICE_TOOLKIT = /^(?:composio|codeinterpreter)/;
 const TOOL_SLUG = /^[A-Z0-9_.]{2,200}$/;
 export const ACCOUNT_ALIAS = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 export const MCP_ACCOUNT = "main";
 
 export function toolkitFor(app: string): string | null {
   const toolkit = toolkitOf(app);
-  return APP_KEY.test(app) && appKeyOf(toolkit) === app ? toolkit : null;
+  return APP_KEY.test(app) && !SERVICE_TOOLKIT.test(app) && appKeyOf(toolkit) === app ? toolkit : null;
 }
 
 export function usedToolkits(state: Pick<AppState, "accountHealth" | "bots">): string[] {

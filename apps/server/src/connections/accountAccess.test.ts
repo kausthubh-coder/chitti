@@ -9,6 +9,7 @@ import { botId, fakeProvider, sender, waitFor } from "../commands/approvalReview
 import { decide } from "../commands/commands.logic.ts";
 import { managerTools } from "../commands/managerTools.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { noServers } from "./connections.fixture.ts";
 import { gatewayTools } from "./gatewayTools.ts";
 import { addAccount, connectionsView, removeAccount, stopAccountSignIns } from "./view.ts";
 
@@ -29,7 +30,7 @@ function setup(apps = original) {
     return { commandId, ...receipt };
   }
   const command = (value: Command) => dispatch(newId(), value);
-  const services = { log, accounts, dispatch, logins: null, kriyanAuth: null };
+  const services = { log, accounts, dispatch, logins: null, kriyanAuth: null, ...noServers() };
   onTestFinished(async () => {
     cards.stopApprovals(botId);
     await close();
@@ -48,9 +49,6 @@ function setup(apps = original) {
       skills: () => [],
       devices: () => [],
       connections: () => connectionsView(services),
-      connect: () => {
-        throw new Error("Unexpected sign-in");
-      },
     }),
   ]);
   async function call(name: string, args: unknown = {}, role: "manager" | "worker" = "manager", signal?: AbortSignal) {
@@ -185,7 +183,7 @@ test("existing app-wide access needs no request or change", async () => {
 
 test("ungranted accounts expose no provider IDs, email aliases or private labels on either account list", async () => {
   const f = setup([]);
-  const [entry] = await f.accounts.connections("gmail");
+  const [entry] = await f.accounts.connections(["gmail"]);
   f.accounts.connections = async () => [
     { ...entry!, name: entry!.id },
     { ...entry!, id: "second", name: "private@example.test" },
@@ -284,7 +282,7 @@ test.each([
   "provider error",
 ])("account approval fails safely after a connection change (%s)", async (change) => {
   const f = setup();
-  const [entry] = await f.accounts.connections("gmail");
+  const [entry] = await f.accounts.connections(["gmail"]);
   const result = f.call(tool, request);
   const item = await f.open();
   f.accounts.connections = async () => {
@@ -336,7 +334,7 @@ test("a pending reconnect blocks approval even if the original alias still resol
   const f = setup();
   const result = f.call(tool, request);
   const item = await f.open();
-  const link = await addAccount(f.services, { app: "gmail", name: "school", reconnect: true });
+  const link = await addAccount(f.services, { app: "gmail", reconnect: "school" });
   expect(link.url).toBeDefined();
   expect(f.answer(item.id).ok).toBe(false);
   expect(await result).toContain("Nothing was done");
@@ -350,7 +348,7 @@ test("reconnecting a different account leaves the reviewed account alone", async
   const f = setup();
   const result = f.call(tool, request);
   const item = await f.open();
-  const link = await addAccount(f.services, { app: "github", name: "work", reconnect: true });
+  const link = await addAccount(f.services, { app: "github", reconnect: "work" });
   expect(link.url).toBeDefined();
   expect(f.answer(item.id).ok).toBe(true);
   expect(await result).toContain("Access granted");
@@ -361,7 +359,7 @@ test("a correction while the account is being checked keeps the earlier approval
   const f = setup();
   const result = f.call(tool, request);
   const item = await f.open();
-  const listed = await f.accounts.connections("gmail");
+  const listed = await f.accounts.connections(["gmail"]);
   f.accounts.connections = async () => {
     f.command({ type: "chat.send", botId, text: "Leave the school account alone." });
     return listed;
@@ -376,7 +374,7 @@ test.each(["stop", "expiry", "edit"])("%s after approval during final lookup pre
   const f = setup();
   const result = f.call(tool, request);
   const item = await f.open();
-  const listed = await f.accounts.connections("gmail");
+  const listed = await f.accounts.connections(["gmail"]);
   const checking = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   f.accounts.connections = async () => {

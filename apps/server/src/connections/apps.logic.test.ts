@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { appKeyFor, appStatuses, parseToolAddress } from "./catalog.logic.ts";
+import { appName } from "@chitti/core/brands";
+import { emptyState } from "@chitti/core/state.logic";
+import { appStatuses, parseToolAddress, toolkitFor, usedToolkits } from "./apps.logic.ts";
 
-test("the catalog maps toolkit names to existing app keys and presents account health", () => {
+test("connected toolkits show under their app keys with names, labels and health", () => {
   const apps = appStatuses(
     [
       {
@@ -26,19 +28,29 @@ test("the catalog maps toolkit names to existing app keys and presents account h
         lastHealth: { status: "failed", checkedAt: 100 },
       },
     ],
-    { "drive/school": { health: "failing", at: 200, problem: "Call failed." } },
+    {
+      accountHealth: { "drive/school": { health: "failing", at: 200, problem: "Call failed." } },
+      accountLabels: { "drive/personal": "Home" },
+    },
+    { nameOf: appName, aboutOf: (key) => (key === "drive" ? "Find files" : null) },
   );
   expect(apps.find(({ key }) => key === "drive")).toMatchObject({
-    name: "Google Drive",
+    name: "Drive",
+    about: "Find files",
     accounts: [
-      { name: "personal", identity: null, health: "signin", checkedAt: 200 },
-      { name: "school", identity: "a@example.test", health: "failing", checkedAt: 200, problem: "Call failed." },
+      { name: "personal", label: "Home", identity: null, health: "signin", checkedAt: 200 },
+      {
+        name: "school",
+        label: "school",
+        identity: "a@example.test",
+        health: "failing",
+        checkedAt: 200,
+        problem: "Call failed.",
+      },
     ],
   });
   expect(apps.find(({ key }) => key === "cf")?.accounts[0]).toMatchObject({ health: "failing" });
-  expect(apps.find(({ key }) => key === "cal")).toMatchObject({ name: "Google Calendar", accounts: [] });
-  expect(apps.some(({ key }) => key === "clerk")).toBe(false);
-  expect(appKeyFor("cloudflare")).toBe("cf");
+  expect(apps.map(({ key }) => key)).toEqual(["cf", "drive"]);
 });
 
 test("a tool address names its app, account and toolkit slug", () => {
@@ -53,4 +65,23 @@ test("a tool address names its app, account and toolkit slug", () => {
   expect(parseToolAddress("cal/work/GMAIL_FETCH_EMAILS")).toBeNull();
   expect(parseToolAddress("gmail/work/COMPOSIO_PROXY_EXECUTE")).toBeNull();
   expect(parseToolAddress("gmail/work/GMAIL_FETCH_EMAILS/extra")).toBeNull();
+});
+
+test("any app's tools have an address, under its one key, and a custom server's keep their own names", () => {
+  expect(parseToolAddress("spotify/main/SPOTIFY_GET_PLAYLIST")).toMatchObject({ integration: "spotify" });
+  expect(parseToolAddress("calcom/main/CAL_GET_BOOKINGS")).toMatchObject({ integration: "cal" });
+  expect(parseToolAddress("googledrive/main/GOOGLEDRIVE_LIST_FILES")).toBeNull();
+  expect(parseToolAddress("mcp.notes/main/notes/search")).toMatchObject({
+    app: "mcp.notes",
+    integration: "mcp.notes",
+    method: "notes/search",
+  });
+  expect(parseToolAddress("mcp.notes/other/search")).toBeNull();
+  expect(toolkitFor("phone.messages")).toBeNull();
+});
+
+test("the toolkits to ask about come from saved accounts and what bots were given", () => {
+  const state = emptyState();
+  state.accountHealth["cal/school"] = { health: "working", at: 1, problem: null };
+  expect(usedToolkits(state)).toEqual(["googlecalendar"]);
 });

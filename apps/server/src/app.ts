@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { botName } from "@chitti/core/bots.logic";
 import { isTalk, needsHim } from "@chitti/core/chat.logic";
+import { mcpApp } from "@chitti/core/mcp.logic";
 import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
@@ -46,10 +47,13 @@ import { assignmentLabel, closeCard, closeWatchCards, postCard, restartCards, ro
 import { attachedImages, closedQuestions, forModel, WAKING_REACTIONS } from "./chat/chat.logic.ts";
 import { chatTools } from "./chat/chatTools.ts";
 import { decide, Rejected } from "./commands/commands.logic.ts";
-import { type ConnectionRequest, managerTools } from "./commands/managerTools.ts";
+import { managerTools } from "./commands/managerTools.ts";
 import type { Accounts } from "./connections/accounts.ts";
+import { type AppDirectory, appDirectory } from "./connections/appDirectory.ts";
+import { connectAppTool } from "./connections/connectApp.ts";
 import { gatewayTools } from "./connections/gatewayTools.ts";
 import {
+  connectCardDone,
   connectionsView,
   invalidateConnections,
   monitorAccountSignIns,
@@ -67,6 +71,7 @@ import { loginTools } from "./logins/loginTools.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { localWebhookKey, type Vault } from "./logins/vault.ts";
+import { createMcpServers } from "./mcp/mcpServers.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { rememberTool } from "./memory/rememberTool.ts";
@@ -142,6 +147,8 @@ export type AppOptions = {
   watchGmail?: boolean;
   signalBatchMs?: number;
   webhookKey?: KeySource;
+  mcpKey?: KeySource;
+  directory?: AppDirectory;
   webhookOrigin?: string;
   report?: (line: string) => void;
 };
@@ -459,8 +466,19 @@ export function createChitti(options: AppOptions) {
     await t3.deliver(threadId, text);
   };
   const handoffs = followUpHandoffs({ log, tell: tellBot, toThread: deliverToThread, report: options.report });
+  const directory = options.directory ?? appDirectory({ file: join(options.home, "app-list.json") });
+  const mcp = createMcpServers({
+    home: options.home,
+    key: options.mcpKey ?? localWebhookKey(join(options.home, "mcp-secrets.key")),
+    changed: () => viewsChanged("connections"),
+    connected: (id, card) => {
+      log.commit(`mcp:${newId()}`, (state) => connectCardDone(state, card, mcpApp(id)));
+    },
+  });
   const connectionServices = {
     log,
+    directory,
+    mcp,
     dispatch: (id: string, command: Command, timings = false) => dispatch(id, command, timings),
     accounts: options.accounts ?? null,
     kriyanAuth: options.kriyan?.auth ?? null,
@@ -490,7 +508,6 @@ export function createChitti(options: AppOptions) {
     () => Object.values(log.state().bots).map(({ bot }) => ({ id: bot.id, name: botName(bot) })),
     options.report,
   );
-  const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
   const skillReview = (name: string) => reviewSharedSkill(options.sharedSkills ?? null, name);
@@ -525,40 +542,18 @@ export function createChitti(options: AppOptions) {
         usage,
         skills,
         connections: async () => {
-          const { apps, kriyan } = await connectionsView(connectionServices);
-          return { apps, kriyan };
+          const { apps, mcps, kriyan } = await connectionsView(connectionServices);
+          return { apps, servers: mcps.map(({ id, name, status }) => ({ app: mcpApp(id), name, status })), kriyan };
         },
         devices: () => ({
           enrolled: options.enrolledDevices?.() ?? [],
           push: Object.values(log.state().devices).map(({ pushToken: _, ...device }) => device),
         }),
-        connect(botId, request) {
-          if (request.kind === "kriyan" ? !connectionServices.kriyanAuth : !connectionServices.accounts)
-            return "That connection service isn't set up here.";
-          const now = Date.now();
-          for (const [id, pending] of pendingConnections) if (pending.expiresAt <= now) pendingConnections.delete(id);
-          const id = newId();
-          pendingConnections.set(id, { botId, request, expiresAt: now + CARD_WAIT_MS });
-          const url = `/api/connections/approved/${id}`;
-          postCard(
-            log,
-            botId,
-            newId(),
-            {
-              type: "dynamic",
-              title: "Finish connecting",
-              blocks: [{ type: "links", links: [{ label: "Open sign-in", url }] }],
-              submit: "Send",
-              dismiss: "Not now",
-            },
-            { kind: "none" },
-          );
-          return "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.";
-        },
       }),
+      connectAppTool({ log, cards, directory, newId }),
       ...callTools(() => calls),
       ...meetings.tools,
-      ...gatewayTools(log, cards, permissions, options.accounts ?? null, newId),
+      ...gatewayTools(log, cards, permissions, options.accounts ?? null, newId, mcp),
       ...phoneTools(() => phone),
       ...(options.kriyan
         ? plannerTools({
@@ -927,11 +922,6 @@ export function createChitti(options: AppOptions) {
     leases,
     ...connectionServices,
     connectionServices,
-    takeApprovedConnection(id: string) {
-      const pending = pendingConnections.get(id);
-      pendingConnections.delete(id);
-      return pending && pending.expiresAt > Date.now() && log.state().bots[pending.botId] ? pending.request : null;
-    },
     signedInElsewhere(urlPart: string) {
       for (const { id, card, status } of Object.values(log.state().cards)) {
         if (status !== "open" || card.type !== "blocked" || !card.link?.url.includes(urlPart)) continue;
@@ -965,6 +955,7 @@ export function createChitti(options: AppOptions) {
     },
     async close({ restarting = false } = {}) {
       await stopAccountSignIns(connectionServices);
+      await mcp.close();
       if (gmailTimer) clearInterval(gmailTimer);
       notices.stop();
       signals.close();

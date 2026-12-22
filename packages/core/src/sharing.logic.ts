@@ -1,5 +1,6 @@
 import { canUse, toggleAccount } from "./access.logic.ts";
 import type { AccountRow } from "./connections.logic.ts";
+import { mcpIdOf, toggleMcp } from "./mcp.logic.ts";
 import { botMayUsePhone, PHONE_KIND_LABELS, phoneKinds, pluginOfApp, togglePhoneApp } from "./phone.logic.ts";
 import { botCanUsePlugin, chittiPluginOfApp, pluginKinds, togglePluginApp } from "./plugins.logic.ts";
 import type { AppState, Bot, Command, ConnectionsView, RuleKind, RuleSays } from "./protocol.ts";
@@ -26,6 +27,12 @@ export function accessTo(state: AppState, view: ConnectionsView | null, item: st
     return {
       may: (bot) => botMayUsePhone(bot.apps, phone.id),
       change: (bot) => setApps(bot.id, togglePhoneApp(bot.apps, phone.id)),
+    };
+  const mcp = mcpIdOf(item);
+  if (mcp)
+    return {
+      may: (bot) => bot.apps.includes(item),
+      change: (bot) => setApps(bot.id, toggleMcp(bot.apps, mcp)),
     };
   const [app = "", account = ""] = item.split("/");
   const accounts = view?.apps.find(({ key }) => key === app)?.accounts.map(({ name }) => name) ?? [];

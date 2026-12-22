@@ -30,6 +30,10 @@ const toolsByToolkit: Record<string, Record<string, string>> = {
   convex: { CONVEX_LIST_TABLES: "List tables." },
 };
 
+const LAB_MAIL: Record<string, object[]> = {
+  work: [{ sender: "billing@studio.example.com", subject: "Invoice 0142 is due Friday" }],
+};
+
 export function labComposio(now = Date.now): Accounts {
   let nextId = 0;
   const accounts = new Map<string, Connection>();
@@ -42,6 +46,7 @@ export function labComposio(now = Date.now): Accounts {
   }
 
   save("gmail", "personal", "kausthubh@example.com", "active", SEED_CHECKED_AT);
+  save("gmail", "work", "kausthubh@studio.example.com", "active", SEED_CHECKED_AT);
   save("gmail", "school", "k@school.example.edu", "expired", EXPIRED_AT);
   save("googlecalendar", "kausthubh", "kausthubh@example.com", "expired", EXPIRED_AT);
   save("googledrive", "kausthubh", "kausthubh@example.com", "active", SEED_CHECKED_AT);
@@ -50,16 +55,14 @@ export function labComposio(now = Date.now): Accounts {
   save("convex", "main", "Lab account", "active", SEED_CHECKED_AT);
 
   return {
-    async connections(integration) {
+    async connections(integrations) {
       for (const [id, at] of ready) {
         if (at > now()) continue;
         const account = accounts.get(id);
         if (account) account.lastHealth = { status: "active", checkedAt: now() };
         ready.delete(id);
       }
-      return structuredClone(
-        [...accounts.values()].filter((account) => !integration || account.integration === integration),
-      );
+      return structuredClone([...accounts.values()].filter((account) => integrations.includes(account.integration)));
     },
     async tools(integration) {
       return Object.entries(toolsByToolkit[integration] ?? {}).map(([slug, description]) => ({
@@ -84,12 +87,19 @@ export function labComposio(now = Date.now): Accounts {
       if (account.lastHealth.status !== "active")
         return { text: "Service unavailable.", isError: true, providerError: { status: 503 } };
       beforeDispatch?.(account);
-      const data = address?.method === "GMAIL_FETCH_EMAILS" ? { messages: [] } : { lab: true };
+      const data =
+        address?.method === "GMAIL_FETCH_EMAILS" ? { messages: LAB_MAIL[account.name] ?? [] } : { lab: true };
       return { text: JSON.stringify(data), isError: false, structuredResult: data };
     },
     async addAccount(integration, name) {
       const old = [...accounts.values()].find((entry) => entry.integration === integration && entry.name === name);
-      const id = save(integration, name, old?.identityLabel ?? "Lab account", "initiated", now());
+      const id = save(
+        integration,
+        name,
+        old?.identityLabel ?? (integration === "gmail" ? `${name}@example.com` : "Lab account"),
+        "initiated",
+        now(),
+      );
       ready.set(id, now() + 1500);
       return { url: `https://connect.example.test/authorize/${id}`, id };
     },

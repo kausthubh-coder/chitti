@@ -84,14 +84,15 @@ function boot() {
 }
 
 test("Connections pushes a successful account reconnect to an open app", async () => {
-  const { request, post, listen } = boot();
+  const { chitti, request, post, listen } = boot();
+  chitti.dispatch("bot", { type: "bot.create", id: "inbox", job: "", apps: ["gmail"] });
   const school = async () =>
     ConnectionsView.parse(await (await request("/api/connections")).json())
       .apps.find((app) => app.key === "gmail")
       ?.accounts.find((account) => account.name === "school");
   expect((await school())?.health).toBe("signin");
   const app = await listen();
-  const start = await post("/api/connections/accounts", { app: "gmail", name: "school", reconnect: true });
+  const start = await post("/api/connections/accounts", { app: "gmail", reconnect: "school" });
   const { url } = await start.json();
   expect(url).toMatch(/^https:\/\/connect\.example\.test\/authorize\//);
   expect(await app.nextChanged()).toEqual({ type: "changed", views: ["connections"] });

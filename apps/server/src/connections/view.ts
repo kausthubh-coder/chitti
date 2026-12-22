@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accountsOn } from "@chitti/core/access.logic";
 import { appKeyOf } from "@chitti/core/brands";
-import { accountLabel, connectTitle, freeAccountName } from "@chitti/core/connections.logic";
+import { accountLabel, freeAccountName } from "@chitti/core/connections.logic";
 import { mcpApp } from "@chitti/core/mcp.logic";
 import type {
   AddAccountRequest,
@@ -10,7 +10,9 @@ import type {
   ConnectionsView,
   ConnectResult,
   EventBody,
+  McpResult,
   NewLogin,
+  SaveMcpRequest,
 } from "@chitti/core/protocol";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { Chitti } from "../app.ts";
@@ -210,7 +212,7 @@ function accountAdded(log: Chitti["log"], app: string, name: string, others: str
 
 export function connectCardDone(state: AppState, cardId: string | undefined, item: string): EventBody[] {
   const asked = cardId ? state.cards[cardId] : undefined;
-  if (!asked || asked.status !== "open" || asked.card.type !== "connect") return [];
+  if (asked?.status !== "open" || asked.card.type !== "connect") return [];
   const { target } = asked.card;
   const [app = "", account = ""] = item.split("/");
   const apps = state.bots[asked.botId]?.bot.apps ?? [];
@@ -225,7 +227,7 @@ export function connectCardDone(state: AppState, cardId: string | undefined, ite
       asked.id,
       {
         status: "answered",
-        why: "answered",
+        why: "answer",
         by: "you",
         via: "chitti",
         answer: { type: "connected", item, title: label ? `${target.name} · ${label}` : target.name },
@@ -288,7 +290,7 @@ export async function connectionsView(chitti: ConnectionServices): Promise<Conne
   return {
     accountsError,
     apps: appStatuses(caller ? botConnections(visible, grants) : visible, state, chitti.directory),
-    mcps: (chitti.mcp?.list() ?? []).filter(({ id }) => !caller || grants.includes(mcpApp(id))),
+    mcps: chitti.mcp.list().filter(({ id }) => !caller || grants.includes(mcpApp(id))),
     logins,
     onePassword,
     kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
@@ -410,6 +412,32 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
       return { error: "Chitti couldn't finish removing that account. Try again.", status: 502 };
     }
   });
+}
+
+export async function saveMcp(
+  { log, mcp }: Pick<ConnectionServices, "log" | "mcp">,
+  request: SaveMcpRequest,
+  origin: string,
+): Promise<McpResult> {
+  const { card } = request;
+  if (card && !openConnectCard(log.state(), card, (target) => target.kind === "mcp"))
+    return { error: "That request was already answered. You can add the server in Settings." };
+  return mcp.save(request, origin);
+}
+
+export async function removeMcp(
+  { log, mcp, dispatch }: Pick<ConnectionServices, "log" | "mcp" | "dispatch">,
+  id: string,
+) {
+  await mcp.remove(id);
+  const app = mcpApp(id);
+  for (const { bot } of Object.values(log.state().bots))
+    if (bot.apps.includes(app))
+      dispatch(newId(), {
+        type: "bot.update",
+        botId: bot.id,
+        patch: { apps: bot.apps.filter((grant) => grant !== app) },
+      });
 }
 
 function refusal(error: unknown) {

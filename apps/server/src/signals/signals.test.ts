@@ -304,7 +304,7 @@ function fakeGmail(inbox: Mail[], connections: Connection[] = []) {
       const data = from + size < all.length ? { messages, nextPageToken: String(from + size) } : { messages };
       return { text: JSON.stringify(data), structuredResult: data, isError: false };
     },
-  } as Accounts;
+  } as unknown as Accounts;
   return { accounts, calls, breakIt: () => (broken = true) };
 }
 
