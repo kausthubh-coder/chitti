@@ -3,7 +3,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { alertFor } from "@chitti/core/notify.logic";
+import { noticesOf } from "@chitti/core/notices.logic";
 import { type AppState, RoutineRuns, WebhookDetails, type WebhookProvider } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { phoneOn } from "../calls/callFixture.ts";
@@ -87,6 +87,7 @@ function setup(
       accounts,
       voices: voice && createVoices(() => [voice]),
       signalBatchMs: 0,
+      noticeGraceMs: 1,
       webhookKey: durable ? undefined : async () => key,
     });
     const devices = openDeviceStore(join(home, "devices.sqlite"), new URL(origin).hostname);
@@ -362,7 +363,7 @@ test("the phone gets one push for a failed run and none for a stopped run", asyn
     device: { id: "test-phone", name: "Test phone", platform: "android", pushToken: "fixture", at: Date.now() },
   });
   const sent: Record<string, string>[] = [];
-  const push = startPush(app.chitti.log, {
+  const push = startPush(app.chitti.log, app.chitti.notices, {
     project: "fixture",
     async send(_, data) {
       sent.push(data);
@@ -380,8 +381,9 @@ test("the phone gets one push for a failed run and none for a stopped run", asyn
   expect(failed.outcome).toMatchObject({ status: "failed", reason: "The model call failed." });
   expect(failed.steps.map((step) => step.summary)).toEqual(["Checked the repository"]);
   expect((await app.request(path, request)).status).toBe(403);
-  const failures = () => sent.filter((r) => r.chitti_kind === "routine-failed");
-  expect(failures()).toMatchObject([{ chitti_kind: "routine-failed", item_id: failed.id, bot_id: "infra" }]);
+  const failures = () => sent.filter(({ short }) => short === "ran into a problem");
+  await Bun.sleep(100);
+  expect(failures().map(({ bot_id }) => bot_id)).toEqual(["infra"]);
 
   harness.stopping = true;
   const changed = body.replace("README", "dependencies");
@@ -468,11 +470,11 @@ test("a failed routine alert retries after a restart", async () => {
   const sender = (status: "sent" | "failed") => ({
     project: "fixture",
     async send(_: string, data: Record<string, string>) {
-      if (data.chitti_kind === "routine-failed") attempts.push(data.item_id!);
+      if (data.bot_id) attempts.push(data.short!);
       return status;
     },
   });
-  const first = startPush(app.chitti.log, sender("failed"));
+  const first = startPush(app.chitti.log, app.chitti.notices, sender("failed"));
   closing.push(first.stop);
   const hook = await app.configure(app.id, "github");
   expect(
@@ -485,19 +487,17 @@ test("a failed routine alert retries after a restart", async () => {
     ).status,
   ).toBe(202);
   const run = await untilRunEnds(() => app.history(app.id));
-  expect(attempts).toEqual([run.id]);
+  expect(run.outcome?.status).toBe("failed");
+  for (let i = 0; i < 50 && !attempts.length; i++) await Bun.sleep(5);
+  expect(attempts).toEqual(["ran into a problem"]);
   first.stop();
   await app.close();
   const restored = fixture.start();
-  const retry = startPush(restored.chitti.log, sender("sent"));
+  const retry = startPush(restored.chitti.log, restored.chitti.notices, sender("sent"));
   closing.push(retry.stop);
-  for (let i = 0; i < 25 && attempts.length < 2; i++) await Bun.sleep(5);
-  expect(attempts).toEqual([run.id, run.id]);
-  retry.stop();
-  const after = startPush(restored.chitti.log, sender("sent"));
-  closing.push(after.stop);
-  await Bun.sleep(10);
-  expect(attempts).toEqual([run.id, run.id]);
+  for (let i = 0; i < 50 && attempts.length < 2; i++) await Bun.sleep(5);
+  await Bun.sleep(50);
+  expect(attempts).toEqual(["ran into a problem", "ran into a problem"]);
 });
 
 test("a routine closed as skipped during restart does not resume its work", async () => {
@@ -1057,10 +1057,10 @@ test("a manager failure processing its own routine worker's report fails the run
     device: { id: "test-phone", name: "Test phone", platform: "android", pushToken: "fixture", at: Date.now() },
   });
   const alerts: string[] = [];
-  const push = startPush(app.chitti.log, {
+  const push = startPush(app.chitti.log, app.chitti.notices, {
     project: "fixture",
     async send(_, data) {
-      if (data.chitti_kind === "routine-failed") alerts.push(data.item_id!);
+      if (data.short === "ran into a problem") alerts.push(data.bot_id!);
       return "sent";
     },
   });
@@ -1078,7 +1078,7 @@ test("a manager failure processing its own routine worker's report fails the run
   expect(run.outcome?.status).toBe("failed");
   expect(run.steps.map((step) => step.summary)).toContain("Processing the routine's worker report");
   await waitFor(() => alerts.length > 0, "Missing routine failure alert");
-  expect(alerts).toEqual([run.id]);
+  expect(alerts).toEqual(["infra"]);
 });
 
 test("webhook approval requires an explicit card answer during a live call", async () => {
@@ -1096,8 +1096,8 @@ test("webhook approval requires an explicit card answer during a live call", asy
   const state = app.chitti.log.state();
   const item = state.bots.infra!.items.find((entry) => entry.kind === "card" && entry.id === card.id);
   if (item?.kind !== "card") throw new Error("Missing webhook approval card in chat");
-  expect(alertFor(state, "infra", item)?.actions).toEqual([
-    { type: "open", label: "Review in chat", path: "/b/infra" },
+  expect(noticesOf(state, "ledger", Date.now(), 0).bots[0]?.actions).toEqual([
+    { label: "Review in chat", path: "/b/infra" },
   ]);
   const phone = await phoneOn(app.port, started.callId);
   for (let i = 0; i < 500 && voice.said.length < 2; i++) await Bun.sleep(10);

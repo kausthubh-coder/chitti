@@ -1,10 +1,9 @@
 import { isPinned } from "@chitti/core/bots.logic";
-import { unreadMark } from "@chitti/core/chat.logic";
+import { isUnread, unreadMark } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
-import { isUnread, recordRead, setReadAt } from "./read";
 import { setHidden } from "./saved";
 
 export type RowAction = {
@@ -48,8 +47,8 @@ export function rowActions(
             label: unread ? "Mark as read" : "Mark as unread",
             run: async () => {
               feel.toggle();
-              if (unread) recordRead(bot, items.at(-1)?.at ?? 0);
-              else if (mark !== null) setReadAt(bot, mark);
+              if (unread) getClient().markRead(bot.id);
+              else if (mark !== null) void getClient().send({ type: "chat.read", botId: bot.id, readAt: mark });
               return null;
             },
           }

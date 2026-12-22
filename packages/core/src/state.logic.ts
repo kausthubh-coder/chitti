@@ -4,7 +4,7 @@ import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
-import { routineThread } from "./origin.logic.ts";
+import { routineThread, startedByHim } from "./origin.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
 import type {
   AppState,
@@ -86,8 +86,6 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
   if (event.seq <= state.seq) return state;
   const next = { ...state, seq: event.seq };
   switch (event.type) {
-    case "notice.resolved":
-      return next;
     case "fact.added":
     case "fact.updated":
     case "fact.removed":
@@ -256,7 +254,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "subscriptions.changed":
       return { ...next, subscriptions: event.subscriptions };
     case "notifications.set":
-      return { ...next, notificationsOff: !event.on };
+      return {
+        ...next,
+        notificationsOff: !event.on,
+        ...(event.on && state.notificationsOff ? { notificationsOnAt: event.at } : {}),
+      };
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
@@ -805,8 +807,13 @@ function withCardClose(state: AppState, card: CardState, event: ChittiEvent, clo
   for (const saved of Object.values(cards)) {
     if (saved.closedAt !== null && saved.closedAt <= cutoff) delete cards[saved.id];
   }
-  return withCardDisplay({ ...state, cards }, { ...card, closedAt: event.at }, close);
+  const closed = withCardDisplay({ ...state, cards }, { ...card, closedAt: event.at }, close);
+  const bot = closed.bots[card.botId];
+  if (!bot || close.by !== "you") return closed;
+  return { ...closed, bots: { ...closed.bots, [card.botId]: readTo(bot, card.postedAt ?? 0) } };
 }
+
+const readTo = (s: BotState, at: number): BotState => ((s.readAt ?? 0) < at ? { ...s, readAt: at } : s);
 
 function callResult(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended" | "work.ended" }>) {
   if (s.call?.status !== "live") return {};
@@ -819,6 +826,17 @@ function callResult(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended
     assignment: work?.assignment,
   };
   return { call: { ...s.call, results: [result, ...(s.call.results ?? [])].slice(0, 12) } };
+}
+
+function finished(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended" }>): Pick<BotState, "finished"> {
+  if (!s.turn || s.turn.stopped || event.status !== "completed") return {};
+  const { startedAt, origin } = s.turn;
+  const mine = s.items.filter((item) => item.at >= startedAt);
+  const said = mine.findLast((item) => item.kind === "bot" && !item.spoken);
+  if (said?.kind !== "bot" || mine.some((item) => item.kind === "card" && !item.answer && needsHim(item.card)))
+    return {};
+  const asked = startedByHim(event.origin ?? origin ?? CHAT_ORIGIN) && !said.routine;
+  return { finished: { at: said.at, loud: asked || s.bot.tellsWhenDone === true } };
 }
 
 function withoutThread(s: BotState, thread: string): BotState {
@@ -847,10 +865,13 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         };
       }
       if (routine && item.kind === "bot") item = { ...item, routine: routine.title };
+      if (item.kind === "user") return appendChatItem(readTo(s, item.at), item);
       if (!routine) return appendChatItem(s, item);
       const { routineRan: _ran, ...rest } = s;
       return appendChatItem(rest, item);
     }
+    case "chat.read":
+      return { ...s, readAt: event.readAt };
     case "queue.changed": {
       const { queue: _queue, ...rest } = s;
       return event.queue.length ? { ...rest, queue: event.queue } : rest;
@@ -932,7 +953,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
           origin: event.origin ?? CHAT_ORIGIN,
           harness: event.harness,
           subscription: event.subscription ?? event.harness,
-          startedAt: event.at,
+          startedAt: s.turn?.id === event.turnId ? s.turn.startedAt : event.at,
         },
         harness: event.harness,
         subscription: event.subscription ?? event.harness,
@@ -947,6 +968,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       return {
         ...rest,
         ...keepRoutine,
+        ...finished(s, event),
         turn: null,
         ...callResult(s, event),
         sessions: session ? { ...s.sessions, [subscription]: { ...session, lastTurnAt: event.at } } : s.sessions,

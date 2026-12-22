@@ -2,7 +2,7 @@
 \* The app's socket to Chitti: away, back, caught up, live, and one chat loaded when he opens it.
 \* Mirrors hello and chat in apps/server/src/http/server.ts, summaryState and compactCatchup in
 \* packages/core/src/sync.logic.ts, and catchup, snapshot, chat and event in packages/core/src/client.ts.
-\* NoticeOutbox models the separate phone notice sync.
+\* PhoneNotices models the separate phone notice sync.
 \* log is the server's event log. view is the list of event numbers the app's chat holds: every one when
 \* the chat is whole, the newest ones when it holds only the summary. seen is its last seq.
 \* conn is up, down, or waiting for hello. before and target record the ends of a catch-up.

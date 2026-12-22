@@ -182,9 +182,9 @@ class ChittiNotificationsModule : Module() {
       ChittiUpdater.currentActivity = null
     }
 
-    Function("startCall") { botId: String, color: String, blob: Int ->
+    Function("startCall") { botId: String, face: String ->
       appContext.reactContext?.let {
-        ChittiRing.remember(it, botId, color, blob)
+        ChittiRing.remember(it, botId, face)
         ChittiCalls.start(it, botId)
       }
     }
@@ -265,24 +265,12 @@ class ChittiNotificationsModule : Module() {
       ChittiDevice.session(context, enrollmentServer, rejected, server)
     }
 
-    Function("receiveNotice") { data: Map<String, String> ->
-      appContext.reactContext?.let { ChittiNotifications.receive(it, data) }
-    }
-
-    Function("syncNotices") { ledgerId: String, asOf: Double, latest: List<Map<String, String>> ->
-      appContext.reactContext?.let { ChittiNotifications.syncNotices(it, ledgerId, asOf.toLong(), latest) }
+    Function("showNotices") { notices: String ->
+      appContext.reactContext?.let { ChittiNotifications.showLater(it, notices) }
     }
 
     Function("clear") {
       appContext.reactContext?.let { ChittiNotifications.clear(it) }
-    }
-
-    Function("setBotOnScreen") { botId: String? ->
-      ChittiNotifications.onScreen(appContext.reactContext, botId)
-    }
-
-    Function("markRead") { botId: String, seq: Double ->
-      appContext.reactContext?.let { ChittiNotifications.markRead(it, botId, seq.toLong()) }
     }
 
     Function("takeSharedText") {

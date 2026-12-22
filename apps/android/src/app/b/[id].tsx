@@ -30,7 +30,6 @@ import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
-import { readAt, recordRead } from "../../features/chats/read";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
@@ -39,7 +38,7 @@ import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
+import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
@@ -182,11 +181,19 @@ function StreamedReply({ live, width }: { live: Live; width: number }) {
   );
 }
 
+function StreamedReplies({ botId, width }: { botId: string; width: number }) {
+  const live = useLive();
+  return Object.values(live)
+    .filter((l) => l.botId === botId)
+    .map((l) => <StreamedReply key={l.itemId} live={l} width={width} />);
+}
+
 export default function Chat() {
   const { id, item: noticeItem } = useLocalSearchParams<{ id: string; item?: string }>();
   const { c } = useTheme();
   const screen = useWindowDimensions();
-  const { state, live } = useChitti();
+  const { state } = useChitti();
+  const streaming = useStreaming(id);
   const outgoing = useUnsent(id);
   const call = useCall();
   const inCall = onCall(call) && call.botId === id;
@@ -228,15 +235,11 @@ export default function Chat() {
   );
   const decided = useRef(false);
   const [unread, setUnread] = useState<string | null>(null);
-  const latest = s?.items.at(-1)?.at ?? 0;
   useEffect(() => {
-    if (!s?.items.length || s.partial) return;
-    if (!decided.current) {
-      decided.current = true;
-      setUnread(firstUnread(s.items, readAt(s.bot)));
-    }
-    if (stuck.current) recordRead(s.bot, latest);
-  }, [s, latest]);
+    if (decided.current || !s?.items.length || s.partial) return;
+    decided.current = true;
+    setUnread(firstUnread(s.items, s.readAt ?? 0));
+  }, [s]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
   const lastOutgoing = outgoing.at(-1)?.id;
@@ -364,8 +367,7 @@ export default function Chat() {
         );
     }
   };
-  const streaming = Object.values(live).filter((l) => l.botId === id);
-  const firstReply = s.turn || streaming.length ? null : firstReplyState(s);
+  const firstReply = s.turn || streaming ? null : firstReplyState(s);
   const headerSolid = insets.top + headHeight;
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
@@ -443,9 +445,7 @@ export default function Chat() {
                       ? []
                       : [row === newRow ? <Centered key="new">New</Centered> : null, show(row, index)],
                   )}
-                  {streaming.map((l) => (
-                    <StreamedReply key={l.itemId} live={l} width={screen.width} />
-                  ))}
+                  <StreamedReplies botId={id} width={screen.width} />
                   {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
                   {asks.map(({ id: askId, key, cards }) =>
                     place(
@@ -459,11 +459,7 @@ export default function Chat() {
                       <Centered>{firstReply}</Centered>
                     </View>
                   ) : null}
-                  {s.meeting ? (
-                    <MeetingStrip s={s} />
-                  ) : (
-                    <WorkLine s={s} steps={working} streaming={streaming.length > 0} />
-                  )}
+                  {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming} />}
                 </TimesPull>
               </BlurTarget>
             </ScrollView>

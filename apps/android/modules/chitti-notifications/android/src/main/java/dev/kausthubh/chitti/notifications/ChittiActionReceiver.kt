@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.RemoteInput
+import org.json.JSONArray
 import org.json.JSONObject
 
 class ChittiActionReceiver : BroadcastReceiver() {
@@ -16,8 +17,10 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_MUTE = "dev.kausthubh.chitti.MUTE"
     const val ACTION_REPLY = "dev.kausthubh.chitti.REPLY"
     const val REPLY_KEY = "reply"
-    const val ACTION_CARD_DISMISSED = "dev.kausthubh.chitti.CARD_DISMISSED"
-    const val ACTION_DISMISSED = "dev.kausthubh.chitti.MESSAGE_DISMISSED"
+    const val ACTION_READ = "dev.kausthubh.chitti.READ"
+    const val ACTION_STOP = "dev.kausthubh.chitti.STOP"
+    const val ACTION_DISMISSED = "dev.kausthubh.chitti.DISMISSED"
+    const val ACTION_LIVE_DISMISSED = "dev.kausthubh.chitti.LIVE_DISMISSED"
   }
 
   private fun needsUnlock(context: Context) =
@@ -41,60 +44,59 @@ class ChittiActionReceiver : BroadcastReceiver() {
       val botId = intent.getStringExtra("bot_id") ?: return
       val callId = intent.getStringExtra("call_id") ?: return
       ChittiRing.cancel(context.applicationContext, callId)
-      val pending = goAsync()
-      Thread {
-        try {
-          ChittiCalls.command(context.applicationContext, "call.decline", botId, callId)
-        } finally {
-          pending.finish()
-        }
-      }.start()
+      inBackground { ChittiCalls.command(context.applicationContext, "call.decline", botId, callId) }
       return
     }
-    if (intent.action == ACTION_CARD_DISMISSED) {
-      intent.getStringExtra("item_id")?.let { ChittiNotifications.dismissAlert(context.applicationContext, it) }
-      return
-    }
+    val app = context.applicationContext
     if (intent.action == ACTION_DISMISSED) {
-      val (botId, seq) = ChittiInbox.dismissedFrom(intent.dataString) ?: return
-      ChittiNotifications.inbox(context.applicationContext).dismissed(botId, seq)
+      ChittiNotifications.dismissed(app, intent.data?.lastPathSegment ?: return, intent.getLongExtra("at", 0))
       return
     }
-    if (intent.action == ACTION_REPLY) {
-      val botId = intent.getStringExtra("bot_id") ?: return
-      val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)?.toString()?.trim().orEmpty()
-      if (text.isEmpty()) return
-      val app = context.applicationContext
-      if (needsUnlock(app)) {
-        ChittiNotifications.replyLocked(app, botId, text)
-        return
-      }
-      val pending = goAsync()
-      Thread {
-        try {
-          ChittiNotifications.replied(app, botId, ChittiNotifications.reply(app, botId, text))
-        } finally {
-          pending.finish()
-        }
-      }.start()
+    if (intent.action == ACTION_LIVE_DISMISSED) {
+      ChittiNotifications.liveDismissed(app, intent.getLongExtra("at", 0))
       return
     }
     val botId = intent.getStringExtra("bot_id") ?: return
-    val itemId = intent.getStringExtra("item_id") ?: return
-    val app = context.applicationContext
-    if (needsUnlock(app)) {
-      ChittiNotifications.answerFailed(app, itemId, "Unlock your phone, then tap your answer again.")
-      return
+    val command = { type: String -> JSONObject().put("type", type).put("botId", botId) }
+    val answer = { choice: JSONObject, quiet: Boolean ->
+      if (needsUnlock(app)) ChittiNotifications.notSent(app, botId, "Unlock your phone, then tap your answer again.")
+      else inBackground {
+        ChittiNotifications.send(
+          app, botId, choice.getString("label"), quiet,
+          command("card.answer").put("itemId", choice.getString("itemId")).put("answer", choice.getJSONObject("answer")),
+        ) { why -> "I didn't get your answer. $why Try again." }
+      }
     }
+    when (intent.action) {
+      ACTION_ANSWER -> answer(JSONObject(intent.getStringExtra("choice") ?: return), true)
+      ACTION_REPLY -> {
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)?.toString()?.trim().orEmpty()
+        val picked = JSONArray(intent.getStringExtra("choices") ?: "[]").objects().find { it.getString("label") == text }
+        if (picked != null && RemoteInput.getResultsSource(intent) == RemoteInput.SOURCE_CHOICE) answer(picked, false)
+        else if (text.isNotEmpty() && needsUnlock(app))
+          ChittiNotifications.notSent(app, botId, "Not sent. Unlock your phone, then send it again: $text")
+        else if (text.isNotEmpty()) inBackground {
+          ChittiNotifications.send(app, botId, text, false, command("chat.send").put("text", text)) { why ->
+            "Not sent. $why You wrote: $text"
+          }
+        }
+      }
+      ACTION_READ -> inBackground {
+        ChittiNotifications.command(app, command("chat.read").put("readAt", intent.getLongExtra("at", 0)))
+        ChittiNotifications.refresh(app)
+      }
+      ACTION_STOP -> inBackground {
+        ChittiNotifications.command(app, command("turn.stop"))
+        ChittiNotifications.refresh(app)
+      }
+    }
+  }
+
+  private fun inBackground(work: () -> Unit) {
     val pending = goAsync()
     Thread {
       try {
-        val failed = when (intent.action) {
-          ACTION_ANSWER -> ChittiNotifications.answer(app, botId, itemId, JSONObject(intent.getStringExtra("answer") ?: "{}"))
-          else -> return@Thread
-        }
-        if (failed == null) ChittiNotifications.dismissAlert(app, itemId)
-        else ChittiNotifications.answerFailed(app, itemId, failed)
+        work()
       } finally {
         pending.finish()
       }

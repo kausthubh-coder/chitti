@@ -1,82 +1,38 @@
-import { firstUnread } from "@chitti/core/chat.logic";
+import { isUnread } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
-import type { Bot, BotState } from "@chitti/core/protocol";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useHidden } from "../features/chats/saved";
 import type { useOrderedBots } from "./bots";
 
-const prefix = "chitti-read:";
-const changed = "chitti-chat-read";
-const temporary = new Map<string, number>();
+const AWAY_AFTER_MS = 5 * 60_000;
+const returned = new Set<() => void>();
+let usedAt = Date.now();
 
-export function readAt(bot: Bot) {
-  let time = temporary.get(bot.id);
-  if (time === undefined) {
-    try {
-      time = Number(localStorage.getItem(prefix + bot.id));
-    } catch {
-      return 0;
-    }
-  }
-  return Number.isFinite(time) && time >= bot.createdAt ? time : 0;
+export const atScreen = () => document.visibilityState === "visible" && Date.now() - usedAt < AWAY_AFTER_MS;
+
+function used(wasAway: boolean) {
+  usedAt = Date.now();
+  if (wasAway) for (const listener of returned) listener();
 }
 
-export function recordRead(bot: Bot, at: number) {
-  if (readAt(bot) < at) setReadAt(bot, at);
-}
+for (const type of ["pointermove", "pointerdown", "keydown", "wheel"])
+  window.addEventListener(type, () => used(!atScreen()), { capture: true, passive: true });
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && used(true));
 
-export function setReadAt(bot: Bot, at: number) {
-  try {
-    localStorage.setItem(prefix + bot.id, String(at));
-    temporary.delete(bot.id);
-  } catch {
-    temporary.set(bot.id, at);
-  }
-  dispatchEvent(new Event(changed));
-}
-
-function listen(onChange: () => void) {
-  const storage = (event: StorageEvent) => {
-    if (event.key === null || event.key.startsWith(prefix)) onChange();
-  };
-  window.addEventListener(changed, onChange);
-  window.addEventListener("storage", storage);
-  window.addEventListener("pageshow", onChange);
+export function onReturn(listener: () => void) {
+  returned.add(listener);
   return () => {
-    window.removeEventListener(changed, onChange);
-    window.removeEventListener("storage", storage);
-    window.removeEventListener("pageshow", onChange);
+    returned.delete(listener);
   };
-}
-
-function hasUnread(state: BotState) {
-  const read = readAt(state.bot);
-  return read > 0 && (state.items.at(-1)?.at ?? 0) > read && firstUnread(state.items, read) !== null;
-}
-
-export function useUnreadChats(bots: ReturnType<typeof useOrderedBots>) {
-  const ids = useSyncExternalStore(listen, () =>
-    bots
-      .filter(({ state }) => hasUnread(state))
-      .map(({ id }) => id)
-      .join(" "),
-  );
-  return useMemo(() => new Set(ids.split(" ")), [ids]);
 }
 
 let writing = Promise.resolve();
 
 export function useChatBadge(bots: ReturnType<typeof useOrderedBots>, ready: boolean) {
   const hidden = useHidden();
-  const count = useSyncExternalStore(
-    listen,
-    () =>
-      bots.filter(({ state, status }) => {
-        if (status === "need") return true;
-        if (hidden.includes(botKey(state.bot))) return false;
-        return hasUnread(state);
-      }).length,
-  );
+  const count = bots.filter(
+    ({ state, status }) => status === "need" || (!hidden.includes(botKey(state.bot)) && isUnread(state)),
+  ).length;
   useEffect(() => {
     if (!ready) return;
     document.title = count ? `(${count}) Chitti` : "Chitti";

@@ -38,7 +38,7 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
   await page.locator("#m-trains").waitFor();
 
   const row = page.locator('[data-chat="travel"]');
-  const unread = row.getByRole("img", { name: /unread|new/i });
+  const unread = row.locator("i.unread");
   const menuItem = async (name: string) => {
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name, exact: true }).click();

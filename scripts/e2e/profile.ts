@@ -73,7 +73,7 @@ await checkChat(
 
     const tells = school.getByRole("switch", { name: /^Tell me when it finishes/ });
     await tells.click();
-    await saved(() => assert.equal(bot("school")!.tellsWhenDone, false));
+    await saved(() => assert.equal(bot("school")!.tellsWhenDone, true));
 
     await button(/^Can use/).click();
     await shot("can-use");

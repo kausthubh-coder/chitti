@@ -16,9 +16,11 @@ assert(
 );
 const reply = errands.items.findLast((i) => i.kind === "bot" && !i.spoken);
 const before = reply.at - 1;
-const idle = { ...errands, call: undefined, turn: null, items: [reply] };
-const initial = { ...lab, bots: { school, errands: idle } };
-const quiet = { ...lab, bots: { errands: idle } };
+const idle = { ...errands, call: undefined, turn: null, finished: undefined, items: [reply], readAt: before };
+const waiting = { ...school, readAt: school.bot.createdAt };
+const initial = { ...lab, bots: { school: waiting, errands: idle } };
+const read = { ...idle, readAt: reply.at };
+const quiet = { ...lab, bots: { errands: read } };
 const hidden = [school, errands].map(({ bot }) => `${bot.id}@${bot.createdAt}`);
 
 for (const engine of [chromium, firefox]) {
@@ -32,27 +34,25 @@ for (const engine of [chromium, firefox]) {
     const connected = Promise.withResolvers();
     await page.routeWebSocket("**/ws", (ws) => {
       ws.onMessage((data) => {
-        if (JSON.parse(data).type === "hello") connected.resolve(ws);
+        const { type, command } = JSON.parse(data);
+        if (type === "hello") connected.resolve(ws);
+        if (command?.type === "chat.read")
+          ws.send(JSON.stringify({ type: "event", event: { ...command, seq: lab.seq + 1, at: Date.now() } }));
       });
     });
-    await page.addInitScript(
-      ({ before, created }) => {
-        if (window.top !== window) return;
-        localStorage.setItem("chitti-read:errands", String(before));
-        localStorage.setItem("chitti-read:school", String(created));
-        window.badges = [];
-        Object.defineProperties(navigator, {
-          setAppBadge: {
-            value: async (n) => {
-              window.badges.push(n);
-              if (window.badges.length === 1) throw new Error("Unavailable");
-            },
+    await page.addInitScript(() => {
+      if (window.top !== window) return;
+      window.badges = [];
+      Object.defineProperties(navigator, {
+        setAppBadge: {
+          value: async (n) => {
+            window.badges.push(n);
+            if (window.badges.length === 1) throw new Error("Unavailable");
           },
-          clearAppBadge: { value: async () => window.badges.push(0) },
-        });
-      },
-      { before, created: school.bot.createdAt },
-    );
+        },
+        clearAppBadge: { value: async () => window.badges.push(0) },
+      });
+    });
     await page.goto(`${base}/settings`);
     const ws = await connected.promise;
     const snapshot = (state) => ws.send(JSON.stringify({ type: "snapshot", state }));
@@ -74,17 +74,16 @@ for (const engine of [chromium, firefox]) {
     await expectCount(1);
     await set("chitti-sidebar-v1", { hidden: [], pins: [] });
     await expectCount(2);
-    await set("chitti-read:errands", reply.at);
+    snapshot({ ...lab, bots: { school: waiting, errands: read } });
     await expectCount(1);
     snapshot(quiet);
     await expectCount(0);
     const later = { ...reply, at: reply.at + 500, id: "later-reply", text: "Meet at noon" };
-    snapshot({ ...lab, bots: { errands: { ...idle, items: [reply, later] } } });
+    snapshot({ ...lab, bots: { errands: { ...read, items: [reply, later] } } });
     await expectCount(1);
     await page.locator(".side button.bot").filter({ hasText: "errands" }).click();
     await page.getByLabel("Message errands", { exact: true }).waitFor();
     await expectCount(0);
-    assert.equal(await other.evaluate(() => localStorage.getItem("chitti-read:errands")), String(later.at));
     const plain = await context.newPage();
     plain.on("pageerror", (error) => errors.push(error.message));
     await plain.addInitScript(() =>
@@ -96,12 +95,12 @@ for (const engine of [chromium, firefox]) {
       }),
     );
     await plain.goto(`${base}/settings`);
-    await plain.waitForFunction(() => document.title === "(1) Chitti");
+    await plain.waitForFunction(() => document.title === "(2) Chitti");
     assert.deepEqual(errors, []);
     console.log(
       "PASS",
       engine.name(),
-      "initial sync, denial, distinct chats, hidden bots, cross-tab read, snapshot reset, local read, unsupported browser",
+      "initial sync, denial, distinct chats, hidden bots, shared read, snapshot reset, reading a chat, unsupported browser",
       await page.evaluate(() => window.badges),
     );
     await context.close();

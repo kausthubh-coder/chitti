@@ -52,11 +52,7 @@ run handoff Inbox.tla Inbox.cfg ""
 run reconnect Reconnect.tla Reconnect.cfg view.ts
 run reconnect OutboundChat.tla OutboundChat.cfg ""
 run pairing DevicePairing.tla DevicePairing.cfg ""
-run away-push AwayPush.tla AwayPush.cfg view.ts
-run notice NoticeOutbox.tla NoticeOutbox.cfg view.ts
-run notice NoticeGrace.tla NoticeGrace.cfg ""
-run notice FailedRunNotice.tla FailedRunNotice.cfg ""
-run notice CardReminder.tla CardReminder.cfg ""
+run notice PhoneNotices.tla PhoneNotices.cfg view.ts
 run notice AccountReconnect.tla AccountReconnect.cfg ""
 run notice AccountReplacement.tla AccountReplacement.cfg ""
 

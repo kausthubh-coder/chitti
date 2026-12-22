@@ -84,6 +84,7 @@ const policies: {
   "device.approve": privateDevice,
   "device.deny": privateDevice,
   "chat.react": approval,
+  "chat.read": () => ({ refuse: "Only Kausthubh can mark a chat as read." }),
   "call.end": approval,
   "call.decline": approval,
 };

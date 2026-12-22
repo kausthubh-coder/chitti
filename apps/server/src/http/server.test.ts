@@ -341,14 +341,14 @@ test("a client on chat summaries sees the same Today data as a client on full sn
         botId: "errands",
         turnId: "today-turn",
         status: "failed",
-        failure: { itemId: "first-error", quiet: false },
+        failure: { itemId: "first-error" },
       },
       {
         type: "work.ended",
         botId: "errands",
         workId: "today-work",
         status: "failed",
-        failure: { itemId: "second-error", quiet: false },
+        failure: { itemId: "second-error" },
       },
       { type: "card.reminded", botId: later!.botId, itemId: later!.id, remindedAt: at + 5 },
     );

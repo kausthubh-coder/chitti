@@ -212,7 +212,7 @@ export function reactionGroups(reactions: readonly Reaction[] | undefined): Reac
 
 export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === HUMAN)?.emoji ?? null;
 
-function showsAsNew(item: ChatItem) {
+export function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
   if (item.kind === "bot") return !item.spoken;
   if (item.kind === "call") return !item.assistant && callOver(item);
@@ -229,6 +229,8 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   const first = items.find((i) => i.at > readAt && showsAsNew(i));
   return first ? first.id : null;
 }
+
+export const isUnread = ({ items, readAt = 0 }: BotState) => firstUnread(items, readAt) !== null;
 
 export function unreadMark(items: readonly ChatItem[]): number | null {
   const last = items.findLast(showsAsNew);

@@ -1,3 +1,4 @@
+import { noticeFace } from "@chitti/core/notices.logic";
 import type { Bot } from "@chitti/core/protocol";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
@@ -51,7 +52,7 @@ export const calls = {
     refresh();
     if (onCall(snapshot())) return false;
     feel.commit();
-    return ChittiNotifications.startCall(bot.id, bot.color, bot.blob) != null;
+    return ChittiNotifications.startCall(bot.id, JSON.stringify(noticeFace(bot, "calling"))) != null;
   },
   async answer(bot: Bot, callId: string) {
     if (!ChittiNotifications) return false;

@@ -38,21 +38,22 @@ test("a send exchanges the token once, posts a data message, and reports dead de
     return Response.json({ name: "projects/x/messages/1" });
   }) as typeof fetch;
   const fcm = fcmFromFile(path, fetcher)!;
-  expect(await fcm.send("device-1", { chitti_kind: "alert", title: "infra needs you" })).toBe("sent");
-  expect(await fcm.send("gone", { chitti_kind: "alert" })).toBe("unregistered");
+  const delivery = { priority: "NORMAL", ttl: "86400s", collapse_key: "chitti-notices" } as const;
+  expect(await fcm.send("device-1", { chitti_kind: "notices" }, delivery)).toBe("sent");
+  expect(await fcm.send("gone", { chitti_kind: "notices" }, delivery)).toBe("unregistered");
   expect(calls.filter((c) => c.url.includes("oauth2"))).toHaveLength(1);
   expect(JSON.parse(calls[1]!.body)).toEqual({
     message: {
       token: "device-1",
-      data: { chitti_kind: "alert", title: "infra needs you" },
-      android: { priority: "HIGH", ttl: "300s" },
+      data: { chitti_kind: "notices" },
+      android: delivery,
     },
   });
   expect(fcmFromFile(join(tmpdir(), "missing.json"))).toBeNull();
 });
 
 test("long payloads are trimmed to fit FCM's limit, keeping the keys", () => {
-  const fitted = fitData({ chitti_kind: "activity", body: "x".repeat(5000), line_0: "y".repeat(2000) });
+  const fitted = fitData({ chitti_kind: "call", body: "x".repeat(5000), line_0: "y".repeat(2000) });
   expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(3800);
   expect(Object.keys(fitted)).toEqual(["chitti_kind", "body", "line_0"]);
 });

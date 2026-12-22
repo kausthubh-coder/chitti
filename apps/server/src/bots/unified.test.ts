@@ -2,7 +2,7 @@ import { expect, onTestFinished, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { messageNotice, PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
+import { noticesOf, PRIVATE_MESSAGE } from "@chitti/core/notices.logic";
 import { Command, type ModelSettings } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { FakeVoice, tone } from "../calls/fakeVoice.ts";
@@ -385,7 +385,11 @@ test("declining phone access keeps the recipient in the private reply and out of
   expect(f.claude.heard[0]).toContain("look up Rowan");
   const state = f.app.log.state();
   const reply = state.bots.jarvis!.items.findLast((i) => i.kind === "bot")!;
-  expect(messageNotice(state, botId, reply.id)?.body).toBe(PRIVATE_MESSAGE);
+  expect(noticesOf(state, "ledger", Date.now(), 0).bots[0]?.lines).toContainEqual({
+    from: "bot",
+    text: PRIVATE_MESSAGE,
+    at: reply.at,
+  });
   const said = await f.spoken();
   expect(said).not.toMatch(/Juniper|Rowan/);
   expect(said).toEndWith("I put that in chat.");
