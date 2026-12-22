@@ -3,14 +3,11 @@ import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
-import { createCallStore, IDLE, onCall } from "./callStore.logic";
+import { type CallPanel, createCallStore, IDLE, onCall } from "./callStore.logic";
 
-export { type CallState, onCall } from "./callStore.logic";
+export { type CallPanel, onCall } from "./callStore.logic";
 
-type CallOpenOptions = { animateOpen?: boolean };
-
-const NO_MIC =
-  "Chitti needs your microphone for calls. Allow it in Settings, Apps, Chitti, Permissions, then try again.";
+const NO_MIC = "Chitti needs your microphone for calls.";
 
 const { snapshot, subscribe, refresh, publish } = createCallStore(() => ChittiNotifications?.callState());
 
@@ -43,28 +40,46 @@ async function mic(botId: string) {
 }
 
 export const calls = {
-  async start(bot: Bot, { animateOpen = true }: CallOpenOptions = {}) {
-    if (!ChittiNotifications || onCall(snapshot())) return false;
+  async start(bot: Bot) {
+    const now = snapshot();
+    if (!ChittiNotifications) return false;
+    if (onCall(now)) {
+      if (now.botId !== bot.id) publish({ ...now, next: { bot, callId: null } });
+      return false;
+    }
     if (!(await mic(bot.id))) return false;
     refresh();
     if (onCall(snapshot())) return false;
     feel.commit();
-    publish({ ...snapshot(), full: true, animateOpen });
     return ChittiNotifications.startCall(bot.id, bot.color, bot.blob) != null;
   },
-  async answer(botId: string, callId: string) {
+  async answer(bot: Bot, callId: string) {
     if (!ChittiNotifications) return false;
-    if (!(await mic(botId))) return false;
+    if (onCall(snapshot())) {
+      publish({ ...snapshot(), next: { bot, callId } });
+      return false;
+    }
+    if (!(await mic(bot.id))) return false;
     feel.commit();
-    publish({ ...snapshot(), full: true, animateOpen: true });
-    ChittiNotifications.answerCall(botId, callId);
+    ChittiNotifications.answerCall(bot.id, callId);
     return true;
   },
+  takeNext() {
+    const { next, generation } = snapshot();
+    if (!next) return;
+    ChittiNotifications?.endCall(generation);
+    refresh();
+    if (next.callId) void calls.answer(next.bot, next.callId);
+    else void calls.start(next.bot);
+  },
+  keepCall: () => publish({ ...snapshot(), next: null }),
   end: (generation: number) => ChittiNotifications?.endCall(generation),
-  resume: (generation: number) => ChittiNotifications?.resumeCallAudio(generation),
-  show: (full: boolean, { animateOpen = true }: CallOpenOptions = {}) => {
-    const current = snapshot();
-    if (current.full !== full || current.animateOpen !== animateOpen) publish({ ...current, full, animateOpen });
+  resume: (generation: number) => {
+    feel.commit();
+    ChittiNotifications?.resumeCall(generation);
+  },
+  show: (panel: CallPanel) => {
+    if (snapshot().panel !== panel) publish({ ...snapshot(), panel });
   },
   dismiss: () => {
     if (snapshot().phase === "error") publish(IDLE);
@@ -77,8 +92,8 @@ export const calls = {
     feel.toggle();
     ChittiNotifications?.setCallMuted(generation, muted);
   },
-  speaker: (generation: number, speaker: boolean) => {
+  sound: (generation: number, id: string) => {
     feel.toggle();
-    ChittiNotifications?.setCallSpeaker(generation, speaker);
+    ChittiNotifications?.setCallSound(generation, id);
   },
 };

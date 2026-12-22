@@ -31,7 +31,7 @@ import Svg, { Circle, Defs, Ellipse, FeGaussianBlur, Filter, Mask, Path, Rect } 
 import { AssistantBackdrop, ChittiNotifications } from "../../../modules/chitti-notifications";
 import { useChitti, useClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
-import { CallActivity } from "../call/CallActivity";
+import { HowItsRunning } from "../call/CallSettings";
 import { calls, onCall, useCall } from "../call/callStore";
 import { assistantTarget, assistDeadline, assistSource } from "./assist.logic";
 import { lastAssistantBot, rememberAssistantBot } from "./lastBot";
@@ -640,7 +640,7 @@ export function AssistantSheet({
           </Pressable>
         ) : null}
         {!showWheel && callItem && myCall && call.phase === "live" ? (
-          <CallActivity key={callItem.id} call={callItem} running={call.running} inSheet compact />
+          <HowItsRunning running={call.running} first />
         ) : null}
         {!showWheel && (notice || error || voiceFailed || (myCall && call.notice)) ? (
           <Text style={[styles.prompt, { color: c.ink3, marginLeft: 4 }]}>

@@ -19,7 +19,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../modules/chitti-notifications";
-import { CallOverlay, ReserveReturnBar } from "../features/call/CallViews";
+import { CallLayer, RoomForCall } from "../features/call/CallLayer";
 import { useOutbox } from "../features/chat/outbox";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
@@ -84,7 +84,7 @@ function Shell() {
   return (
     <>
       <StatusBar style={dark ? "light" : "dark"} />
-      <ReserveReturnBar off={!!pip?.active}>
+      <RoomForCall off={!!pip?.active}>
         <Stack
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
@@ -100,8 +100,8 @@ function Shell() {
           <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
         </Stack>
-      </ReserveReturnBar>
-      {pip?.active ? null : <CallOverlay />}
+      </RoomForCall>
+      {pip?.active ? null : <CallLayer />}
     </>
   );
 }
