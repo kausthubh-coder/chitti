@@ -3,6 +3,7 @@ import { Redirect, router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { BackHandler, FlatList, Pressable, ScrollView, type TextInput, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatRow, PinnedRow, WaitingRow } from "../features/chats/ChatRow";
 import { LIST_BAR_SPACE, ListBar } from "../features/chats/ListBar";
@@ -29,6 +30,7 @@ function Chats() {
   const now = useNow();
   useReadTimes();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardState();
   const openRow = useRef<SwipeableMethods | null>(null);
   const input = useRef<TextInput>(null);
   const [query, setQuery] = useState("");
@@ -47,11 +49,14 @@ function Chats() {
     }, [searching]),
   );
   const title = (
-    <T v="large" style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
-      Chats
-    </T>
+    <>
+      <T v="large" style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
+        Chats
+      </T>
+      <Offline />
+    </>
   );
-  const space = { paddingTop: insets.top, paddingBottom: insets.bottom + LIST_BAR_SPACE };
+  const space = { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, keyboard.height) + LIST_BAR_SPACE };
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {searching ? (
@@ -100,7 +105,6 @@ function Chats() {
         onQuery={setQuery}
         onSubmit={() => chatResults(bots, query.trim())[0]?.open()}
       />
-      <Offline />
       {held && heldRow ? <RowMenu row={heldRow} rect={held.rect} onClose={() => setHeld(null)} /> : null}
     </View>
   );

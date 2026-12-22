@@ -487,6 +487,7 @@
 }
 .cx .bot-profile .prrow .row {
   display: flex;
+  justify-content: flex-end;
   gap: 6px;
   flex: none;
 }

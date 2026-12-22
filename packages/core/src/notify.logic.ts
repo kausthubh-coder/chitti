@@ -234,11 +234,7 @@ export function activityFor(state: AppState): ActivityPayload {
   ).filter((b) => b.status !== "done");
   const needs = bots.filter((b) => b.status === "need");
   const working = bots.filter((b) => b.status === "work");
-  const doing = (s: BotState) => activity(s, false) ?? "working…";
-  const saysOnlyDoing = (b: (typeof bots)[number]) =>
-    b.line === "Working…" || b.line.toLowerCase() === doing(b.s).toLowerCase();
-  const workLine = (b: (typeof bots)[number]) =>
-    saysOnlyDoing(b) ? doing(b.s) : `${doing(b.s)} ${b.line.replace(/…$/, "")}`;
+  const workLine = (b: (typeof bots)[number]) => (b.line === "Working…" ? (activity(b.s, false) ?? b.line) : b.line);
   const front = needs[0] ?? working[0];
   const title = needs.length
     ? needs.length === 1
@@ -247,7 +243,7 @@ export function activityFor(state: AppState): ActivityPayload {
         ? `${andList(needs.map((b) => b.name))} need you`
         : `${needs.length} bots need you`
     : working.length === 1
-      ? `${working[0]!.name} is ${doing(working[0]!.s)}`
+      ? `${working[0]!.name} is working`
       : working.length
         ? `${working.length} bots are on it`
         : "All caught up";
@@ -257,9 +253,7 @@ export function activityFor(state: AppState): ActivityPayload {
   const text = needs.length
     ? needs[0]!.line
     : working.length === 1
-      ? saysOnlyDoing(working[0]!)
-        ? ""
-        : working[0]!.line
+      ? workLine(working[0]!)
       : andList(working.map((b) => b.name));
   const lines =
     bots.length > 1

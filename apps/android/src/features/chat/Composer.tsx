@@ -14,6 +14,7 @@ import { MSG_FONTS, TYPE, useBubbles, useTheme } from "../../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "../../ui/Glass";
 import { Fab, T, useFloat } from "../../ui/kit";
 import { SoapFace } from "../../ui/soap/SoapFilm";
+import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
 
@@ -94,12 +95,11 @@ export function Composer({
     update("");
     keep([]);
     feel.commit();
-    getClient().send({
-      type: "chat.send",
+    sendMessage({
       botId,
       text: value,
-      ...(pending.length ? { attachments: pending.map(({ path }) => ({ path })) } : {}),
-      ...(replying ? { replyTo: replying.id } : {}),
+      paths: pending.map(({ path }) => path),
+      replyTo: replying ? quoteOf(replying) : null,
     });
     onCancelReply();
   };

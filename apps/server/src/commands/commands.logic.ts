@@ -45,6 +45,8 @@ export function watchRefusal(apps: readonly string[], trigger: Trigger): string 
   return needs ? `This bot can't use ${needs} yet, so it can't watch it. Give it access first.` : null;
 }
 
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
 export function decide(
   state: AppState,
   command: Command,
@@ -250,7 +252,7 @@ export function decide(
           type: "item.added",
           item: {
             kind: "user",
-            id: newId(),
+            id: UUID.test(commandId) ? commandId : newId(),
             botId: command.botId,
             at: now,
             text: s.call?.status === "live" ? scrubSpeech(command.text.trim()) : command.text.trim(),

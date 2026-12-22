@@ -520,7 +520,7 @@ test("a handoff puts one line in each chat that turns from talking to talked whe
     line: "Talking to school…",
     statusAt: 3000,
   });
-  expect(activity(open.bots.errands!, false)).toBe("talking to school…");
+  expect(activity(open.bots.errands!, false)).toBe("Talking to school…");
 
   const done = replay([...asking, { type: "handoff.answered", handoffId: "h1", text: "Mon/Wed/Fri 9 to 11:50" }]);
   expect(done.bots.errands!.items).toEqual([

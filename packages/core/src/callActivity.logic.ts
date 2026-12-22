@@ -42,8 +42,7 @@ function statusText(status: string) {
 }
 function actionText(kind?: Step["kind"]) {
   if (!kind) return "Working";
-  const text = DOING[kind];
-  return text[0]!.toUpperCase() + text.slice(1);
+  return kind === "think" ? "Thinking" : DOING[kind];
 }
 function worker(assignment: WorkState["assignment"]) {
   const name = assignment?.worker;

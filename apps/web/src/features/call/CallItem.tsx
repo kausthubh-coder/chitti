@@ -19,7 +19,11 @@ export function CallItem({ item }: { item: ChatItemOf<"call"> }) {
   const Icon = missed ? PhoneMissed : failed ? PhoneOff : Phone;
   const who = item.from === "bot" ? `${name} called you` : `You called ${name}`;
   return (
-    <section className={`callitem${missed || failed ? " missed" : ""}`} aria-label={callTitle(item, name)}>
+    <section
+      id={`call-${item.id}`}
+      className={`callitem${missed || failed ? " missed" : ""}`}
+      aria-label={callTitle(item, name)}
+    >
       <header>
         <Icon className="i s" aria-hidden="true" />
         <b>{ended ? "Voice call" : callTitle(item, name)}</b>

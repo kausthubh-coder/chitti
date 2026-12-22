@@ -1,5 +1,5 @@
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
-import { isTalk } from "@chitti/core/chat.logic";
+import { isTalk, type Unsent } from "@chitti/core/chat.logic";
 import { type ChittiClient, randomId } from "@chitti/core/client";
 import { looksSecret } from "@chitti/core/phone.logic";
 import type { AppState, Command, Receipt } from "@chitti/core/protocol";
@@ -8,10 +8,10 @@ import { loadPending, type Message, savePending } from "./deliveryStorage";
 import { clearDrafts, type Draft, type DraftStore, draftFor, forgetChatRecovery } from "./drafts";
 
 const owner = z.object({ user: z.string().min(1), deviceId: z.string().optional(), ledgerId: z.string().min(1) });
-type Status = "sending" | "checking" | "unknown" | "missing" | "rejected";
-type Delivery = {
+export type Delivery = {
   message: Message;
-  status: Status;
+  status: Unsent["status"];
+  onlyHere?: boolean;
   error?: string;
   finish?: (result: Receipt | null) => void;
   timer?: ReturnType<typeof setTimeout>;
@@ -57,7 +57,7 @@ function privateMessage(state: AppState, botId: string, draft: Draft) {
 }
 
 export function createDelivery(
-  client: Pick<ChittiClient, "getSnapshot" | "send" | "sendChatOnce" | "forgetChatSend">,
+  client: Pick<ChittiClient, "getSnapshot" | "sendChatOnce" | "forgetChatSend">,
   signedOut: () => void,
 ) {
   let scope: string | undefined;
@@ -69,7 +69,7 @@ export function createDelivery(
   let sessionError = false;
   let visible: { rows: Delivery[]; sessionError: boolean } = { rows: [], sessionError };
   const publish = () => {
-    visible = { rows: [...rows.values()].filter((row) => row.status !== "sending" || !row.finish), sessionError };
+    visible = { rows: [...rows.values()].map((row) => ({ ...row })), sessionError };
     for (const listener of listeners) listener();
   };
   const current = (row: Delivery) => {
@@ -81,7 +81,7 @@ export function createDelivery(
     scope !== undefined &&
     savePending(
       scope,
-      [...rows.values()].map((row) => row.message),
+      [...rows.values()].filter((row) => !row.onlyHere).map((row) => row.message),
     );
   const finish = (row: Delivery, result: Receipt | null) => {
     clearTimeout(row.timer);
@@ -258,8 +258,8 @@ export function createDelivery(
       const { state, status } = client.getSnapshot();
       const bot = state.bots[botId];
       if (!bot || draftFor(bot.bot) !== draft) return;
-      if (privateMessage(state, botId, sent)) return draft.send((d) => client.send(chat(botId, d)));
-      if (!scope || (!connected && status === "online")) {
+      const onlyHere = privateMessage(state, botId, sent);
+      if (!onlyHere && (!scope || (!connected && status === "online"))) {
         draft.notice("Can’t save this message yet. Nothing was sent.");
         return;
       }
@@ -277,10 +277,11 @@ export function createDelivery(
           },
         },
         status: "sending",
+        onlyHere,
         finish: result.resolve,
       };
       rows.set(id, row);
-      if (!persist()) {
+      if (!onlyHere && !persist()) {
         rows.delete(id);
         draft.notice("Couldn’t save this message in this tab. Nothing was sent.");
         return;
@@ -290,18 +291,21 @@ export function createDelivery(
         return result.promise;
       });
     },
-    check(row: Delivery) {
+    check(id: string) {
       if (!connected) return connect();
-      return check(row, row.status === "missing");
+      const row = rows.get(id);
+      return row && check(row, row.status === "missing");
     },
-    review(row: Delivery, draft: DraftStore) {
-      if (!current(row) || row.status !== "rejected" || draft.read().uploading) return;
+    review(id: string, draft: DraftStore) {
+      const row = rows.get(id);
+      if (!row || !current(row) || row.status !== "rejected" || draft.read().uploading) return;
       draft.review(row.message.draft);
       if (row.error) draft.notice(row.error);
       remove(row);
     },
-    discard(row: Delivery) {
-      if (current(row)) remove(row);
+    discard(id: string) {
+      const row = rows.get(id);
+      if (row) remove(row);
     },
   };
 }

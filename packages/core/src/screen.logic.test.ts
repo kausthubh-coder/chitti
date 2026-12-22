@@ -83,7 +83,7 @@ test("the viewer says what the bot is doing, in its name, and never makes progre
     by: "worker",
     steps: [{ kind: "browse", title: "Opened Moodle" }],
   };
-  expect(viewerLine(school([asked, browsing]), false)).toBe("Browsing…");
+  expect(viewerLine(school([asked, browsing]), false)).toBe("Looking through a page…");
   expect(viewerLine(school([asked], false), false)).toBe("school isn't using it right now");
   const blocked: ChatItem = {
     kind: "card",

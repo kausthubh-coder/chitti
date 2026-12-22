@@ -53,6 +53,7 @@ export function Page({
         </Animated.View>
         <View style={{ width: 48 }} />
       </View>
+      <Offline />
       <Animated.ScrollView
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -76,7 +77,6 @@ export function Page({
         )}
         {children}
       </Animated.ScrollView>
-      <Offline />
     </View>
   );
 }

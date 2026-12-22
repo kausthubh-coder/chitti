@@ -1,10 +1,10 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { type MessageMatch, MessageMatches } from "@chitti/core/protocol";
-import { type Rankable, rank } from "@chitti/core/rank.logic";
+import { type Bot, type ChatHits, SearchResults as Found, type SearchHit } from "@chitti/core/protocol";
+import { findNamed, hitLead, type Named } from "@chitti/core/search.logic";
 import { Settings } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import type { useOrderedBots } from "../../lib/bots";
 import { revealMessage } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
@@ -13,18 +13,20 @@ import { Avatar } from "../../ui/Avatar";
 import { PAGES } from "../pages";
 
 const TYPING_PAUSE_MS = 120;
+const HITS_AT_FIRST = 3;
 
 function useMessageMatches(query: string) {
-  const [found, setFound] = useState<{ query: string; matches: MessageMatch[]; failed: boolean } | null>(null);
-  const text = query.trim();
+  const [found, setFound] = useState<{ query: string; matches: ChatHits[]; failed: boolean } | null>(null);
+  const text = query.trimStart();
+  const short = text.trim().length < 2;
   useEffect(() => {
-    if (text.length < 2) return;
+    if (short) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: controller.signal })
         .then(async (response) => {
           if (!response.ok) throw new Error("search failed");
-          setFound({ query: text, matches: MessageMatches.parse(await response.json()), failed: false });
+          setFound({ query: text, matches: Found.parse(await response.json()), failed: false });
         })
         .catch(() => {
           if (!controller.signal.aborted) setFound({ query: text, matches: [], failed: true });
@@ -34,8 +36,8 @@ function useMessageMatches(query: string) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [text]);
-  if (text.length < 2) return { matches: [], failed: false, pending: false };
+  }, [text, short]);
+  if (short) return { matches: [], failed: false, pending: false };
   return {
     matches: found?.matches ?? [],
     failed: found?.query === text && found.failed,
@@ -43,7 +45,7 @@ function useMessageMatches(query: string) {
   };
 }
 
-type Result = Rankable & { icon: ReactNode; run: () => void };
+type Result = Named & { meta: string; icon: ReactNode; run: () => void };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -51,6 +53,58 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2>{title}</h2>
       {children}
     </section>
+  );
+}
+
+function openHit(botId: string, hit: SearchHit) {
+  if (hit.kind === "file") return navigate({ name: "bot", botId, page: hit.path });
+  revealMessage(botId, hit.itemId);
+  navigate({ name: "bot", botId });
+}
+
+function ChatHitRows({ bot, hits, now }: { bot: Bot; hits: SearchHit[]; now: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? hits : hits.slice(0, HITS_AT_FIRST);
+  return (
+    <Fragment>
+      {shown.map((hit, index) => {
+        const time = <time>{timeLabel(hit.at, now)}</time>;
+        const words = (
+          <span className="snip">
+            {hitLead(hit)}
+            {hit.parts.map((part, at) => (part.hit ? <mark key={at}>{part.text}</mark> : part.text))}
+          </span>
+        );
+        return (
+          <button
+            key={hit.kind === "file" ? hit.path : hit.itemId}
+            type="button"
+            className="hit"
+            onClick={() => openHit(bot.id, hit)}
+          >
+            {index ? <i className="same" /> : <Avatar bot={bot} face="resting" size={40} dot={false} />}
+            <span className="grow">
+              {index ? null : (
+                <span className="hitline">
+                  <b>{botName(bot)}</b>
+                  {time}
+                </span>
+              )}
+              {words}
+            </span>
+            {index ? time : null}
+          </button>
+        );
+      })}
+      {hits.length > shown.length ? (
+        <button type="button" className="hit" onClick={() => setAll(true)}>
+          <i className="same" />
+          <span className="snip">
+            {hits.length - shown.length} more in {botName(bot)}
+          </span>
+        </button>
+      ) : null}
+    </Fragment>
   );
 }
 
@@ -70,7 +124,7 @@ export function SearchResults({
     key: b.id,
     label: botName(b.state.bot),
     meta: b.line,
-    haystack: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
+    words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
     icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={40} dot={false} />,
     run: () => navigate({ name: "bot", botId: b.id }),
   }));
@@ -86,12 +140,12 @@ export function SearchResults({
     key: page.name,
     label: page.label,
     meta: "",
-    haystack: `${page.label} ${page.words}`,
+    words: page.words,
     icon: <page.icon className="i" />,
     run: () => navigate({ name: page.name }),
   }));
-  const foundChats = rank(chats, query);
-  const foundPlaces = rank(places, query);
+  const foundChats = findNamed(chats, query);
+  const foundPlaces = findNamed(places, query);
   const text = query.trim();
   const named = bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
   const empty = !foundChats.length && !foundPlaces.length && !matches.length && !pending;
@@ -112,34 +166,9 @@ export function SearchResults({
       ) : null}
       {matches.length ? (
         <Section title="Messages">
-          {matches.map((match) => {
-            const bot = state.bots[match.botId]?.bot;
-            if (!bot) return null;
-            return (
-              <button
-                key={match.itemId}
-                type="button"
-                className="hit"
-                onClick={() => {
-                  revealMessage(match.botId, match.itemId);
-                  navigate({ name: "bot", botId: match.botId });
-                }}
-              >
-                <Avatar bot={bot} face="resting" size={40} dot={false} />
-                <span className="grow">
-                  <span className="hitline">
-                    <b>{botName(bot)}</b>
-                    <time>{timeLabel(match.at, now)}</time>
-                  </span>
-                  <span className="snip">
-                    {match.mine ? "You: " : ""}
-                    {match.before}
-                    <mark>{match.hit}</mark>
-                    {match.after}
-                  </span>
-                </span>
-              </button>
-            );
+          {matches.map(({ botId, hits }) => {
+            const bot = state.bots[botId]?.bot;
+            return bot ? <ChatHitRows key={`${botId} ${query}`} bot={bot} hits={hits} now={now} /> : null;
           })}
         </Section>
       ) : null}

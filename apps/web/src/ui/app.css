@@ -352,17 +352,12 @@
 }
 
 .cx .offline {
-  position: absolute;
-  z-index: 30;
-  left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
-  padding: 8px 14px;
-  border-radius: 16px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font: var(--t-cap);
-  box-shadow: var(--pop);
+  grid-column: 1 / -1;
+  flex: none;
+  padding: 6px 16px;
+  text-align: center;
+  font: var(--t-meta);
+  color: var(--ink3);
 }
 
 .cx.phone .sbar-space {
@@ -768,6 +763,18 @@ html {
   font: var(--t-meta);
   color: var(--ink3);
   margin: 3px 4px 0;
+}
+.cx .receipt button {
+  margin-left: 10px;
+  padding: 6px 0;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.cx .receipt button:hover {
+  color: var(--ink);
+}
+.cx .receipt button:disabled {
+  opacity: 0.5;
 }
 .cx .mrow.reacted {
   margin-top: 14px;

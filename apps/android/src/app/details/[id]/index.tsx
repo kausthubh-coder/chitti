@@ -7,7 +7,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { type LucideIcon, Monitor, Phone, Pin } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { DeleteBot } from "../../../features/bots/DeleteBot";
+import { ConfirmRow } from "../../../features/bots/ConfirmRow";
 import { PROFILE_PARTS, type ProfilePartName } from "../../../features/bots/ProfilePart";
 import { calls, onCall, useCall } from "../../../features/call/callStore";
 import { screens } from "../../../features/screen/screenStore";
@@ -222,7 +222,26 @@ export default function Details() {
         ))}
       </Panel>
       <PinRow key={`pin-${s.createdSeq}`} s={s} />
-      <DeleteBot botId={id} name={name} />
+      <Panel>
+        <ConfirmRow
+          label="Start over"
+          title={`Start over with ${name}?`}
+          line="It stops what it's doing and forgets this conversation. The messages and its memory stay"
+          act="Start over"
+          command={{ type: "chat.reset", botId: id }}
+          onDone={() => router.dismissTo({ pathname: "/b/[id]", params: { id } })}
+        />
+        <Divider />
+        <ConfirmRow
+          label="Delete bot"
+          title={`Delete ${name}?`}
+          line="Its chat, folder and memory go too. This can't be undone"
+          act="Delete"
+          danger
+          command={{ type: "bot.delete", botId: id }}
+          onDone={() => router.dismissTo("/")}
+        />
+      </Panel>
     </Page>
   );
 }

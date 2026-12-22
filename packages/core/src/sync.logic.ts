@@ -32,6 +32,37 @@ export function withChat(state: AppState, chat: BotState): AppState {
   return { ...state, bots: { ...state.bots, [chat.bot.id]: chat } };
 }
 
+export const PAST_GAP = "past-gap";
+
+export type Past = { botId: string; itemId: string; items: ChatItem[] };
+
+export function withPast(state: AppState, past: Past | null): AppState {
+  const s = past && state.bots[past.botId];
+  if (!s || s.partial) return state;
+  const loaded = new Map(s.items.map((item) => [item.id, item]));
+  if (loaded.has(past.itemId)) return state;
+  const found = new Set(past.items.map(({ id }) => id));
+  const first = past.items[0]?.at ?? 0;
+  const rest = s.items.filter(({ id }) => !found.has(id));
+  const isEarlierCall = (item: ChatItem) => item.kind === "call" && item.at < first;
+  const gap: ChatItem = {
+    kind: "note",
+    id: PAST_GAP,
+    botId: past.botId,
+    at: past.items.at(-1)?.at ?? 0,
+    text: "Some messages in between aren't shown",
+  };
+  return withChat(state, {
+    ...s,
+    items: [
+      ...rest.filter(isEarlierCall),
+      ...past.items.map((item) => loaded.get(item.id) ?? item),
+      ...(s.items.some(({ id, kind }) => kind !== "call" && found.has(id)) ? [] : [gap]),
+      ...rest.filter((item) => !isEarlierCall(item)),
+    ],
+  });
+}
+
 export function compactCatchup(events: ChittiEvent[]): ChittiEvent[] {
   const lastSteps = new Map<string, number>();
   for (const event of events) if (event.type === "steps.updated") lastSteps.set(event.itemId, event.seq);

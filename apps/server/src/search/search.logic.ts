@@ -1,5 +1,6 @@
 import { cardAsked, cardOutcome, pickedText } from "@chitti/core/chat.logic";
 import { type EventBody, type MemoryEntry, type OldFact, TEAM } from "@chitti/core/protocol";
+import { excerpt, searchIndex } from "@chitti/core/search.logic";
 import type { HistoryEntry } from "../bots/history.logic.ts";
 import { callNote, relayOnly } from "../calls/calls.logic.ts";
 import { attachedPaths, withoutTags } from "../chat/chat.logic.ts";
@@ -125,90 +126,31 @@ export function factPassages(events: readonly Dated[], botId: string): Passage[]
   ];
 }
 
-const SAME = new Map(
-  [
-    "resume cv",
-    "application apply applied",
-    "email mail gmail inbox mailbox",
-    "homework assignment coursework",
-    "repository repo",
-    "internship intern",
-    "deadline due",
-    "flight airfare",
-    "reservation booking book",
-    "decide decision choose chose pick picked agree agreed settle",
-    "price cost",
-  ].flatMap((group) => {
-    const words = group.split(" ").map(stem);
-    return words.map((word) => [word, words[0]!] as const);
-  }),
-);
+const CHUNK_CHARS = 800;
 
-function stem(word: string): string {
-  if (word.length <= 4) return word;
-  return word
-    .replace(/(?:ies|ied)$/, "y")
-    .replace(/(?:ing|ed|es|s)$/, "")
-    .replace(/(.)\1$/, "$1");
-}
-
-const COMMON = new Set(
-  "a an and are as at be by did do does for from had has have he his how i in is it its me my of on or our she so that the their them then there they this to us was we were what when where which who why will with you your about last week month yesterday today earlier before ago".split(
-    " ",
-  ),
-);
-
-export function wordsIn(text: string): string[] {
-  return (
-    text
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .match(/[\p{L}\p{N}]+/gu) ?? []
-  )
-    .filter((word) => !COMMON.has(word))
-    .map(stem)
-    .map((word) => SAME.get(word) ?? word);
+export function chunks(text: string): string[] {
+  const parts: string[] = [];
+  let part = "";
+  for (const paragraph of text.split(/\n\s*\n/)) {
+    if (part && part.length + paragraph.length > CHUNK_CHARS) {
+      parts.push(part);
+      part = "";
+    }
+    part += `${paragraph}\n\n`;
+  }
+  return part.trim() ? [...parts, part] : parts;
 }
 
 export function rank(passages: readonly Passage[], query: string, limit = RESULTS): Passage[] {
-  const wanted = [...new Set(wordsIn(query))];
-  const docs = passages.map((passage) => {
-    const counts = new Map<string, number>();
-    const words = wordsIn(passage.text);
-    for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
-    return { passage, counts, length: words.length };
-  });
-  const average = docs.reduce((sum, doc) => sum + doc.length, 0) / (docs.length || 1) || 1;
-  const rarity = new Map(
-    wanted.map((word) => {
-      const found = docs.filter((doc) => doc.counts.has(word)).length;
-      return [word, Math.log(1 + (docs.length - found + 0.5) / (found + 0.5))];
-    }),
-  );
-  return docs
-    .map((doc) => {
-      let score = 0;
-      for (const word of wanted) {
-        const count = doc.counts.get(word) ?? 0;
-        score += (rarity.get(word)! * count * 2.2) / (count + 1.2 * (0.25 + (0.75 * doc.length) / average));
-      }
-      return { passage: doc.passage, score };
-    })
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || b.passage.at - a.passage.at)
-    .slice(0, limit)
-    .map(({ passage }) => passage);
+  const index = searchIndex<Passage>();
+  for (const [place, passage] of passages.entries()) index.put(String(place), [passage]);
+  return index.find(query, { limit, anyWord: true });
 }
 
-function around(text: string, query: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= RESULT_CHARS) return flat;
-  const wanted = new Set(wordsIn(query));
-  const hit = [...flat.matchAll(/[\p{L}\p{N}]+/gu)].find((word) => wordsIn(word[0]).some((w) => wanted.has(w)));
-  const start = Math.max(0, Math.min((hit?.index ?? 0) - RESULT_CHARS / 3, flat.length - RESULT_CHARS));
-  return `${start > 0 ? "…" : ""}${flat.slice(start, start + RESULT_CHARS)}${start + RESULT_CHARS < flat.length ? "…" : ""}`;
-}
+const around = (text: string, query: string) =>
+  excerpt(text, query, RESULT_CHARS / 3, RESULT_CHARS, true)
+    .map((part) => part.text)
+    .join("");
 
 const line = (passage: Passage, text: string, now: number) =>
   `- ${dayAndTime(passage.at)} (${age(passage.at, now)}${now - passage.at > DAY_MS ? ", may be out of date" : ""}${passage.note ? `, ${passage.note}` : ""}) ${passage.from}${passage.id ? ` [${passage.id}]` : ""}: ${text}`;
