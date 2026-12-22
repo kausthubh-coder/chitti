@@ -130,6 +130,23 @@ async function stop() {
   server = null;
   say(`server stopped in ${Date.now() - began} ms`);
 }
+async function safePoint() {
+  const authorization = `Bearer ${readFileSync(join(home, "t3-mcp-token"), "utf8").trim()}`;
+  let waitedFor = "";
+  await until(
+    "a safe point",
+    async () => {
+      const answer = await fetch(`${base}/api/restart`, { method: "POST", headers: { authorization } });
+      const { ready, waitingFor } = (await answer.json()) as { ready: boolean; waitingFor: string[] };
+      const why = waitingFor.join(", ");
+      if (why && why !== waitedFor) say(`waiting: ${why}`);
+      waitedFor = why;
+      return ready;
+    },
+    180,
+  );
+  say("every bot is at a safe point");
+}
 const state = async () => (await (await fetch(`${base}/api/state`)).json()) as AppState;
 async function until(what: string, done: () => Promise<unknown>, seconds: number) {
   const end = Date.now() + seconds * 1000;
@@ -229,6 +246,7 @@ try {
   say(`form before: ${before}`);
   say(`asked for the update with ${added.length} items added and ${counted().length} shelves counted`);
   const asked = Date.now();
+  if (!cut) await safePoint();
   await stop();
   say(`safe point and stop took ${((Date.now() - asked) / 1000).toFixed(1)} s`);
   say(`form while stopped: ${await form()}`);
@@ -255,6 +273,13 @@ try {
   check(
     `every shelf was counted once: ${counted().join(", ")}`,
     counted().length === SHELVES * 2 && new Set(counted()).size === SHELVES * 2,
+  );
+  const log = openEventLog(join(home, "events.sqlite"));
+  const ends = log.ofTypes(["work.started", "work.ended", "turn.started", "turn.ended"], 0);
+  log.close();
+  check(
+    `one turn and two workers, start to finish: ${ends.map(({ type }) => type).join(", ")}`,
+    ends.length === 6 && ends.every((event) => !("status" in event) || event.status === "completed"),
   );
   const told = bot.items.filter((item) => item.kind === "bot" || item.kind === "note" || item.kind === "error");
   say(`chat: ${told.map((item) => `[${item.kind}] ${item.text}`).join("\n         ")}`);
