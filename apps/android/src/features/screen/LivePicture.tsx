@@ -1,14 +1,13 @@
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, usePathname } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dimensions, Pressable, View } from "react-native";
+import { Dimensions, Pressable, StyleSheet, View } from "react-native";
 import { useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { LivePage } from "./LivePage";
 import { useScreenView } from "./screenStore";
 import { useBrowserStream } from "./useBrowserStream";
-
-const FILL = { width: "100%", height: "100%" } as const;
+import { usePictures } from "./usePictures";
 
 function useOnScreen() {
   const ref = useRef<View>(null);
@@ -52,7 +51,17 @@ function MacPicture({ visible }: { visible: boolean }) {
     const timer = setInterval(() => setTick((n) => n + 1), 2000);
     return () => clearInterval(timer);
   }, [visible]);
-  return <ChittiImage path={`/api/screen.jpg?t=${tick}`} style={FILL} resizeMode="cover" fadeDuration={0} />;
+  const { shown, onDrawn } = usePictures(tick, false);
+  return shown.map((picture) => (
+    <ChittiImage
+      key={picture}
+      path={`/api/screen.jpg?t=${picture}`}
+      onLoad={() => onDrawn(picture)}
+      style={StyleSheet.absoluteFill}
+      resizeMode="cover"
+      fadeDuration={0}
+    />
+  ));
 }
 
 export function LivePicture({
@@ -71,7 +80,9 @@ export function LivePicture({
   const { c } = useTheme();
   const { ref, visible } = useOnScreen();
   const viewer = useScreenView();
-  const live = visible && !viewer?.full;
+  const path = usePathname();
+  const fullSizeHere = viewer?.full && viewer.botId === botId && path === `/b/${botId}`;
+  const live = visible && !fullSizeHere;
   return (
     <Pressable
       onPress={onPress}

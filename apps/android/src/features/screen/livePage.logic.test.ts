@@ -18,3 +18,11 @@ test("a picture that is no longer on top can't replace the newer one", () => {
   const loading = withNewest(onceDrawn(firstPicture("a"), "a"), "b");
   expect(onceDrawn(loading, "a")).toBe(loading);
 });
+
+test("a picture that may never load gives way to the next one, with the last drawn one still under it", () => {
+  const stuck = withNewest(onceDrawn(firstPicture(0), 0), 1, false);
+  const next = withNewest(stuck, 2, false);
+  expect(next).toEqual({ under: 0, top: 2, drawn: false });
+  expect(onceDrawn(next, 1)).toBe(next);
+  expect(onceDrawn(next, 2)).toEqual({ top: 2, drawn: true });
+});
