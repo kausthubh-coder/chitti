@@ -119,17 +119,12 @@ test("a note-taking request that fails tries the next login, then names the reas
   }
   profileScript = () => [{ type: "result", subtype: "success", session_id: "notes", result: '{"facts":[]}' }];
   expect(await new ClaudeHarness().ask("Read this chat", tmpdir())).toBe('{"facts":[]}');
-  const limited = failing(cases[0][0]);
-  const asked: (string | undefined)[] = [];
-  profileScript = (options) => {
-    asked.push(options.env?.CLAUDE_CONFIG_DIR);
-    return options.env?.CLAUDE_CONFIG_DIR === "/first"
-      ? limited()
-      : [{ type: "result", subtype: "success", session_id: "notes", result: "second login" }];
-  };
-  const two = new ClaudeHarness(undefined, null, ["/first", "/second"]);
-  expect(await two.ask("Read this chat", tmpdir())).toBe("second login");
-  expect(asked).toEqual(["/first", "/second"]);
+  const app = profileRunner();
+  app.responses.push(quota(Math.floor(Date.now() / 1000) + 60), [
+    { type: "result", subtype: "success", session_id: "notes", result: "second login" },
+  ]);
+  expect(await app.runner.ask("Read this chat")).toBe("second login");
+  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
 });
 
 test("a turn stopped before it starts never reaches Claude", async () => {
@@ -184,7 +179,16 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
   const home = mkdtempSync(join(tmpdir(), "chitti-profile-run-"));
   const log = openEventLog(join(home, "events.sqlite"));
   const dirs = [join(home, "first"), join(home, "second")];
-  const claude = new ClaudeHarness(undefined, null, dirs);
+  const logs: string[] = [];
+  const [claude, second] = dirs.map((dir) => new ClaudeHarness((line) => logs.push(line), null, dir));
+  log.append({
+    type: "subscriptions.changed",
+    subscriptions: [
+      { id: "claude", harness: "claude", name: "Claude", folder: dirs[0]! },
+      { id: "claude-2", harness: "claude", name: "Claude 2", folder: dirs[1]! },
+      { id: "codex", harness: "codex", name: "Codex", folder: null },
+    ],
+  });
   const codex = new FakeHarness("codex", 0);
   const requests: TurnRequest[] = [];
   const run = codex.run.bind(codex);
@@ -196,7 +200,7 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     manager,
     log,
     leases: createLeases(log),
-    harnesses: { claude, codex },
+    harnesses: { claude: claude!, "claude-2": second!, codex },
     home,
     sharedSkills: null,
     tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "fixture" }),
@@ -222,12 +226,15 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     type: "bot.created",
     bot: { id: "infra", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
+  const idle = async () => {
+    for (let i = 0; i < 100 && runner.isRunning("infra"); i++) await Bun.sleep(5);
+    expect(runner.isRunning("infra")).toBe(false);
+  };
   const send = async (text: string) => {
     const id = crypto.randomUUID();
     log.append({ type: "item.added", item: { id, kind: "user", botId: "infra", text, at: Date.now() } });
     await runner.send("infra", text, id);
-    for (let i = 0; i < 100 && runner.isRunning("infra"); i++) await Bun.sleep(5);
-    expect(runner.isRunning("infra")).toBe(false);
+    await idle();
   };
   const grant = (scripts: { internet?: true; folders?: string[] }) =>
     log.append({
@@ -241,10 +248,12 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     prompts,
     responses,
     requests,
+    logs,
     runner,
-    claude,
+    claude: claude!,
     codex,
     send,
+    idle,
     grant,
     bot: () => log.state().bots.infra!,
   };
@@ -268,8 +277,8 @@ test.serial(
     const first = app.bot().sessions.claude!.session;
     app.responses.push(quota(now + 3600));
     await app.send("And its schedule");
-    const second = app.bot().sessions.claude!.session;
-    expect(first).not.toEqual(second);
+    expect(app.bot().sessions.claude!.session).toBe(first);
+    expect(app.bot().sessions["claude-2"]!.session).toBe("fresh-session");
     expect(app.requests).toEqual([]);
     expect(app.options.map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
       [app.dirs[0], undefined],
@@ -286,13 +295,14 @@ test.serial(
       expect(Object.keys(opt.env!)).not.toContain("ANTHROPIC_API_KEY");
       expect(Object.keys(opt.env!)).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
     }
-    expect(app.runner.limits().claude).toMatchObject({ blocked: false, windows: [] });
+    expect(app.runner.limits()["claude-2"]).toBeNull();
     app.responses.push(quota(now + 120));
     await app.send("What changed?");
     expect(app.options[3]?.resume).toBe("fresh-session");
     expect(app.options[3]?.env?.CLAUDE_CONFIG_DIR).toBe(app.dirs[1]);
-    expect(app.runner.limits().claude).toMatchObject({ blocked: true, resetsAt: (now + 120) * 1000 });
-    expect(app.requests.map((r) => [r.model, r.session])).toEqual([["gpt-6-astra", null]]);
+    expect(app.runner.limits().claude).toMatchObject({ blocked: true, resetsAt: (now + 3600) * 1000 });
+    expect(app.runner.limits()["claude-2"]).toMatchObject({ blocked: true, resetsAt: (now + 120) * 1000 });
+    expect(app.requests.map((r) => [r.model, r.session])).toEqual([["astra", null]]);
     await app.send("Anything else?");
     expect(app.options).toHaveLength(4);
     setSystemTime((now + 121) * 1000);
@@ -302,35 +312,38 @@ test.serial(
   },
 );
 
-test.serial("a hidden Chitti tool or a billed response before a quota error prevents any replay", async () => {
-  const app = profileRunner();
-  const reset = Math.floor(Date.now() / 1000) + 300;
-  app.responses.push([
-    {
-      type: "assistant",
-      parent_tool_use_id: null,
-      message: { content: [{ type: "tool_use", id: "w", name: "mcp__chitti__work" }] },
-    },
-    ...quota(reset),
-  ]);
-  await app.send("Start the archive job");
-  expect(app.options).toHaveLength(1);
-  expect(app.requests).toEqual([]);
-  expect(app.bot().items.at(-1)?.kind).toBe("error");
-  app.responses.push([
-    { type: "result", subtype: "error_during_execution", errors: ["Usage limit"], usage: { input_tokens: 123 } },
-  ]);
-  await app.send("What happened?");
-  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
-  expect(app.requests).toEqual([]);
-  await app.send("Check the status");
-  expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra"]);
-});
+test.serial(
+  "a limit after an action moves the same turn to the next login with a warning not to repeat it",
+  async () => {
+    const app = profileRunner();
+    const reset = Math.floor(Date.now() / 1000) + 300;
+    app.responses.push([
+      {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: { content: [{ type: "tool_use", id: "w", name: "mcp__chitti__work" }] },
+      },
+      ...quota(reset),
+    ]);
+    await app.send("Start the archive job");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
+    expect(app.prompts[1]).toContain("Start the archive job");
+    expect(app.prompts[1]).toContain("Do not repeat actions that already succeeded.");
+    expect(app.bot().items.map((item) => item.kind)).not.toContain("error");
+    app.responses.push([
+      { type: "result", subtype: "error_during_execution", errors: ["Usage limit"], usage: { input_tokens: 123 } },
+    ]);
+    await app.send("What happened?");
+    expect(app.requests.map((r) => r.model)).toEqual(["astra"]);
+    expect(app.requests[0]!.text).toContain("Do not repeat actions that already succeeded.");
+    expect(app.bot().items.map((item) => item.kind)).not.toContain("error");
+  },
+);
 
 test.serial("an Astra-first manager uses its own session and falls back to Opus on Codex quota", async () => {
   const app = profileRunner("astra");
   await app.send("Check the backup");
-  expect(app.requests).toMatchObject([{ model: "gpt-6-astra", session: null }]);
+  expect(app.requests).toMatchObject([{ model: "astra", session: null }]);
   expect(app.options).toHaveLength(0);
   app.codex.run = async () => ({ session: "", status: "failed", error: "Usage limit" });
   await app.send("Check its schedule");
@@ -338,40 +351,41 @@ test.serial("an Astra-first manager uses its own session and falls back to Opus 
   expect(app.prompts[0]).toContain("Check the backup");
 });
 
-test.serial("a rejected Opus worker tries the other subscription, and a stopped worker never retries", async () => {
+test.serial("a rejected Opus helper continues on the other login, and a stopped one never retries", async () => {
   const app = profileRunner();
   const reset = Math.floor(Date.now() / 1000) + 300;
   app.responses.push(quota(reset));
-  const work = request(null, new AbortController().signal);
-  onTestFinished(() => rmSync(work.cwd, { recursive: true, force: true }));
-  const result = await app.claude.run(work, () => {});
-  expect(result.status).toBe("completed");
-  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
-  const controller = new AbortController();
-  app.responses.push(quota(reset));
-  const interrupted = await app.claude.run({ ...work, signal: controller.signal }, (e) => {
-    if (e.type === "limits") controller.abort();
-  });
-  expect(interrupted.status).toBe("interrupted");
-  expect(app.options).toHaveLength(3);
+  await app.runner.work("infra", { task: "Draft the notes", model: "opus" });
+  await app.idle();
+  expect(app.options.slice(0, 2).map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
+  expect(app.prompts[1]).toStartWith("Draft the notes");
+  expect(app.prompts[1]).toContain("Check what already happened before continuing.");
+  const count = app.options.length;
+  profileScript = (options) => {
+    app.options.push(options);
+    app.runner.stopWork("infra");
+    return quota(reset);
+  };
+  await app.runner.work("infra", { task: "Draft the agenda", model: "opus" });
+  await app.idle();
+  expect(app.options).toHaveLength(count + 1);
 });
 
-test.serial("a named worker cannot resume on another subscription and a fresh brief can", async () => {
+test.serial("a named helper picked up by another login gets its own earlier work handed over", async () => {
   const app = profileRunner();
-  const work = request(null, new AbortController().signal);
-  onTestFinished(() => rmSync(work.cwd, { recursive: true, force: true }));
-  const first = await app.claude.run(work, () => {});
-  app.responses.push([
-    { type: "assistant", error: "rate_limit", message: { content: [] } },
-    { type: "result", subtype: "error_during_execution", errors: ["The subscription is exhausted"] },
+  await app.runner.work("infra", { task: "Draft the notes", worker: "opus" });
+  await app.idle();
+  const before = app.options.length;
+  app.claude.history = async () => [{ at: Date.now(), tool: "Read", input: "notes.md", text: "Lab moved to Friday" }];
+  app.responses.push(quota(Math.floor(Date.now() / 1000) + 300));
+  await app.runner.work("infra", { task: "Add the new lab day", worker: "opus" });
+  await app.idle();
+  expect(app.options.slice(before, before + 2).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
+    [app.dirs[0], "fresh-session"],
+    [app.dirs[1], undefined],
   ]);
-  const followUp = await app.claude.run({ ...work, session: first.session }, () => {});
-  expect(followUp).toMatchObject({ status: "failed", error: expect.stringContaining("fresh brief") });
-  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], app.dirs[0]]);
-  const next = await app.claude.run({ ...work, session: first.session, profileHandoff: async () => "" }, () => {});
-  expect(next.status).toBe("completed");
-  expect(app.options[2]?.env?.CLAUDE_CONFIG_DIR).toBe(app.dirs[1]);
-  expect(app.options[2]?.resume).toBeUndefined();
+  expect(app.prompts[before + 1]).toStartWith("Add the new lab day");
+  expect(app.prompts[before + 1]).toContain("Lab moved to Friday");
 });
 
 test.serial(
@@ -397,51 +411,28 @@ test.serial("two immediate rejections deliver the original request to Astra just
   app.responses.push(quota(reset), quota(reset + 60));
   await app.send("Check my draft");
   expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
-  expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra"]);
+  expect(app.requests.map((r) => r.model)).toEqual(["astra"]);
   expect(app.requests[0]?.text).toStartWith("Check my draft");
   expect(app.bot().queue ?? []).toEqual([]);
 });
 
-test.serial("a recovered primary leaves the manager on its owning profile until that profile hits quota", async () => {
+test.serial("a recovered first login takes the next turn and hears what the other one did", async () => {
   const app = profileRunner();
   const now = Math.floor(Date.now() / 1000);
   setSystemTime(now * 1000);
-  app.responses.push(quota(now + 60));
   await app.send("Check the backup");
-  const session = app.bot().sessions.claude!.session;
-  setSystemTime((now + 61) * 1000);
+  app.responses.push(quota(now + 60));
   await app.send("Check its schedule");
+  setSystemTime((now + 61) * 1000);
+  await app.send("Check the latest run");
   expect(app.options.map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
     [app.dirs[0], undefined],
+    [app.dirs[0], "fresh-session"],
     [app.dirs[1], undefined],
-    [app.dirs[1], "fresh-session"],
+    [app.dirs[0], "fresh-session"],
   ]);
-  expect(app.bot().sessions.claude!.session).toBe(session);
-  app.responses.push(quota(now + 300));
-  await app.send("Check the latest run");
-  expect(app.options.slice(3).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
-    [app.dirs[1], "fresh-session"],
-    [app.dirs[0], undefined],
-  ]);
-  expect(app.prompts[4]).toContain("Check its schedule");
+  expect(app.prompts[3]).toContain("Check its schedule");
   expect(app.requests).toEqual([]);
-});
-
-test.serial("a fresh Claude harness resumes the fallback session without rebuilding context", async () => {
-  const app = profileRunner();
-  app.responses.push(quota(Math.floor(Date.now() / 1000) + 300));
-  await app.send("Check the backup");
-  const session = app.bot().sessions.claude!.session;
-  const resumed = request(session, new AbortController().signal);
-  onTestFinished(() => rmSync(resumed.cwd, { recursive: true, force: true }));
-  const restarted = new ClaudeHarness(undefined, null, app.dirs);
-  const handoff = mock(async () => "recap");
-  const result = await restarted.run({ ...resumed, profileHandoff: handoff }, () => {});
-  expect(result).toMatchObject({ status: "completed", session });
-  expect(handoff).not.toHaveBeenCalled();
-  expect(app.options.slice(2).map((o) => [o.env?.CLAUDE_CONFIG_DIR, o.resume])).toEqual([
-    [app.dirs[1], "fresh-session"],
-  ]);
 });
 
 test("Claude can use only registered Chitti servers and refuses additional provider permissions", async () => {
@@ -574,7 +565,7 @@ test.serial("expired profiles cool down, route to Astra once, then become eligib
   await app.send("Check the backup");
   await app.send("Check the schedule");
   expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
-  expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra", "gpt-6-astra"]);
+  expect(app.requests.map((r) => r.model)).toEqual(["astra", "astra"]);
   expect(JSON.stringify(app.requests)).not.toContain("private fixture");
   setSystemTime(now + 15 * 60_000);
   await app.send("Check again");
@@ -594,12 +585,12 @@ test.serial(
     expect(app.requests).toHaveLength(0);
     app.responses.push([{ type: "result", subtype: "success", api_error_status: 529, result: "private fixture" }]);
     await app.send("Check again");
-    expect(app.requests.map((r) => r.model)).toEqual(["gpt-6-astra"]);
+    expect(app.requests.map((r) => r.model)).toEqual(["astra"]);
   },
 );
 
 test.serial(
-  "Claude cannot replay an incomplete stream or a hidden tool on another subscription or manager",
+  "Claude never replays an incomplete stream, and a sign-out after a tool continues on the next login with a warning",
   async () => {
     const app = profileRunner();
     app.responses.push(
@@ -615,9 +606,10 @@ test.serial(
     );
     await app.send("Archive the reports");
     expect(app.bot().items.at(-1)?.kind).toBe("error");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0]]);
     await app.send("Check the draft");
-    expect(app.bot().items.at(-1)?.kind).toBe("error");
-    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], app.dirs[0]]);
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], ...app.dirs]);
+    expect(app.prompts[2]).toContain("Do not repeat actions that already succeeded.");
     expect(app.requests).toEqual([]);
   },
 );
@@ -636,11 +628,7 @@ test.serial("a permission denial does not try the other Claude profile or return
 });
 
 test.serial("an expired login reported only at SDK startup uses the backup once and keeps stderr private", async () => {
-  const logs: string[] = [];
   const app = profileRunner();
-  const harness = new ClaudeHarness((line) => logs.push(line), null, app.dirs);
-  const job = request(null, new AbortController().signal);
-  onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
   const profiles: (string | undefined)[] = [];
   profileScript = (options) => {
     profiles.push(options.env?.CLAUDE_CONFIG_DIR);
@@ -650,9 +638,10 @@ test.serial("an expired login reported only at SDK startup uses the backup once 
     }
     return [{ type: "result", subtype: "success" }];
   };
-  expect((await harness.run(job, () => {})).status).toBe("completed");
+  await app.send("Check the backup");
   expect(profiles).toEqual(app.dirs);
-  expect(logs.join("")).not.toContain("private fixture");
+  expect(app.logs.join("")).not.toContain("private fixture");
+  expect(JSON.stringify(app.bot().items)).not.toContain("private fixture");
 });
 
 test.serial("a broken SDK connection after dispatch cannot confirm a card or trigger a profile retry", async () => {
@@ -674,7 +663,7 @@ test.serial("an expired primary cannot hide an earlier quota reset on the backup
   setSystemTime(now * 1000);
   app.responses.push(expiredLogin, quota(now + 60));
   await app.send("Check the backup");
-  expect(app.runner.limits().claude).toMatchObject({ blocked: true, resetsAt: (now + 60) * 1000 });
+  expect(app.runner.limits()["claude-2"]).toMatchObject({ blocked: true, resetsAt: (now + 60) * 1000 });
   setSystemTime((now + 61) * 1000);
   await app.send("Check it again");
   expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([...app.dirs, app.dirs[1]]);
@@ -721,7 +710,7 @@ test.serial("a dropped SDK stream mentioning a service error cannot replay the r
 test("Claude scripts get his grant: the internet through the sandbox proxy and writes in the allowed folders only", async () => {
   const jobs: Options[] = [];
   const denyRead = ["/Users/k/.chitti/secrets", "/Users/k/.ssh"];
-  const harness = new ClaudeHarness(undefined, null, [], denyRead);
+  const harness = new ClaudeHarness(undefined, null, null, () => denyRead);
   profileScript = (options) => {
     jobs.push(options);
     return [{ type: "result", subtype: "success", session_id: "session" }];

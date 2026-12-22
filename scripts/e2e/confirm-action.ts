@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { Command } from "@chitti/core/protocol";
 import { chromium, type Page } from "playwright-core";
@@ -25,7 +26,7 @@ const out = join(root, ".agents/reports/confirm-action", manager);
 mkdirSync(out, { recursive: true });
 mkdirSync(join(root, ".chitti-dev"), { recursive: true });
 const home = mkdtempSync(join(root, ".chitti-dev", "confirm-action-"));
-const profile = process.env.CHITTI_CLAUDE_CONFIG_DIR;
+const claudeFolder = process.env.E2E_CLAUDE_FOLDER ?? null;
 const botId = "jobs";
 const resume = Buffer.from(`%PDF-1.4\n% Rowan Vale resume ${crypto.randomUUID()}\n%%EOF\n`);
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -118,7 +119,7 @@ const chitti = createChitti({
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   harnesses: {
     codex: new CodexHarness(report, undefined, scope),
-    claude: new ClaudeHarness(report, scope.cuaRepl, profile ? [profile] : []),
+    claude: new ClaudeHarness(report, scope.cuaRepl, claudeFolder),
   },
   logins: {
     source: onePassword(fakeToken(null), async (args, ...rest) => {
@@ -405,13 +406,14 @@ try {
   assert.match(replies().at(-1) ?? "", /Welcome/);
   for (const secret of [password, token])
     assert(!JSON.stringify(chitti.log.state()).includes(secret), "A secret reached the event log.");
-  const sessions = join(profile ?? "", "projects");
-  const heard = profile
-    ? readdirSync(sessions)
-        .filter((name) => name.includes(basename(home)))
-        .flatMap((name) => readdirSync(join(sessions, name)).map((file) => join(sessions, name, file)))
-        .filter((file) => file.endsWith(".jsonl"))
-    : [];
+  const sessions = join(claudeFolder ?? join(homedir(), ".claude"), "projects");
+  const heard =
+    manager === "opus"
+      ? readdirSync(sessions)
+          .filter((name) => name.includes(basename(home)))
+          .flatMap((name) => readdirSync(join(sessions, name)).map((file) => join(sessions, name, file)))
+          .filter((file) => file.endsWith(".jsonl"))
+      : [];
   assert.equal(codes.length, 2);
   for (const secret of [
     password,

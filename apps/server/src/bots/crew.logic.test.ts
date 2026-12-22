@@ -1,16 +1,13 @@
 import { expect, test } from "bun:test";
-import type { HarnessName } from "@chitti/core/protocol";
+import type { HarnessName, Subscription } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
-import {
-  BLOCKED_RETRY_MS,
-  type LimitsByHarness,
-  selectCrew,
-  selectWorker,
-  type UnavailableUntil,
-} from "./crew.logic.ts";
+import { type Access, BLOCKED_RETRY_MS, selectCrew, selectWorker } from "./crew.logic.ts";
+import type { WorkerKind } from "./workers.logic.ts";
 
 const now = 1_000_000_000;
-const installed = ["claude", "codex"] as const;
+const login = (harness: HarnessName, id: string = harness): Subscription => ({ id, harness, name: id, folder: null });
+const installed = [login("claude"), login("codex")];
+const second = login("claude", "claude-2");
 const claudeReset = now + 3_600_000;
 const codexReset = now + 60_000;
 const full = (harness: HarnessName, resetsAt: number | null): Limits => ({
@@ -22,22 +19,23 @@ const full = (harness: HarnessName, resetsAt: number | null): Limits => ({
 
 const cases: {
   name: string;
-  limits?: LimitsByHarness;
-  cooldown?: UnavailableUntil;
-  installed?: readonly HarnessName[];
+  limits?: Record<string, Limits>;
+  cooldown?: Record<string, number>;
+  signedOut?: string[];
+  installed?: Subscription[];
   at?: number;
-  expected: ReturnType<typeof selectCrew>;
+  expected: { manager: string | null; workers: WorkerKind[]; retryAt: number | null };
 }[] = [
-  { name: "both available", expected: { manager: "opus", workers: ["sol", "opus"], retryAt: null } },
+  { name: "both available", expected: { manager: "claude", workers: ["sol", "opus"], retryAt: null } },
   {
     name: "only Codex available",
     limits: { claude: full("claude", claudeReset) },
-    expected: { manager: "astra", workers: ["sol"], retryAt: null },
+    expected: { manager: "codex", workers: ["sol"], retryAt: null },
   },
   {
     name: "only Claude available",
     limits: { codex: full("codex", codexReset) },
-    expected: { manager: "opus", workers: ["opus"], retryAt: null },
+    expected: { manager: "claude", workers: ["opus"], retryAt: null },
   },
   {
     name: "both limited with known resets",
@@ -61,19 +59,19 @@ const cases: {
     name: "the unknown limit expires at the fallback deadline",
     limits: { claude: full("claude", claudeReset), codex: full("codex", null) },
     at: now + BLOCKED_RETRY_MS,
-    expected: { manager: "astra", workers: ["sol"], retryAt: null },
+    expected: { manager: "codex", workers: ["sol"], retryAt: null },
   },
   {
     name: "cooldown also applies to workers",
     cooldown: { claude: claudeReset, codex: codexReset },
     at: codexReset,
-    expected: { manager: "astra", workers: ["sol"], retryAt: null },
+    expected: { manager: "codex", workers: ["sol"], retryAt: null },
   },
   {
     name: "a shorter cooldown cannot bypass a known reset",
     limits: { claude: full("claude", claudeReset) },
     cooldown: { claude: codexReset },
-    installed: ["claude"],
+    installed: [login("claude")],
     at: codexReset,
     expected: { manager: null, workers: [], retryAt: claudeReset },
   },
@@ -86,23 +84,66 @@ const cases: {
         windows: [{ id: "five_hour", label: "5-hour", usedPercent: 95, resetsAt: claudeReset }],
       },
     },
-    expected: { manager: "opus", workers: ["sol", "opus"], retryAt: null },
+    expected: { manager: "claude", workers: ["sol", "opus"], retryAt: null },
   },
   {
     name: "Claude is the only harness installed",
-    installed: ["claude"],
-    expected: { manager: "opus", workers: ["opus"], retryAt: null },
+    installed: [login("claude")],
+    expected: { manager: "claude", workers: ["opus"], retryAt: null },
   },
   {
     name: "Codex is the only harness installed",
-    installed: ["codex"],
-    expected: { manager: "astra", workers: ["sol"], retryAt: null },
+    installed: [login("codex")],
+    expected: { manager: "codex", workers: ["sol"], retryAt: null },
+  },
+  {
+    name: "one login's limit leaves the other login of the same kind in use",
+    installed: [login("claude"), second, login("codex")],
+    limits: { claude: full("claude", claudeReset) },
+    expected: { manager: "claude-2", workers: ["sol", "opus"], retryAt: null },
+  },
+  {
+    name: "the first login takes over again once its limit ends",
+    installed: [login("claude"), second],
+    limits: { claude: full("claude", claudeReset) },
+    at: claudeReset,
+    expected: { manager: "claude", workers: ["opus"], retryAt: null },
+  },
+  {
+    name: "his order decides between two ready logins",
+    installed: [second, login("claude")],
+    expected: { manager: "claude-2", workers: ["opus"], retryAt: null },
+  },
+  {
+    name: "a signed-out login is skipped and never counts as coming back",
+    installed: [login("claude"), second],
+    signedOut: ["claude"],
+    limits: { "claude-2": full("claude", claudeReset) },
+    expected: { manager: null, workers: [], retryAt: claudeReset },
+  },
+  {
+    name: "every login signed out has no return time",
+    signedOut: ["claude", "codex"],
+    expected: { manager: null, workers: [], retryAt: null },
   },
   { name: "no harness installed", installed: [], expected: { manager: null, workers: [], retryAt: null } },
 ];
 
-test.each(cases)("$name", ({ limits = {}, cooldown = {}, installed: harnesses = installed, at = now, expected }) => {
-  expect(selectCrew(limits, cooldown, harnesses, at)).toEqual(expected);
+const accessTo = (
+  limits: Record<string, Limits> = {},
+  cooldown: Record<string, number> = {},
+  signedOut: string[] = [],
+): Record<string, Access> =>
+  Object.fromEntries(
+    ["claude", "claude-2", "codex"].map((id) => [
+      id,
+      { limits: limits[id] ?? null, downUntil: cooldown[id] ?? 0, signedIn: signedOut.includes(id) ? false : null },
+    ]),
+  );
+
+test.each(cases)("$name", ({ limits, cooldown, signedOut, installed: logins = installed, at = now, expected }) => {
+  const { manager, workers, retryAt } = selectCrew(logins, accessTo(limits, cooldown, signedOut), at);
+  expect({ manager: manager?.id ?? null, workers: [...workers], retryAt }).toEqual(expected);
 });
 
 test("judgment stays off Sol, with live headroom and explicit preferences deciding between Opus and Astra", () => {
@@ -123,9 +164,11 @@ test("judgment stays off Sol, with live headroom and explicit preferences decidi
 });
 
 test("Astra-first only changes manager preference while both subscriptions are ready", () => {
-  const crew = selectCrew({}, {}, installed, now, "astra");
-  expect(crew).toEqual({ manager: "astra", workers: ["sol", "opus"], retryAt: null });
+  const crew = selectCrew(installed, {}, now, "astra");
+  expect(crew).toMatchObject({ manager: { id: "codex" }, workers: ["sol", "opus"], retryAt: null });
   expect(selectWorker(crew.workers, undefined, "computer", {}, now)).toBe("sol");
   expect(selectWorker(crew.workers, undefined, "execution", {}, now)).toBe("sol");
-  expect(selectCrew({ codex: full("codex", codexReset) }, {}, installed, now, "astra").manager).toBe("opus");
+  expect(selectCrew(installed, accessTo({ codex: full("codex", codexReset) }), now, "astra").manager?.id).toBe(
+    "claude",
+  );
 });

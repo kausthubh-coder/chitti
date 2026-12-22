@@ -11,6 +11,7 @@ const CHITTI_SECRETS = [
   "browsers",
   "chrome",
   "codex",
+  "logins",
   "events.sqlite*",
   "usage.sqlite*",
   "chitti.db*",
@@ -38,7 +39,7 @@ export function scriptReadDenials(paths: {
   chittiHome: string;
   secretsDir: string;
   userHome: string;
-  claudeProfiles: readonly string[];
+  loginFolders: readonly string[];
 }): string[] {
   const chittiHomes = [...new Set([paths.chittiHome, join(paths.userHome, ".chitti")])];
   return [
@@ -46,7 +47,9 @@ export function scriptReadDenials(paths: {
       paths.secretsDir,
       ...chittiHomes.flatMap((home) => CHITTI_SECRETS.map((name) => join(home, name))),
       ...USER_SECRETS.map((name) => join(paths.userHome, name)),
-      ...paths.claudeProfiles.flatMap((dir) => [join(dir, ".credentials.json"), join(dir, ".claude.json")]),
+      ...paths.loginFolders.flatMap((dir) =>
+        [".credentials.json", ".claude.json", "auth.json"].map((name) => join(dir, name)),
+      ),
     ]),
   ];
 }

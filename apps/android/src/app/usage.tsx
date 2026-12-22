@@ -1,6 +1,7 @@
+import type { SubscriptionsView } from "@chitti/core/protocol";
 import type { TimingSummary } from "@chitti/core/timings.logic";
-import { usageWindowPace } from "@chitti/core/usage.logic";
 import { View } from "react-native";
+import { reset, Subscriptions } from "../features/usage/Subscriptions";
 import { WaitTimings } from "../features/usage/WaitTimings";
 import { useApi, useChitti, useNow } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -13,7 +14,6 @@ type View_ = {
     windows: Window[];
     share: { mine: number; friend: number; unknown: number; parts: { who: string; pct: number }[] } | null;
   };
-  claude: { windows: Window[] };
   tokensToday: number;
   heat: number[];
   heatStart: number;
@@ -22,53 +22,12 @@ type View_ = {
 
 const compact = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
-const reset = (at: number | null, now: number) =>
-  !at
-    ? ""
-    : at - now < 86_400_000
-      ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-      : new Date(at).toLocaleDateString("en-US", { weekday: "short" });
-
-function Track({ name, w, now }: { name: string; w: Window; now: number }) {
-  const { c } = useTheme();
-  const pace = usageWindowPace(w.resetsAt, w.label, now);
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <T v="label" style={{ fontSize: 15 }}>
-          {name} · {w.label}
-        </T>
-        <T v="meta" color={c.ink3}>
-          {Math.round(w.usedPercent)}%{w.resetsAt ? ` · resets ${reset(w.resetsAt, now)}` : ""}
-        </T>
-      </View>
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: c.line2 }}>
-        <View
-          style={{ width: `${Math.min(100, w.usedPercent)}%`, height: 4, borderRadius: 2, backgroundColor: c.ink }}
-        />
-        {pace !== null ? (
-          <View
-            style={{
-              position: "absolute",
-              left: `${Math.round(pace * 100)}%`,
-              top: -4,
-              bottom: -4,
-              width: 2,
-              borderRadius: 1,
-              backgroundColor: c.ink3,
-            }}
-          />
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
 export default function Usage() {
   const { c, dark } = useTheme();
   const { state } = useChitti();
   const now = useNow();
   const v = useApi<View_>("/api/usage");
+  const subscriptions = useApi<SubscriptionsView>("/api/subscriptions");
   const main = v?.codex.windows[0];
   const share = v?.codex.share;
   const used = main?.usedPercent ?? 0;
@@ -83,9 +42,15 @@ export default function Usage() {
   const high = Math.round((share?.mine ?? 0) + (share?.unknown ?? 0));
   return (
     <Page
-      title="Usage"
-      lead="Codex runs on your friend's plan, so your part is an estimate. Your T3 threads count too."
+      title="Subscriptions"
+      lead="Bots start with the first one for their model, from the top. When it runs out, they carry on with the next."
     >
+      <Subscriptions view={subscriptions} />
+      <Section title="Your part of Codex">
+        <T v="meta" color={c.ink3}>
+          It runs on your friend's plan, so your part is an estimate. Your T3 threads count too.
+        </T>
+      </Section>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 28 }}>
         <View>
           <T v="big">{share ? (low === high ? `${low}%` : `${low}–${high}%`) : "–"}</T>
@@ -142,14 +107,6 @@ export default function Usage() {
           </View>
         </View>
       ) : null}
-      <Section title="Limits" aside="the line is an even pace">
-        {v?.codex.windows.map((w) => (
-          <Track key={`x${w.id}`} name="Codex" w={w} now={now} />
-        ))}
-        {v?.claude.windows.map((w) => (
-          <Track key={`c${w.id}`} name="Claude" w={w} now={now} />
-        ))}
-      </Section>
       {v ? <WaitTimings summaries={v.timings ?? []} /> : null}
       <Section title="Your last 12 weeks">
         <View style={{ flexDirection: "row", gap: 3 }}>

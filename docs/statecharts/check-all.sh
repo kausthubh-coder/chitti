@@ -28,6 +28,7 @@ run() {
 }
 
 run bot BotAtWork.tla BotAtWork.cfg view.ts
+run bot LoginSwitch.tla LoginSwitch.cfg ""
 run voice VoiceTask.tla VoiceTask.cfg ""
 run voice VoiceDecision.tla VoiceDecision.cfg ""
 run voice WorkerNotice.tla WorkerNotice.cfg ""

@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TurnRequest } from "../harness.ts";
 import { CodexHarness } from "./codexHarness.ts";
 
 const FAKE_APP_SERVER = `#!/usr/bin/env bun
@@ -35,6 +36,9 @@ for await (const chunk of process.stdin) {
     } else if (m.method === "thread/realtime/start") {
       send({ id: m.id, result: {} });
       send({ method: "thread/realtime/sdp", params: { threadId: m.params.threadId, sdp: "fixture answer" } });
+    } else if (m.method === "model/list") {
+      const data = ["gpt-6.1-sol", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-luna"].map((model) => ({ model }));
+      send({ id: m.id, result: { data } });
     } else if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "thread-1" } } });
     else send({ id: m.id, result: {} });
   }
@@ -63,7 +67,7 @@ function install(root: string, version: string) {
   symlinkSync(join(bin, "codex"), link);
 }
 
-const turn = (harness: CodexHarness, session: string | null, model?: string) =>
+const turn = (harness: CodexHarness, session: string | null, model?: TurnRequest["model"]) =>
   harness.run(
     {
       session,
@@ -102,15 +106,15 @@ test("Codex starts Astra managers and keeps the default worker on Sol", async ()
   install(root, "test");
   const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
   harnesses.push(harness);
-  expect((await turn(harness, null, "gpt-6-astra")).status).toBe("completed");
+  expect((await turn(harness, null, "astra")).status).toBe("completed");
   expect((await turn(harness, null)).status).toBe("completed");
   const calls = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
   expect(calls.filter((call) => call.method === "thread/start").map((call) => call.params.model)).toEqual([
-    "gpt-6-astra",
-    "gpt-6.1-sol",
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
   ]);
 });
 
@@ -155,8 +159,8 @@ test("Astra gets high reasoning on both new and resumed Chitti threads", async (
   install(root, "test");
   const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
   harnesses.push(harness);
-  await turn(harness, null, "gpt-6.3-astra");
-  await turn(harness, "previous-thread", "gpt-6.3-astra");
+  await turn(harness, null, "astra");
+  await turn(harness, "previous-thread", "astra");
   const entries = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
     .trim()
     .split("\n")

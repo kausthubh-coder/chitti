@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { HarnessName, TimingReport, TimingRoute } from "@chitti/core/protocol";
+import type { TimingReport, TimingRoute } from "@chitti/core/protocol";
 import type { Limits } from "../harness/harness.ts";
 import type { Sample } from "./attribution.logic.ts";
 import { DAY_MS, type RecordedTiming, summarizeTimings } from "./timings.logic.ts";
@@ -26,7 +26,7 @@ export function openLedger(path: string, changed?: () => void) {
     limits TEXT,
     unavailable_until INTEGER
   )`);
-  const readAvailability = db.prepare<{ limits: string | null; unavailable_until: number | null }, [HarnessName]>(
+  const readAvailability = db.prepare<{ limits: string | null; unavailable_until: number | null }, [string]>(
     "SELECT limits, unavailable_until FROM harness_availability WHERE harness = ?",
   );
   const writeAvailability = db.prepare("INSERT OR REPLACE INTO harness_availability VALUES (?, ?, ?)");
@@ -65,8 +65,8 @@ export function openLedger(path: string, changed?: () => void) {
   });
 
   return {
-    availability(harness: HarnessName): { limits: Limits | null; until: number | null } | null {
-      const row = readAvailability.get(harness);
+    availability(subscription: string): { limits: Limits | null; until: number | null } | null {
+      const row = readAvailability.get(subscription);
       return (
         row && {
           limits: row.limits ? (JSON.parse(row.limits) as Limits) : null,
@@ -74,24 +74,24 @@ export function openLedger(path: string, changed?: () => void) {
         }
       );
     },
-    saveAvailability(harness: HarnessName, limits: Limits | null, until: number | null) {
-      writeAvailability.run(harness, limits ? JSON.stringify(limits) : null, until);
+    saveAvailability(subscription: string, limits: Limits | null, until: number | null) {
+      writeAvailability.run(subscription, limits ? JSON.stringify(limits) : null, until);
       changed?.();
     },
-    record(limits: Limits) {
+    record(subscription: string, limits: Limits) {
       for (const w of limits.windows) {
-        const prev = last.get(limits.harness, w.id);
+        const prev = last.get(subscription, w.id);
         if (prev && prev.used_percent === w.usedPercent && prev.resets_at === w.resetsAt) {
           if (limits.at > (prev.last_seen ?? prev.at)) touch.run(limits.at, prev.rowid);
           continue;
         }
-        insert.run(limits.at, limits.harness, w.id, w.label, w.usedPercent, w.resetsAt, limits.at);
+        insert.run(limits.at, subscription, w.id, w.label, w.usedPercent, w.resetsAt, limits.at);
       }
       if (limits.windows.length) changed?.();
     },
-    samples(harness: HarnessName, window: string, from = 0): Sample[] {
+    samples(subscription: string, window: string, from = 0): Sample[] {
       return since
-        .all(harness, window, from)
+        .all(subscription, window, from)
         .map((r) => ({ at: r.at, lastSeen: r.last_seen ?? r.at, usedPercent: r.used_percent, resetsAt: r.resets_at }));
     },
     addTimings(report: TimingReport, route: TimingRoute, now = Date.now()) {

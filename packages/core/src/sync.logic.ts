@@ -47,6 +47,8 @@ export function viewsChangedBy(event: ChittiEvent): RestView[] {
         (event.close.answer?.type === "approve" || event.close.answer?.type === "decline")
         ? ["approvals"]
         : [];
+    case "subscriptions.changed":
+      return ["subscriptions", "usage"];
     case "bot.deleted":
       return ["approvals", "connections", "signIns"];
     case "account.health":

@@ -1,5 +1,6 @@
-import type { HarnessName } from "@chitti/core/protocol";
-import type { Limits } from "../harness/harness.ts";
+import type { HarnessName, Subscription } from "@chitti/core/protocol";
+import type { Limits, TurnFailure } from "../harness/harness.ts";
+import { lostSession } from "./session.logic.ts";
 import type { WorkerKind, WorkType } from "./workers.logic.ts";
 
 export const BLOCKED_RETRY_MS = 15 * 60_000;
@@ -9,10 +10,21 @@ export const LIMIT_ERROR =
   /usage limit|rate[_ ]limit|hit your (?:weekly |session )?limit|quota|\b429\b|too many requests|credits/i;
 export const OUTAGE_ERROR = /\b(?:502|503|504|529)\b|service unavailable|overloaded/i;
 
-export type LimitsByHarness = Partial<Record<HarnessName, Limits | null>>;
-export type UnavailableUntil = Partial<Record<HarnessName, number>>;
+export type Access = { limits: Limits | null; downUntil: number; signedIn: boolean | null };
 
-type Crew = { manager: "opus" | "astra" | null; workers: readonly WorkerKind[]; retryAt: number | null };
+export type Crew = {
+  manager: Subscription | null;
+  logins: Partial<Record<HarnessName, Subscription>>;
+  workers: readonly WorkerKind[];
+  retryAt: number | null;
+};
+
+export function failureFrom(error: string | null): TurnFailure {
+  if (error === UNCONFIRMED_TURN) return "unconfirmed";
+  if (error && LIMIT_ERROR.test(error)) return "limit";
+  if (error && OUTAGE_ERROR.test(error)) return "outage";
+  return lostSession(error) ? "session" : "failed";
+}
 
 export function knownLimitReset(limits: Limits | null | undefined): number | null {
   if (!limits?.blocked) return null;
@@ -29,32 +41,36 @@ export function limitEndsAt(limits: Limits | null | undefined, now: number): num
   return end > now ? end : null;
 }
 
+export function readyAt(access: Access | undefined, now: number): number {
+  if (!access) return now;
+  if (access.signedIn === false) return Infinity;
+  return Math.max(limitEndsAt(access.limits, now) ?? now, access.downUntil);
+}
+
 export function selectCrew(
-  limits: LimitsByHarness,
-  unavailableUntil: UnavailableUntil,
-  installed: readonly HarnessName[],
+  subscriptions: readonly Subscription[],
+  access: Readonly<Record<string, Access>>,
   now: number,
   preferred: "opus" | "astra" = "opus",
 ): Crew {
-  const readyAt = (harness: HarnessName) =>
-    installed.includes(harness)
-      ? Math.max(limitEndsAt(limits[harness], now) ?? now, unavailableUntil[harness] ?? now)
-      : Infinity;
-
-  const claude = readyAt("claude");
-  const codex = readyAt("codex");
-  if (claude <= now && codex <= now) return { manager: preferred, workers: ["sol", "opus"], retryAt: null };
-  if (claude <= now) return { manager: "opus", workers: ["opus"], retryAt: null };
-  if (codex <= now) return { manager: "astra", workers: ["sol"], retryAt: null };
-  const retryAt = Math.min(claude, codex);
-  return { manager: null, workers: [], retryAt: Number.isFinite(retryAt) ? retryAt : null };
+  const ready = subscriptions.filter(({ id }) => readyAt(access[id], now) <= now);
+  const claude = ready.find(({ harness }) => harness === "claude");
+  const codex = ready.find(({ harness }) => harness === "codex");
+  const manager = (preferred === "opus" ? (claude ?? codex) : (codex ?? claude)) ?? null;
+  const retryAt = Math.min(...subscriptions.map(({ id }) => readyAt(access[id], now)));
+  return {
+    manager,
+    logins: { ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) },
+    workers: [...(codex ? (["sol"] as const) : []), ...(claude ? (["opus"] as const) : [])],
+    retryAt: !manager && Number.isFinite(retryAt) ? retryAt : null,
+  };
 }
 
 export function selectWorker(
   workers: readonly WorkerKind[],
   requested: WorkerKind | undefined,
   workType: WorkType | undefined,
-  limits: LimitsByHarness,
+  limits: Partial<Record<HarnessName, Limits | null>>,
   now: number,
   preference?: WorkerKind,
 ): WorkerKind | null {
