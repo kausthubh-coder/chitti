@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot, EventBody } from "@chitti/core/protocol";
+import { sessionRecord } from "../apps/server/src/bots/record.logic.ts";
 import { openEventLog } from "../apps/server/src/events/eventLog.ts";
 import { apply, pick, undo } from "./import-memory.ts";
 
@@ -118,4 +119,40 @@ test("a job he changed since the move is never written over", () => {
   log.append({ type: "bot.updated", botId: "jobs", patch: { job: "Only trains." } });
   log.close();
   expect(() => apply(dir, { ...picks, instructions: { jobs: "Apply early." } })).toThrow("He changed jobs's job");
+});
+
+test("every bot starts a fresh conversation, and its old chat and sessions stay in the log", () => {
+  const dir = home();
+  const before = openEventLog(join(dir, "events.sqlite"));
+  before.append(
+    {
+      type: "item.added",
+      item: { kind: "user", id: "m1", botId: "jobs", at: now - 5000, text: "Upload my résumé", replyTo: null },
+    } as unknown as EventBody,
+    { type: "session.started", botId: "jobs", harness: "claude", session: "old-session", reason: "first" },
+  );
+  expect(before.state().bots.jobs!.sessions.claude?.session).toBe("old-session");
+  before.close();
+
+  apply(dir, pick(dir, now));
+
+  const log = openEventLog(join(dir, "events.sqlite"));
+  const jobs = log.state().bots.jobs!;
+  expect(jobs.sessions).toEqual({});
+  expect(jobs.resetAt).toBeGreaterThan(now - 5000);
+  expect(jobs.items.map((item) => item.id)).toContain("m1");
+  expect(sessionRecord({ state: log.state(), botId: "jobs" })).toBe("");
+  log.close();
+});
+
+test("a corrected file takes the old one's place, and undo puts the old one back", () => {
+  const dir = home();
+  const file = join(dir, "bots/jobs/files/notes.md");
+  mkdirSync(join(dir, "bots/jobs/files"));
+  writeFileSync(file, "Ask him to press Submit.\n");
+  apply(dir, { ...pick(dir, now), files: { jobs: { "files/notes.md": "Greenhouse has two Attach buttons.\n" } } });
+  expect(readFileSync(file, "utf8")).toBe("Greenhouse has two Attach buttons.\n");
+  expect(readFileSync(join(dir, "bots/jobs/notes/old/files/notes.md"), "utf8")).toBe("Ask him to press Submit.\n");
+  undo(dir);
+  expect(readFileSync(file, "utf8")).toBe("Ask him to press Submit.\n");
 });
