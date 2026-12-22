@@ -14,6 +14,7 @@ import { Clip } from "./CardFacts";
 
 export type EmailEditor = {
   text: EmailText | null;
+  begun: boolean;
   problem: string | null;
   start: (() => void) | null;
   change: (text: EmailText) => void;
@@ -24,6 +25,7 @@ export type EmailEditor = {
 export function useEmailEditor({ id, botId, card }: CardState): EmailEditor {
   const [text, setText] = useState(() => client.emails.read(id));
   const [checked, setChecked] = useState(false);
+  const [begun, setBegun] = useState(false);
   const about = editableEmail(card);
   const { answer, problem } = sendEmail(card, text);
   const save = (next: EmailText | null) => {
@@ -33,10 +35,12 @@ export function useEmailEditor({ id, botId, card }: CardState): EmailEditor {
   const editing = (on: boolean) => void client.send({ type: "card.editing", botId, itemId: id, on });
   return {
     text,
+    begun,
     problem: checked ? problem : null,
     start:
       about && !text
         ? () => {
+            setBegun(true);
             save(textOf(about.email));
             editing(true);
           }
@@ -154,7 +158,7 @@ export function EmailBody({ card, editor }: { card: ApprovalCard; editor?: Email
           name="Message"
           value={text.body}
           limit={EMAIL_LIMITS.body}
-          focus
+          focus={editor.begun}
           onChange={(body) => editor.change({ ...text, body })}
         />
       ) : (

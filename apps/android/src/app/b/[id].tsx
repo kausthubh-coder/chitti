@@ -316,6 +316,7 @@ export default function Chat() {
   const place = (key: string, itemIds: string[], child: ReactNode) => (
     <View
       key={key}
+      collapsable={false}
       onLayout={({ nativeEvent: { layout } }) => {
         for (const itemId of itemIds) {
           positions.current.set(itemId, layout.y);

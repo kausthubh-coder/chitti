@@ -301,6 +301,7 @@ export function Composer({
             ref={input}
             value={text}
             onChangeText={update}
+            editable={!hidden}
             placeholder={`Message ${name}`}
             placeholderTextColor={c.ink3}
             cursorColor={c.ink}

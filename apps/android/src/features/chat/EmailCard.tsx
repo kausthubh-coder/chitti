@@ -23,6 +23,7 @@ export function useEmailEditor({ id, botId, card }: CardState) {
   const { emails } = getClient();
   const [text, setText] = useState(() => emails.read(id));
   const [checked, setChecked] = useState(false);
+  const [begun, setBegun] = useState(false);
   const { typing, start } = useTypingHere();
   const about = editableEmail(card);
   const { answer, problem } = sendEmail(card, text);
@@ -33,12 +34,14 @@ export function useEmailEditor({ id, botId, card }: CardState) {
   const editing = (on: boolean) => void getClient().send({ type: "card.editing", botId, itemId: id, on });
   return {
     text,
+    begun,
     typing: typing && text !== null,
     onTyping: start,
     problem: checked ? problem : null,
     start:
       about && !text
         ? () => {
+            setBegun(true);
             save(textOf(about.email));
             editing(true);
           }
@@ -136,7 +139,7 @@ export function EmailBody({ card, editor }: { card: ApprovalCard; editor?: Email
       name="Message"
       value={text.body}
       limit={EMAIL_LIMITS.body}
-      focus
+      focus={editor.begun}
       onChange={(body) => editor.change({ ...text, body })}
       onTyping={editor.onTyping}
     />

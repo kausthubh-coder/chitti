@@ -45,7 +45,7 @@ import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, TYPE, useTheme } fro
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
-import { useTypingBar } from "../../ui/TypingBar";
+import { useTypingBar, useTypingInCard } from "../../ui/TypingBar";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { screens } from "../screen/screenStore";
@@ -629,6 +629,7 @@ function ListItem({
 export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   const { state } = useChitti();
   const { cards, key } = ask;
+  const typing = useTypingInCard();
   const [on, setOn] = useState(() => {
     const ids = cards.map((card) => card.id);
     return ids.some((id) => shownAsks.has(id)) ? ids.filter((id) => shownAsks.has(id)) : ids;
@@ -650,6 +651,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
     const { command, problem } = answerAll({ botId, key }, list, answer, getClient().emails.read);
     setWrong(problem);
     if (problem) return;
+    Keyboard.dismiss();
     feel.commit();
     setBusy(true);
     setError(null);
@@ -698,8 +700,12 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
           />
         );
       })}
-      {warnings}
-      {buttons(first.card.type === "approval" ? declineLabel(first.card) : "Not now", () => send(cards, "decline"))}
+      {typing ? null : (
+        <>
+          {warnings}
+          {buttons(first.card.type === "approval" ? declineLabel(first.card) : "Not now", () => send(cards, "decline"))}
+        </>
+      )}
     </Frame>
   );
 }
