@@ -34,3 +34,20 @@ test("an excerpt starts near the words that sit closest together and marks each 
   );
   expect(excerpt("Meet José's café", "jose cafe", 24, 90).filter((part) => part.hit)).toHaveLength(2);
 });
+
+test("a search made only of common words looks for them as a phrase", () => {
+  const said = [
+    { key: "rent", label: "rent", words: "The rent is due in a week, so pay it" },
+    { key: "trip", label: "trip", words: "A weekend trip, last week at the lake" },
+    { key: "list", label: "list", words: "What's left: things to\ndo" },
+  ];
+  const phrase = (query: string) => findNamed(said, query).map(({ key }) => key);
+  expect(phrase("a week")).toEqual(["rent"]);
+  expect(phrase("to do")).toEqual(["list"]);
+  expect(phrase("do to")).toEqual([]);
+  expect(
+    excerpt(`${"Filler words go here. ".repeat(20)}The rent is due in a week.`, "a week", 24, 90)
+      .map((part) => (part.hit ? `[${part.text}]` : part.text))
+      .join(""),
+  ).toBe("…The rent is due in [a week].");
+});
