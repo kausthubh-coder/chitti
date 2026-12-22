@@ -6,7 +6,7 @@ import { type Chitti, createChitti } from "./app.ts";
 import { codexVoice } from "./calls/codexVoice.ts";
 import { elevenLabsKey } from "./calls/elevenLabsKey.ts";
 import { elevenLabsVoice } from "./calls/elevenLabsVoice.ts";
-import { type Voice, VoiceBlocked } from "./calls/voice.ts";
+import type { Voice } from "./calls/voice.ts";
 import { createVoices } from "./calls/voices.ts";
 import { loadConfig } from "./config.ts";
 import { composioFromSecrets } from "./connections/composio.ts";
@@ -57,15 +57,6 @@ const openHarness = ({ id, harness, folder }: Subscription) => {
 const harnesses: Record<string, Harness> = {};
 const elevenLabsSecret = keychainSecret(config.elevenLabsItem, "Chitti ElevenLabs key");
 const elevenLabs = elevenLabsVoice(elevenLabsSecret);
-const claudeVoice: Voice = {
-  name: "claude",
-  label: "Claude",
-  cost: null,
-  blocked: async () => ({ why: "voice isn't available yet" }),
-  open: async () => {
-    throw new VoiceBlocked({ why: "voice isn't available yet" });
-  },
-};
 const codexVoices = new WeakMap<CodexHarness, Voice>();
 const callVoices = () => {
   const logins = subscriptionsOf(chitti.log.state()).flatMap(({ id, name }) => {
@@ -75,7 +66,7 @@ const callVoices = () => {
     codexVoices.set(codex, voice);
     return [voice];
   });
-  return [...logins, claudeVoice, elevenLabs];
+  return [...logins, elevenLabs];
 };
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin

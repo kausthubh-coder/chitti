@@ -37,7 +37,7 @@ import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
-import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
+import { didntTalk, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
@@ -187,6 +187,7 @@ export function createChitti(options: AppOptions) {
   const newId = () => randomUUID();
   restartCards(log);
   const cutOff: { botId: string; origin: RunOrigin }[] = [];
+  const missedCalls: { botId: string; reason: string | null }[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
@@ -209,15 +210,17 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
-    if (s.call) {
-      const call = s.items.find((i) => i.id === s.call?.id);
-      const incoming = call?.kind === "call" && call.from === "bot";
+    const call = s.items.find((i) => i.id === s.call?.id);
+    if (s.call && (call?.kind !== "call" || call.status !== "live" || call.assistant)) {
+      const incoming = call?.kind === "call" && call.from === "bot" && call.status === "ringing";
       log.append({
         type: "call.ended",
         botId: s.bot.id,
         callId: s.call.id,
-        status: s.call.status === "live" ? "ended" : incoming ? "missed" : "failed",
+        status: incoming ? "missed" : s.call.status === "live" ? "ended" : "failed",
+        by: "restart",
       });
+      if (incoming) missedCalls.push({ botId: s.bot.id, reason: call.reason });
     }
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
@@ -452,6 +455,7 @@ export function createChitti(options: AppOptions) {
   const calls = createCalls({
     log,
     voices: options.voices ?? null,
+    quick,
     newId,
     tell: (botId, text, itemId, origin) => {
       const s = log.state().bots[botId];
@@ -670,7 +674,7 @@ export function createChitti(options: AppOptions) {
     if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
-      calls.forget(event.botId);
+      calls.botGone(event.botId);
       runner.forget(event.botId);
     }
     if (event.type === "bot.created" || event.type === "bot.updated") {
@@ -762,6 +766,8 @@ export function createChitti(options: AppOptions) {
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     if (command.type === "chat.send" || command.type === "chat.reset") runner.postSaidSoFar(command.botId);
     if (command.type === "chat.send") calls.typed(command.botId, command.text);
+    if (command.type === "call.end") calls.hangUp(command.callId, "you");
+    if (command.type === "call.decline") calls.hangUp(command.callId, "you", true);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       if (
@@ -835,8 +841,7 @@ export function createChitti(options: AppOptions) {
         break;
       case "bot.update": {
         if (command.patch.paused === true) {
-          const call = log.state().bots[command.botId]?.call;
-          if (call) calls.ended(call.id, "ended");
+          calls.botGone(command.botId);
           runner.pause(command.botId);
           meetings.stop(command.botId);
         }
@@ -873,13 +878,6 @@ export function createChitti(options: AppOptions) {
           runner.send(command.botId, forModel(s, "", null));
         break;
       }
-      case "call.end":
-      case "call.decline": {
-        const ended = result.events.find((e) => e.type === "call.ended");
-        if (ended?.type === "call.ended")
-          calls.ended(command.callId, ended.status === "declined" ? "declined" : "ended");
-        break;
-      }
       case "work.stop": {
         const worker = runner.assignment(command.botId, command.workId, command.revision);
         if (worker) runner.stopWork(command.botId, worker);
@@ -897,6 +895,8 @@ export function createChitti(options: AppOptions) {
     return { commandId, ok: true };
   }
 
+  calls.resume();
+  for (const { botId, reason } of missedCalls) void runner.send(botId, didntTalk("missed", reason));
   for (const { botId, origin } of cutOff) {
     log.append({
       type: "item.added",
@@ -1005,6 +1005,7 @@ export function createChitti(options: AppOptions) {
         ? { ok: false as const, error: "Resume this bot before calling it." }
         : calls.call(...args),
     callVoices: calls.voices,
+    onCalls: calls.busy,
     answerCall: (callId: string) => calls.answer(callId),
     callKey: options.callKey ?? null,
     joinCall: (callId: string, client: CallClient) => calls.join(callId, client),

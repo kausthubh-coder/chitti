@@ -32,6 +32,7 @@ export type VoiceLine = {
 export interface Voice {
   readonly name: string;
   readonly label: string;
+  readonly thinks: string | null;
   readonly cost: string | null;
   blocked(): Promise<Blocked | null>;
   open(brief: VoiceBrief, on: (event: VoiceEvent) => void): Promise<VoiceLine>;

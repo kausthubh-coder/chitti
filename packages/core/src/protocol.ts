@@ -1626,11 +1626,25 @@ export type CallStatus = z.infer<typeof CallStatus>;
 export const CallSpeaker = z.enum(["you", "bot"]);
 export type CallSpeaker = z.infer<typeof CallSpeaker>;
 
+export const CallEnder = z.enum(["you", "nobody", "lost", "no-voice", "other-call", "bot-off", "restart"]);
+export type CallEnder = z.infer<typeof CallEnder>;
+
+const SkippedVoice = z.object({ voice: z.string(), why: z.string(), until: z.number().optional() });
+
+export const CallReport = z.object({
+  answeredMs: z.number().optional(),
+  repliesMs: z.array(z.number()),
+  voices: z.array(z.object({ voice: z.string(), left: z.string().optional() })),
+  skipped: z.array(SkippedVoice),
+});
+export type CallReport = z.infer<typeof CallReport>;
+
 export const CallLine = z.object({
   role: CallSpeaker,
   text: z.string(),
   at: z.number(),
   typed: z.literal(true).optional(),
+  tells: z.array(z.string()).optional(),
 });
 export type CallLine = z.infer<typeof CallLine>;
 
@@ -2078,7 +2092,13 @@ export const EventBody = z.discriminatedUnion("type", [
     reason: z.string().nullable(),
     assistant: z.literal(true).optional(),
   }),
-  z.object({ type: z.literal("call.answered"), botId: z.string(), callId: z.string() }),
+  z.object({
+    type: z.literal("call.answered"),
+    botId: z.string(),
+    callId: z.string(),
+    voice: z.string().optional(),
+    answeredMs: z.number().optional(),
+  }),
   z.object({
     type: z.literal("call.said"),
     botId: z.string(),
@@ -2086,6 +2106,7 @@ export const EventBody = z.discriminatedUnion("type", [
     role: CallSpeaker,
     text: z.string(),
     typed: z.literal(true).optional(),
+    tells: z.array(z.string()).optional(),
   }),
   z.object({ type: z.literal("call.did"), botId: z.string(), callId: z.string(), text: z.string() }),
   z.object({
@@ -2094,6 +2115,8 @@ export const EventBody = z.discriminatedUnion("type", [
     callId: z.string(),
     status: CallStatus.exclude(["ringing", "live"]),
     error: z.string().optional(),
+    by: CallEnder.optional(),
+    report: CallReport.optional(),
   }),
   z.object({
     type: z.literal("reaction.set"),
@@ -2317,9 +2340,11 @@ export type CallReply = z.infer<typeof CallReply>;
 
 export const CallRunning = z.object({
   voice: z.string(),
-  skipped: z.array(z.object({ voice: z.string(), why: z.string(), until: z.number().optional() })),
+  skipped: z.array(SkippedVoice),
   model: z.string().nullable(),
   firstSoundMs: z.number().nullable(),
+  thinks: z.string().optional(),
+  answeredMs: z.number().optional(),
 });
 export type CallRunning = z.infer<typeof CallRunning>;
 

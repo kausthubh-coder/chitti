@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SecretStore } from "../logins/keychain.ts";
 import { hearRoom, newRoom } from "./floor.logic.ts";
-import { fromBytes, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
+import { fromBytes, levelOf, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
 import { type Blocked, type Voice, VoiceBlocked } from "./voice.ts";
 
 export const API = "https://api.elevenlabs.io";
@@ -193,6 +193,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
   return {
     name: "elevenlabs",
     label: "ElevenLabs",
+    thinks: "Claude",
     cost: "Uses your ElevenLabs credits",
     async blocked() {
       return (await key.read()) ? null : { why: "has no key" };
@@ -340,7 +341,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       return {
         hear: (pcm) => {
           hear(pcm);
-          const heard = hearRoom(room, pcm);
+          const heard = hearRoom(room, levelOf(pcm));
           room = heard.room;
           if (heard.loud) pause = [];
           else if (pause) {
