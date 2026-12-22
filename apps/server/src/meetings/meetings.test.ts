@@ -315,7 +315,7 @@ test("an unanswered join card closes when the meeting ends, and a late yes joins
   const ends_at = new Date(Date.now() + 200).toISOString();
   expect((await c.call("take_meeting_notes", { url, ends_at })).isError).toBe(false);
   const card = c.card()!;
-  expect(card.card).toMatchObject({ rows: expect.arrayContaining([["Ends", expect.any(String)]]) });
+  expect(structuredClone(card.card)).toMatchObject({ rows: expect.arrayContaining([["Ends", expect.any(String)]]) });
   await until(() => expect(c.app.log.state().cards[card.id]?.status).toBe("expired"));
   expect(c.send({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } }).ok).toBe(false);
   expect(c.app.log.waitingCalls()).toEqual([]);

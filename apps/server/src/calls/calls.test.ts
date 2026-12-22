@@ -315,7 +315,7 @@ test("a limit found while calling is remembered until it resets, so the next cal
   for (let call = 1; call <= 2; call++) {
     const { body } = await post(port, "/api/calls", { botId: "school" });
     c.send({ type: "call.end", botId: "school", callId: body.callId });
-    await c.until((s) => callOf(s, "school").status === "ended" && callOf(s, "school").id === body.callId);
+    await c.until((s) => callOf(s, "school")?.status === "ended" && callOf(s, "school").id === body.callId);
     expect([codex.briefs.length, spare.briefs.length]).toEqual([1, call]);
   }
   codex.failing = null;
