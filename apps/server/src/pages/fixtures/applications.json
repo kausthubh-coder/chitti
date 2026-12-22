@@ -1,0 +1,10 @@
+{
+  "counts": { "Applied": 14, "Need you": 2, "Interview": 1, "No reply": 3 },
+  "applications": [
+    { "company": "Bosch", "role": "Software Engineering", "status": "Needs you" },
+    { "company": "LinkedIn", "role": "2 essay questions", "status": "Needs you" },
+    { "company": "Cisco", "role": "Jan 6, 2:00 PM", "status": "Interview" },
+    { "company": "SAS", "role": "Data Science", "status": "Applied" },
+    { "company": "Red Hat", "role": "Platform", "status": "Applied" }
+  ]
+}

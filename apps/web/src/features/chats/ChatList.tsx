@@ -21,6 +21,7 @@ import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Offline } from "../../ui/Offline";
+import { NeedsYouRow } from "../pages/NeedsYou";
 import { type MenuAt, RowMenu, rowActions } from "./RowMenu";
 import { SearchResults } from "./SearchResults";
 import { Spot } from "./Spot";
@@ -235,7 +236,7 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
       className={phone ? "tap" : "setrow"}
       aria-label="Settings"
       title={phone ? "Settings" : undefined}
-      aria-current={current || route.name === "home" ? undefined : "page"}
+      aria-current={current || route.name === "home" || route.name === "needs" ? undefined : "page"}
       onClick={() => navigate({ name: "settings" })}
     >
       <Settings className="i" />
@@ -335,6 +336,7 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
       ) : (
         <div className="scroll" ref={scroll} data-scrolled={scrolled || undefined}>
           <nav aria-label="Chats" onKeyDown={moveFocus}>
+            <NeedsYouRow current={route.name === "needs"} />
             <div aria-live="polite">
               {shown.spot && spot ? (
                 <div data-row={spot.id} data-kind="spot" className="spotwrap" key={shown.spot.card.id}>

@@ -25,7 +25,7 @@ test("a bot's Claude session lists only the skills in its own folder: its own an
     writeFileSync(join(shared, name, "SKILL.md"), `# ${name}`);
   }
   const dir = ensureBotFolder(home, bot, shared);
-  const builtIn = ["calls", "cards", "memory", "messages", "phone", "workers"];
+  const builtIn = ["calls", "cards", "memory", "messages", "pages", "phone", "workers"];
   expect(botSkills(dir)).toEqual([...builtIn, "unslop"].sort());
 
   mkdirSync(join(dir, ".agents", "skills", "moodle-grades"));

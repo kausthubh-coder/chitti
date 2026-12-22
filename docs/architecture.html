@@ -1251,6 +1251,18 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <p>The app socket names the REST views that changed. An open screen fetches its view again, and reconnects refresh every open view. Approval history keeps the number of rows the user opened. Usage writes emit at most one update every five seconds, and the clients move the reset clock locally.</p>
 
+<h3>Live pages</h3>
+<p class="what">A page is one HTML file a bot keeps up to date and you open next to the chat.</p>
+<ol>
+<li>The bot writes <code>pages/x.html</code> and, for changing facts, <code>pages/x.json</code> in its folder. It calls <code>save_page</code>.</li>
+<li>Chitti packs local pictures, styles and scripts into one file in <code>~/.chitti/pages/&lt;id&gt;/</code>. IF the page asks for anything from the internet, THEN the save is refused and the last version stays.</li>
+<li>The log gets <code>page.saved</code>. The first save also puts the page in the chat.</li>
+<li>With <code>refresh</code>, the bot's own routine updates the page. Its run marks the page as updating.</li>
+<li>IF the run ends without a save, THEN the page says it couldn't update and shows when its facts are from.</li>
+<li>IF you click a part, THEN your next message carries its name and words. The bot sees them marked as page content, apart from your own words.</li>
+<li><code>/api/pages/&lt;id&gt;</code> serves the page in a sandbox with <code>connect-src 'none'</code> and its own empty origin. It can only send the app which part was clicked, how far it scrolled and that it is ready.</li>
+</ol>
+
 <!-- 17 -->
 <h2 id="s17"><span class="n">17</span>Safety rules</h2>
 <ol class="steps">
@@ -1287,6 +1299,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>What a bot asks before it acts, and what the tool says back</td><td><code>confirm_action</code> in <code>approvals/approvals.ts</code>, <code>cards/answers.logic.ts</code></td></tr>
 <tr><td>Where a bot's scripts may write, and whether they reach the internet</td><td><code>bots/scriptAccess.ts</code> (the tool and folder rule), <code>harness/claude/scriptSandbox.logic.ts</code>, <code>writableRoots</code> in <code>codexHarness.ts</code>, <code>screenControls()</code> in <code>packages/core/src/screenAccess.logic.ts</code></td></tr>
+<tr><td>Live pages: the tool, the packed copy, what a page may load, its look and clicking a part</td><td><code>pages/livePages.ts</code> (<code>save_page</code>, storage, serving), <code>pages/livePage.logic.ts</code> (the sandbox policy and theme), <code>pages/frame.css</code> and <code>pages/frame.js</code> (what Chitti adds to every page), <code>livePages.logic.ts</code> in core (updating and failed), the <code>pages</code> bot skill, and <code>features/pages/</code> on the web (the card, the open page, Needs you)</td></tr>
 <tr><td>How a bot turns an HTML file into a PDF, and what that page may load</td><td><code>pdf/makePdf.ts</code> (the tool and path rule), <code>pdf/renderPdf.ts</code> (the confined Chrome and its page server), <code>pdf/makePdf.logic.ts</code> (allowed requests, limits, page count)</td></tr>
 <tr><td>What a bot may do without asking</td><td><code>decide()</code> in <code>packages/core/src/rules.logic.ts</code>, used through <code>approvals/permissions.ts</code>. The screens are in <code>features/rules/</code> in <code>apps/web/src</code> and <code>apps/android/src</code>, with their words in <code>packages/core/src/ruleEdit.logic.ts</code></td></tr>
 <tr><td>What your own request covers</td><td><code>HIS_REQUEST_COVERS</code> in <code>packages/core/src/rules.logic.ts</code></td></tr>

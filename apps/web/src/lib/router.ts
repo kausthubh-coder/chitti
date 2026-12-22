@@ -3,7 +3,8 @@ import { flushSync } from "react-dom";
 
 export type Route =
   | { name: "home" }
-  | { name: "bot"; botId: string; page?: string; thread?: string }
+  | { name: "bot"; botId: string; page?: string; thread?: string; live?: string }
+  | { name: "needs" }
   | { name: "settings" }
   | { name: "accounts"; item?: string }
   | { name: "passwords"; item?: string }
@@ -19,6 +20,8 @@ export function parse(pathname: string): Route {
   if (page) return { name: "bot", botId: page[1]!, page: decodeURIComponent(page[2]!) };
   const thread = /^\/b\/([a-z][a-z0-9-]*)\/thread\/([^/]+)$/.exec(pathname);
   if (thread) return { name: "bot", botId: thread[1]!, thread: decodeURIComponent(thread[2]!) };
+  const live = /^\/b\/([a-z][a-z0-9-]*)\/live\/([A-Za-z0-9-]+)$/.exec(pathname);
+  if (live) return { name: "bot", botId: live[1]!, live: live[2]! };
   const bot = /^\/b\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
@@ -29,6 +32,7 @@ export function parse(pathname: string): Route {
   if (name === "connections") return { name: "accounts" };
   if (name === "approvals" || name === "activity") return { name: "history" };
   if (
+    name === "needs" ||
     name === "settings" ||
     name === "accounts" ||
     name === "passwords" ||
@@ -46,7 +50,7 @@ export const pathOf = (route: Route) =>
   route.name === "home"
     ? "/"
     : route.name === "bot"
-      ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : route.thread ? `/thread/${encodeURIComponent(route.thread)}` : ""}`
+      ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : route.thread ? `/thread/${encodeURIComponent(route.thread)}` : route.live ? `/live/${route.live}` : ""}`
       : `/${route.name}${"item" in route && route.item ? `/${encodeURIComponent(route.item)}` : ""}`;
 
 const listeners = new Set<() => void>();
@@ -57,7 +61,9 @@ addEventListener("popstate", () => {
 const depthOf = (route: Route) =>
   route.name === "home"
     ? 0
-    : route.name === "settings" || (route.name === "bot" && !route.page && !route.thread)
+    : route.name === "settings" ||
+        route.name === "needs" ||
+        (route.name === "bot" && !route.page && !route.thread && !route.live)
       ? 1
       : "item" in route && route.item
         ? 3

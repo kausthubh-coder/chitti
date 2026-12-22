@@ -23,6 +23,7 @@ import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
+import { PageCard } from "../pages/PageCard";
 import { RuleRows } from "../rules/RuleRows";
 import { RuleSheet } from "../rules/RuleSheet";
 import { seeScreen } from "../screen/screenStore";
@@ -101,6 +102,8 @@ function QuietItem({ item }: { item: Quiet }) {
       if (item.card.type === "webhook-secret")
         return <WebhookCard id={item.id} url={item.card.url} claimed={Boolean(item.answer)} />;
       return item.card.type === "dynamic" ? <ResultCard item={item} card={item.card} /> : null;
+    case "page":
+      return <PageCard item={item} />;
     case "call":
       return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }

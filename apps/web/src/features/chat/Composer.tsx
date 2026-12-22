@@ -1,6 +1,6 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, AudioLines, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
+import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -70,7 +70,7 @@ export function Composer({
   talking: boolean;
 }) {
   const {
-    current: { text, files: pending, reply },
+    current: { text, files: pending, reply, part },
     notice: note,
     saved,
     uploading,
@@ -127,8 +127,8 @@ export function Composer({
   }, []);
 
   useEffect(() => {
-    if (replying) area.current?.focus();
-  }, [replying]);
+    if (replying || part) area.current?.focus();
+  }, [replying, part]);
 
   const update = (value: string) => {
     draft.edit({ text: value });
@@ -190,7 +190,10 @@ export function Composer({
       e.preventDefault();
       send();
     }
-    if (e.key === "Escape" && replying) draft.edit({ reply: null });
+    if (e.key === "Escape" && (replying || part)) {
+      e.preventDefault();
+      draft.edit({ reply: null, part: undefined });
+    }
   };
 
   const dictate = () => {
@@ -389,6 +392,15 @@ export function Composer({
               <Reply className="i s" aria-hidden />
               <span className="ell">{replying.text}</span>
               <button type="button" aria-label="Remove quote" onClick={() => draft.edit({ reply: null })}>
+                <X className="i s" />
+              </button>
+            </p>
+          ) : null}
+          {part ? (
+            <p className="rp">
+              <LayoutPanelTop className="i s" aria-hidden />
+              <span className="ell">{part.name}</span>
+              <button type="button" aria-label={`Remove ${part.name}`} onClick={() => draft.edit({ part: undefined })}>
                 <X className="i s" />
               </button>
             </p>

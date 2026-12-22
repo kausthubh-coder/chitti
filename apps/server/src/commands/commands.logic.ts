@@ -254,6 +254,8 @@ export function decide(
         : null;
       if (command.quoteText !== undefined && !quote)
         throw new Rejected("Select those words in the original message again.");
+      const page = command.part && state.pages?.[command.part.pageId];
+      if (command.part && page?.botId !== command.botId) throw new Rejected("That page is gone.");
       const attachments = command.attachments ?? [];
       if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
       if (attachments.some((a) => pagePath(a.path) !== a.path))
@@ -279,6 +281,7 @@ export function decide(
               : {}),
             ...(attachments.length ? { attachments } : {}),
             ...(quote ? { replyTo: quote } : {}),
+            ...(command.part && page ? { part: { ...command.part, title: page.title, file: page.file } } : {}),
           },
         },
         ...decideCloses(
@@ -575,6 +578,16 @@ export function decide(
       if (!routine) throw new Rejected("That routine is gone.");
       const github = routine.webhook?.github;
       return [{ type: "routine.removed", routineId: routine.id, ...(github ? { github } : {}) }];
+    }
+    case "page.remove": {
+      const page = state.pages?.[command.pageId];
+      if (!page) throw new Rejected("That page is gone.");
+      return [
+        { type: "page.removed", pageId: page.id },
+        ...(page.routineId && state.routines[page.routineId]
+          ? [{ type: "routine.removed" as const, routineId: page.routineId }]
+          : []),
+      ];
     }
     case "device.register": {
       const known = state.devices[command.device.id];

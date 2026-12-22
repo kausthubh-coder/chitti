@@ -23,6 +23,9 @@ state.routines.mine = {
   enabled: true,
 };
 state.routines.other = { ...state.routines.mine, id: "other", botId: "other" };
+state.pages = {
+  mine: { id: "mine", botId: "manager", title: "Mine", file: "pages/mine.html", version: 1, updatedAt: 0 },
+};
 
 type Examples = {
   [T in Command["type"]]: [Extract<Command, { type: T }>, "free" | "approval" | "refused"];
@@ -58,6 +61,7 @@ const examples: Examples = {
   ],
   "routine.update": [{ type: "routine.update", routineId: "mine", patch: { enabled: false } }, "free"],
   "routine.remove": [{ type: "routine.remove", routineId: "mine" }, "free"],
+  "page.remove": [{ type: "page.remove", pageId: "mine" }, "free"],
   "routine.run": [{ type: "routine.run", routineId: "mine" }, "free"],
   "rule.save": [{ type: "rule.save", draft: appDraft("plugin.cto", "edit", "never") }, "refused"],
   "rule.remove": [{ type: "rule.remove", ruleId: "saved" }, "refused"],
