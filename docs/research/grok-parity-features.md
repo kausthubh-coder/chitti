@@ -22,6 +22,7 @@ The [ranked gap list](#ranked-gap-list) is near the end, followed by [what I cou
 | --- | --- |
 | **code** | I read it in the shipped app (`app.asar` 1.14.0) or in Chitti's source. |
 | **live** | Someone saw it in the running app. The UI thread drives the app, so those come from there. |
+| **code, UI thread** | The UI thread read it in the same app file. "Off in the build" means the app ships with it off, and their servers may turn it on for an account. |
 | **online** | It comes from xAI's docs, release notes or a staff answer. The link is next to it. |
 | **server** | It happens on their servers. The app shows only the messages going in and out. |
 
@@ -67,7 +68,7 @@ A higher count isn't better. About 35 of Grok Bot's tools are for shopping, trav
 
 ### Memory
 
-**Grok Bot. online** ([bots][bots], [how it works][how], [security][data]). Each bot has its own preferences, rules and a dated log of its work. A few facts, such as his name and time zone, are shared by all bots. The bot decides what to save and doesn't ask. There is no memory screen: he asks in chat to see, fix or forget something. The docs tell bots to look up numbers that change. Logins and cards don't belong in memory.
+**Grok Bot. online** ([bots][bots], [how it works][how], [security][data]). Each bot has its own preferences, rules and a dated log of its work. A few facts, such as his name and time zone, are shared by all bots. The bot decides what to save and doesn't ask. He asks in chat to see, fix or forget something. The docs say there is no memory screen. **code, UI thread:** the app has a read-only list of memories, off in the build, and corrections still happen in chat. The docs tell bots to look up numbers that change. Logins and cards don't belong in memory.
 
 **code:** one save tool (`UpdateMemory`, with a `profile` and a `log` tier), one search tool (`RecallMemory`), and tools to search and read old chats (`SearchTranscripts`, `ReadTranscript`). **server:** how facts are stored, chosen and tidied.
 
@@ -127,11 +128,11 @@ New on 2026-12-18: he can give a bot background to keep, such as a link, a file 
 
 ### Groups
 
-**Grok Bot.** The docs describe groups of two to six bots, where one bot should own each step. **online:** [chat][chat]. **code:** the same build holds the text "Group chats are going away". I can't tell which one is right for his account.
+**Grok Bot.** The docs describe groups of two to six bots, where one bot should own each step. **online:** [chat][chat]. **code:** the same build says "Group chats are going away" and holds the date 2027-01-01. Settings on their servers decide when groups close to new messages. **code, UI thread:** starting a new group needs a switch that is off in the build.
 
 **Chitti.** None.
 
-**Not worth building.** The primary bot does this job with one voice, and xAI may be removing groups.
+**Not worth building.** The primary bot does this job with one voice, and xAI is preparing to close groups.
 
 ### Helpers
 
@@ -323,7 +324,7 @@ New on 2026-12-18: he can give a bot background to keep, such as a link, a file 
 
 ### Skills, and learning by watching
 
-**Grok Bot. online** ([skills][skills], [changelog][cl1215], [changelog][cl1218]). "Save that as a skill" keeps a job that worked. Skills are shared by all his bots, keep files, and have a history with undo. "Teach a task" records up to ten minutes of his screen, with no sound, and writes a draft. It is being turned on gradually. **code:** the bot can suggest skills itself (`ProposeSkills`), and each revision records whether he or the bot wrote it.
+**Grok Bot. online** ([skills][skills], [changelog][cl1215], [changelog][cl1218]). "Save that as a skill" keeps a job that worked. Skills are shared by all his bots, keep files, and have a history with undo. "Teach a task" records up to ten minutes of him working on the bot's cloud computer, with no sound, and writes a draft. The docs say it is being turned on gradually. **code, UI thread:** it is in the + menu, and no switch for it was found. **code:** the bot can suggest skills itself (`ProposeSkills`), and each revision records whether he or the bot wrote it.
 
 **Chitti. code** (`bots/folders.ts`). Skills live in each bot's folder, and he can view, edit, share and turn them on in the app. A bot can write files in its folder, so it can write one. None of its instructions tell it to.
 
@@ -384,21 +385,21 @@ Chitti's schedule types are at `protocol.ts:1184` to `:1222`. This is the plaine
 
 ### Run history and failures
 
-**Grok Bot. online.** 20 runs kept per routine with a reason for each failure. Failed runs aren't retried. A run that needs a signed-out app is skipped and shows Reconnect. The bot checks for missing connections before it saves a routine. **code:** four results: done, nothing to do, failed, running.
+**Grok Bot. online.** 20 runs kept per routine with a reason for each failure. Failed runs aren't retried. A run that needs a signed-out app is skipped and shows Reconnect. The bot checks for missing connections before it saves a routine. **code:** four results: done, nothing to do, failed, running. **code, UI thread:** the page shows only a time and one line per run, with no steps and no usage.
 
 **Chitti. code.** Run history with causes and steps (`routines/history.ts`), failed-run alerts, and account health that shows on the Today view.
 
-**Better: even.** Chitti should also check accounts when a routine is saved.
+**Better: Chitti for the record,** because it keeps the steps. It should also check accounts when a routine is saved.
 
 ### Looking for work
 
-**Grok Bot. online** ([initiative][initiative]). His main bot checks in from time to time. It reads his calendar, other connected apps, its chats, memory and routines, and **stays quiet when nothing is worth it**. It offers first. It never sets up a routine by itself, but it may move its own report-only routine from a clock to an event and tell him. It speaks up when an app signs him out. Only support can turn check-ins off. In the first week it looks about every hour during working hours ([changelog][cl1214]). **server:** how it decides, and how often after that.
+**Grok Bot. online** ([initiative][initiative]). His main bot checks in from time to time. It reads his calendar, other connected apps, its chats, memory and routines, and **stays quiet when nothing is worth it**. It offers first. It never sets up a routine by itself, but it may move its own report-only routine from a clock to an event and tell him. It speaks up when an app signs him out. The docs say only support can turn check-ins off. **code, UI thread:** the app has a "Send me an update" setting with Daily, Weekly and Off, itself off in the build. In the first week it looks about every hour during working hours ([changelog][cl1214]). **server:** how it decides, and how often after that.
 
 **code.** The app groups routines and tasks under an aim that is on track, needs you or paused, and can keep a list of tracked tasks.
 
 **Chitti.** Nothing. A bot acts only on a message, a routine, a signal or a handoff. He would have to write a "look for work" routine himself.
 
-**Better: Grok Bot.** This is what makes it feel like a coworker. Copy the limits as well: only the primary bot, reading only, offers and not actions, silence by default, and an off switch in Settings, which Grok Bot lacks.
+**Better: Grok Bot.** This is what makes it feel like a coworker. Copy the limits as well: only the primary bot, reading only, offers and not actions, silence by default, and an off switch in Settings, which Grok Bot appears to be adding.
 
 ---
 
@@ -413,7 +414,7 @@ Chitti's schedule types are at `protocol.ts:1184` to `:1222`. This is the plaine
 3. His "Allow automatically" rules let a match through unless the check finds another problem.
 4. Otherwise the checker decides.
 
-Rules are plain sentences, 20 of each kind. Allow once, Always allow and Deny are on the card. After Deny, the bot doesn't try again until he writes. A forwarded email, or an attachment it can't read, always waits for him.
+Rules are plain sentences, 20 of each kind. **code, UI thread:** the modes are Auto-review, which is the default, Run Everything, and Read-only, which is off in the build. "Always allow" can also be set per tool. Allow once, Always allow and Deny are on the card. After Deny, the bot doesn't try again until he writes. A forwarded email, or an attachment it can't read, always waits for him.
 
 They loosened it several times: fewer cards for things he asked for in his own words (2026-10-23), a second look before showing a card (2026-10-24), and fewer for ordinary file writes (2026-12-11).
 
@@ -469,7 +470,7 @@ It has failed too. For some days in late October, errors in the checker dropped 
 
 ### Usage
 
-**Grok Bot. online** ([settings][settings]). A weekly pool, then credits. Usage shows by bot, by routine and by source. A bot can say what uses the most and suggest cuts. When a model is busy, it uses another.
+**Grok Bot. online** ([settings][settings]). A weekly pool, then credits. Usage shows by bot, by routine and by source. **code, UI thread:** this split is off in the build. A bot can say what uses the most and suggest cuts. When a model is busy, it uses another.
 
 **Chitti. code.** Any number of his Claude and Codex logins (#288). When one runs out, the next takes over with a record of the work. Usage is split per bot and estimates what his friend used.
 
@@ -530,7 +531,7 @@ Not listed, because other threads are building them: browser and Mac tools (#285
 | 22 | Usage by routine, and a bot that can explain it | "What's eating my Claude limit?" | Small | Low | `usage/` |
 | 23 | Phone calls to businesses | Bookings, hold queues, store questions | Large | High. Real people, money, and rules on recorded and automated calls | New, next to `calls/` |
 | 24 | Zoom and Teams meetings | Notes for calls that aren't on Meet | Medium | Medium | `meetings/` |
-| 25 | Teach a job by recording the screen | Odd tools with no words for the steps | Large | Medium. It films everything on the screen | `screen/`, `bots/skills` |
+| 25 | Teach a job by recording the screen | Odd tools with no words for the steps | Large | Medium. It films everything on the bot's screen | `screen/`, `bots/skills` |
 
 ### Done differently, and worse
 
@@ -625,13 +626,9 @@ Team bots, Slack and Teams bots, X replies, a template marketplace, group chats,
 - What "Code Mode" does inside a routine run, and what it saves in numbers.
 - How it proves that a payment didn't go through twice.
 
-**It needs the live app.** I sent the UI thread five questions that need only a look. No answer had come when I finished:
+**It needs a signed-in app.** Grok Bot on his laptop was signed out, so the UI thread answered from the code and nothing here was seen live. The code can't say what is on for his account:
 
-- Is "Teach a task" on for his account?
-- Can he still start a group chat, or are groups going away?
-- Which approval modes does his Settings page list? The code has three (check, read only, run everything), while the docs describe one switch.
-- What does a routine's run record show?
-- Does the usage page split by routine and by source?
+- Teach a task, new group chats, Read-only mode, the memory list, the "Send me an update" setting and the usage split.
 
 **I didn't test it.** No purchase, phone call, meeting, sign-in or email was run in Grok Bot. Speeds, success rates and how often it asks are unknown. Forum complaints come from people with problems, so they don't show how common a problem is.
 
