@@ -92,6 +92,17 @@ try {
     return result.value;
   };
 
+  const inFront = async (tab: typeof form) => {
+    const cdp = await chrome.connect(tab);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    const others = (await chrome.pages()).filter((page) => page.id !== tab.id);
+    const { result } = await cdp.send<{ result: { value: boolean } }>("Runtime.evaluate", {
+      expression: "document.visibilityState === 'visible'",
+    });
+    cdp.close();
+    return result.value && (await chrome.activePage(others)) === null;
+  };
+
   const unsure = await needYou({ reason: "Type your password." });
   assert(unsure.includes(signIn.id) && unsure.includes(form.id), unsure);
   const waiting = needYou({ reason: "Type your password so I can go on.", site: "localhost" });
@@ -105,18 +116,30 @@ try {
     assert.equal(await colorOf(picture), "sign-in", "the card's picture is its own page");
     await Bun.sleep(700);
   }
+  let hidden = 0;
+  const looks = setInterval(async () => {
+    if ((await chrome.activePage([signIn])) === null) hidden++;
+  }, 250);
   const first = await picture.getAttribute("src");
   await until(async () => (await picture.getAttribute("src")) !== first, "a live picture from a tab behind another");
   await tab.screenshot({ path: join(out, `${engine}-card.png`) });
+  await Bun.sleep(5000);
+  clearInterval(looks);
+  console.log(`ok ${engine}: the card's tab said it was in the background ${hidden} times of about 20 while watched`);
+  assert(hidden >= 18, "watching a card's tab doesn't make it look like the front tab");
   console.log(`ok ${engine}: the card shows its own page, live, while another job's tab is in front`);
 
   const later = await chrome.open(`http://127.0.0.1:${sites.port}/apply?second`);
-  await tab.getByRole("button", { name: "Take over", exact: true }).click();
+  await picture.dispatchEvent("click");
+  await tab.locator(".vpage:not(.off)").waitFor();
+  await tab.locator(".viewer").getByRole("button", { name: "Take over", exact: true }).click();
+  await tab.locator(".viewer.driving").waitFor();
   const stage = tab.locator(".vpage img");
   await until(async () => (await stage.count()) === 1 && (await colorOf(stage)) === "sign-in", "the viewer");
   await until(async () => (await tab.locator(".vpage:not(.off)").count()) === 1, "a live viewer");
   await Bun.sleep(1500);
   assert.equal(await colorOf(stage), "sign-in", "Take over stays on the card's page");
+  assert(await inFront(signIn), "his page comes to the front");
   const box = (await stage.boundingBox())!;
   await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await tab.keyboard.type("only-here", { delay: 30 });

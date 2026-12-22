@@ -146,6 +146,7 @@ function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: s
   let paintedDuringSnapshot = false;
   const controlling = () =>
     control.viewer !== null && viewers.has(control.viewer) && control.lease === deps.log.state().leases[resource];
+  const actsFocused = () => !cardTab || controlling();
   let trailingFrame: ReturnType<typeof setTimeout> | null = null;
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
@@ -294,7 +295,7 @@ function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: s
     connection.on("Page.frameResized", refresh);
     await connection.send("Page.enable");
     if (cdp !== connection) return;
-    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: actsFocused() });
     if (cdp !== connection) return;
     await snapshot(connection, next);
     if (cdp !== connection) return;
@@ -397,9 +398,11 @@ function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: s
       if (cdp && next.id === target?.id && width === wanted) {
         target = next;
         const connection = cdp;
-        await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-        if (cdp === connection && current === revision && [...viewers].some((v) => !v.ready))
-          await snapshot(connection, next);
+        if (!actsFocused()) for (const viewer of viewers) viewer.ready = false;
+        const repaint = [...viewers].some((v) => !v.ready);
+        if (cardTab && repaint && controlling()) await connection.send("Page.bringToFront");
+        await connection.send("Emulation.setFocusEmulationEnabled", { enabled: actsFocused() });
+        if (cdp === connection && current === revision && repaint) await snapshot(connection, next);
         return;
       }
       await attach(chrome, next, pages.length > 1 && next.id !== active?.id);
