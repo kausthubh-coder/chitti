@@ -31,6 +31,7 @@ function boot(
   voices: Voice[] = [new FakeVoice()],
   ringMs = 5_000,
   home = mkdtempSync(join(tmpdir(), "chitti-calls-")),
+  callJoinMs: number | undefined = 100,
 ) {
   const reservation = reserveTestPort();
   const port = reservation.port;
@@ -43,6 +44,7 @@ function boot(
     callKey: elevenLabsKey({ read: async () => null, write: async () => {}, clear: async () => {} }),
     callRingMs: ringMs,
     callAwayMs: 1_500,
+    callJoinMs,
   });
   reservation.stop();
   const server = startHttp({
@@ -300,6 +302,65 @@ test("what he says to other people never becomes a request, not with the next on
   await settle(100);
   expect(asked(c.state())).toEqual(["When is PS4 due?"]);
   expect(harnesses.claude.heard).toHaveLength(1);
+});
+
+const patient = () => boot(undefined, undefined, undefined, 2_000);
+const sent = (harness: FakeHarness) => harness.heard.filter((text) => text.includes("[Call] He said this out loud"));
+
+test("a request he pauses inside reaches the manager once, whole, even when the voice hands off twice", async () => {
+  const { port, voice, harnesses } = patient();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  await asksFor(voice, phone, "Email Priya that I'm late.");
+  voice.speaks("On it, emailing Priya.");
+  await settle(1_500);
+  await asksFor(voice, phone, "And ask her to save me a seat.");
+  await c.until(replied);
+  await settle(300);
+  expect(asked(c.state())).toEqual(["Email Priya that I'm late. And ask her to save me a seat."]);
+  expect(sent(harnesses.claude)).toHaveLength(1);
+});
+
+test("the second half of a request still counts when the voice only answers it or takes it for side talk", async () => {
+  const { port, voice, harnesses } = patient();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  await asksFor(voice, phone, "Remind me to call the dentist tomorrow.");
+  await says(voice, phone, "Actually, make that Friday.");
+  voice.speaks("Okay, Friday.");
+  await says(voice, phone, "In the morning.");
+  voice.emit({ type: "aside" });
+  await c.until(replied);
+  expect(asked(c.state())).toEqual(["Remind me to call the dentist tomorrow. Actually, make that Friday."]);
+  expect(sent(harnesses.claude)).toEqual([
+    expect.stringContaining('Count it only if it adds to the request or corrects it: "In the morning."'),
+  ]);
+});
+
+test("a correction that comes later changes the job instead of starting a second one", async () => {
+  const { port, voice, harnesses } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  await asksFor(voice, phone, "Look up flights to Denver.");
+  await c.until(replied);
+  await asksFor(voice, phone, "Only the second week of January.");
+  await until(() => sent(harnesses.claude).length === 2, "the correction");
+  expect(sent(harnesses.claude)[0]).not.toContain("Just before this he asked");
+  expect(sent(harnesses.claude)[1]).toContain(
+    `Just before this he asked: "Look up flights to Denver." If this adds to that or corrects it, change that job. Don't start a second one.`,
+  );
+});
+
+test("hanging up inside a request sends what he said so far, once", async () => {
+  const { port, voice } = patient();
+  const c = await withBot(port);
+  const { callId, phone } = await calling(port, voice);
+  await asksFor(voice, phone, "Email Priya that I'm late.");
+  await says(voice, phone, "And ask her to save me a seat.");
+  c.send({ type: "call.end", botId: "school", callId });
+  await c.until((s) => callOf(s, "school").status === "ended");
+  await c.until(replied);
+  expect(asked(c.state())).toEqual(["Email Priya that I'm late. And ask her to save me a seat."]);
 });
 
 test("a handoff that beats the transcript waits for his whole sentence", async () => {

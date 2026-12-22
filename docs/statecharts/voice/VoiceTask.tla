@@ -2,10 +2,10 @@
 EXTENDS Naturals
 CONSTANTS Replies, MaxSaid, MaxSilent
 VARIABLES live, held, line, talking, n, final, handed, answered, sent,
-          handing, keeping, finished, inChat, queue, asked, playing, sounded, late, silent, aside
+          handing, keeping, finished, inChat, queue, asked, playing, sounded, late, silent, aside, joining
 vars == <<live, held, line, talking, n, final, handed, answered, sent,
-          handing, keeping, finished, inChat, queue, asked, playing, sounded, late, silent, aside>>
-words == <<n, final, handed, answered, sent, handing, keeping, aside>>
+          handing, keeping, finished, inChat, queue, asked, playing, sounded, late, silent, aside, joining>>
+words == <<n, final, handed, answered, sent, handing, keeping, aside, joining>>
 replies == <<finished, inChat, queue, asked, playing, sounded, late, silent>>
 
 Said == 1..n
@@ -18,16 +18,16 @@ Init ==
   /\ sent = [u \in 1..MaxSaid |-> 0]
   /\ handing = FALSE /\ keeping = FALSE
   /\ finished = {} /\ inChat = {} /\ queue = {} /\ asked = 0 /\ playing = 0 /\ sounded = {}
-  /\ late = {} /\ silent = 0 /\ aside = {}
+  /\ late = {} /\ silent = 0 /\ aside = {} /\ joining = {}
 
-Pass(us) ==
-  /\ handed' = handed \cup us
-  /\ sent' = [u \in 1..MaxSaid |-> IF u \in us THEN sent[u] + 1 ELSE sent[u]]
+Send(us) == sent' = [u \in 1..MaxSaid |-> IF u \in us THEN sent[u] + 1 ELSE sent[u]]
+
+Join(us) == handed' = handed \cup us /\ joining' = joining \cup us
 
 CallerStarts ==
   /\ live /\ ~held /\ line /\ ~talking /\ n < MaxSaid
   /\ talking' = TRUE /\ n' = n + 1
-  /\ UNCHANGED <<aside, live, held, line, final, handed, answered, sent, handing, keeping>>
+  /\ UNCHANGED <<joining, aside, live, held, line, final, handed, answered, sent, handing, keeping>>
   /\ UNCHANGED replies
 
 CutOff ==
@@ -38,7 +38,9 @@ CutOff ==
 
 MeantForSomeoneElse ==
   /\ live /\ line /\ ~talking /\ final \ (handed \cup answered) # {}
-  /\ aside' = aside \cup (final \ handed) /\ answered' = answered \cup final /\ handed' = handed \cup final
+  /\ aside' = IF joining = {} THEN aside \cup (final \ handed) ELSE aside
+  /\ joining' = IF joining = {} THEN {} ELSE joining \cup (final \ handed)
+  /\ answered' = answered \cup final /\ handed' = handed \cup final
   /\ UNCHANGED <<live, held, line, talking, n, final, sent, handing, keeping>>
   /\ UNCHANGED replies
 
@@ -49,25 +51,31 @@ CallerPauses ==
 WordsSettle ==
   /\ live /\ line /\ ~talking /\ final # Said
   /\ final' = Said
-  /\ UNCHANGED <<aside, live, held, line, talking, n, handed, answered, sent, handing, keeping>>
+  /\ UNCHANGED <<joining, aside, live, held, line, talking, n, handed, answered, sent, handing, keeping>>
   /\ UNCHANGED replies
 
 VoiceAnswers ==
   /\ live /\ line /\ ~talking /\ final \ answered # {}
   /\ answered' = answered \cup final
-  /\ UNCHANGED <<aside, live, held, line, talking, n, final, handed, sent, handing, keeping>>
+  /\ UNCHANGED <<joining, aside, live, held, line, talking, n, final, handed, sent, handing, keeping>>
   /\ UNCHANGED replies
 
 HandOffArrives ==
   /\ live /\ line /\ ~handing /\ n > 0
   /\ handing' = TRUE
-  /\ UNCHANGED <<aside, live, held, line, talking, n, final, handed, answered, sent, keeping>>
+  /\ UNCHANGED <<joining, aside, live, held, line, talking, n, final, handed, answered, sent, keeping>>
   /\ UNCHANGED replies
 
 HandOffRuns ==
   /\ live /\ handing /\ handing' = FALSE
-  /\ Pass(Fresh)
-  /\ UNCHANGED <<aside, live, held, line, talking, n, final, answered, keeping>>
+  /\ Join(Fresh)
+  /\ UNCHANGED <<sent, aside, live, held, line, talking, n, final, answered, keeping>>
+  /\ UNCHANGED replies
+
+RequestGoes ==
+  /\ live /\ joining # {} /\ ~talking
+  /\ Send(joining \cup Fresh) /\ handed' = handed \cup Fresh /\ joining' = {}
+  /\ UNCHANGED <<aside, live, held, line, talking, n, final, answered, handing, keeping>>
   /\ UNCHANGED replies
 
 LineGoes(onHold) ==
@@ -75,13 +83,13 @@ LineGoes(onHold) ==
   /\ talking' = FALSE /\ final' = Said /\ keeping' = TRUE
   /\ queue' = IF asked = 0 THEN queue ELSE queue \cup {asked}
   /\ asked' = 0 /\ playing' = 0
-  /\ UNCHANGED <<aside, live, n, handed, answered, sent, handing, finished, inChat, sounded, late, silent>>
+  /\ UNCHANGED <<joining, aside, live, n, handed, answered, sent, handing, finished, inChat, sounded, late, silent>>
 
 WordsKept ==
   /\ live /\ keeping /\ ~handing
   /\ keeping' = FALSE
-  /\ Pass(IF Owed = {} THEN {} ELSE Fresh)
-  /\ UNCHANGED <<aside, live, held, line, talking, n, final, answered, handing>>
+  /\ Join(IF Owed = {} THEN {} ELSE Fresh)
+  /\ UNCHANGED <<sent, aside, live, held, line, talking, n, final, answered, handing>>
   /\ UNCHANGED replies
 
 LineOpens ==
@@ -90,7 +98,7 @@ LineOpens ==
   /\ UNCHANGED <<live, talking>> /\ UNCHANGED words /\ UNCHANGED replies
 
 Reply(m) ==
-  /\ m \notin finished /\ handed # {}
+  /\ m \notin finished /\ \E u \in Said: sent[u] > 0
   /\ finished' = finished \cup {m} /\ inChat' = inChat \cup {m}
   /\ queue' = IF live THEN queue \cup {m} ELSE queue
   /\ UNCHANGED <<live, held, line, talking, asked, playing, sounded, late, silent>> /\ UNCHANGED words
@@ -122,14 +130,16 @@ PlayEnds ==
 
 HangUp ==
   /\ live /\ live' = FALSE /\ line' = FALSE /\ held' = FALSE /\ talking' = FALSE
-  /\ Pass(IF Owed = {} THEN {} ELSE Fresh)
+  /\ LET last == IF Owed = {} /\ joining = {} THEN {} ELSE Fresh
+     IN Send(joining \cup last) /\ handed' = handed \cup last
+  /\ joining' = {}
   /\ handing' = FALSE /\ keeping' = FALSE
   /\ queue' = {} /\ asked' = 0 /\ playing' = 0
   /\ UNCHANGED <<aside, n, final, answered, finished, inChat, sounded, late, silent>>
 
 Next ==
   \/ CallerStarts \/ CallerPauses \/ WordsSettle \/ VoiceAnswers
-  \/ HandOffArrives \/ HandOffRuns \/ LineGoes(TRUE) \/ LineGoes(FALSE) \/ WordsKept \/ LineOpens
+  \/ HandOffArrives \/ HandOffRuns \/ RequestGoes \/ LineGoes(TRUE) \/ LineGoes(FALSE) \/ WordsKept \/ LineOpens
   \/ \E m \in Replies: Reply(m) \/ Ask(m) \/ WaitedLongEnough(m)
   \/ CutOff \/ MeantForSomeoneElse \/ StaysSilent
   \/ Sounds \/ PlayEnds \/ HangUp
@@ -140,6 +150,7 @@ Spec == Init /\ [][Next]_vars
 
 WordsReachTheBotOnce == \A u \in 1..MaxSaid: sent[u] <= 1
 NoWordsLost == (~live \/ (~line /\ ~keeping)) => Owed = {}
+RequestStaysWhole == \A u \in handed: u \in aside \/ (live /\ u \in joining) \/ (u \notin joining /\ sent[u] = 1)
 ResultStaysInChat == finished \subseteq inChat
 ResultIsSpokenOrWaiting == live => \A m \in finished: m \in queue \/ m = asked \/ m \in sounded
 TalksOverHimOnlyAfterTheWait == [][asked' # 0 /\ asked = 0 => ~talking \/ asked' \in late]_vars

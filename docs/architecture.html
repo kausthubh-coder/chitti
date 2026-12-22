@@ -954,7 +954,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF other people talk over a result, THEN the bot says it again after 2.5 quiet seconds. IF you answer it instead, THEN it doesn't.</li>
 <li>IF the voice says nothing within 6 seconds of getting a result, THEN Chitti asks it again, and then opens a new line.</li>
 <li>Two results that are ready together are told together.</li>
-<li>IF you talk to someone next to you, THEN the bot stays quiet and those words never become a request.</li>
+<li>IF you talk to someone next to you, THEN the bot stays quiet and those words never become a request. Straight after a request they go along with it, marked as maybe for someone else, so the second half of a request is never lost.</li>
+<li>IF you pause inside a request, add to it or correct it, THEN the manager still gets one message with all of it. <code>calls.ts</code> holds a request until you have been quiet for 2 seconds. The voice says "on it" before that.</li>
+<li>IF you add to a request within 20 seconds after it was sent, THEN the manager is told to change that job instead of starting a second one.</li>
 <li>With ElevenLabs, 250 ms after you stop, Chitti sends the next 700 ms of quiet at once, so the voice knows sooner that you finished.</li>
 <li>IF a voice drops in the middle of a call, THEN the next one takes over. It says one short line, and your words reach the bot once.</li>
 <li>IF no voice is ready, THEN the call doesn't start. The card says so and opens Settings → Calls, which shows why for each voice.</li>

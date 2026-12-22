@@ -47,6 +47,7 @@ export type CallsDeps = {
   report?: (line: string) => void;
   ringMs?: number;
   awayMs?: number;
+  joinMs?: number;
 };
 
 export type CallClient = {
@@ -57,6 +58,7 @@ export type CallClient = {
 type Utterance = { text: string; final: boolean; handed: boolean; answered: boolean };
 type Saying = { text: string; exact: boolean; reply?: true } | { cardId: string };
 type Owed = { what: Saying; readyAt: number; tries: number; afterCut: boolean };
+type Request = { words: string[]; meant: string[]; maybeAside: string[]; since: number };
 type Cue = { cardId: string; question: string; asked: boolean; endsAt: number | null };
 
 type Active = {
@@ -87,8 +89,11 @@ type Active = {
   settled: (() => void)[];
   handing: Promise<void>;
   pending: string[];
-  outcome: { turnId: string; text: string } | null;
+  request: Request | null;
+  requestTimer: ReturnType<typeof setInterval> | null;
   asked: boolean;
+  lastRequest: { text: string; at: number } | null;
+  outcome: { turnId: string; text: string } | null;
   toSay: Owed[];
   saying: { until: number; owed: Owed } | null;
   telling: Owed | null;
@@ -109,6 +114,10 @@ export type Calls = ReturnType<typeof createCalls>;
 const PAUSE_MS = 700;
 const TRANSCRIPT_MS = 1_200;
 const SAID_BY_MS = 6_000;
+const JOIN_MS = 2_000;
+const UNSETTLED_MS = 3_000;
+const LONGEST_JOIN_MS = 15_000;
+const SAME_REQUEST_MS = 20_000;
 const SHUT_MS = 2_500;
 const MOST_TELLS = 2;
 const MIC_HELD_MS = 20_000;
@@ -171,12 +180,16 @@ export function createCalls(deps: CallsDeps) {
     if (log.state().bots[a.botId]) wrapUp(a, log.state().bots[a.botId]!.turn?.id);
     active.delete(a.callId);
     for (const timer of [a.ring, a.away, a.sayTimer]) if (timer) clearTimeout(timer);
+    if (a.requestTimer) clearInterval(a.requestTimer);
     a.opened++;
     a.line?.close();
     a.line = null;
     a.outlet.stop();
     for (const done of a.settled.splice(0)) done();
-    if (log.state().bots[a.botId]) rescue(a);
+    if (log.state().bots[a.botId]) {
+      if (!a.request) rescue(a);
+      sendRequest(a);
+    }
     if (log.state().bots[a.botId]?.call?.id === a.callId)
       log.append({ type: "call.ended", botId: a.botId, callId: a.callId, status, ...(error ? { error } : {}) });
     emit(a, { type: "ended", status, ...(error ? { error, noVoice: true } : {}) });
@@ -314,8 +327,8 @@ export function createCalls(deps: CallsDeps) {
     return decision && log.state().cards[cue.cardId]?.status === "open" ? { cardId: cue.cardId, decision } : null;
   }
 
-  function hisWords(a: Active) {
-    const fresh = a.utterances.filter((u) => !u.handed && u.text);
+  function hisWords(a: Active, which: (u: Utterance) => boolean = () => true) {
+    const fresh = a.utterances.filter((u) => !u.handed && u.text && which(u));
     for (const u of fresh) u.handed = true;
     return fresh
       .map((u) => u.text)
@@ -323,16 +336,14 @@ export function createCalls(deps: CallsDeps) {
       .trim();
   }
 
-  function pass(a: Active, words: string, understood: string) {
-    const text = scrubSpeech(words || understood);
-    const meaning = scrubSpeech(understood);
-    if (text === "[removed]" || meaning === "[removed]") {
-      say(a, {
-        text: "Please don't say passwords or codes out loud. Use the private form in chat.",
-        exact: true,
-      });
-      return;
-    }
+  function refuseSecrets(a: Active, ...texts: string[]) {
+    if (texts.every((text) => scrubSpeech(text) !== "[removed]")) return false;
+    say(a, { text: "Please don't say passwords or codes out loud. Use the private form in chat.", exact: true });
+    return true;
+  }
+
+  function pass(a: Active, words: string, meaning: string, maybeAside = "") {
+    const text = words || meaning;
     const itemId = (words && spokenId(a)) || deps.newId();
     if (!log.state().bots[a.botId]!.items.some((i) => i.id === itemId))
       log.append({
@@ -341,8 +352,53 @@ export function createCalls(deps: CallsDeps) {
       });
     const screen = a.asked ? undefined : a.screen;
     a.asked = true;
-    a.pending.push(meaning || text);
-    deps.tell(a.botId, callMessage(text, meaning, { assistant: a.assistant, screen }), itemId, a.origin);
+    const before = a.lastRequest && Date.now() - a.lastRequest.at < SAME_REQUEST_MS ? a.lastRequest.text : undefined;
+    a.lastRequest = { text, at: Date.now() };
+    deps.tell(
+      a.botId,
+      callMessage(text, meaning, { assistant: a.assistant, screen, before, maybeAside }),
+      itemId,
+      a.origin,
+    );
+  }
+
+  function addToRequest(a: Active, words: string, meaning: string) {
+    if (refuseSecrets(a, words, meaning)) return;
+    a.request ??= { words: [], meant: [], maybeAside: [], since: Date.now() };
+    if (words) a.request.words.push(words);
+    if (meaning) a.request.meant.push(meaning);
+    a.pending.push(meaning || words);
+    a.requestTimer ??= setInterval(() => sendWhenDone(a), 50);
+    sendWhenDone(a);
+  }
+
+  function sendWhenDone(a: Active) {
+    if (!a.request) return;
+    const now = Date.now();
+    const quietMs = now - (a.heardHimAt ?? 0);
+    const settled = a.utterances.every((u) => !u.text || (u.final && (u.handed || u.answered)));
+    const done = quietMs >= (deps.joinMs ?? JOIN_MS) + (settled ? 0 : UNSETTLED_MS);
+    if (done || now - a.request.since >= LONGEST_JOIN_MS) sendRequest(a);
+  }
+
+  function sendRequest(a: Active) {
+    if (a.requestTimer) clearInterval(a.requestTimer);
+    a.requestTimer = null;
+    const { request } = a;
+    if (!request) return false;
+    a.request = null;
+    const last = scrubSpeech(hisWords(a));
+    if (last && last !== "[removed]") request.words.push(last);
+    pass(a, request.words.join(" "), request.meant.join(" Then he added: "), request.maybeAside.join(" "));
+    return true;
+  }
+
+  function aside(a: Active) {
+    if (!a.request) return void hisWords(a);
+    const talk = scrubSpeech(hisWords(a, (u) => u.answered));
+    const words = scrubSpeech(hisWords(a));
+    if (talk && talk !== "[removed]") a.request.words.push(talk);
+    if (words && words !== "[removed]") a.request.maybeAside.push(words);
   }
 
   function spokenId(a: Active) {
@@ -353,7 +409,8 @@ export function createCalls(deps: CallsDeps) {
 
   function rescue(a: Active) {
     if (!a.utterances.some((u) => u.text && !u.handed && !u.answered)) return false;
-    pass(a, hisWords(a), "");
+    const words = hisWords(a);
+    if (!refuseSecrets(a, words)) addToRequest(a, words, "");
     return true;
   }
 
@@ -366,7 +423,7 @@ export function createCalls(deps: CallsDeps) {
     if (!active.has(a.callId)) return;
     const words = hisWords(a);
     if (!words && a.utterances.length > 0) return;
-    pass(a, words, request.replace(/\s+/g, " ").trim());
+    addToRequest(a, words, request.replace(/\s+/g, " ").trim());
   }
 
   function hisCaption(a: Active, text: string) {
@@ -431,7 +488,7 @@ export function createCalls(deps: CallsDeps) {
         a.handing = a.handing.then(() => handOff(a, event.request));
         return;
       case "aside":
-        for (const u of a.utterances) if (u.final) u.handed = true;
+        aside(a);
         return;
       case "closed":
         a.line = null;
@@ -588,6 +645,9 @@ export function createCalls(deps: CallsDeps) {
       settled: [],
       handing: Promise.resolve(),
       pending: [],
+      request: null,
+      requestTimer: null,
+      lastRequest: null,
       outcome: null,
       asked: false,
       toSay: [],

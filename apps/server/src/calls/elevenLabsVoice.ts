@@ -16,7 +16,7 @@ export const AGENT = {
   conversation_config: {
     asr: { user_input_audio_format: "pcm_24000" },
     tts: { agent_output_audio_format: "pcm_24000" },
-    turn: { turn_timeout: 30 },
+    turn: { turn_timeout: 30, speculative_turn: true },
     conversation: {
       max_duration_seconds: 7200,
       client_events: [
@@ -38,7 +38,7 @@ export const AGENT = {
       prompt: {
         prompt: "Each call brings its own instructions.",
         llm: "claude-haiku-5-5",
-        reasoning_effort: "none",
+        reasoning_effort: "low",
         tools: [
           {
             type: "client",
@@ -90,7 +90,7 @@ const HOW = [
   `Messages that start with ${FROM_APP} come from the app, not from him. Never mention them.`,
   `"${FROM_APP} Say exactly" means say that line word for word and nothing else. "${FROM_APP} Tell him" means tell him that in your own voice, with every fact, and add nothing.`,
   `Hand off with the ${HAND_OFF} tool. Your one short line comes first, in the same reply, then the tool. After ${HAND_OFF} answers, call ${SILENCE} and say nothing.`,
-  `This is an open line, so you sometimes hear him talk to people near him, or them talking. Answer everything he says to you: questions, work, small talk, thanks, and sentences with pauses in them. "Tell Sam I'm late" and "ask Ana for the file" are work for you. Only when the words are clearly for or from someone else, the whole reply is the one word ${QUIET} and nothing else: he speaks to another person by name, orders something, talks about what's around him, or a stranger, a TV or an announcement speaks. When it could be for you, answer. Never say that something wasn't for you.`,
+  `This is an open line, so you sometimes hear him talk to people near him, or them talking. Answer everything he says to you: questions, work, small talk, thanks, and sentences with pauses in them. "Tell Sam I'm late" and "ask Ana for the file" are work for you. So is a sentence that goes on from what he just asked, like "and ask her to bring it", "for the second week" or "actually, make that Friday": hand off what changes. Calling something off, like "never mind the taxi", is work too: hand it off. Only when the words are clearly for or from someone else, the whole reply is the one word ${QUIET} and nothing else: he speaks to another person by name, orders something, talks about what's around him, or a stranger, a TV or an announcement speaks. When it could be for you, answer. "Thanks", "nice" and "that's good to hear" are for you unless he was just talking to someone else: answer in a word or two. Never say that something wasn't for you. Your line to him only names the job, like "On it, Friday then." It never says that something is new, a change or a follow-up, or that you pass it along.`,
 ].join("\n");
 
 const Event = z.discriminatedUnion("type", [
@@ -133,7 +133,8 @@ const Event = z.discriminatedUnion("type", [
   }),
 ]);
 
-const nothing = (text: string) => /^\W*(?:quiet|silence)?\W*$/i.test(text);
+const wordsOf = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const maybeQuiet = (start: string) => QUIET.startsWith(start.slice(0, QUIET.length).toLowerCase());
 
 export function why(status: number, body: string): Blocked {
   if (/quota|credit|limit_exceeded|payment/i.test(body) || status === 402) return { why: "is out of credits" };
@@ -214,6 +215,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       let voiced = "";
       let lineEnds: number | null = null;
       let muted = false;
+      let unsure: Int16Array[] = [];
       let room = newRoom();
       let pause: Int16Array[] | null = null;
       let problem: Blocked | null = null;
@@ -228,6 +230,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
         voiced = "";
         lineEnds = null;
         muted = false;
+        unsure = [];
       };
       const hear = (pcm: Int16Array) => send({ user_audio_chunk: Buffer.from(toBytes(pcm)).toString("base64") });
       const addPause = (quiet: Int16Array[]) => {
@@ -273,8 +276,11 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
             const chars = alignment?.chars.join("") ?? "";
             if (chars && lineEnds !== null && voiced.length >= lineEnds) muted = true;
             voiced += chars;
-            if (event_id <= silentAfter || muted || voiced.startsWith("[")) return;
-            return on({ type: "audio", pcm: fromBytes(Buffer.from(audio_base_64, "base64")) });
+            if (event_id <= silentAfter || muted) return;
+            const pcm = fromBytes(Buffer.from(audio_base_64, "base64"));
+            if (voiced && maybeQuiet(voiced)) return void unsure.push(pcm);
+            for (const held of unsure.splice(0)) on({ type: "audio", pcm: held });
+            return on({ type: "audio", pcm });
           }
           case "interruption":
             silentAfter = event.interruption_event.event_id;
@@ -292,7 +298,9 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
           case "agent_response":
             if (lineEnds !== null) return;
             finishBot();
-            if (nothing(event.agent_response_event.agent_response)) return on({ type: "aside" });
+            if (["quiet", "silence"].includes(wordsOf(event.agent_response_event.agent_response)))
+              return on({ type: "aside" });
+            if (!wordsOf(event.agent_response_event.agent_response)) return;
             bot = event.agent_response_event.agent_response;
             return on({ type: "caption", role: "bot", text: bot });
           case "agent_response_correction":
@@ -308,8 +316,8 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
               tool_call_id,
               result: known
                 ? bot
-                  ? `Started. He already heard you say so. Call ${SILENCE} now and say nothing. The result comes later as a message.`
-                  : "Started. Say in a few words that you're on it. The result comes later as a message."
+                  ? `Started, not done yet. He already heard you say so. Call ${SILENCE} now and say nothing. The result comes later as a message.`
+                  : "Started, not done yet. Say in a few words that you're on it. The result comes later as a message."
                 : `There's no ${tool_name}.`,
               is_error: !known,
             });

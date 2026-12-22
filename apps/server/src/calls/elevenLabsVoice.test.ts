@@ -202,13 +202,49 @@ test("words meant for someone near him get no sound and no line, and the call le
   far.send({ type: "agent_response", agent_response_event: { agent_response: "[quiet]" } });
   far.send({ type: "agent_response_complete" });
   far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "You there?" } });
-  await until(() => events.at(-1)?.type === "said" && events.length >= 3, "his next words");
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "" } });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Hello?" } });
+  await until(() => events.filter((e) => e.type === "said").length === 3, "his next words");
   expect(events).toEqual([
     { type: "said", role: "you", text: "Two coffees, please." },
     { type: "aside" },
     { type: "said", role: "you", text: "You there?" },
+    { type: "said", role: "you", text: "Hello?" },
   ]);
 });
+
+for (const [language, text] of [
+  ["Hindi", "नमस्ते, चेक कर रहा हूँ"],
+  ["Tamil", "சரி, பார்க்கிறேன்"],
+  ["Japanese", "はい、確認します"],
+  ["Korean", "네, 확인할게요"],
+  ["Chinese", "好的，我来看看"],
+  ["a speech tag", "[warmly] Sure, checking."],
+  ["a word that starts like the quiet one", "[quietly] Sure, checking."],
+] as const)
+  test(`a reply in ${language} is heard in full and isn't taken for silence`, async () => {
+    const { api, far } = elevenLabs();
+    const events: VoiceEvent[] = [];
+    await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+    far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Check it." } });
+    const chars = [...text];
+    const parts = [chars.slice(0, 3), chars.slice(3)];
+    for (const [i, part] of parts.entries())
+      far.send({
+        type: "audio",
+        audio_event: { audio_base_64: base64(tone(20 * (i + 1))), event_id: 1, alignment: { chars: part } },
+      });
+    far.send({ type: "agent_response", agent_response_event: { agent_response: text } });
+    far.send({ type: "agent_response_complete" });
+    await until(() => events.at(-1)?.type === "said" && events.length > 2, "the reply");
+    expect(events).toEqual([
+      { type: "said", role: "you", text: "Check it." },
+      { type: "audio", pcm: tone(20) },
+      { type: "audio", pcm: tone(40) },
+      { type: "caption", role: "bot", text },
+      { type: "said", role: "bot", text },
+    ]);
+  });
 
 test("once he stops talking the pause reaches ElevenLabs early, once, so the answer starts sooner", async () => {
   const { api, got } = elevenLabs();
