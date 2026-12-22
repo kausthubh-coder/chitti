@@ -68,10 +68,13 @@ function McpAsk({ asked, target }: { asked: CardState; target: Target<"mcp"> }) 
           <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.bubble2 }}>
             <T style={{ fontFamily: "monospace", fontSize: 14, lineHeight: 20 }}>{mcpAddress(link)}</T>
           </View>
-          <Quiet small>This runs on your Mac, so check it and add it from Chitti on your computer.</Quiet>
+          <Quiet small>A custom MCP. It runs on your Mac, so check it and add it from Chitti on your computer.</Quiet>
         </>
       ) : (
-        <Quiet small>{mcpAddress(link)}</Quiet>
+        <>
+          <Quiet small>{mcpAddress(link)}</Quiet>
+          <Quiet small>A custom MCP.</Quiet>
+        </>
       )}
       <Problem error={error} />
       {link.type === "command" ? (
