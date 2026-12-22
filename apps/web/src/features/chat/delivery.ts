@@ -14,7 +14,6 @@ export type Delivery = {
   onlyHere?: boolean;
   error?: string;
   finish?: (result: Receipt | null) => void;
-  timer?: ReturnType<typeof setTimeout>;
 };
 
 function chat(botId: string, draft: Draft): Extract<Command, { type: "chat.send" }> {
@@ -84,7 +83,6 @@ export function createDelivery(
       [...rows.values()].filter((row) => !row.onlyHere).map((row) => row.message),
     );
   const finish = (row: Delivery, result: Receipt | null) => {
-    clearTimeout(row.timer);
     row.finish?.(result);
     row.finish = undefined;
   };
@@ -115,7 +113,6 @@ export function createDelivery(
     if (result.ok || row.finish) remove(row, result);
     else {
       client.forgetChatSend(row.message.id);
-      clearTimeout(row.timer);
       row.status = "rejected";
       row.error = result.error;
       publish();
@@ -136,62 +133,16 @@ export function createDelivery(
     if (!response.ok) throw new Error("Check this device again.");
     return JSON.stringify(owner.parse(await response.json()));
   }
-  async function check(row: Delivery, retry = false) {
-    if (!connected || !current(row) || row.status === "checking") return;
-    const active = generation;
-    const { id } = row.message;
-    row.status = "checking";
-    publish();
-    try {
-      if (retry) {
-        const viewer = await identity();
-        if (active !== generation || !current(row)) return;
-        if (viewer !== scope) {
-          reset();
-          signedOut();
-          return;
-        }
-      }
-      const response = await read(`/api/commands/${id}/receipt`);
-      const receipt = response.ok ? await response.json() : null;
-      if (active !== generation || !current(row) || row.status !== "checking") return;
-      if (response.status === 404) {
-        if (retry) return dispatch(row, true);
-        row.status = "missing";
-      } else if (
-        receipt?.commandId === id &&
-        (receipt.ok === true || (receipt.ok === false && typeof receipt.error === "string"))
-      ) {
-        return settle(row, receipt);
-      } else row.status = "unknown";
-    } catch {
-      if (active !== generation || !current(row) || row.status !== "checking") return;
-      row.status = "unknown";
-    }
-    finish(row, null);
-    publish();
-  }
-  async function dispatch(row: Delivery, retry = false) {
+  async function dispatch(row: Delivery) {
     if (!connected || !current(row)) return;
-    const active = generation;
     const { id, botId, draft } = row.message;
-    row.status = "sending";
-    clearTimeout(row.timer);
-    row.timer = setTimeout(() => void check(row), 10_000);
-    publish();
-    const receipt = await client.sendChatOnce(id, chat(botId, draft), retry).catch(() => null);
+    const receipt = await client.sendChatOnce(id, chat(botId, draft)).catch(() => null);
     if (receipt) settle(row, receipt);
-    else if (active === generation && current(row) && row.status === "sending") void check(row);
   }
   function disconnect() {
     generation++;
     starting = undefined;
     connected = false;
-    for (const row of rows.values()) {
-      clearTimeout(row.timer);
-      if (row.status === "checking") row.status = "unknown";
-    }
-    publish();
   }
   function connect() {
     if (!starting) {
@@ -213,27 +164,20 @@ export function createDelivery(
         return;
       }
       if (!scope) {
-        for (const record of loadPending(viewer)) rows.set(record.id, { message: record, status: "unknown" });
+        for (const record of loadPending(viewer)) rows.set(record.id, { message: record, status: "sending" });
         scope = viewer;
       }
-      if (sessionError) {
-        sessionError = false;
-        publish();
-      }
+      sessionError = false;
       connected = true;
+      publish();
       for (const row of rows.values()) {
         if (!current(row)) remove(row);
         else if (row.status === "sending") void dispatch(row);
-        else if (row.status !== "rejected") void check(row);
       }
     } catch {
       if (active !== generation) return;
       connected = false;
       sessionError = true;
-      for (const row of rows.values()) {
-        finish(row, null);
-        row.status = "unknown";
-      }
       publish();
     }
   }
@@ -286,15 +230,11 @@ export function createDelivery(
         draft.notice("Couldn’t save this message in this tab. Nothing was sent.");
         return;
       }
+      publish();
       return draft.send(() => {
         void dispatch(row);
         return result.promise;
       });
-    },
-    check(id: string) {
-      if (!connected) return connect();
-      const row = rows.get(id);
-      return row && check(row, row.status === "missing");
     },
     review(id: string, draft: DraftStore) {
       const row = rows.get(id);

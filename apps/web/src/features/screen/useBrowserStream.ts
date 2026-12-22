@@ -1,5 +1,5 @@
 import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
-import { type BrowserInput, BrowserMessage, type PageDialog } from "@chitti/core/protocol";
+import { type BrowserInput, BrowserMessage, type PageDialog, SESSION_EXPIRED_CODE } from "@chitti/core/protocol";
 import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterPaint } from "../../lib/paint";
@@ -100,8 +100,13 @@ export function useBrowserStream(
           setFrame(null);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = ({ code }) => {
         if (socket.current !== ws) return;
+        if (code === SESSION_EXPIRED_CODE) {
+          socket.current = null;
+          viewer.current = null;
+          return update();
+        }
         disconnect();
         setMessage("Reconnecting");
         retry = setTimeout(() => {

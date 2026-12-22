@@ -15,12 +15,10 @@ function signInAgain(removed: boolean) {
   location.replace(`${DEVICE_SIGN_IN_PATH}?${query}`);
 }
 
-function checkDeviceSession() {
-  void fetch("/api/me", { cache: "no-store" })
-    .then((response) => {
-      if (response.status === 401) signInAgain(false);
-    })
-    .catch(() => {});
+async function checkDeviceSession() {
+  const response = await fetch("/api/me", { cache: "no-store" }).catch(() => null);
+  if (response?.status === 401) signInAgain(false);
+  return response;
 }
 
 export const client = createClient({
@@ -31,7 +29,11 @@ export const client = createClient({
   onSocketClose(code) {
     delivery.disconnect();
     if (code === DEVICE_REMOVED_CODE) signInAgain(true);
-    else if (code === 1006 || code === 4401) checkDeviceSession();
+  },
+  async whyOffline() {
+    if (!navigator.onLine) return "no-internet";
+    const response = await checkDeviceSession();
+    return response?.headers.get("x-chitti-mac") === "unreachable" ? "mac-off" : null;
   },
   visible: () => document.visibilityState === "visible",
   timing: androidScreen ? { client: "android", appLifecycle: false } : { client: "web", openedAt: 0 },
@@ -43,7 +45,7 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
     delivery.disconnect();
     if (client.getSnapshot().status === "online") void delivery.connect();
-    else checkDeviceSession();
+    else void checkDeviceSession();
   }
 });
 addEventListener("online", () => client.reconnectNow());

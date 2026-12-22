@@ -228,8 +228,8 @@ class ChittiNotificationsModule : Module() {
       )
     }
 
-    Function("configure") { server: String, scheme: String, enrollmentServer: String? ->
-      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, enrollmentServer) }
+    Function("configure") { server: String, scheme: String, enrollmentServer: String?, fallback: String? ->
+      appContext.reactContext?.let { ChittiNotifications.configure(it, server, scheme, enrollmentServer, fallback) }
     }
 
     Function("enrolledDevice") { server: String ->

@@ -2022,6 +2022,7 @@ export const TimingClient = z.enum(["web", "android"]);
 export type TimingClient = z.infer<typeof TimingClient>;
 
 export const DEVICE_SIGN_IN_PATH = "/device-sign-in";
+export const SESSION_EXPIRED_CODE = 4401;
 export const DEVICE_REMOVED_CODE = 4403;
 export const NATIVE_DEVICE_HEADER = "x-chitti-device";
 
@@ -2073,7 +2074,6 @@ export const NativeDevicePairingStatus = z.object({
 });
 export const AndroidDevicePairing = NativeDevicePairing.extend({ match: DevicePairingRequest.shape.match });
 export type AndroidDevicePairing = z.infer<typeof AndroidDevicePairing>;
-export const DeviceConnection = z.object({ host: z.string(), route: DeviceRoute.nullable() });
 export const NativeDeviceChallengeRequest = NativeDeviceEnrolled;
 export const NativeDeviceChallenge = z.object({ challenge: z.base64().length(44), expiresAt: z.number() });
 export const NativeDeviceSessionRequest = NativeDeviceChallengeRequest.extend({
@@ -2332,6 +2332,7 @@ export type AppState = {
   seq: number;
   subscriptions?: Subscription[];
   hostName?: string;
+  publicOrigin?: string;
   bots: Record<string, BotState>;
   memory: Record<string, MemoryEntry[]>;
   routines: Record<string, Routine>;

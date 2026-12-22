@@ -36,14 +36,24 @@ object ChittiNotifications {
   private const val OFFLINE = "your phone can't reach the Mac right now. The details show up here when it can."
   private val background = Executors.newSingleThreadExecutor()
 
-  fun configure(context: Context, server: String, scheme: String, enrollmentServer: String?) {
+  fun configure(context: Context, server: String, scheme: String, enrollmentServer: String?, fallback: String?) {
     prefs(context).edit().putString("server", server).putString("scheme", scheme)
-      .putString("enrollmentServer", enrollmentServer).remove("deviceAuth").apply()
+      .putString("enrollmentServer", enrollmentServer).putString("fallback", fallback).remove("deviceAuth").apply()
     channels(context)
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   fun server(context: Context): String? = prefs(context).getString("server", null)
+  fun servers(context: Context): List<String> =
+    listOfNotNull(server(context), prefs(context).getString("fallback", null)).map { it.trimEnd('/') }
+
+  @Synchronized
+  fun answeredOn(context: Context, answered: String) {
+    val servers = servers(context)
+    if (servers.size < 2 || servers[0] == answered || answered !in servers) return
+    prefs(context).edit().putString("server", answered).putString("fallback", servers[0]).apply()
+  }
+
   fun deviceServer(context: Context): String? =
     prefs(context).getString("enrollmentServer", null)
       ?: server(context)?.takeIf { prefs(context).getBoolean("deviceAuth", false) }
@@ -113,10 +123,8 @@ object ChittiNotifications {
     ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
   fun refresh(context: Context): Boolean {
-    val server = server(context) ?: return false
     val notices = try {
-      val connection =
-        ChittiDevice.connect(context, "${server.trimEnd('/')}/api/notices", connectTimeout = 6_000, readTimeout = 6_000)
+      val connection = ChittiDevice.connect(context, "/api/notices", readTimeout = 6_000, repeatable = true)
       try {
         if (connection.responseCode != 200) return false
         JSONObject(connection.inputStream.bufferedReader().readText())
@@ -403,10 +411,10 @@ object ChittiNotifications {
   }
 
   fun command(context: Context, command: JSONObject): String? {
-    val server = server(context) ?: return "Chitti doesn't know the Mac's address yet."
+    if (server(context) == null) return "Chitti doesn't know the Mac's address yet."
     val body = JSONObject().put("commandId", "notif-${UUID.randomUUID()}").put("command", command)
     return try {
-      val connection = ChittiDevice.connect(context, "${server.trimEnd('/')}/api/commands", "POST", body)
+      val connection = ChittiDevice.connect(context, "/api/commands", "POST", body, repeatable = true)
       val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
       val reply = runCatching { JSONObject(stream?.bufferedReader()?.readText() ?: "{}") }.getOrDefault(JSONObject())
       connection.disconnect()

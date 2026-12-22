@@ -352,7 +352,6 @@ export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: Draf
   const { botId, id, draft: sent } = row.message;
   const online = status === "online";
   const line = unsentLine(row, slow || !online);
-  const settled = row.status !== "sending" && row.status !== "checking";
   return (
     <div className={`mrow me first unsent${last ? " last" : ""}`} data-unsent={id}>
       {sent.reply ? <QuoteLine quote={sent.reply.quote} by={HUMAN} present={false} /> : null}
@@ -365,17 +364,12 @@ export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: Draf
       {line ? (
         <p className="rc" role="status">
           {line}
-          {row.status === "missing" || row.status === "unknown" ? (
-            <button type="button" disabled={!online} onClick={() => void delivery.check(id)}>
-              {row.status === "missing" ? "Resend" : "Check"}
-            </button>
-          ) : null}
           {row.status === "rejected" ? (
             <button type="button" onClick={() => delivery.review(id, draft)}>
               Edit
             </button>
           ) : null}
-          {settled || !online ? (
+          {row.status === "rejected" || !online ? (
             <button type="button" onClick={() => delivery.discard(id)}>
               Delete
             </button>

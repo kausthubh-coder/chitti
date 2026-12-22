@@ -47,3 +47,23 @@ test("the Worker forwards the method, path, body and WebSocket headers and overw
   expect(sent[1]!.headers.get("upgrade")).toBe("websocket");
   expect(sent[1]!.headers.get("connection")).toBe("Upgrade");
 });
+
+test("the Worker says plainly that the Mac can't be reached, as a page for a person and an answer for the app", async () => {
+  const env = {
+    CHITTI: {
+      async fetch(): Promise<Response> {
+        throw new Error("ProxyError: connection_refused");
+      },
+    },
+  };
+  const ask = (headers: Record<string, string>) =>
+    worker.fetch(new Request("https://chitti.kausthubh2007.workers.dev/ws", { headers }), env);
+  const app = await ask({ upgrade: "websocket" });
+  expect(app.status).toBe(503);
+  expect(app.headers.get("x-chitti-mac")).toBe("unreachable");
+  expect(await app.json()).toEqual({ error: "mac_unreachable" });
+  const page = await ask({ "sec-fetch-mode": "navigate" });
+  expect(page.status).toBe(503);
+  expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(await page.text()).toContain("Your Mac is off or not answering");
+});

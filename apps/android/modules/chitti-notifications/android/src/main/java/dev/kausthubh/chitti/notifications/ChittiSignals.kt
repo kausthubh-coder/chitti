@@ -29,7 +29,6 @@ object ChittiSignals {
       lastSent[key] = content to at
       while (lastSent.size > KEYS_KEPT) lastSent.remove(lastSent.keys.first())
     }
-    val server = ChittiNotifications.server(context)?.trimEnd('/') ?: return
     val device = ChittiPhone.deviceId(context) ?: return
     val notification = JSONObject()
       .put("key", key)
@@ -40,12 +39,12 @@ object ChittiSignals {
       .put("at", at)
     val body = JSONObject().put("device", device).put("notifications", JSONArray().put(notification))
     val app = context.applicationContext
-    sender.execute { post(app, "$server/api/phone/signals", body, 0) }
+    sender.execute { post(app, body, 0) }
   }
 
-  private fun post(context: Context, url: String, body: JSONObject, attempt: Int) {
+  private fun post(context: Context, body: JSONObject, attempt: Int) {
     val delivered = try {
-      val connection = ChittiDevice.connect(context, url, "POST", body, readTimeout = 15_000)
+      val connection = ChittiDevice.connect(context, "/api/phone/signals", "POST", body, readTimeout = 15_000)
       val code = connection.responseCode
       connection.disconnect()
       code in 200..499
@@ -53,6 +52,6 @@ object ChittiSignals {
       false
     }
     if (!delivered && attempt < RETRIES)
-      sender.schedule({ post(context, url, body, attempt + 1) }, RETRY_SECONDS * (attempt + 1), TimeUnit.SECONDS)
+      sender.schedule({ post(context, body, attempt + 1) }, RETRY_SECONDS * (attempt + 1), TimeUnit.SECONDS)
   }
 }
