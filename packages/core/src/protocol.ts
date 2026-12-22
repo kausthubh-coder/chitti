@@ -1337,17 +1337,19 @@ const Talk = {
 export const Attachment = z.object({ path: z.string().min(1).max(400) });
 export type Attachment = z.infer<typeof Attachment>;
 
-export const MessageMatch = z.object({
-  botId: BotId,
-  itemId: z.string(),
+const Hit = {
   at: z.number(),
   mine: z.boolean(),
-  before: z.string(),
-  hit: z.string(),
-  after: z.string(),
-});
-export type MessageMatch = z.infer<typeof MessageMatch>;
-export const MessageMatches = z.array(MessageMatch);
+  parts: z.array(z.object({ text: z.string(), hit: z.boolean() })),
+};
+export const SearchHit = z.discriminatedUnion("kind", [
+  z.object({ ...Hit, kind: z.enum(["message", "card", "call"]), itemId: z.string() }),
+  z.object({ ...Hit, kind: z.literal("file"), path: z.string() }),
+]);
+export type SearchHit = z.infer<typeof SearchHit>;
+export const ChatHits = z.object({ botId: BotId, hits: z.array(SearchHit) });
+export type ChatHits = z.infer<typeof ChatHits>;
+export const SearchResults = z.array(ChatHits);
 
 export const FileInfo = z.object({
   path: z.string(),
@@ -1429,6 +1431,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
   CallItem,
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
+export const ChatItems = z.array(ChatItem);
 export type ChatItemOf<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>;
 
 const WorkerReport = z.union([

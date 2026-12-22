@@ -4305,7 +4305,7 @@ test("three chats can be pinned, a fourth is refused, and two devices pinning at
   expect(pins()).toHaveLength(2);
 });
 
-test("message search over HTTP returns matches from every chat", async () => {
+test("message search over HTTP returns matches grouped by chat", async () => {
   const { port, chitti } = boot();
   await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
   chitti.log.append({
@@ -4323,12 +4323,19 @@ test("message search over HTTP returns matches from every chat", async () => {
   expect(matches).toEqual([
     {
       botId: "infra",
-      itemId: "renewal",
-      at: 5,
-      mine: false,
-      before: "Your domain ",
-      hit: "expires",
-      after: " Thursday.",
+      hits: [
+        {
+          kind: "message",
+          itemId: "renewal",
+          at: 5,
+          mine: false,
+          parts: [
+            { text: "Your domain ", hit: false },
+            { text: "expires", hit: true },
+            { text: " Thursday.", hit: false },
+          ],
+        },
+      ],
     },
   ]);
 });

@@ -86,6 +86,7 @@ import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
 import { screenPrompts } from "./screen/screenPrompts.ts";
 import { createScreenTools } from "./screen/screenTools.ts";
+import { openChatSearch } from "./search/chatSearch.ts";
 import { searchTool } from "./search/searchTool.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
@@ -473,6 +474,7 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
+  const search = openChatSearch(log, (botId) => botFolder(options.home, botId), options.report);
   const pendingConnections = new Map<string, { botId: string; request: ConnectionRequest; expiresAt: number }>();
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
@@ -885,6 +887,7 @@ export function createChitti(options: AppOptions) {
         cdp.close();
       }
     },
+    search,
     files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
@@ -930,6 +933,7 @@ export function createChitti(options: AppOptions) {
       await stopAccountSignIns(connectionServices);
       if (gmailTimer) clearInterval(gmailTimer);
       signals.close();
+      search.close();
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();

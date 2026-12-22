@@ -4,23 +4,9 @@ import { textFiles } from "../bots/folders.ts";
 import { HISTORY_EVENTS, historyEntries } from "../bots/history.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { chatPassage, FACT_EVENTS, factPassages, opened, type Passage, rank, results } from "./search.logic.ts";
+import { chatPassage, chunks, FACT_EVENTS, factPassages, opened, type Passage, rank, results } from "./search.logic.ts";
 
-const CHUNK_CHARS = 800;
 const NEWEST = 12;
-
-function chunks(text: string): string[] {
-  const parts: string[] = [];
-  let part = "";
-  for (const paragraph of text.split(/\n\s*\n/)) {
-    if (part && part.length + paragraph.length > CHUNK_CHARS) {
-      parts.push(part);
-      part = "";
-    }
-    part += `${paragraph}\n\n`;
-  }
-  return part.trim() ? [...parts, part] : parts;
-}
 
 export function searchTool(log: EventLog, folderOf: (botId: string) => string) {
   return defineTool({

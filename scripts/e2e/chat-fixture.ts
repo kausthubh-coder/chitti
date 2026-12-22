@@ -12,6 +12,7 @@ import { seedLab } from "../../apps/server/src/seed/lab.ts";
 
 type Fixture = {
   chitti: ReturnType<typeof createChitti>;
+  home: string;
   page: Page;
   base: string;
   shot: (name: string) => Promise<void>;
@@ -84,7 +85,7 @@ export async function checkChat(
           );
         };
         try {
-          await run({ page, chitti, base, shot, touch });
+          await run({ page, chitti, home, base, shot, touch });
           assert.deepEqual(errors, []);
           console.log("ok", suite, prefix);
         } catch (error) {

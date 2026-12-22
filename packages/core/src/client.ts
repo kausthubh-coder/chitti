@@ -13,9 +13,9 @@ import type {
   TimingReport,
   TimingSample,
 } from "./protocol.ts";
-import { ApprovalHistory, RestView as RestViews } from "./protocol.ts";
+import { ApprovalHistory, ChatItems, RestView as RestViews } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
-import { withChat } from "./sync.logic.ts";
+import { type Past, withChat, withPast } from "./sync.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -110,6 +110,9 @@ export function createClient(options: ClientOptions) {
     via: "catchup",
     views: noViews(),
   };
+  let received = snapshot.state;
+  let past: Past | null = null;
+  let opened: string | null = null;
   const listeners = new Set<() => void>();
   const pending = new Map<string, { command: Command; resolve: (r: Receipt) => void }>();
   const chatSends = new Map<string, ReturnType<typeof Promise.withResolvers<Receipt | null>>>();
@@ -161,7 +164,8 @@ export function createClient(options: ClientOptions) {
   const prompts = createPromptDrafts(() => snapshot.state.cards);
   const set = (next: Partial<ClientSnapshot>) => {
     const changed = next.state && next.state.cards !== snapshot.state.cards;
-    snapshot = { ...snapshot, ...next };
+    if (next.state) received = next.state;
+    snapshot = { ...snapshot, ...next, state: next.state ? withPast(next.state, past) : snapshot.state };
     if (changed) prompts.reconcile();
     for (const listener of listeners) listener();
   };
@@ -230,25 +234,27 @@ export function createClient(options: ClientOptions) {
     };
     ws.onmessage = (e) => {
       if (socket !== ws) return;
-      const received = now();
+      const receivedAt = now();
       const message = JSON.parse(String(e.data)) as ServerMessage;
       if (message.type === "snapshot" || message.type === "catchup") {
         if (message.type === "snapshot") {
           asked = null;
           set({ state: message.state, live: {}, hasState: true, via: "catchup" });
-        } else if (message.events.length) set({ ...withEvents(snapshot, message.events), via: "catchup" });
+        } else if (message.events.length)
+          set({ ...withEvents({ ...snapshot, state: received }, message.events), via: "catchup" });
         askChat();
         timingReady = message.timings === true;
         const wait = sync;
         sync = null;
-        if (wait && timingReady) reportTiming(...syncTimings(wait, received, now()));
+        if (wait && timingReady) reportTiming(...syncTimings(wait, receivedAt, now()));
         flushTimings();
         if (!synced) {
           synced = true;
           options.onSynced?.();
         }
-      } else if (message.type === "event") set({ ...withEvents(snapshot, [message.event]), via: "live" });
-      else if (message.type === "chat") set({ state: withChat(snapshot.state, message.bot), via: "catchup" });
+      } else if (message.type === "event")
+        set({ ...withEvents({ ...snapshot, state: received }, [message.event]), via: "live" });
+      else if (message.type === "chat") set({ state: withChat(received, message.bot), via: "catchup" });
       else if (message.type === "changed") set({ views: bumped(snapshot.views, message.views) });
       else if (message.type === "live") {
         const live = { ...snapshot.live };
@@ -264,7 +270,7 @@ export function createClient(options: ClientOptions) {
       } else if (message.type === "notify") {
         options.onNotify?.(message.data);
       } else if (message.type === "receipt") {
-        interactions?.receipt(message.receipt, received);
+        interactions?.receipt(message.receipt, receivedAt);
         chatSends.get(message.receipt.commandId)?.resolve(message.receipt);
         chatSends.delete(message.receipt.commandId);
         pending.get(message.receipt.commandId)?.resolve(message.receipt);
@@ -338,7 +344,19 @@ export function createClient(options: ClientOptions) {
         if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "command", commandId, command }));
       });
     },
+    async openAt(botId: string, itemId: string, request: (path: string) => Promise<Response> = fetch) {
+      const s = snapshot.state.bots[botId];
+      if (s && !s.partial && s.items.some(({ id }) => id === itemId)) return;
+      const path = `/api/bots/${botId}/past?item=${encodeURIComponent(itemId)}`;
+      opened = path;
+      const response = await request(path).catch(() => null);
+      const items = response?.ok ? ChatItems.parse(await response.json()) : null;
+      if (!items || opened !== path) return;
+      past = { botId, itemId, items };
+      set({ state: received });
+    },
     onChat(botId: string | null) {
+      if (botId && past && past.botId !== botId) past = null;
       chat = botId;
       tellChat(false);
       askChat();

@@ -258,7 +258,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Connections reads account status from Composio. Chitti also uses the latest health records from its event log. Reconnect uses the same account name. Removing an account removes its individual bot grants through <code>bot.update</code> and clears its health record.</li>
 <li><code>node scripts/service.mjs status</code> checks what coding threads see at <code>/mcp/t3</code>. The authenticated tool list explains a missing <code>ask_cto</code> when the CTO plugin is off or no bot has the app.</li>
 <li>A command id runs once, even if a dropped connection sends it twice (the receipts table).</li>
-<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>search</code> reads them.</li>
+<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>search</code> reads them. Opening an older search result loads the 40 items on each side of it (<code>/api/bots/&lt;id&gt;/past</code>, <code>openAt</code> in <code>client.ts</code>).</li>
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
 <li><span class="if">LOGIN</span> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it. Only Tailscale's own proxy counts as you. The server checks that the connection comes from the root <code>tailscaled</code> process (<code>http/whoIs.ts</code>). A program on the Mac gets 403, even with a forged header. Dev trusts localhost only with <code>CHITTI_TRUST_LOCAL=1</code>, and production refuses to start with it.
 </li>
@@ -1155,7 +1155,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Both apps work like Messages. The first screen is the chat list, newest activity first, with your pinned bots (up to three) as big faces on top.</li>
 <li>A blue dot means a chat is unread. A red dot means an error. A small hand means the bot needs you.</li>
 <li>"3 waiting for you" above the list opens the first one.</li>
-<li>Settings, Search and New bot sit in one bar under the list. Search looks through bots, messages and settings pages.</li>
+<li>Settings, Search and New bot sit in one bar under the list. Search looks through bots, messages, cards, calls, bots' files and settings pages, best match first, grouped by chat.</li>
+<li>The server keeps the search index in memory (<code>search/chatSearch.ts</code>). It builds it from the log at start, adds each new event, and rereads a bot's files when its turn ends.</li>
 <li>Tap a bot's face in its chat to open its profile: access and plugins, instructions, routines, skills, voice and calls, advanced.</li>
 <li>Settings holds accounts, plugins, Passwords, Approvals, Subscriptions, Devices, theme and Bubble glass.</li>
 <li>Solid is the default look. Bubble glass (Beta) is one switch per device: calm at rest, alive when touched. Web uses the bubli kit; Android uses its own shader.</li>
@@ -1269,7 +1270,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
 <tr><td>Memory size and refusals</td><td><code>memory/botMemory.logic.ts</code></td></tr>
-<tr><td>Search over chat, files and old facts</td><td><code>search/search.logic.ts</code></td></tr>
+<tr><td>What matches a search, and in what order</td><td><code>packages/core/src/search.logic.ts</code></td></tr>
+<tr><td>What the search box covers</td><td><code>search/chatSearch.logic.ts</code>, <code>search/chatSearch.ts</code></td></tr>
+<tr><td>The bots' <code>search</code> tool: chat, files and old facts</td><td><code>search/search.logic.ts</code></td></tr>
 <tr><td>How the phone and laptop sign in to Chitti</td><td><code>apps/server/src/config.ts</code>, <code>http/whoIs.ts</code>, <code>http/server.ts</code>. See <a href="#access-login">Cloudflare Access login</a>.</td></tr>
 <tr><td>Sign-in matching and permissions</td><td><code>logins/hosts.logic.ts</code>, <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>Phone actions</td><td><code>PHONE_PLUGINS</code> in <code>packages/core/src/phone.logic.ts</code>, <code>PhoneActions.kt</code></td></tr>
