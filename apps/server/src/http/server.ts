@@ -36,6 +36,7 @@ import {
   type TimingRoute,
   WebhookSetup,
 } from "@chitti/core/protocol";
+import { searchMessages } from "@chitti/core/search.logic";
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
@@ -594,6 +595,10 @@ export function startHttp(opts: {
       const page = chitti.log.pastCalls(callHistory[1]!, createdSeq, before);
       return page ? Response.json(page, { headers: NO_STORE }) : new Response(null, { status: 404, headers: NO_STORE });
     }
+    if (url.pathname === "/api/search" && req.method === "GET")
+      return Response.json(searchMessages(chitti.log.state(), (url.searchParams.get("q") ?? "").slice(0, 200)), {
+        headers: NO_STORE,
+      });
     if (url.pathname === "/api/approvals" && req.method === "GET") {
       const cursor = url.searchParams.get("before");
       const before = cursor === null ? undefined : Number(cursor);
@@ -1419,7 +1424,7 @@ function resultPage(heading: string, text: string) {
   return page(`<h1>${html(heading)}</h1><p>${html(text)}</p>`, `<a href="/">Back to Chitti</a>`);
 }
 
-function page(message: string, back = `<a href="/connections">Back to Connections</a>`) {
+function page(message: string, back = `<a href="/connections">Back to Settings</a>`) {
   return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chitti</title><style>body{font:16px/1.5 system-ui;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f5f3;color:#1c1a17}@media(prefers-color-scheme:dark){body{background:#141210;color:#ece9e4}}main{max-width:420px;padding:24px}h1{font-size:22px;margin:0 0 8px}a{color:inherit}</style><main>${message}<p>${back}</p></main>`;
 }
 

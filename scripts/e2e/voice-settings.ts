@@ -31,6 +31,7 @@ await checkChat("voice-settings", async ({ chitti, page, base, shot }) => {
   const details = async () => {
     await page.goto(`${base}/b/school`);
     await page.getByRole("button", { name: "school: details", exact: true }).click();
+    await page.getByRole("button", { name: "Voice and calls", exact: true }).click();
     await page.getByLabel("Persona", { exact: true }).waitFor();
   };
   await details();
@@ -43,7 +44,12 @@ await checkChat("voice-settings", async ({ chitti, page, base, shot }) => {
   await persona.fill(preference);
   await voice.getByRole("button", { name: "Save voice", exact: true }).click();
   await voice.getByRole("status").filter({ hasText: "Saved" }).waitFor();
-  assert.deepEqual(log.state().bots[botId]!.bot.voiceSettings, { voice: "vale", persona: preference });
+  assert.deepEqual(log.state().bots[botId]!.bot.voiceSettings, {
+    voice: "vale",
+    persona: preference,
+    speed: "normal",
+    language: "auto",
+  });
   assert.equal(log.state().bots.inbox?.bot.voiceSettings, undefined);
   await details();
   assert(await choice.isChecked());

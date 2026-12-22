@@ -135,7 +135,8 @@ try {
   assert.equal(await message.inputValue(), "Can I change it?");
   await shot("quote");
   assert.equal(await button("Cancel reply").count(), 0);
-  await button("Find in chat").click();
+  await button("errands: details").click();
+  await button("Search").click();
   const search = page.getByLabel("Search this chat");
   await search.fill("Dr. Patel");
   await page.locator('article[data-found="true"]').waitFor();
@@ -295,7 +296,7 @@ try {
   console.log("PASS a late source selection after switching bots is stopped and never uploaded");
   await go("errands");
   const scroller = page
-    .locator(".scroll")
+    .locator(".chatbar ~ .scroll")
     .filter({ has: page.locator(".chat") })
     .first();
   if ((await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) > 600) {

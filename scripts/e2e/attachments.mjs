@@ -99,7 +99,7 @@ console.log(`ok   the bot's turn got 2 images: ${sent.attachments.map((a) => a.p
 
 const renamed = `Renamed ${Date.now() % 10000}`;
 await page.getByRole("button", { name: `${nameOf(original)}: details` }).click();
-await page.getByRole("button", { name: `Rename ${nameOf(original)}` }).click();
+await page.getByRole("button", { name: /, rename$/ }).click();
 await page.getByRole("textbox", { name: "Name", exact: true }).fill(renamed);
 await page.getByRole("textbox", { name: "Name", exact: true }).press("Enter");
 await page.getByRole("button", { name: `${renamed}: details` }).waitFor();
@@ -115,7 +115,7 @@ await page.screenshot({ path: join(out, "renamed.png") });
 console.log(`ok   renamed ${botId} to "${renamed}"; the id and URL stayed`);
 
 await page.getByRole("button", { name: `${renamed}: details` }).click();
-await page.getByRole("button", { name: `Rename ${renamed}` }).click();
+await page.getByRole("button", { name: /, rename$/ }).click();
 await page.getByRole("textbox", { name: "Name", exact: true }).fill(original.name ?? "");
 await page.getByRole("textbox", { name: "Name", exact: true }).press("Enter");
 await page.getByRole("button", { name: `${nameOf(original)}: details` }).waitFor();

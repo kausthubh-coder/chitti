@@ -100,21 +100,16 @@ for (const glass of ["bubble", "solid"]) {
 {
   const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${base}/`);
-  const nav = page.locator(".pdock");
-  await nav.waitFor();
-  for (const name of ["Bots", "Connections", "Memory", "Settings"]) {
-    const box = await nav
-      .getByRole("link", { name })
-      .or(nav.getByRole("button", { name }))
-      .or(nav.getByRole("tab", { name }))
-      .first()
-      .boundingBox();
+  const bar = page.locator(".listbar");
+  await bar.waitFor();
+  for (const name of ["Settings", "New bot"]) {
+    const box = await bar.getByRole("button", { name, exact: true }).boundingBox();
     check(
       box.height >= 44 && box.width >= 44,
-      `phone: ${name} tab is big enough (${Math.round(box.width)}x${Math.round(box.height)})`,
+      `phone: ${name} is big enough (${Math.round(box.width)}x${Math.round(box.height)})`,
     );
   }
-  const search = await nav.getByRole("button", { name: /Search/ }).boundingBox();
+  const search = await bar.locator(".searchfield").boundingBox();
   check(search.height >= 44 && search.width >= 44, `phone: search is big enough (${search.width}x${search.height})`);
   await ctx.close();
 }
@@ -169,6 +164,7 @@ for (const glass of ["bubble", "solid"]) {
       await page.addStyleTag({
         content: `${selector}, ${selector} * { color: transparent !important; stroke: transparent !important; fill: transparent !important; }`,
       });
+      await el.evaluate((node) => node.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(80);
       const shot = await el.screenshot();
       const bg = await page.evaluate(async (b64) => {
@@ -184,7 +180,7 @@ for (const glass of ["bubble", "solid"]) {
     await page.goto(`${base}/b/cto`);
     await page.locator(".btn.pri").first().waitFor();
     await page.waitForTimeout(600);
-    await measure("name pill text", ".namepill .names", 4.5);
+    await measure("name text", ".who .whoname", 4.5);
     await measure("primary button", ".btn.pri", 4.5);
     await measure("secondary button", ".btn:not(.pri, .ico, .ghost)", 4.5);
     await ctx.close();

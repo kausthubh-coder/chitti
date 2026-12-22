@@ -225,7 +225,7 @@ export function managerTools(deps: {
         if (typeof policy === "object") return policy.refuse;
         if (secretValue(input)) return "Enter secrets on the provider's sign-in page.";
         if (connection?.kind === "account" && !CATALOG.some((entry) => entry.key === connection.app))
-          return "Choose an app from the Connections screen.";
+          return "Choose an app from Settings.";
         const approvalSignal = policy === "approval" ? cards.approvalSignal(botId, signal) : signal;
         const webhook =
           command?.type === "routine.add" && command.schedule.kind === "webhook"

@@ -273,19 +273,6 @@
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.cx :is(.new-bot, .bot-profile) .screen-row {
-  flex-wrap: wrap;
-  border-radius: 16px;
-}
-.cx :is(.new-bot, .bot-profile) .screen-row > .bubli-segmented {
-  margin: 6px 14px 6px auto;
-}
-.cx :is(.new-bot, .bot-profile) .screen-row:hover {
-  background: none;
-}
-.cx :is(.new-bot, .bot-profile) .screen-row > .pr {
-  flex: 1 1 180px;
-}
 
 .cx .new-bot .setup-primary {
   display: flex;
@@ -324,20 +311,6 @@
   min-height: 40px;
 }
 
-.cx .thero .primary-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-left: auto;
-  max-width: 100%;
-  font: var(--t-body);
-}
-.cx .thero .primary-link b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .cx .hello.first-steps {
   max-width: 460px;
   margin-inline: auto;
@@ -370,56 +343,128 @@
   padding: 0;
 }
 
-.cx .bot-profile {
-  gap: 28px;
+.cx .pane.bot-profile {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
 }
-.cx .bot-profile .bp-hero {
+.cx.phone .pane.bot-profile {
+  z-index: 12;
+  background: var(--bg);
+  box-shadow: none;
+  animation: cx-push 280ms var(--out);
+}
+@keyframes cx-push {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+.cx .bot-profile .bp-body,
+.cx .bot-profile .bp-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 24px;
+  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
+.cx .bot-profile .bp-part {
+  animation: cx-push 200ms var(--out);
+}
+.cx .bot-profile .large {
+  font-size: 24px;
+  line-height: 30px;
+  padding: 0 20px 14px;
+}
+.cx .bot-profile .bp-part > .sec:first-child:last-child > h3:not(:has(button, span)) {
+  display: none;
+}
+.cx .bp-hero {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0 24px 20px;
+  text-align: center;
+}
+.cx .bp-hero h1 {
+  max-width: 100%;
+  margin-top: 6px;
+  font: 700 26px / 32px var(--font);
+  letter-spacing: -0.02em;
+}
+.cx .bp-name {
+  max-width: 100%;
+  padding: 0 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+}
+.cx .bp-name:hover {
+  background: var(--hover);
+}
+.cx .bp-status {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .bp-hero .rename {
+  display: grid;
+  gap: 4px;
+  width: min(100%, 280px);
+  text-align: left;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .bp-hero .rename .err {
+  color: var(--need);
+}
+.cx .bp-hero .about {
+  max-width: 34ch;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink2);
+  text-align: center;
+  text-wrap: pretty;
+}
+.cx .bp-hero button.about:hover {
+  background: var(--hover);
+}
+.cx .bp-hero .about.empty {
+  color: var(--ink3);
+}
+.cx .bp-hero textarea.about {
+  width: 100%;
+  max-width: none;
+  text-align: left;
+}
+.cx .bp-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.cx .bp-actions button {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 8px;
-  padding-top: 8px;
-  text-align: center;
-}
-.cx .bot-profile .bp-close {
-  position: absolute;
-  top: -4px;
-  right: -6px;
-}
-.cx .bot-profile .bp-hero .grow {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-}
-.cx .bot-profile .bp-hero .grow > b {
-  justify-content: center;
-  font: var(--t-title);
-  letter-spacing: -0.015em;
-  margin: 0;
-  padding-left: 30px;
-}
-.cx .bot-profile .bp-status {
-  font: var(--t-meta);
-  color: var(--ink2);
-}
-.cx .bot-profile .bp-hero .rename {
-  width: min(100%, 280px);
-  text-align: left;
-}
-.cx .bot-profile .bp-hero .about {
-  justify-self: stretch;
-  margin-top: 6px;
-  padding: 12px 16px;
+  gap: 5px;
+  padding: 11px 4px 9px;
   border-radius: 16px;
   background: var(--card);
-  font: var(--t-body);
-  color: var(--ink);
-  text-align: left;
+  font: 500 12px / 16px var(--font);
 }
-.cx .bot-profile .bp-hero .about.empty {
-  color: var(--ink3);
+.cx .bp-actions button:hover:not(:disabled) {
+  background: var(--bubble);
+}
+.cx .bp-actions svg.i {
+  width: 20px;
+  height: 20px;
+}
+.cx .bp-actions .count {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  background: var(--me);
+  color: var(--on-me);
 }
 .cx .bot-profile textarea.instructions {
   background: var(--card);
@@ -436,9 +481,6 @@
 .cx .bot-profile .pr > .i:first-child,
 .cx .bot-profile .access-toggle > .i:first-child {
   color: var(--ink2);
-}
-.cx .bot-profile .hidden-icon {
-  visibility: hidden;
 }
 .cx .bot-profile .prrow .value,
 .cx .bot-profile .access-toggle .value {

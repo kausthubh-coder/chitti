@@ -11,7 +11,7 @@ description: Managing the services Kausthubh's projects run on (Supabase, Convex
 1. `account_tools` lists the accounts you may use. `account_tools` with an app lists its tools.
 2. `use_account` runs a tool. Its rule (Allow, Ask, Never) is his; a tool that asks him shows a card and waits.
 3. No tool for it, or you need to see the page: open the service's dashboard in your Chrome. `sign_in` with the exact host if it asks you to sign in.
-4. Not connected at all: tell him which app to connect in Chitti's Connections screen. Don't use another way in.
+4. Not connected at all: tell him which app to connect in Chitti's Settings. Don't use another way in.
 
 Never use a command-line tool signed in on this Mac (`vercel`, `supabase`, `wrangler`, `gh`, `stripe`). They bypass his rules.
 

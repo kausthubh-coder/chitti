@@ -214,12 +214,8 @@ export function BotAccess({ bot }: { bot: Bot }) {
                   </T>
                   <Button
                     quiet
-                    title={
-                      login ? "Open Passwords" : group.title === "Phone" ? "Open Phone settings" : "Open Connections"
-                    }
-                    onPress={() =>
-                      router.replace(login ? "/passwords" : group.title === "Phone" ? "/phone" : "/connections")
-                    }
+                    title={login ? "Open Passwords" : group.title === "Phone" ? "Open Phone settings" : "Open Settings"}
+                    onPress={() => router.push(login ? "/passwords" : group.title === "Phone" ? "/phone" : "/settings")}
                   />
                   {remote && (unavailable || (data?.accountsError && !login)) ? (
                     <Button title="Try again" onPress={retry} />
@@ -339,7 +335,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
           </T>
         ) : null}
         <T v="meta" color={c.ink3}>
-          Changes here apply only to this bot. Accounts connect in Connections.
+          Changes here apply only to this bot. Accounts connect in Settings.
         </T>
         {error ? (
           <View accessibilityLiveRegion="polite">

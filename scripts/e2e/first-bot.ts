@@ -3,14 +3,13 @@ import { checkChat } from "./chat-fixture.ts";
 
 await checkChat(
   "first-bot",
-  async ({ chitti, page, base, touch, shot }) => {
+  async ({ chitti, page, base, shot }) => {
     const { log } = chitti;
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const form = page.locator("form.new-bot");
     const open = async () => {
       await page.goto(`${base}/`);
-      if (touch) await button("Bots").click();
-      await page.locator('.fab[aria-label="New bot"]').click();
+      await button("New bot").first().click();
       await form.waitFor();
     };
     await open();
@@ -48,7 +47,7 @@ await checkChat(
     assert.match(await compose.inputValue(), /Ask me before/);
     await compose.fill("");
     await page.goto(`${base}/`);
-    await page.locator('.bot:has([aria-label="Primary bot"])').click();
+    await page.locator('[data-chat="trip-planner"]').click();
     await page.waitForURL(`${base}/b/trip-planner`);
     await open();
     await name.fill("Trip Planner");
@@ -74,18 +73,19 @@ await checkChat(
     assert(!rail().bot.primary);
     assert.deepEqual(rail().bot.apps, []);
     await button("Rail: details").click();
+    await button("Advanced").click();
     await button("Make primary").click();
     await button("Replace").waitFor();
     assert.equal(trip().bot.primary, true);
     await shot("replace");
     await button("Replace").click();
-    await page.locator(".bot-profile .value").filter({ hasText: "Primary" }).waitFor();
+    await page.locator(".bot-profile .value").filter({ hasText: "On" }).waitFor();
     assert.equal(trip().bot.primary, false);
     assert.equal(rail().bot.primary, true);
     assert.equal(rail().items.filter((i) => i.kind === "user").length, 1);
     assert.equal(trip().items.length, 0);
     await page.goto(`${base}/`);
-    await page.locator('.bot:has([aria-label="Primary bot"])').filter({ hasText: "Rail" }).waitFor();
+    await page.locator('[data-chat="rail"]').waitFor();
     await shot("home");
     await open();
     const focusedIn = () =>

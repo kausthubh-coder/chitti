@@ -110,7 +110,7 @@ const glassSwitch = (page) => page.getByRole("switch", { name: /Bubble glass/ })
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const path of ["/settings", "/connections", "/b/errands", "/b/school"]) {
+  for (const path of ["/settings", "/b/errands", "/b/school"]) {
     await page.goto(`${base}${path}`);
     await page.waitForFunction(() => document.querySelectorAll('[data-bubli-state="bubble"]').length > 2);
     await page.mouse.move(2, 2);

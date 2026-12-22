@@ -141,7 +141,7 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
       title: "Kriyan",
       subtitle: "Shared planner",
       grant: view.kriyan.connected ? "Connected" : "Needs sign-in",
-      detail: "The planner has one connection for all bots. Manage it in Connections.",
+      detail: "The planner has one connection for all bots. Manage it in Settings.",
       rules: [],
       change: null,
     });

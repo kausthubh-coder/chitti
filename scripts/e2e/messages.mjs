@@ -69,12 +69,14 @@ if (!process.env.SKIP_JOURNEY) {
   await desk
     .locator(".mrow:not(.me)", { hasText: "Booked Tue Oct 28 at 4:30" })
     .locator(".msg")
+    .first()
     .click({ button: "right" });
   await desk.locator(".tbmenu").waitFor();
   await desk.getByRole("button", { name: "Remove ❤️" }).click();
   await desk
     .locator(".mrow:not(.me)", { hasText: "Booked Tue Oct 28 at 4:30" })
     .locator(".rx")
+    .first()
     .waitFor({ state: "detached" });
   step("right-click opened the tapback with Reply and Copy; picking ❤️ again took it back");
 
@@ -150,7 +152,7 @@ for (const theme of ["light", "dark"])
     step(`${name}: + menu is ${Math.round(width)}px wide`);
     await shot(page, `${name}-plus-menu`);
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.locator(".scroll").evaluate((el) => el.scrollTo({ top: 0 }));
+    await page.locator(".chatbar ~ .scroll").evaluate((el) => el.scrollTo({ top: 0 }));
     await page.getByRole("button", { name: "Jump to latest" }).waitFor();
     await shot(page, `${name}-jump`);
     await page.getByRole("button", { name: "Jump to latest" }).click();
@@ -158,6 +160,7 @@ for (const theme of ["light", "dark"])
     step(`${name}: long chat shows Jump to latest when scrolled up, and it scrolls back down`);
     await page.goto(`${base}/b/inbox`);
     await page.getByRole("button", { name: "inbox: details", exact: true }).click();
+    await page.getByRole("button", { name: "Routines", exact: true }).click();
     const routine = page.getByRole("button", { name: /^Morning cleanup\b/ });
     await routine.scrollIntoViewIfNeeded();
     await routine.waitFor();

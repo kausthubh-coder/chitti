@@ -10,6 +10,7 @@ import {
 } from "@chitti/core/chat.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
+import { clock } from "@chitti/core/today.logic";
 import { GitPullRequest, Plus, Repeat, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { client } from "../../lib/store";
@@ -315,11 +316,16 @@ export function Message({
             <Reply className="i s" />
           </button>
           <ReadReply item={item} speech={speech} />
+          <time dateTime={new Date(item.at).toISOString()}>{clock(item.at)}</time>
         </div>
+        <Reply className="i s swipereply" aria-hidden="true" />
         {open ? (
           <Tapback item={item} speech={speech} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} />
         ) : null}
       </div>
+      <time className="mtime" aria-hidden="true">
+        {clock(item.at)}
+      </time>
       {speech.failed === item.id ? (
         <p className="receipt" role="status">
           Unable to read aloud. Check your device’s speech voices.

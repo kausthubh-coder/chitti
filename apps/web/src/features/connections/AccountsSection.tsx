@@ -243,7 +243,9 @@ function AccountItem({
               <b>{accountTitle(row)}</b>
               {!expanded ? (
                 <span className={account.health === "working" ? undefined : "bad"}>
-                  {account.problem ?? account.identity ?? HEALTH_LABEL[account.health]}
+                  {account.problem ??
+                    (account.health === "working" ? account.identity : null) ??
+                    HEALTH_LABEL[account.health]}
                 </span>
               ) : null}
             </span>
@@ -254,7 +256,7 @@ function AccountItem({
                 ))}
               </span>
             ) : null}
-            <HealthPill health={account.health} />
+            {account.health === "working" ? <HealthPill health="working" /> : null}
           </button>
         </Tooltip>
         {account.health === "working" ? null : (
@@ -301,7 +303,7 @@ export function AccountsSection({ view, onAdd }: { view: ConnectionsView | null;
                       : "Not connected. The school bot's planner uses it."}
                   </span>
                 </span>
-                <HealthPill health={view.kriyan.connected ? "working" : "signin"} />
+                {view.kriyan.connected ? <HealthPill health="working" /> : null}
               </div>
               {view.kriyan.connected ? null : <SignInButton name="Kriyan" label="Connect" start={connectKriyan} />}
             </div>

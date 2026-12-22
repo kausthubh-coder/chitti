@@ -1,9 +1,9 @@
-import { Gauge, KeyRound, Plug, ShieldCheck, Smartphone, Zap } from "lucide-react";
+import { Gauge, History, KeyRound, ShieldCheck, Smartphone, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Route } from "../lib/router";
 import { ApprovalsPage } from "./approvals/ApprovalsPage";
-import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { PasswordsPage } from "./connections/PasswordsPage";
+import { ToolActivityPage } from "./connections/ToolActivityPage";
 import { DevicesPage } from "./devices/DevicesPage";
 import { RoutinesPage } from "./routines/RoutinesPage";
 import { UsagePage } from "./usage/UsagePage";
@@ -13,44 +13,26 @@ export type PageName = Exclude<Route["name"], "home" | "bot" | "screen" | "setti
 export const PAGES: {
   name: PageName;
   label: string;
-  line: string;
+  words: string;
   icon: ComponentType<{ className?: string }>;
   Page: ComponentType<{ phone: boolean }>;
 }[] = [
   {
-    name: "devices",
-    label: "Devices",
-    line: "Phones and browsers signed in to this Mac",
-    icon: Smartphone,
-    Page: DevicesPage,
-  },
-  {
-    name: "connections",
-    label: "Connections",
-    line: "Accounts bots can use, and your rules",
-    icon: Plug,
-    Page: ConnectionsPage,
-  },
-  {
     name: "passwords",
     label: "Passwords",
-    line: "1Password, and where bots are signed in",
+    words: "1password logins sign in vault",
     icon: KeyRound,
     Page: PasswordsPage,
   },
-  { name: "routines", label: "Routines", line: "Webhook triggers and run history", icon: Zap, Page: RoutinesPage },
   {
     name: "approvals",
     label: "Approvals",
-    line: "What you approved or denied, and when",
+    words: "approved denied always allow rules",
     icon: ShieldCheck,
     Page: ApprovalsPage,
   },
-  {
-    name: "usage",
-    label: "Subscriptions",
-    line: "Claude and Codex logins, and what's left",
-    icon: Gauge,
-    Page: UsagePage,
-  },
+  { name: "routines", label: "Routines", words: "schedule webhook triggers runs", icon: Zap, Page: RoutinesPage },
+  { name: "usage", label: "Subscriptions", words: "usage claude codex limits logins", icon: Gauge, Page: UsagePage },
+  { name: "devices", label: "Devices", words: "phones browsers signed in", icon: Smartphone, Page: DevicesPage },
+  { name: "activity", label: "Tool activity", words: "log history calls tools", icon: History, Page: ToolActivityPage },
 ];

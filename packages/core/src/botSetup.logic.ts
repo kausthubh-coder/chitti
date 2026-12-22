@@ -146,14 +146,14 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           ...(handoffFrom != null ? { handoffFrom } : {}),
           ...(peerGuard.length ? { peerGuard } : {}),
         };
-  const pluginHint = !state.plugins.t3 ? "For coding, turn on T3 Code in Connections." : null;
+  const pluginHint = !state.plugins.t3 ? "For coding, turn on T3 Code in Settings." : null;
   const unavailableView = !view || !!view.accountsError;
   const accountHint = unavailableView
     ? "Accounts unavailable."
     : unavailable.length
-      ? `Check these accounts in Connections. ${unavailable.join(", ")}`
+      ? `Check these accounts in Settings. ${unavailable.join(", ")}`
       : !accounts.length
-        ? "Add an account in Connections."
+        ? "Add an account in Settings."
         : null;
   const groups = [
     { title: "Plugins", choices: plugins, hint: pluginHint, retry: false },

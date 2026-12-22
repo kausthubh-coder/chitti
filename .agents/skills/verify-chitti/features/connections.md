@@ -1,13 +1,13 @@
-# Connections
+# Accounts
 
 ## What to check
 
-- Connections lists one row per account, ordered Needs sign-in, Failing, Working. Its view comes from `GET /api/connections`. Composio reports account status and `use_account` records call outcomes in `account.health`.
+- Settings lists one row per account under Accounts, ordered Needs sign-in, Failing, Working. A broken account shows one line and one button. `/connections` opens Settings. Its view comes from `GET /api/connections`. Composio reports account status and `use_account` records call outcomes in `account.health`.
 - Expand a row to check status, manage bot access and shared rules, or remove the account. Removing the last account takes the app away from bots with an app-wide grant. The catalog still offers the app for connection.
 - Add a connection opens the app picker. Pick an app, name the account, and open the Composio sign-in link. Composio collects any provider token. Chitti polls until the connection is active and then offers to assign bots.
 - Reconnect opens a new sign-in for the same account name. Chitti removes the old connection after the replacement is active.
-- Recent activity shows account calls and outcomes. Kriyan has its own sign-in row outside lab mode. Passwords is under Settings and uses the 1Password vault.
-- On Android, Settings opens Connections. The Add a connection row opens the app picker and hands the sign-in link to the browser.
+- Settings → Tool activity shows account calls and outcomes. Kriyan has its own sign-in row outside lab mode. Passwords is under Settings and uses the 1Password vault.
+- On Android, the same list is in Settings. The Add a connection row opens the app picker and hands the sign-in link to the browser.
 
 ## Drive with Playwright
 

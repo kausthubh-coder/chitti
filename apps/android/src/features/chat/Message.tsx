@@ -1,4 +1,4 @@
-import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk } from "@chitti/core/chat.logic";
+import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk, timeLabel } from "@chitti/core/chat.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { Repeat, Reply } from "lucide-react-native";
@@ -21,9 +21,11 @@ import { useTheme } from "../../lib/theme";
 import { T, useMessageBody } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { useTimesPull } from "./timesPull";
 
 const REPLY_AT = 56;
 const REPLY_MAX = 76;
+const TIMES_MAX = 72;
 
 export type BubbleRect = { x: number; y: number; width: number; height: number };
 
@@ -146,12 +148,14 @@ export const Message = memo(function Message({
   const x = useSharedValue(0);
   const armed = useSharedValue(0);
   const ring = useSharedValue(0);
+  const times = useTimesPull();
 
   useEffect(() => {
     if (flash)
       ring.value = withSequence(withTiming(1, { duration: 160 }), withDelay(700, withTiming(0, { duration: 500 })));
   }, [flash, ring]);
 
+  const clock = timeLabel(item.at, item.at);
   const reply = () => onReply(item.id);
   const hold = () =>
     bubble.current?.measureInWindow((bx, by, width, height) => {
@@ -160,10 +164,10 @@ export const Message = memo(function Message({
     });
 
   const swipe = Gesture.Pan()
-    .activeOffsetX(14)
-    .failOffsetX(-14)
+    .activeOffsetX([-14, 14])
     .failOffsetY([-12, 12])
     .onUpdate((e) => {
+      times.value = Math.min(TIMES_MAX, Math.max(0, -e.translationX * 0.6));
       x.value = Math.min(REPLY_MAX, Math.max(0, e.translationX * 0.6));
       if (x.value >= REPLY_AT && !armed.value) {
         armed.value = 1;
@@ -175,13 +179,18 @@ export const Message = memo(function Message({
       if (x.value >= REPLY_AT) scheduleOnRN(reply);
       armed.value = 0;
       x.value = withSpring(0, { damping: 24, stiffness: 300 });
+      times.value = withTiming(0, { duration: 220 });
     });
   const press = Gesture.LongPress()
     .minDuration(380)
     .onStart(() => scheduleOnRN(hold));
   const gesture = Gesture.Race(swipe, press);
 
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value - (mine ? times.value : 0) }] }));
+  const time = useAnimatedStyle(() => ({
+    opacity: interpolate(times.value, [12, TIMES_MAX], [0, 1], "clamp"),
+    transform: [{ translateX: TIMES_MAX - times.value }],
+  }));
   const icon = useAnimatedStyle(() => ({
     opacity: interpolate(x.value, [12, REPLY_AT], [0, 1], "clamp"),
     transform: [{ scale: interpolate(x.value, [12, REPLY_AT], [0.6, 1], "clamp") }],
@@ -206,6 +215,15 @@ export const Message = memo(function Message({
         >
           <Reply size={16} color={c.ink2} strokeWidth={2} />
         </View>
+      </Animated.View>
+      <Animated.View
+        style={[{ position: "absolute", right: 0, top: 0, bottom: 0, justifyContent: "center" }, time]}
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+      >
+        <T v="msgMeta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16 }}>
+          {clock}
+        </T>
       </Animated.View>
       <GestureDetector gesture={gesture}>
         <Animated.View style={[{ alignItems: mine ? "flex-end" : "flex-start", width: "100%" }, slide]}>
@@ -234,7 +252,7 @@ export const Message = memo(function Message({
               ref={bubble}
               collapsable={false}
               accessible
-              accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}`}
+              accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}. ${clock}`}
               accessibilityHint="Hold to react, swipe right to reply"
               accessibilityActions={[
                 { name: "longpress", label: "React" },

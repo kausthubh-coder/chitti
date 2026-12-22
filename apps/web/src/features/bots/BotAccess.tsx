@@ -206,9 +206,9 @@ export function BotAccess({ bot }: { bot: Bot }) {
                   <button
                     type="button"
                     className="btn ghost access-link"
-                    onClick={() => navigate({ name: login ? "passwords" : "connections" })}
+                    onClick={() => navigate({ name: login ? "passwords" : "settings" })}
                   >
-                    {login ? "Open Passwords" : "Open Connections"} <ChevronRight className="i s" aria-hidden />
+                    {login ? "Open Passwords" : "Open Settings"} <ChevronRight className="i s" aria-hidden />
                   </button>
                   {group.title === "Phone" ? <p>On Android, open Chitti, then Settings and Phone.</p> : null}
                   {remote && (failed || (data?.accountsError && !login)) ? (
@@ -285,7 +285,7 @@ export function BotAccess({ bot }: { bot: Bot }) {
         <InboxAccess key={bot.id} bot={bot} />
       </div>
       {status !== "online" ? <p className="meta">Reconnect to change what it can use.</p> : null}
-      <p className="meta">Changes here apply only to this bot. Accounts connect in Connections.</p>
+      <p className="meta">Changes here apply only to this bot. Accounts connect in Settings.</p>
       {error ? (
         <p className="err" role="alert">
           {error}

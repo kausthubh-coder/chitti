@@ -387,7 +387,7 @@ export default function NewBot() {
                   ) : null}
                   {canRetry ? <Button title="Retry" onPress={retry} /> : null}
                   {title === "Accounts" ? (
-                    <Button quiet title="Connect an account" onPress={() => router.replace("/connections")} />
+                    <Button quiet title="Connect an account" onPress={() => router.replace("/settings")} />
                   ) : null}
                 </Disclosure>
               </Fragment>

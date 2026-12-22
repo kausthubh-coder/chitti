@@ -108,7 +108,8 @@ step("money: created from the sheet, answered a message");
 await shot("5-money-answered");
 
 await page.keyboard.press("Control+k");
-await page.getByRole("textbox", { name: "Search" }).fill("dentist");
+await page.getByRole("textbox", { name: "Search bots and messages" }).fill("dentist");
+await page.locator(".hit", { hasText: "errands" }).first().waitFor();
 await page.keyboard.press("Enter");
 await page.waitForURL(`${base}/b/errands`);
 step("Ctrl K: searched 'dentist', Enter opened errands");

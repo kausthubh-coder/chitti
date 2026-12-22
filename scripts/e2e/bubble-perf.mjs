@@ -50,7 +50,7 @@ const SCENARIOS = [
       await page.mouse.move(800, 420);
       await page.waitForTimeout(400);
     },
-    run: async (page) => pointerSweep(page, await centers(page, ".fab, .namepill, .comp .bubli-glass"), seconds * 1000),
+    run: async (page) => pointerSweep(page, await centers(page, ".fab, .who, .comp .bubli-glass"), seconds * 1000),
   },
   {
     name: "press",
@@ -95,7 +95,7 @@ const SCENARIOS = [
     throttle: 4,
     frames: true,
     run: async (page) => {
-      const targets = await centers(page, ".fab, .namepill");
+      const targets = await centers(page, ".fab, .who");
       await pointerSweep(page, targets, (seconds * 1000) / 2);
       const [t] = await centers(page, ".comp .fab");
       await page.mouse.move(t.x, t.y);

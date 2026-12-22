@@ -9,8 +9,8 @@
   --side: oklch(98.6% 0.002 70);
   --bubble: oklch(93.6% 0.004 70);
   --bubble-2: oklch(100% 0 0);
-  --me: oklch(30% 0.006 70);
-  --on-me: oklch(98% 0.003 85);
+  --me: oklch(56.7% 0.2045 257.4);
+  --on-me: oklch(100% 0 0);
   --field: oklch(100% 0 0);
   --sunken: oklch(96.4% 0.003 70);
   --card: oklch(97.4% 0.003 70);
@@ -46,8 +46,8 @@
   --side: oklch(15% 0.004 70);
   --bubble: oklch(22.5% 0.005 70);
   --bubble-2: oklch(26% 0.006 70);
-  --me: oklch(33% 0.006 70);
-  --on-me: oklch(96% 0.006 85);
+  --me: oklch(56.7% 0.2045 257.4);
+  --on-me: oklch(100% 0 0);
   --field: oklch(20.5% 0.005 70);
   --sunken: oklch(12.5% 0.004 70);
   --card: oklch(19.5% 0.005 70);

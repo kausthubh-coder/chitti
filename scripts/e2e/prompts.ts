@@ -58,7 +58,7 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await button("Next").click();
   assert.equal(await fare.inputValue(), "85");
   const switchBot = async (id: string) => {
-    if (touch) await page.locator('.fab[aria-label="Back"]').click();
+    if (touch) await page.locator(".tap.back").click();
     await page.getByText(id, { exact: true }).first().click();
     await page.waitForURL(`${base}/b/${id}`);
   };

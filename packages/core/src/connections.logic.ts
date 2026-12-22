@@ -15,10 +15,6 @@ export function accountRows(apps: ConnectionApp[]): AccountRow[] {
     );
 }
 
-export function needsYou(apps: ConnectionApp[]): AccountRow[] {
-  return accountRows(apps).filter((row) => row.account.health !== "working");
-}
-
 export type AddGroups = { popular: ConnectionApp[]; yours: ConnectionApp[]; more: ConnectionApp[] };
 
 export function addGroups(apps: ConnectionApp[]): AddGroups {

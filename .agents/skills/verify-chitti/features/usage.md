@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-Settings (the gear at the bottom of the sidebar), then Subscriptions. On the phone, Settings then Subscriptions.
+Settings (the gear under the chat list), then Subscriptions. On the phone, Settings then Subscriptions.
 
 ## Driving it with Playwright
 

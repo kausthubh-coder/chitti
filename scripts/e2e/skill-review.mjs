@@ -26,14 +26,16 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.setDefaultTimeout(6000);
 const shot = async (name) => page.screenshot({ path: join(out, `${name}.png`), animations: "disabled" });
 const button = (name, el = page) => el.getByRole("button", { name, exact: true });
-const details = async () =>
-  page
+const details = async (el = page) => {
+  await el
     .getByRole("button", { name: /errands: details/i })
     .first()
     .click();
+  await button("Skills", el).click();
+};
 const open = async () => {
   await details();
-  await button("Add skills", page.locator(".skillset h4")).click();
+  await button("Add skills", page.locator(".skillset h3")).click();
   await page.getByLabel("Search skills").fill("会議 ノート");
   await page.locator(".skopt").filter({ hasText: key }).click();
   await page.locator(".skreview li").filter({ hasText: "SKILL.md" }).waitFor();
@@ -75,10 +77,7 @@ try {
   stale.on("pageerror", (e) => errors.push(e.message));
   await stale.setViewportSize({ width: 390, height: 844 });
   await stale.goto(`${base}/b/errands`);
-  await stale
-    .getByRole("button", { name: /errands: details/i })
-    .first()
-    .click();
+  await details(stale);
   await button(`Rename ${key}`, stale).click();
   await stale.getByLabel("Display name", { exact: true }).fill("Old edit");
   assert(await stale.locator(".skrename").evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
@@ -100,6 +99,7 @@ try {
   await details();
   await page.locator(".skrow").filter({ hasText: "Updated fixture." }).filter({ hasText: newName }).waitFor();
   console.log("PASS rename conflicts, Unicode name saved after library update and refresh");
+  await button("Back to errands").click();
   await button("Close", page.locator("aside.pane")).first().click();
   const message = page.getByLabel("Message errands", { exact: true });
   await message.fill("/గమనికలు");

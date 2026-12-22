@@ -2,9 +2,11 @@ import { callOver, voiceSession } from "./call.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine, plainMarkdown } from "./markdown.logic.ts";
 import {
+  type AppState,
   type BotState,
   type Card,
   type CardAnswer,
+  type CardState,
   type ChatItem,
   type ChatItemOf,
   HUMAN,
@@ -40,6 +42,12 @@ export function cardAsked(card: Card): string {
   if (card.type === "webhook-secret") return "Webhook setup";
   if (card.type === "phone-access") return `Phone: ${card.action}`;
   return `Sign-in on ${card.host}`;
+}
+
+export function openRequests(cards: AppState["cards"], botId: string): CardState[] {
+  return Object.values(cards)
+    .filter((c) => c.botId === botId && c.status === "open" && needsHim(c.card))
+    .sort((a, b) => b.postedSeq - a.postedSeq);
 }
 
 export function cardOutcome(card: Card, answer: CardAnswer | null): string {
@@ -122,12 +130,10 @@ export function receipt(s: BotState): Receipt | null {
 }
 
 export function timeLabel(at: number, now: number): string {
-  if (now - at < 60_000) return "now";
-  const d = new Date(at);
-  if (d.toDateString() === new Date(now).toDateString())
-    return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/, "");
-  if (now - at < 6 * 86_400_000) return d.toLocaleDateString("en-US", { weekday: "short" });
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const { day, time } = stampLabel(at, now);
+  if (day === "Today") return time;
+  if (now - at < 6 * 86_400_000 || day === "Yesterday") return day;
+  return new Date(at).toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "2-digit" });
 }
 
 export const TAPBACKS = ["❤️", "👍", "👎", "😂", "‼️", "❓"] as const;

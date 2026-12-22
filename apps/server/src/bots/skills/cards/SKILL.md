@@ -158,7 +158,7 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 
 ## Connecting a service
 
-- For an account in Connections, ask him to sign in or paste the token into the private field there. On a service's own settings page, let him enter the secret himself and leave the page alone until the value is hidden.
+- For an account in Settings, ask him to sign in or paste the token into the private field there. On a service's own settings page, let him enter the secret himself and leave the page alone until the value is hidden.
 - Never read, copy or forward a password, API key or token, including through screenshots or logs. Verify the setup with a connection check or a harmless read, and report only the result.
 
 ## Script access

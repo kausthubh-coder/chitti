@@ -4,6 +4,10 @@ import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import "./find-chat.css";
 
+export const FIND_IN_CHAT = "chitti-find-in-chat";
+
+export const findInChat = () => dispatchEvent(new Event(FIND_IN_CHAT));
+
 type Match = { id: string; article: HTMLElement; range: Range };
 
 function firstMatch(article: HTMLElement, pattern: RegExp) {

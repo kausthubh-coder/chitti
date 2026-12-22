@@ -1,58 +1,13 @@
-.cx .settings {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 24px;
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 0 28px;
-  min-height: 100%;
+.cx .lpage .page {
+  max-width: 680px;
+  padding: 4px 20px 56px;
+  gap: 28px;
 }
-.cx .settings-nav {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  display: grid;
-  gap: 2px;
-  padding: 32px 0 24px;
+.cx.phone .lpage .page {
+  padding-inline: 16px;
 }
-.cx .settings-nav h2 {
-  font: var(--t-title);
-  letter-spacing: -0.015em;
-  padding: 0 10px 14px;
-}
-.cx .settings-nav button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font: var(--t-label);
-  font-size: 14px;
-  color: var(--ink2);
-  text-align: left;
-}
-.cx .settings-nav button .i {
-  color: var(--ink3);
-}
-.cx .settings-nav button:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.cx .settings-nav button[aria-current="page"] {
-  background: var(--select);
-  color: var(--ink);
-}
-.cx .settings-nav button[aria-current="page"] .i {
-  color: var(--ink);
-}
-.cx .settings-pane > .page {
-  margin: 0;
-  max-width: 760px;
-  padding-inline: 0;
-}
-.cx .settings-pane .ph1 h2 {
-  padding-top: 2px;
+.cx .prrow.setting > .bubli-toggle {
+  margin-right: 0;
 }
 .cx .panel:has(> .prrow.setting) {
   container-type: inline-size;
@@ -79,9 +34,20 @@
 .cx .prrow.setting > .pr {
   padding-right: 0;
 }
-.cx .prrow.setting > .pr:hover {
+.cx .prrow.setting:hover > .pr {
   background: none;
 }
-.cx .panel > .pr.place > svg.i:first-child {
+.cx .pr.nav-row {
+  min-height: 48px;
+  color: inherit;
+  text-decoration: none;
+}
+.cx .pr.nav-row > svg.i:first-child {
   color: var(--ink2);
+}
+.cx .pr.nav-row > svg.i.s:last-child {
+  color: var(--ink3);
+}
+.cx a.pr.nav-row:hover {
+  background: var(--hover);
 }

@@ -242,7 +242,7 @@ export function Routines({ botId }: { botId: string }) {
                     </span>
                   </button>
                   {r.enabled && why ? (
-                    <button type="button" className="why" onClick={() => navigate({ name: "connections" })}>
+                    <button type="button" className="why" onClick={() => navigate({ name: "settings" })}>
                       {why.text}
                     </button>
                   ) : null}

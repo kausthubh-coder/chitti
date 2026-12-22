@@ -156,7 +156,8 @@ await checkChat(
     await page.keyboard.press("Escape");
     await page.waitForURL(`${base}/b/coder`);
 
-    await page.locator(".namepill").click();
+    await page.getByRole("button", { name: /: details$/ }).click();
+    await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
     const coding = page.getByRole("region", { name: "Coding" });
     await coding.scrollIntoViewIfNeeded();
     const turn = coding.getByRole("group", { name: "Coding work" }).or(coding.locator('[aria-label="Coding work"]'));

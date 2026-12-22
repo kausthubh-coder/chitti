@@ -31,22 +31,17 @@ async function shot(page, name) {
 }
 
 async function sidebar(page, name) {
-  const side = page.getByRole("complementary", { name: "Bots" });
+  const side = page.getByRole("complementary", { name: "Chats" });
   const bots = side.locator("button.bot");
   await bots.nth(5).waitFor();
   const order = await bots.locator(".nm b").allTextContents();
   assert.deepEqual(order.toSorted(), ["cto", "errands", "inbox", "infra", "research", "school"]);
   const alerts = await bots
-    .filter({ has: page.locator(".tm.need") })
+    .filter({ has: page.getByRole("img", { name: "Needs you" }) })
     .locator(".nm b")
     .allTextContents();
   assert.ok(alerts.includes("school") && alerts.includes("infra"));
-  assert.deepEqual(order.slice(0, alerts.length), alerts);
-  const today = button(side, /^Today/);
-  const count = await today.locator(".count").textContent();
-  await today.focus();
-  await page.keyboard.press("Tab");
-  assert.ok(await focused(bots.first()));
+  await bots.first().focus();
   for (const [key, index] of [
     ["ArrowUp", 0],
     ["ArrowDown", 1],
@@ -60,9 +55,8 @@ async function sidebar(page, name) {
   ]) {
     await page.keyboard.press(key);
     assert.ok(await focused(bots.nth(index)), `${key} should focus ${order[index]}`);
-    assert.equal(page.url(), `${base}/connections`);
+    assert.equal(page.url(), `${base}/settings`);
   }
-  assert.equal(await today.locator(".count").textContent(), count);
   assert.deepEqual(await bots.locator(".nm b").allTextContents(), order);
   await shot(page, `${name}-keyboard`);
   await page.keyboard.press("Enter");
@@ -187,10 +181,10 @@ async function connections(browser, width, theme) {
   const page = await context.newPage();
   context.setDefaultTimeout(6000);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`${base}/connections`);
+  await page.goto(`${base}/settings`);
   if (!phone) {
     await sidebar(page, name);
-    await page.goto(`${base}/connections`);
+    await page.goto(`${base}/settings`);
   } else assert.equal(await page.locator(".side").count(), 0);
   const before = await grants(page);
   assert.ok(before.school.includes("gmail") && before.research.includes("notion"));

@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 export type Route =
   | { name: "home" }
   | { name: "bot"; botId: string; page?: string; thread?: string }
   | { name: "settings" }
   | { name: "routines" }
-  | { name: "connections" }
   | { name: "passwords" }
   | { name: "usage" }
   | { name: "approvals" }
   | { name: "devices" }
+  | { name: "activity" }
   | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
@@ -21,13 +22,13 @@ export function parse(pathname: string): Route {
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (screen) return { name: "screen", botId: screen[1]! };
-  if (pathname === "/settings") return { name: "settings" };
+  if (pathname === "/settings" || pathname === "/connections") return { name: "settings" };
   if (pathname === "/routines") return { name: "routines" };
-  if (pathname === "/connections") return { name: "connections" };
   if (pathname === "/passwords") return { name: "passwords" };
   if (pathname === "/usage") return { name: "usage" };
   if (pathname === "/approvals") return { name: "approvals" };
   if (pathname === "/devices") return { name: "devices" };
+  if (pathname === "/activity") return { name: "activity" };
   return { name: "home" };
 }
 
@@ -43,11 +44,30 @@ addEventListener("popstate", () => {
   for (const l of listeners) l();
 });
 
+const depthOf = (route: Route) =>
+  route.name === "home"
+    ? 0
+    : route.name === "settings" || (route.name === "bot" && !route.page && !route.thread)
+      ? 1
+      : 2;
+
+const slides = matchMedia("(max-width: 700px) and (prefers-reduced-motion: no-preference)");
+
 export function navigate(route: Route, replace = false) {
   const path = pathOf(route);
   if (path === location.pathname) return;
-  history[replace ? "replaceState" : "pushState"](null, "", path);
-  for (const l of listeners) l();
+  const by = depthOf(route) - depthOf(parse(location.pathname));
+  const go = () => {
+    history[replace ? "replaceState" : "pushState"](null, "", path);
+    for (const l of listeners) l();
+  };
+  if (!by || !slides.matches || !document.startViewTransition) return go();
+  document.documentElement.dataset.slide = by > 0 ? "in" : "out";
+  document
+    .startViewTransition(() => flushSync(go))
+    .finished.finally(() => {
+      delete document.documentElement.dataset.slide;
+    });
 }
 
 let cached = { path: "", route: parse("/") as Route };

@@ -2,16 +2,18 @@
 
 ## Sub-features
 
-Ctrl K (or the Search pill) opens the palette: open cards first ("Approve: …", "Answer: …"), then bots, then "New bot". Matching is by word starts.
+The search box sits under the chat list. Typing replaces the list with bots, matching messages from every chat (`GET /api/search?q=`, from two letters) and settings pages. Bots match by word starts. A message result opens its chat at that message and highlights it.
+
+Search inside one chat is in the bot's profile on the web (Search).
 
 ## How to get to it (user POV)
 
-Ctrl K anywhere, or the Search pill.
+Ctrl K on desktop, or tap Search at the bottom of the list. On Android, tap Search on the list.
 
 ## Driving it with Playwright
 
-`page.keyboard.press("Control+k")`, `page.getByRole("textbox", { name: "Search" }).fill("dentist")`, Enter, `waitForURL(/\/b\/errands$/)`.
+`page.keyboard.press("Control+k")`, `page.getByRole("textbox", { name: "Search bots and messages" }).fill("dentist")`, wait for `.hit`, Enter, `waitForURL(/\/b\/errands$/)`.
 
 ## Gotchas
 
-Arrow keys move the selection; Escape closes.
+Arrow down moves into the results; Escape clears the box and brings the list back. Desktop keeps the results open after you pick one.
