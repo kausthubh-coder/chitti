@@ -1,5 +1,5 @@
 import type { ChatItemOf } from "@chitti/core/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 export type Order = { spot: { id: string; card: ChatItemOf<"card"> } | null; pins: string[]; rest: string[] };
@@ -26,6 +26,9 @@ export function useSettledOrder(wanted: Order, showing: boolean) {
     mine.current = false;
     setShown(wanted);
   }, [late, pressed, scrolled, empty, wanted]);
+  const moveNow = useCallback(() => {
+    mine.current = true;
+  }, []);
   const letGo = () => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setPressed(false), AFTER_TOUCH_MS);
@@ -33,9 +36,7 @@ export function useSettledOrder(wanted: Order, showing: boolean) {
   return {
     shown,
     scrolled,
-    moveNow: () => {
-      mine.current = true;
-    },
+    moveNow,
     touches: {
       onTouchStart: () => {
         clearTimeout(timer.current);

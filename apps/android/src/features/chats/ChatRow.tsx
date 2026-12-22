@@ -5,7 +5,7 @@ import { timeLabel } from "@chitti/core/chat.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { router } from "expo-router";
 import { Pin } from "lucide-react-native";
-import { type RefObject, useRef } from "react";
+import { memo, type RefObject, useRef } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { Pressable as SwipePressable } from "react-native-gesture-handler";
 import { feel } from "../../lib/haptics";
@@ -14,25 +14,29 @@ import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
 import { useUnsent } from "../chat/outbox";
 import type { RowRect } from "./RowMenu";
-import { isUnread } from "./read";
-import { type RowActions, stopBot } from "./rowActions";
+import { isUnread, useReadTimes } from "./read";
+import { rowActions, stopBot } from "./rowActions";
 import { type OpenRow, SwipeRow } from "./SwipeRow";
+import { useHidden } from "./saved";
 
 export const ROW_HEIGHT = 80;
-type Hold = (id: string, face: RowRect) => void;
+type RowEvents = { onHold: (id: string, face: RowRect) => void; onHidden: (row: BotRow) => void };
 
 const openChat = (id: string) => {
   feel.toggle();
   router.push(`/b/${id}`);
 };
 
-function useRow(b: BotRow, actions: RowActions, onHold: Hold) {
+function useRow(b: BotRow, { onHold, onHidden }: RowEvents) {
+  useReadTimes();
+  const actions = rowActions(b, useHidden(), onHidden);
   const box = useRef<View>(null);
   const unread = isUnread(b.state);
   const face = avatarFace(b.state, b, unread);
   const failed = face === "error";
   const choices = [actions.pin, actions.read, actions.hide].filter((action) => action !== null);
   return {
+    actions,
     box,
     unread,
     face,
@@ -66,23 +70,13 @@ function UnreadDot({ on }: { on: boolean }) {
   return on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.unread }} /> : null;
 }
 
-export function ChatRow({
-  b,
-  first,
-  now,
-  actions,
-  openRow,
-  onHold,
-}: {
-  b: BotRow;
-  first: boolean;
-  now: number;
-  actions: RowActions;
-  openRow: RefObject<OpenRow>;
-  onHold: Hold;
-}) {
+type ChatRowProps = RowEvents & { b: BotRow; first: boolean; now: number; openRow: RefObject<OpenRow> };
+const sameRow = (was: ChatRowProps, is: ChatRowProps) =>
+  was.b.state === is.b.state && was.first === is.first && was.now === is.now;
+
+export const ChatRow = memo(function ChatRow({ b, first, now, openRow, ...events }: ChatRowProps) {
   const { c } = useTheme();
-  const { box, unread, face, failed, words, press } = useRow(b, actions, onHold);
+  const { actions, box, unread, face, failed, words, press } = useRow(b, events);
   const unsent = useUnsent(b.id).at(-1);
   const waiting = b.status === "need";
   const time = timeLabel(b.statusAt, now);
@@ -138,11 +132,11 @@ export function ChatRow({
       </SwipePressable>
     </SwipeRow>
   );
-}
+}, sameRow);
 
-function PinnedChat({ b, width, actions, onHold }: { b: BotRow; width: number; actions: RowActions; onHold: Hold }) {
+function PinnedChat({ b, width, ...events }: RowEvents & { b: BotRow; width: number }) {
   const { c } = useTheme();
-  const { box, unread, face, words, press } = useRow(b, actions, onHold);
+  const { box, unread, face, words, press } = useRow(b, events);
   const working = b.status === "work" ? b.line : "";
   const says = b.card ? askTitle(b.card.card) : "";
   return (
@@ -193,15 +187,7 @@ function PinnedChat({ b, width, actions, onHold }: { b: BotRow; width: number; a
   );
 }
 
-export function PinnedRow({
-  pins,
-  actionsFor,
-  onHold,
-}: {
-  pins: BotRow[];
-  actionsFor: (b: BotRow) => RowActions;
-  onHold: Hold;
-}) {
+export function PinnedRow({ pins, ...events }: RowEvents & { pins: BotRow[] }) {
   if (!pins.length) return null;
   return (
     <View
@@ -215,7 +201,7 @@ export function PinnedRow({
       }}
     >
       {pins.map((b) => (
-        <PinnedChat key={b.id} b={b} width={pins.length === 1 ? 150 : 112} actions={actionsFor(b)} onHold={onHold} />
+        <PinnedChat key={b.id} b={b} width={pins.length === 1 ? 150 : 112} {...events} />
       ))}
     </View>
   );

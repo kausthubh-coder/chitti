@@ -19,7 +19,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatRow, PinnedRow } from "../features/chats/ChatRow";
 import { LIST_BAR_SPACE, ListBar } from "../features/chats/ListBar";
 import { RowMenu, type RowRect } from "../features/chats/RowMenu";
-import { useReadTimes } from "../features/chats/read";
 import { rowActions } from "../features/chats/rowActions";
 import { chatResults, SearchResults } from "../features/chats/SearchResults";
 import { Spot } from "../features/chats/Spot";
@@ -146,7 +145,6 @@ function Chats() {
   const still = useReducedMotion();
   const hidden = useHidden();
   const skipped = useSkipped();
-  useReadTimes();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardState();
   const openRow = useRef<OpenRow>(null);
@@ -175,12 +173,16 @@ function Chats() {
   const spot = ask && byId.get(ask.id);
   const pins = live(shown.pins);
   const heldRow = held ? byId.get(held.id) : undefined;
-  const hold = (id: string, rect: RowRect) => setHeld({ id, rect });
-  const actionsFor = (b: BotRow) =>
-    rowActions(b, hidden, (row) => {
-      moveNow();
-      setUndo(row);
-    });
+  const events = {
+    onHold: useCallback((id: string, rect: RowRect) => setHeld({ id, rect }), []),
+    onHidden: useCallback(
+      (row: BotRow) => {
+        moveNow();
+        setUndo(row);
+      },
+      [moveNow],
+    ),
+  };
   const closeSearch = useCallback(() => {
     setQuery("");
     setScope(null);
@@ -269,7 +271,7 @@ function Chats() {
                     />
                   </Animated.View>
                 ) : null}
-                <PinnedRow pins={pins} actionsFor={actionsFor} onHold={hold} />
+                <PinnedRow pins={pins} {...events} />
               </>
             }
             ListFooterComponent={
@@ -304,14 +306,7 @@ function Chats() {
               ) : null
             }
             renderItem={({ item, index }) => (
-              <ChatRow
-                b={item}
-                first={index === 0}
-                now={now}
-                actions={actionsFor(item)}
-                openRow={openRow}
-                onHold={hold}
-              />
+              <ChatRow b={item} first={index === 0} now={now} openRow={openRow} {...events} />
             )}
           />
         </View>
@@ -342,7 +337,12 @@ function Chats() {
         />
       ) : null}
       {held && heldRow ? (
-        <RowMenu row={heldRow} rect={held.rect} actions={actionsFor(heldRow)} onClose={() => setHeld(null)} />
+        <RowMenu
+          row={heldRow}
+          rect={held.rect}
+          actions={rowActions(heldRow, hidden, events.onHidden)}
+          onClose={() => setHeld(null)}
+        />
       ) : null}
     </View>
   );
