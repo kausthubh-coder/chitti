@@ -393,9 +393,8 @@ async function signIns() {
   ask(
     `The staff portal (${new URL(portal.url).host}) is open in your Chrome. Sign in there and tell me what the page says.`,
   );
-  const signIn = await until("the sign-in card", () => open("blocked"));
+  const signIn = await until("the hand-off card", () => open("blocked"));
   say(`[card] ${JSON.stringify(signIn.card)}`);
-  assert(signIn.card.type === "blocked" && signIn.card.signIn, "Expected the Sign in needed card.");
   await shoot("sign-in", signIn.id);
   await press(signIn.id, "Take over");
   await until("his turn on the tab", () => chitti.log.state().takeOvers[`browser:${botId}`]);

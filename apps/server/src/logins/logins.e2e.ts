@@ -16,11 +16,10 @@ const chrome = chittiChrome({
   headless: true,
 });
 const passkeys = passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7));
-await chrome.open(`${origin}/`);
+const page = await chrome.open(`${origin}/`);
 await Bun.sleep(800);
 
-const page = await chrome.pageFor("localhost");
-const cdp = await chrome.connect(page!);
+const cdp = await chrome.connect(page);
 await passkeys.attach(cdp, "localhost");
 const made = await cdp.send<{ result: { value: string } }>("Runtime.evaluate", {
   awaitPromise: true,

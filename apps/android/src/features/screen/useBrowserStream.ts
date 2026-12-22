@@ -27,11 +27,13 @@ export function useBrowserStream(
   width: number,
   enabled: boolean,
   hold?: BrowserHold,
-  viewer?: { visible?: boolean; onFrame: (jpeg: string) => void },
+  viewer?: { visible?: boolean; onFrame: (jpeg: string) => void; onKeyboard: (open: boolean) => void },
 ) {
   const active = useRef<WebSocket | null>(null);
   const onFrame = useRef(viewer?.onFrame);
   onFrame.current = viewer?.onFrame;
+  const onKeyboard = useRef(viewer?.onKeyboard);
+  onKeyboard.current = viewer?.onKeyboard;
   const visible = viewer?.visible;
   const lease = useRef(hold);
   const session = useRef<ReturnType<typeof browserViewer> | null>(null);
@@ -109,6 +111,10 @@ export function useBrowserStream(
         const data = result.data;
         if (data.type === "control.lost") {
           controlLost(data.claimId);
+          return;
+        }
+        if (data.type === "keyboard") {
+          onKeyboard.current?.(data.open);
           return;
         }
         if (data.type === "frame") {

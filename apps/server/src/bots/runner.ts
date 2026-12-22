@@ -914,7 +914,7 @@ export function createRunner(deps: RunnerDeps) {
           opened.push(current);
           log.append({ type: "item.added", item: { kind: "steps", ...current, at, botId, by, steps: [stamped] } });
         }
-        if (step.kind !== "browse" || !["Used Chrome", "Used the browser"].includes(step.title)) return;
+        if (step.kind !== "browse" || step.title !== "Used Chrome") return;
         const item = current;
         const index = item.steps.length - 1;
         const readHost = () => {

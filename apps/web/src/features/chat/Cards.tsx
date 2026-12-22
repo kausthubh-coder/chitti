@@ -87,8 +87,8 @@ export function LiveScreen({
 }) {
   const view = useScreenView();
   const streaming = screen === "tab" && Boolean(botId);
-  const browser = useBrowserStream(botId ?? "", 640, streaming && !view);
-  const snap = useSnapshot(1500, !streaming && !view);
+  const browser = useBrowserStream(botId ?? "", 640, streaming && !view?.full);
+  const snap = useSnapshot(1500, !streaming && !view?.full);
   const src = streaming ? (browser.frame ? `data:image/jpeg;base64,${browser.frame.data}` : null) : snap.src;
   return (
     <button

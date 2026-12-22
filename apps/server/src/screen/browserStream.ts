@@ -6,6 +6,7 @@ import { browserPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
 import { drivePage } from "./drivePage.ts";
 import type { PageDialogs } from "./pageDialogs.ts";
+import { followTextFocus } from "./textFocus.ts";
 
 type Viewer = { ready: boolean; width: number; send: (message: BrowserMessage) => void };
 
@@ -225,6 +226,9 @@ function botStream(deps: StreamDeps, botId: string) {
     if (cdp !== connection) return;
     await snapshot(connection, next);
     if (cdp !== connection) return;
+    void followTextFocus(connection, (open) => {
+      if (cdp === connection && controlling()) controller!.send({ type: "keyboard", open });
+    }).catch(() => {});
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
       const gap = controlling() ? CONTROL_FRAME_MS : width > 640 ? WATCH_FRAME_MS : PREVIEW_FRAME_MS;
@@ -426,6 +430,10 @@ function botStream(deps: StreamDeps, botId: string) {
               return;
             }
             if (claimId === event.claimId && controller === viewer) return;
+            if (event.resume && controller && event.claimId !== claimId) {
+              viewer.send({ type: "control.lost", claimId: event.claimId });
+              return;
+            }
             if (claimId && event.claimId !== claimId) {
               retiredClaims.add(claimId);
               controller?.send({ type: "control.lost", claimId });

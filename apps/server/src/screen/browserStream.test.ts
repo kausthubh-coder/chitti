@@ -24,7 +24,10 @@ function fixture() {
   let max = 0;
   let duringCapture: (() => void) | null = null;
   const captures: object[] = [];
-  const listeners = new Map<string, (event: object) => void>();
+  const listeners = new Map<string, ((event: object) => void)[]>();
+  const emit = (event: string, params: object) => {
+    for (const handle of listeners.get(event) ?? []) handle(params);
+  };
   const paused = Promise.withResolvers<void>();
   const chrome = {
     pages: async () => tabs,
@@ -34,10 +37,12 @@ function fixture() {
       max = Math.max(max, open);
       return {
         close: () => open--,
-        on: (event: string, handle: (event: object) => void) => listeners.set(event, handle),
+        on: (event: string, handle: (event: object) => void) =>
+          listeners.set(event, [...(listeners.get(event) ?? []), handle]),
         send: async (method: string, params: { type: string }) => {
           if (method === "Page.getLayoutMetrics")
             return { cssVisualViewport: { clientWidth: 800, clientHeight: 600, pageX: 0, pageY: 0 } };
+          if (method === "Page.getFrameTree") return { frameTree: { frame: { id } } };
           if (method === "Page.captureScreenshot") {
             captures.push(params);
             const data = screenshot;
@@ -62,11 +67,15 @@ function fixture() {
   const views: Array<ReturnType<typeof streams.watch>> = [];
   const watch = (width = 1440) => {
     const frames: Frame[] = [];
+    const lost: string[] = [];
+    const keyboard: boolean[] = [];
     const viewer = streams.watch("school", width, (message) => {
       if (message.type === "frame") frames.push(message);
+      if (message.type === "keyboard") keyboard.push(message.open);
+      if (message.type === "control.lost") lost.push(message.claimId);
     });
     views.push(viewer);
-    return { ...viewer, frames, latest: () => frames.at(-1)! };
+    return { ...viewer, frames, lost, keyboard, latest: () => frames.at(-1)! };
   };
   const take = () => {
     log.append(
@@ -99,14 +108,15 @@ function fixture() {
       duringCapture = () => {
         duringCapture = null;
         screenshot = value;
-        listeners.get("Page.screencastFrame")?.({
+        emit("Page.screencastFrame", {
           sessionId: 1,
           data: value,
           metadata: { deviceWidth: 800, deviceHeight: 600 },
         });
       };
     },
-    navigate: () => listeners.get("Page.frameNavigated")?.({ frame: {} }),
+    navigate: () => emit("Page.frameNavigated", { frame: {} }),
+    focusText: (inText: boolean) => emit("Runtime.bindingCalled", { payload: String(inText) }),
     max: () => max,
     [Symbol.dispose]() {
       paused.resolve();
@@ -237,4 +247,40 @@ test("reconnecting an old device cannot take control back from the new device", 
   await until(() => !!old.latest());
   expect(old.latest().viewId).toBeUndefined();
   expect(phone.latest().viewId).toBe(current);
+});
+
+test("reopening the screen he holds gives him the page again, unless another device is using it", async () => {
+  using f = fixture();
+  const beforeRestart = f.watch();
+  const hold = f.take();
+  beforeRestart.input(hold);
+  await until(() => !!beforeRestart.latest()?.viewId);
+  beforeRestart.close();
+  const reopened = f.watch();
+  reopened.input({ ...hold, claimId: crypto.randomUUID(), resume: true });
+  await until(() => !!reopened.latest()?.viewId);
+  const current = reopened.latest().viewId;
+  const laptop = f.watch();
+  const second = { ...hold, claimId: crypto.randomUUID(), resume: true as const };
+  laptop.input(second);
+  await until(() => laptop.lost.length > 0 && !!laptop.latest());
+  expect(laptop.lost).toEqual([second.claimId]);
+  expect(laptop.latest().viewId).toBeUndefined();
+  expect(reopened.latest().viewId).toBe(current);
+  expect(reopened.lost).toEqual([]);
+});
+
+test("the page's text focus opens and closes the keyboard only for the device that has control", async () => {
+  using f = fixture();
+  const phone = f.watch();
+  const laptop = f.watch();
+  await until(() => !!phone.latest() && !!laptop.latest());
+  f.focusText(true);
+  const hold = f.take();
+  phone.input(hold);
+  await until(() => !!phone.latest().viewId);
+  f.focusText(true);
+  f.focusText(false);
+  expect(phone.keyboard).toEqual([true, false]);
+  expect(laptop.keyboard).toEqual([]);
 });

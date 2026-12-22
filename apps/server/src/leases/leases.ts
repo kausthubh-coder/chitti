@@ -90,7 +90,6 @@ export function createLeases(log: EventLog) {
 
   return {
     acquire,
-    checkAccess,
     checkScreen,
     async waitForScreen(resource: string, botId: string, signal: AbortSignal): Promise<Permit> {
       const allowed = whileAllowed(botId, signal, () => checkAccess(resource, botId));
@@ -108,25 +107,8 @@ export function createLeases(log: EventLog) {
       } finally {
         allowed.close();
       }
-      const permit = this.holdScreen(resource, botId, signal);
-      if (resource !== APPS) return permit;
-      const call = Promise.withResolvers<void>();
-      macCall = call.promise;
-      return {
-        ...permit,
-        close() {
-          permit.close();
-          if (macCall === call.promise) macCall = null;
-          call.resolve();
-        },
-      };
-    },
-    holdScreen(resource: string, botId: string, signal: AbortSignal): Permit {
-      signal.throwIfAborted();
-      const state = log.state();
-      checkAccess(resource, botId);
-      const grant = acquire(resource, botId);
-      if (!grant.ok) throw new ScreenUnavailable(grant.heldBy);
+      const free = !log.state().leases[resource];
+      acquire(resource, botId);
       const current = scopes.get(resource);
       const scope =
         current?.holder === botId
@@ -134,23 +116,27 @@ export function createLeases(log: EventLog) {
           : {
               holder: botId,
               count: 0,
-              owned: !state.leases[resource],
+              owned: free,
             };
       scopes.set(resource, scope);
       scope.count++;
-      const allowed = whileAllowed(botId, signal, () => checkScreen(resource, botId));
+      const call = resource === APPS ? Promise.withResolvers<void>() : null;
+      if (call) macCall = call.promise;
+      const holding = whileAllowed(botId, signal, () => checkScreen(resource, botId));
       const check = () => {
-        allowed.signal.throwIfAborted();
+        holding.signal.throwIfAborted();
         checkScreen(resource, botId);
       };
       let closed = false;
       return {
         check,
-        signal: allowed.signal,
+        signal: holding.signal,
         close() {
           if (closed) return;
           closed = true;
-          allowed.close();
+          holding.close();
+          if (call && macCall === call.promise) macCall = null;
+          call?.resolve();
           if (--scope.count || scopes.get(resource) !== scope) return;
           scopes.delete(resource);
           if (scope.owned && (resource !== APPS || !log.state().bots[botId]?.turn)) release(resource, botId);

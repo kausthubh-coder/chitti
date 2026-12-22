@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { browserViewer } from "./browserViewer.logic.ts";
-import type { BrowserInput } from "./protocol.ts";
+import { browserHold, browserViewer, reopenedHold } from "./browserViewer.logic.ts";
+import { type BrowserInput, HUMAN } from "./protocol.ts";
+import { emptyState } from "./state.logic.ts";
 import { screenTimings } from "./timings.logic.ts";
 
 test("only the displayed control picture accepts input, and a late image load cannot restore a previous tab", () => {
@@ -86,4 +87,21 @@ test("drawing only the newest image returns both receipts once, even across a st
   viewer.frame(frame);
   viewer.reset();
   expect(sent).toHaveLength(3);
+});
+
+test("reopening a screen he holds resumes his takeover, and keeps the claim it already has", () => {
+  const free = emptyState();
+  expect(reopenedHold(free, "school", "phone")).toBeUndefined();
+  const held = {
+    ...free,
+    leases: { "browser:school": { holder: HUMAN, since: 1, epoch: 2 } },
+    takeOvers: {
+      "browser:school": { resource: "browser:school", epoch: 2, seq: 9, botIds: ["school"], cards: [], since: 1 },
+    },
+  };
+  const taken = browserHold(held, "school", "laptop");
+  expect(taken).toEqual({ epoch: 2, takeoverSeq: 9, claimId: "laptop" });
+  expect(reopenedHold(held, "school", "phone")).toEqual({ epoch: 2, takeoverSeq: 9, claimId: "phone", resume: true });
+  expect(reopenedHold(held, "school", "phone", taken)).toEqual(taken);
+  expect(reopenedHold(held, "school", "phone", { ...taken!, takeoverSeq: 4 })).toMatchObject({ claimId: "phone" });
 });

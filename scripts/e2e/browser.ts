@@ -103,7 +103,7 @@ async function pendingApproval() {
     );
     const allowed = await asking;
     assert.equal(allowed.isError, false, allowed.content[0].text);
-    assert.match(allowed.content[0].text, /He allowed "Continue\?" once/);
+    assert.match(allowed.content[0].text, /^Approval card shown/);
     await service.browsers.sweep(later);
     assert(!(await chrome.running()), "Idle browser stayed open after the answer");
     console.log("ok a tab waiting on an approval card survives idle cleanup, and Chrome closes after his answer");
@@ -379,7 +379,7 @@ try {
   assert((await guard()).ok);
   await renderer.send("Page.navigate", { url: `${fixtureUrl}/static` });
   await until(
-    async () => (await school.targets()).some((p) => p.id === tab.id && p.url.endsWith("/static")),
+    async () => (await school.pages()).some((p) => p.id === tab.id && p.url.endsWith("/static")),
     "GET navigation",
   );
   await renderer.send("Inspector.enable");
@@ -391,9 +391,9 @@ try {
   await until(() => crashed, "Chrome reports the renderer crashed");
   const recovery = await guard();
   assert.deepEqual(await recovery.json(), { error: "Chitti reopened the tab. Look at the page again before acting." });
-  const reopened = (await school.targets()).find((p) => p.id !== tab.id && p.url === `${fixtureUrl}/static`);
+  const reopened = (await school.pages()).find((p) => p.id !== tab.id && p.url === `${fixtureUrl}/static`);
   assert(reopened);
-  assert(!(await school.targets()).some((p) => p.id === tab.id));
+  assert(!(await school.pages()).some((p) => p.id === tab.id));
   assert.match(await school.textOf(reopened), /Nothing moves here/);
   assert((await guard()).ok);
   console.log("ok a crashed renderer was reopened at its original URL through the bot's MCP screen guard");

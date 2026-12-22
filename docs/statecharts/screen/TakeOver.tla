@@ -1,7 +1,7 @@
 ---- MODULE TakeOver ----
 EXTENDS Naturals, FiniteSets, Sequences
 \* One screen, two bots that can want it (their workers count as callers of their bot), Kausthubh,
-\* and one need_you card. Mirrors apps/server/src/leases/leases.ts (waitForScreen, holdScreen),
+\* and one need_you card. Mirrors apps/server/src/leases/leases.ts (waitForScreen),
 \* screen/screenTools.ts (guard), harness/screenMcp.ts (act), commands.logic.ts (screen.take, screen.give)
 \* and cards.ts need_you. The Mac has one caller at a time. One bot's Chrome is the case with one bot.
 VARIABLES holder, call, told, lost, turn, card, linked, answers, answeredBy, hands, restarts
@@ -27,7 +27,7 @@ Ask(c) ==
   /\ call' = [call EXCEPT ![c] = "waiting"]
   /\ UNCHANGED <<holder, told, lost, turn, card, linked, answers, answeredBy, hands, restarts>>
 
-\* holdScreen takes the lease, the guard sends "held" and the runtime gets the call.
+\* waitForScreen takes the lease, the guard sends "held" and the runtime gets the call.
 Run(c) ==
   /\ call[c] = "waiting" /\ holder = Free
   /\ holder' = c /\ call' = [call EXCEPT ![c] = "running"]

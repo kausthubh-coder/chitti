@@ -2315,6 +2315,7 @@ export const BrowserInput = z
       claimId: z.uuid().optional(),
       epoch: z.number().int().positive(),
       takeoverSeq: z.number().int().positive().optional(),
+      resume: z.literal(true).optional(),
     }),
     z.object({ type: z.literal("click"), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
     z.object({
@@ -2378,6 +2379,7 @@ export const BrowserMessage = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("status"), message: z.string() }),
   z.object({ type: z.literal("control.lost"), claimId: z.uuid() }),
+  z.object({ type: z.literal("keyboard"), open: z.boolean() }),
   z.object({ type: z.literal("input.applied"), timingId: z.number().int().positive() }),
 ]);
 export type BrowserMessage = z.infer<typeof BrowserMessage>;
