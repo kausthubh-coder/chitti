@@ -100,7 +100,7 @@ await checkChat(
 
     await page.goto(`${base}/accounts/${encodeURIComponent("gmail/school")}`);
     await button(/^inbox asks before sending in Gmail/).waitFor();
-    await page.getByText("With no rule.").scrollIntoViewIfNeeded();
+    await page.getByText("With no rule, bots can read, draft and edit on their own.").scrollIntoViewIfNeeded();
     await shot("6-account");
 
     await page.goto(`${base}/b/inbox`);
@@ -122,6 +122,12 @@ await checkChat(
     await center(card);
     await shot("9-always-allow");
     await card.getByRole("button", { name: "Change it first" }).click();
+    await dialog.getByText("inbox can submit forms on jobs.lever.co without asking", { exact: true }).waitFor();
+    assert.equal(
+      await dialog.getByLabel("Where").locator("option:checked").textContent(),
+      "On jobs.lever.co",
+      "The sheet opens with exactly the rule the card offered.",
+    );
     await dialog.getByLabel("Where").selectOption({ label: "On any lever.co page" });
     await shot("10-always-change");
     await save();
@@ -159,6 +165,7 @@ await checkChat(
     await center(loosen);
     await shot("11-rule-card");
     await loosen.getByRole("button", { name: "Change it first" }).click();
+    await dialog.getByText("inbox can post on any x.com page without asking", { exact: true }).waitFor();
     await dialog.getByText("A stricter rule comes first: “Every bot asks before posting anywhere”").waitFor();
     assert(await dialog.getByRole("button", { name: "Save" }).isDisabled());
     log.append({ type: "rule.removed", ruleId: "asks" });
