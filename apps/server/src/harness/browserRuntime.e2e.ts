@@ -7,6 +7,7 @@ import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { browserUseFolder } from "../screen/browserUse.ts";
 import { browserServer, withScreenLease } from "./browserUse.logic.ts";
+import { BrowserScripts } from "./claude/browserScripts.ts";
 import { prepareCodexHome } from "./codex/codexHome.ts";
 import { FakeHarness } from "./fakeHarness.ts";
 
@@ -212,6 +213,45 @@ try {
   assert.match((await cut).result?.content?.[0]?.text ?? "", /gave it back/);
   assert.match(await js(`nodeRepl.write(JSON.stringify(await cua.listTabs({ browser: "1", emit: false })))`), /mine/);
   console.log("ok links open while he has the screen after cutting a call, and the bot's own tab is still there");
+
+  const scripts = new BrowserScripts();
+  const turn = async (codes: string[]) => {
+    const script = scripts.take("claude-session", { command, args, cwd: home, env: { ...process.env, ...env } })!;
+    const heard = new Map<number, (reply: Reply) => void>();
+    const transport: Parameters<typeof script.connect>[0] = {
+      start: async () => {},
+      send: async (message) => heard.get((message as Reply).id!)?.(message as Reply),
+    };
+    await script.connect(transport);
+    const ask = (id: number, method: string, params: Record<string, unknown>) =>
+      new Promise<Reply>((resolve) => {
+        heard.set(id, resolve);
+        transport.onmessage?.({ id, method, params });
+      });
+    await ask(0, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "chitti-e2e", version: "1" },
+    });
+    transport.onmessage?.({ method: "notifications/initialized" });
+    const texts: string[] = [];
+    for (const [index, code] of codes.entries()) {
+      const { result } = await ask(index + 1, "tools/call", { name: "js", arguments: { code } });
+      texts.push(result?.content?.map((part) => part.text).join("\n") ?? "");
+    }
+    scripts.keep("claude-session", script);
+    return texts;
+  };
+  const [first] = await turn([`let kept = await cua.createBrowserTab("1", "${site.url}kept");`]);
+  assert.match(first!, /interface PlaywrightAPI/);
+  const [after, again] = await turn(["await kept.getAXState();", "await cua.rewriteDocumentation();"]);
+  assert.match(after!, /button Agree/);
+  assert(after!.length < 2000, "the second turn does not explain the API again");
+  assert.match(again!, /interface PlaywrightAPI/);
+  scripts.close();
+  console.log(
+    `ok a Claude turn's tab variable works in the next turn, and the API is explained once: ${first!.length} characters, then ${after!.length}`,
+  );
 } finally {
   runtime.kill();
   site.stop(true);
