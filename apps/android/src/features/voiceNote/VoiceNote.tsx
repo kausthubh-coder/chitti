@@ -35,7 +35,7 @@ function Wave({ id, note, at, color }: { id: string; note: Note; at: number; col
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Position in the voice note"
-        accessibilityValue={{ text: `${clock(at * 1000)} of ${clock(note.ms)}` }}
+        accessibilityValue={{ text: `${clock(at * 1000)} of ${clock(noteSeconds(note.ms, 0) * 1000)}` }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(e) => {
           const to = at + (e.nativeEvent.actionName === "increment" ? STEP : -STEP);

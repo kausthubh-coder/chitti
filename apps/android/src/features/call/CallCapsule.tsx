@@ -52,7 +52,7 @@ const BESIDE = 74;
 const PAD = 12;
 const GROW = { duration: 500, easing: Easing.bezier(0.23, 1, 0.32, 1) };
 
-export const CALL_ROOM = CALL_ROW + PAD;
+const ROOM = CALL_ROW + PAD;
 
 const soundIcons = { speaker: Volume2, earpiece: Volume1, bluetooth: Bluetooth, headset: Headphones };
 
@@ -401,6 +401,17 @@ function useBack(back: (() => void) | null) {
   );
 }
 
+export function CallRoom({ open, gap }: { open: boolean; gap: number }) {
+  const still = useReducedMotion();
+  const room = useSharedValue(open ? ROOM : 0);
+  useEffect(() => {
+    const to = open ? ROOM : 0;
+    room.value = still ? to : withTiming(to, GROW);
+  }, [open, still, room]);
+  const style = useAnimatedStyle(() => ({ height: room.value }));
+  return <Animated.View style={[{ marginBottom: -gap }, style]} />;
+}
+
 export function CallCapsule({ s, onInfo }: { s: BotState; onInfo: () => void }) {
   const { c } = useTheme();
   const pill = usePill();
@@ -442,10 +453,9 @@ export function CallCapsule({ s, onInfo }: { s: BotState; onInfo: () => void }) 
             style={{
               position: "absolute",
               top: 0,
-              left: "50%",
+              left: 0,
               width: screen.width,
-              marginLeft: -screen.width / 2,
-              alignItems: "center",
+              alignItems: "flex-start",
             }}
           >
             <View onLayout={onLayout} style={talking || asking ? { width } : { maxWidth: beside }}>

@@ -64,7 +64,9 @@ export const voiceNotes = {
   },
   stop() {
     if (!player) return;
+    player.removeAllListeners("playbackStatusUpdate");
     player.remove();
+    player.release();
     player = null;
     publish({ ...now, on: false, loaded: false });
   },

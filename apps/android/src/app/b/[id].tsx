@@ -13,7 +13,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
-import { CALL_ROOM, CallCapsule } from "../../features/call/CallCapsule";
+import { CallCapsule, CallRoom } from "../../features/call/CallCapsule";
 import { CallItem } from "../../features/call/CallItem";
 import { calls, onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
@@ -135,6 +135,7 @@ const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
 const LANDING_MS = 3000;
 const HEAD_HEIGHT = 48;
+const ROW_GAP = 6;
 
 const idsIn = (row: ChatRow) =>
   row.type === "reply" ? [] : "items" in row ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
@@ -361,7 +362,7 @@ export default function Chat() {
     }
   };
   const firstReply = s.turn || streaming ? null : firstReplyState(s);
-  const headerHeight = insets.top + headHeight + (inCall ? CALL_ROOM : 0);
+  const headerHeight = insets.top + headHeight;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -412,10 +413,11 @@ export default function Chat() {
             paddingBottom:
               composerHeight + keyboard.height + FADE + (viewer?.botId === id && !viewer.full ? TILE_SPACE : 0),
             paddingHorizontal: 16,
-            gap: 6,
+            gap: ROW_GAP,
           }}
           keyboardShouldPersistTaps="handled"
         >
+          <CallRoom open={inCall} gap={ROW_GAP} />
           <TimesPull value={timesPull}>
             {rows.flatMap((row, index) =>
               index < from || (gapRow >= 0 && index > gapRow && index < latestPage)
