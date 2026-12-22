@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   activity,
   firstUnread,
-  placeItems,
   quoteOf,
   quoteSelection,
   reactionGroups,
@@ -10,7 +9,6 @@ import {
   replyLabel,
   stampLabel,
   stepsLine,
-  watchTileShows,
 } from "./chat.logic.ts";
 import type { BotState, ChatItem, ChatItemOf } from "./protocol.ts";
 
@@ -189,29 +187,6 @@ test("the status says it is on a page only while the live browser tile is still 
   expect(activity(working([{ ...tile, answer: { type: "dismissed" } }]), false)).toBe("Thinking it over…");
 });
 
-test("the live browser tile hides while a blocked card shows the same screen", () => {
-  const tile: ChatItem = {
-    kind: "card",
-    id: "w1",
-    botId: "school",
-    at: 11,
-    answer: null,
-    card: { type: "watch", screen: "tab", target: null, note: "Browsing in its own Chrome" },
-  };
-  const stuck = { type: "blocked", reason: "Chrome stopped responding.", screen: "tab", target: null } as const;
-  const blocked: ChatItem = { kind: "card", id: "b1", botId: "school", at: 12, answer: null, card: stuck };
-  const desktop: ChatItem = { ...blocked, id: "b2", card: { ...stuck, screen: "desktop" } };
-  expect(watchTileShows(working([tile]), tile)).toBe(true);
-  expect(watchTileShows(working([tile, blocked]), tile)).toBe(false);
-  expect(
-    watchTileShows(working([tile, { ...blocked, answer: { type: "handled", how: "took-over", heldMs: 5 } }]), tile),
-  ).toBe(true);
-  expect(watchTileShows(working([tile, desktop]), tile)).toBe(true);
-  expect(watchTileShows(working([{ ...blocked, at: 5 }, tile]), tile)).toBe(true);
-  expect(watchTileShows({ ...working([tile]), turn: null }, tile)).toBe(false);
-  expect(watchTileShows(working([{ ...tile, at: 9 }]), { ...tile, at: 9 })).toBe(false);
-});
-
 const at = (text: string) => new Date(text).getTime();
 
 test("a time header reads like Messages: today, yesterday, this week by name, then the date", () => {
@@ -220,49 +195,6 @@ test("a time header reads like Messages: today, yesterday, this week by name, th
   expect(stampLabel(at("2026-10-28T14:14:00"), now)).toEqual({ day: "Yesterday", time: "2:14 PM" });
   expect(stampLabel(at("2026-10-26T08:05:00"), now)).toEqual({ day: "Monday", time: "8:05 AM" });
   expect(stampLabel(at("2026-10-20T16:30:00"), now)).toEqual({ day: "Tue, Oct 20", time: "at 4:30 PM" });
-});
-
-test("bubbles group into runs by sender; a time header goes on each new day and after an hour's quiet", () => {
-  const now = at("2026-10-29T15:00:00");
-  const user = (id: string, time: string): ChatItem => ({ kind: "user", id, botId: "x", at: at(time), text: id });
-  const bot = (id: string, time: string): ChatItem => ({
-    kind: "bot",
-    id,
-    botId: "x",
-    at: at(time),
-    text: id,
-    harness: null,
-  });
-  const hiddenSteps: ChatItem = {
-    kind: "steps",
-    id: "s",
-    botId: "x",
-    at: at("2026-10-29T09:02:30"),
-    open: false,
-    by: "worker",
-    steps: [{ kind: "browse", title: "Opened a page" }],
-  };
-  const note: ChatItem = { kind: "note", id: "n", botId: "x", at: at("2026-10-29T09:04:00"), text: "New routine" };
-  const items = [
-    user("u1", "2026-10-28T20:00:00"),
-    user("u2", "2026-10-29T09:00:00"),
-    bot("b1", "2026-10-29T09:02:00"),
-    hiddenSteps,
-    bot("b2", "2026-10-29T09:03:00"),
-    note,
-    bot("b3", "2026-10-29T09:05:00"),
-    bot("b4", "2026-10-29T10:30:00"),
-  ];
-  expect(placeItems(items, now)).toEqual([
-    { stamp: { day: "Yesterday", time: "8:00 PM" }, first: true, last: true },
-    { stamp: { day: "Today", time: "9:00 AM" }, first: true, last: true },
-    { stamp: null, first: true, last: false },
-    { stamp: null, first: false, last: false },
-    { stamp: null, first: false, last: true },
-    { stamp: null, first: false, last: false },
-    { stamp: null, first: true, last: true },
-    { stamp: { day: "Today", time: "10:30 AM" }, first: true, last: true },
-  ]);
 });
 
 test("his last message says Delivered until the bot starts on it or answers, then Read", () => {

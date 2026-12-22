@@ -17,8 +17,6 @@ import { getClient, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 
-export const MEET_STRIP_HEIGHT = 58;
-
 const minutes = (ms: number) => {
   const m = Math.max(0, Math.floor(ms / 60_000));
   return m < 1 ? "just now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
@@ -37,7 +35,7 @@ function RecDot() {
   return <Animated.View style={[{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.decline }, style]} />;
 }
 
-export function MeetingStrip({ s, top }: { s: BotState; top: number }) {
+export function MeetingStrip({ s }: { s: BotState }) {
   const { c } = useTheme();
   const now = useNow(15_000);
   const meeting = s.meeting;
@@ -48,12 +46,8 @@ export function MeetingStrip({ s, top }: { s: BotState; top: number }) {
     <View
       accessibilityLabel={`${name} in Google Meet`}
       style={{
-        position: "absolute",
-        zIndex: 20,
-        top,
-        left: 14,
-        right: 14,
-        height: MEET_STRIP_HEIGHT,
+        marginTop: 8,
+        minHeight: 58,
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
@@ -61,7 +55,6 @@ export function MeetingStrip({ s, top }: { s: BotState; top: number }) {
         paddingRight: 8,
         borderRadius: 29,
         backgroundColor: interpolateColor(0.12, [0, 1], [c.bg, c[s.bot.color]]),
-        boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
       }}
     >
       <View

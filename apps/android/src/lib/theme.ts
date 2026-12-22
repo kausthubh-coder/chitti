@@ -37,8 +37,6 @@ export const ThemeChoiceContext = createContext<{ choice: ThemeChoice; setChoice
   setChoice: () => {},
 });
 
-export const CardInset = createContext(false);
-
 export function useTheme(): Theme {
   const system = useColorScheme();
   const { choice } = useContext(ThemeChoiceContext);

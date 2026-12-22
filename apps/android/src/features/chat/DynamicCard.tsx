@@ -1,95 +1,132 @@
-import { needsHim } from "@chitti/core/chat.logic";
 import {
   answerLines,
   answerProblem,
   asksToReconnect,
   assetPath,
   barWidths,
+  type CardDisplay,
   type CardDraft,
   type CardField,
+  checklistCount,
   hasFields,
   isField,
+  isOutside,
   monthGrid,
   numericColumns,
   optionLetter,
+  pickRangeDay,
   promptStep,
+  rangeText,
+  sourceHost,
   stepProblem,
+  timeChoices,
+  timelineGroups,
+  timeText,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
-import type { CardAnswer, CardBlock, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient, getServer } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
-import { Button, Switch, T, useCardFrame } from "../../ui/kit";
+import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
-import { Changes, Checklist, DateRangeField, Findings, RankedChoice, TimeField, Timeline } from "./CardBlocks";
+import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, Rows, useAnswer } from "./Card";
 
-function absolute(path: string) {
-  return path.startsWith("/") ? `${getServer().replace(/\/$/, "")}${path}` : path;
+const STATE_WORD: Record<string, string> = {
+  doing: "In progress",
+  blocked: "Blocked",
+  skipped: "Skipped",
+  cancelled: "Cancelled",
+  now: "Now",
+};
+const SURE = { high: "Sure", medium: "Fairly sure", low: "Not sure" };
+const TEXT = { fontSize: 15, lineHeight: 21 };
+const TABULAR = { ...TEXT, fontVariant: ["tabular-nums" as const] };
+
+function openLink(botId: string, url: string) {
+  const page = pageOf(url);
+  if (page) return openFile(botId, page);
+  const path = assetPath(botId, url);
+  if (path) void Linking.openURL(path.startsWith("/") ? `${getServer().replace(/\/$/, "")}${path}` : path);
 }
 
-function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId: string }) {
+function Line({ title, note, state, when }: { title: string; note?: string; state: string; when?: string }) {
   const { c } = useTheme();
-  const panel = { borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line };
+  const doing = state === "now" || state === "doing";
+  const over = state === "skipped" || state === "cancelled";
+  return (
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      <View
+        style={{
+          width: 18,
+          height: 18,
+          marginTop: 2,
+          borderRadius: 9,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: state === "done" ? c.ink2 : "transparent",
+          borderWidth: state === "done" ? 0 : doing ? 5 : 1.5,
+          borderColor: doing ? c.ink : c.line2,
+        }}
+      >
+        {state === "done" ? <Check size={12} color={c.onInk} strokeWidth={2.5} /> : null}
+      </View>
+      <View style={{ flex: 1 }}>
+        {when ? <Quiet small>{when}</Quiet> : null}
+        <T color={over ? c.ink3 : c.ink} style={TEXT}>
+          {title}
+          {STATE_WORD[state] ? (
+            <T v="meta" color={state === "blocked" ? c.need : c.ink3}>{`  ${STATE_WORD[state]}`}</T>
+          ) : null}
+        </T>
+        {note ? <Quiet small>{note}</Quiet> : null}
+      </View>
+    </View>
+  );
+}
+
+function Display({ block, botId }: { block: CardDisplay; botId: string }) {
+  const { c } = useTheme();
   switch (block.type) {
     case "text":
       return <Markdown text={block.text} color={c.ink} botId={botId} />;
     case "facts":
-      return (
-        <View style={{ ...panel, padding: 14, gap: 6 }}>
-          {block.rows.map((row, i) => (
-            <View key={`${row.label}-${i}`} style={{ flexDirection: "row", gap: 10 }}>
-              <T color={c.ink3} style={{ width: 92, fontSize: 15 }}>
-                {row.label}
-              </T>
-              <T style={{ flex: 1, fontSize: 15 }}>{row.value}</T>
-            </View>
-          ))}
-        </View>
-      );
+      return <Rows rows={block.rows.map((row) => [row.label, row.value] as const)} />;
     case "table": {
       const numeric = numericColumns(block.rows, block.columns.length);
       const widths = block.columns.map((column, i) => {
         const longest = Math.max(column.length, ...block.rows.map((row) => row[i]?.length ?? 0));
-        return Math.min(Math.max(longest * 8 + 24, 64), 180);
+        return Math.min(Math.max(longest * 8 + 12, 56), 180);
       });
       return (
-        <ScrollView horizontal nestedScrollEnabled style={panel} contentContainerStyle={{ minWidth: "100%" }}>
+        <ScrollView
+          horizontal
+          nestedScrollEnabled
+          style={{ marginHorizontal: -16 }}
+          contentContainerStyle={{ minWidth: "100%", paddingHorizontal: 16 }}
+        >
           <View style={{ flexGrow: 1 }}>
             {[block.columns, ...block.rows].map((row, r) => (
-              <View
-                key={`row-${r}`}
-                style={{ flexDirection: "row", borderTopWidth: r ? 1 : 0, borderTopColor: c.line }}
-              >
+              <View key={r} style={{ flexDirection: "row", borderTopWidth: r ? 1 : 0, borderTopColor: c.line }}>
                 {row.map((cell, i) => (
-                  <View
-                    key={`cell-${i}`}
-                    style={{
-                      width: widths[i],
-                      flexGrow: widths[i],
-                      flexShrink: 0,
-                      paddingHorizontal: 12,
-                      paddingVertical: 9,
-                    }}
+                  <T
+                    key={i}
+                    v={r ? "body" : "cap"}
+                    color={r ? c.ink : c.ink3}
+                    style={[
+                      r ? TABULAR : null,
+                      { width: widths[i], flexGrow: widths[i], paddingVertical: 7, paddingRight: 12 },
+                      { textAlign: numeric[i] ? "right" : "left" },
+                    ]}
                   >
-                    <T
-                      color={r ? c.ink : c.ink3}
-                      style={{
-                        fontSize: 14,
-                        lineHeight: 19,
-                        fontVariant: ["tabular-nums"],
-                        textAlign: numeric[i] ? "right" : "left",
-                      }}
-                    >
-                      {cell}
-                    </T>
-                  </View>
+                    {cell}
+                  </T>
                 ))}
               </View>
             ))}
@@ -99,20 +136,14 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
     }
     case "stats":
       return (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {block.items.map((stat, i) => (
-            <View key={`${stat.label}-${i}`} style={{ ...panel, flexGrow: 1, flexBasis: 96, padding: 12, gap: 2 }}>
-              <T v="cap" color={c.ink3}>
-                {stat.label}
-              </T>
-              <T v="sub" style={{ fontVariant: ["tabular-nums"] }}>
+            <View key={i} style={{ flexGrow: 1, flexBasis: 90 }}>
+              <Quiet small>{stat.label}</Quiet>
+              <T v="title" style={{ fontVariant: ["tabular-nums"] }}>
                 {stat.value}
               </T>
-              {stat.note ? (
-                <T v="meta" color={c.ink2}>
-                  {stat.note}
-                </T>
-              ) : null}
+              {stat.note ? <Quiet small>{stat.note}</Quiet> : null}
             </View>
           ))}
         </View>
@@ -122,23 +153,19 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
       return (
         <View style={{ gap: 10 }}>
           {block.items.map((bar, i) => (
-            <View key={`${bar.label}-${i}`} style={{ gap: 4 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
-                <T color={c.ink2} style={{ flex: 1, fontSize: 14 }}>
-                  {bar.label}
-                </T>
-                <T style={{ fontSize: 14, fontVariant: ["tabular-nums"] }}>{bar.text ?? String(bar.value)}</T>
+            <View key={i} style={{ gap: 4 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+                <T style={[TEXT, { flex: 1 }]}>{bar.label}</T>
+                <T style={TABULAR}>{bar.text ?? String(bar.value)}</T>
               </View>
-              <View style={{ height: 8, borderRadius: 4, backgroundColor: c.select, overflow: "hidden" }}>
-                <View
-                  style={{
-                    width: `${Math.max(widths[i]! * 100, 1)}%`,
-                    height: "100%",
-                    borderRadius: 4,
-                    backgroundColor: c.ink,
-                  }}
-                />
-              </View>
+              <View
+                style={{
+                  width: `${Math.max(widths[i]! * 100, 1)}%`,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: c.ink2,
+                }}
+              />
             </View>
           ))}
         </View>
@@ -148,481 +175,460 @@ function Display({ block, botId }: { block: Exclude<CardBlock, CardField>; botId
       const path = assetPath(botId, block.url);
       if (!path) return null;
       return (
-        <View style={{ gap: 6 }}>
-          <Pressable
-            disabled={!pageOf(block.url)}
-            onPress={() => {
-              const page = pageOf(block.url);
-              if (page) openFile(botId, page);
-            }}
-          >
-            <ChittiImage
-              path={path}
-              accessibilityLabel={block.alt}
-              resizeMode="cover"
-              style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.bubble2 }}
-            />
-          </Pressable>
-          {block.caption ? (
-            <T v="meta" color={c.ink3}>
-              {block.caption}
-            </T>
-          ) : null}
-        </View>
+        <Pressable disabled={!pageOf(block.url)} onPress={() => openLink(botId, block.url)} style={{ gap: 6 }}>
+          <ChittiImage
+            path={path}
+            accessibilityLabel={block.alt}
+            resizeMode="cover"
+            style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.sunken }}
+          />
+          {block.caption ? <Quiet small>{block.caption}</Quiet> : null}
+        </Pressable>
       );
     }
     case "timeline":
-      return <Timeline block={block} />;
-    case "checklist":
-      return <Checklist block={block} />;
-    case "findings":
-      return <Findings block={block} botId={botId} open={(url) => Linking.openURL(absolute(url))} />;
-    case "changes":
-      return <Changes block={block} />;
-    case "links":
       return (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {block.links.map((link) => {
-            const path = assetPath(botId, link.url);
-            const page = pageOf(link.url);
-            if (page) return <Button key={link.url} title={link.label} onPress={() => openFile(botId, page)} />;
-            return path ? (
-              <Button key={link.url} title={link.label} onPress={() => Linking.openURL(absolute(path))} />
-            ) : null;
-          })}
+        <View style={{ gap: 8 }}>
+          {timelineGroups(block.items).map((group, g) => (
+            <View key={g} style={{ gap: 8 }}>
+              {group.day ? <Quiet small>{group.day}</Quiet> : null}
+              {group.items.map((item, i) => (
+                <Line key={i} {...item} />
+              ))}
+            </View>
+          ))}
         </View>
       );
+    case "checklist": {
+      const { done, total } = checklistCount(block.items);
+      return (
+        <View style={{ gap: 8 }}>
+          <Quiet small>{`${done} of ${total} done`}</Quiet>
+          {block.items.map((item, i) => (
+            <Line key={i} title={item.label} note={item.note} state={item.state} />
+          ))}
+        </View>
+      );
+    }
+    case "findings":
+      return (
+        <View style={{ gap: 12 }}>
+          {block.items.map((finding, i) => (
+            <View key={i}>
+              <T style={TEXT}>
+                {`${i + 1}. ${finding.claim}`}
+                {finding.confidence ? <T v="meta" color={c.ink3}>{`  ${SURE[finding.confidence]}`}</T> : null}
+              </T>
+              {finding.detail ? <Quiet small>{finding.detail}</Quiet> : null}
+              {finding.sources.map((source, s) => (
+                <Pressable
+                  key={s}
+                  onPress={() => openLink(botId, source.url)}
+                  accessibilityRole="link"
+                  hitSlop={{ top: 4, bottom: 6 }}
+                  style={{ flexDirection: "row", gap: 12, marginTop: 6 }}
+                >
+                  <T lines={1} style={[TEXT, { flex: 1, textDecorationLine: "underline" }]}>
+                    {source.label}
+                  </T>
+                  <Quiet small>{sourceHost(source.url)}</Quiet>
+                </Pressable>
+              ))}
+            </View>
+          ))}
+        </View>
+      );
+    case "changes":
+      return (
+        <View style={{ gap: 10 }}>
+          {block.items.map((change, i) => (
+            <View key={i}>
+              <Quiet small>{change.label}</Quiet>
+              <T style={[TEXT, { fontFamily: FONTS.medium }]}>
+                {change.before.trim() ? (
+                  <T color={c.ink3} style={[TEXT, { textDecorationLine: "line-through" }]}>
+                    {change.before}
+                  </T>
+                ) : null}
+                {`${change.before.trim() ? "  " : ""}${change.after.trim() || "Removed"}`}
+              </T>
+              {change.note ? <Quiet small>{change.note}</Quiet> : null}
+            </View>
+          ))}
+        </View>
+      );
+    case "links":
+      return block.links.map((link) => (
+        <More key={link.url} onPress={() => openLink(botId, link.url)}>
+          {link.label}
+        </More>
+      ));
   }
 }
 
-function FieldLabel({ field }: { field: CardField }) {
-  const { c } = useTheme();
-  return (
-    <T v="cap" color={c.ink3}>
-      {field.label}
-      {field.required ? "" : " (optional)"}
-    </T>
-  );
-}
+type Value = CardDraft[string];
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
+const DAY_CELL = { width: `${100 / 7}%`, height: 42, alignItems: "center", justifyContent: "center" } as const;
+const longDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { dateStyle: "full" });
 
-function Calendar({ value, onChange }: { value: string | null; onChange: (iso: string) => void }) {
+function Calendar({
+  picked,
+  min,
+  max,
+  onPick,
+}: {
+  picked: readonly string[];
+  min?: string;
+  max?: string;
+  onPick: (iso: string) => void;
+}) {
   const { c } = useTheme();
-  const start = value ? new Date(`${value}T12:00:00`) : new Date();
-  const [shown, setShown] = useState({ year: start.getFullYear(), month: start.getMonth() });
-  const move = (by: number) => {
-    const next = new Date(shown.year, shown.month + by, 1);
-    setShown({ year: next.getFullYear(), month: next.getMonth() });
-  };
-  const title = new Date(shown.year, shown.month, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  const cell = { width: `${100 / 7}%` as const, height: 44, alignItems: "center", justifyContent: "center" } as const;
+  const [month, setMonth] = useState(() => {
+    const from = picked[0] ?? min;
+    const day = from ? new Date(`${from}T12:00:00`) : new Date();
+    return new Date(day.getFullYear(), day.getMonth(), 1);
+  });
+  const [start, end = start] = picked;
+  const turn = (by: number, label: string, icon: ReactNode) => (
+    <IconButton
+      size={44}
+      label={label}
+      onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1))}
+    >
+      {icon}
+    </IconButton>
+  );
   return (
-    <View style={{ borderRadius: 14, backgroundColor: c.bubble2, borderWidth: 1, borderColor: c.line, padding: 8 }}>
+    <View style={{ padding: 6, borderRadius: 14, backgroundColor: c.bubble2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Pressable
-          onPress={() => move(-1)}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Previous month"
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-        >
-          <ChevronLeft size={18} color={c.ink2} strokeWidth={1.75} />
-        </Pressable>
-        <T style={{ fontFamily: FONTS.semibold, fontSize: 15 }}>{title}</T>
-        <Pressable
-          onPress={() => move(1)}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Next month"
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-        >
-          <ChevronRight size={18} color={c.ink2} strokeWidth={1.75} />
-        </Pressable>
+        {turn(-1, "Previous month", <ChevronLeft size={18} color={c.ink2} strokeWidth={1.75} />)}
+        <T style={[TEXT, { fontFamily: FONTS.semibold }]}>
+          {month.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+        </T>
+        {turn(1, "Next month", <ChevronRight size={18} color={c.ink2} strokeWidth={1.75} />)}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {WEEKDAYS.map((day, i) => (
-          <View key={`${day}-${i}`} style={{ ...cell, height: 32 }}>
-            <T v="meta" color={c.ink3}>
-              {day}
-            </T>
+          <View key={i} style={[DAY_CELL, { height: 28 }]}>
+            <Quiet small>{day}</Quiet>
           </View>
         ))}
-        {monthGrid(shown.year, shown.month).map((day, i) =>
-          day ? (
-            <Pressable
-              key={day.iso}
-              onPress={() => onChange(day.iso)}
-              accessibilityRole="button"
-              accessibilityLabel={day.iso}
-              accessibilityState={{ selected: value === day.iso }}
-              style={cell}
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: value === day.iso ? c.ink : "transparent",
-                }}
-              >
-                <T color={value === day.iso ? c.onInk : c.ink} style={{ fontSize: 14 }}>
-                  {day.day}
-                </T>
-              </View>
-            </Pressable>
-          ) : (
-            <View key={`lead-${i}`} style={cell} />
-          ),
-        )}
-      </View>
-    </View>
-  );
-}
-
-function Field({
-  field,
-  value,
-  onChange,
-}: {
-  field: CardField;
-  value: CardDraft[string] | undefined;
-  onChange: (value: CardDraft[string]) => void;
-}) {
-  const { c } = useTheme();
-  const help = field.help ? (
-    <T v="meta" color={c.ink3}>
-      {field.help}
-    </T>
-  ) : null;
-  const input = [
-    TYPE.body,
-    { minHeight: 48, borderRadius: 14, backgroundColor: c.field, paddingHorizontal: 16, color: c.ink },
-  ];
-  if (field.type === "ranked_choice") return <RankedChoice field={field} value={value} onChange={onChange} />;
-  if (field.type === "time_input") return <TimeField field={field} value={value} onChange={onChange} />;
-  if (field.type === "date_range") return <DateRangeField field={field} value={value} onChange={onChange} />;
-  if (field.type === "toggle")
-    return (
-      <View style={{ gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
-          <T style={{ flex: 1 }}>{field.label}</T>
-          <Switch on={value === true} label={field.label} onChange={onChange} />
-        </View>
-        {help}
-      </View>
-    );
-  if (field.type === "text_input")
-    return (
-      <View style={{ gap: 6 }}>
-        <FieldLabel field={field} />
-        <TextInput
-          style={[input, field.multiline ? { minHeight: 96, paddingTop: 12, textAlignVertical: "top" } : null]}
-          value={typeof value === "string" ? value : ""}
-          onChangeText={onChange}
-          multiline={field.multiline}
-          maxLength={4000}
-          accessibilityLabel={field.label}
-          placeholder={field.placeholder}
-          placeholderTextColor={c.ink3}
-        />
-        {help}
-      </View>
-    );
-  if (field.type === "number_input")
-    return (
-      <View style={{ gap: 6 }}>
-        <FieldLabel field={field} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <TextInput
-            style={[input, { flex: 1 }]}
-            value={value === undefined ? "" : String(value)}
-            onChangeText={onChange}
-            keyboardType="decimal-pad"
-            accessibilityLabel={field.label}
-            placeholderTextColor={c.ink3}
-          />
-          {field.unit ? <T color={c.ink2}>{field.unit}</T> : null}
-        </View>
-        {help}
-      </View>
-    );
-  if (field.type === "date_input")
-    return (
-      <View style={{ gap: 6 }}>
-        <FieldLabel field={field} />
-        <Calendar
-          value={typeof value === "string" ? value : null}
-          onChange={(iso) => {
-            feel.toggle();
-            onChange(iso);
-          }}
-        />
-        {help}
-      </View>
-    );
-  if (field.type === "rating")
-    return (
-      <View style={{ gap: 6 }}>
-        <FieldLabel field={field} />
-        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {Array.from({ length: field.max }, (_, i) => i + 1).map((n) => (
-            <Pressable
-              key={n}
-              onPress={() => {
-                feel.toggle();
-                onChange(n);
-              }}
-              android_ripple={{ color: c.select }}
-              accessibilityRole="radio"
-              accessibilityLabel={`${n} of ${field.max}`}
-              accessibilityState={{ checked: value === n }}
-              style={{
-                flexGrow: 1,
-                flexBasis: 36,
-                minHeight: 48,
-                borderRadius: 12,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: value === n ? c.ink : c.bubble2,
-                borderWidth: value === n ? 0 : 1,
-                borderColor: c.line,
-              }}
-            >
-              <T color={value === n ? c.onInk : c.ink}>{n}</T>
-            </Pressable>
-          ))}
-        </View>
-        {field.low || field.high ? (
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
-            <T v="meta" color={c.ink3}>
-              {field.low ?? ""}
-            </T>
-            <T v="meta" color={c.ink3}>
-              {field.high ?? ""}
-            </T>
-          </View>
-        ) : null}
-        {help}
-      </View>
-    );
-  const picks = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
-  return (
-    <View style={{ gap: 6 }}>
-      <FieldLabel field={field} />
-      <View
-        accessibilityRole={field.multiple ? undefined : "radiogroup"}
-        style={{
-          borderRadius: 14,
-          backgroundColor: c.bubble2,
-          borderWidth: 1,
-          borderColor: c.line,
-          overflow: "hidden",
-        }}
-      >
-        {field.options.map((option, i) => {
-          const on = picks.includes(option.label);
+        {monthGrid(month.getFullYear(), month.getMonth()).map((day, i) => {
+          if (!day) return <View key={i} style={DAY_CELL} />;
+          const off = isOutside(day.iso, min, max);
+          const on = day.iso === start || day.iso === end;
+          const between = Boolean(start && end && day.iso > start && day.iso < end);
           return (
             <Pressable
-              key={option.label}
+              key={day.iso}
+              disabled={off}
               onPress={() => {
                 feel.toggle();
-                onChange(
-                  field.multiple
-                    ? on
-                      ? picks.filter((p) => p !== option.label)
-                      : [...picks, option.label]
-                    : option.label,
-                );
+                onPick(day.iso);
               }}
-              android_ripple={{ color: c.select }}
-              accessibilityRole={field.multiple ? "checkbox" : "radio"}
-              accessibilityLabel={option.note ? `${option.label}. ${option.note}` : option.label}
-              accessibilityState={{ checked: on }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                minHeight: 50,
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                backgroundColor: on ? c.select : undefined,
-                borderTopWidth: i ? 1 : 0,
-                borderTopColor: c.line,
-              }}
+              accessibilityRole="button"
+              accessibilityLabel={longDate(day.iso)}
+              accessibilityState={{ selected: on || between, disabled: off }}
+              style={DAY_CELL}
             >
               <View
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 8,
-                  backgroundColor: on ? c.ink : c.bubble,
+                  width: between ? "100%" : 36,
+                  height: 36,
+                  borderRadius: between ? 0 : 18,
                   alignItems: "center",
                   justifyContent: "center",
+                  backgroundColor: on ? c.me : between ? c.select : "transparent",
                 }}
               >
-                {on ? (
-                  <Check size={15} color={c.onInk} strokeWidth={2} />
-                ) : (
-                  <T v="cap" color={c.ink3}>
-                    {optionLetter(i)}
-                  </T>
-                )}
-              </View>
-              <View style={{ flex: 1 }}>
-                <T>{option.label}</T>
-                {option.note ? (
-                  <T v="meta" color={c.ink3}>
-                    {option.note}
-                  </T>
-                ) : null}
+                <T color={on ? c.onMe : c.ink} style={[TABULAR, { opacity: off ? 0.35 : 1 }]}>
+                  {day.day}
+                </T>
               </View>
             </Pressable>
           );
         })}
       </View>
-      {help}
     </View>
   );
 }
 
-export function DynamicCardView({
-  item,
-  card,
-  busy,
-  error,
-  answer,
-  wide,
+function rangeHint(field: Extract<CardField, { type: "date_range" }>, [start, end]: readonly string[]) {
+  if (start && end) return rangeText(start, end, field.count);
+  if (field.count === "nights") return start ? "Now pick the check-out day" : "Pick the check-in day";
+  return start ? "Now pick the last day" : "Pick the first day";
+}
+
+function Control({
+  field,
+  value,
+  onChange,
 }: {
-  item: ChatItemOf<"card">;
-  card: DynamicCard;
-  busy: string | null;
-  error: string | null;
-  answer: (key: string, value: CardAnswer) => void;
-  wide: boolean;
+  field: CardField;
+  value: Value | undefined;
+  onChange: (value: Value) => void;
 }) {
   const { c } = useTheme();
-  const frame = useCardFrame();
-  const [form, setForm] = useState(() => getClient().prompts.read(item));
-  const { draft, step } = form;
+  const text = value === undefined ? "" : String(value);
+  const picks = Array.isArray(value) ? value : value === undefined ? [] : [text];
+  const long = field.type === "text_input" && field.multiline;
+  switch (field.type) {
+    case "choice":
+    case "ranked_choice": {
+      const multiple = field.type === "choice" && field.multiple;
+      return (
+        <Choices label={field.label}>
+          {field.options.map((option, i) => {
+            const on = picks.includes(option.label);
+            return (
+              <Choice
+                key={option.label}
+                role={multiple ? "checkbox" : "radio"}
+                mark={optionLetter(i)}
+                title={option.label}
+                note={"why" in option ? [option.why, ...option.facts].filter(Boolean).join(" · ") : option.note}
+                first={!i}
+                on={on}
+                onPress={() =>
+                  onChange(
+                    multiple ? (on ? picks.filter((p) => p !== option.label) : [...picks, option.label]) : option.label,
+                  )
+                }
+              />
+            );
+          })}
+        </Choices>
+      );
+    }
+    case "date_input":
+      return <Calendar picked={picks} onPick={onChange} />;
+    case "date_range":
+      return (
+        <>
+          <Calendar
+            picked={picks}
+            min={field.min}
+            max={field.max}
+            onPick={(iso) => onChange(pickRangeDay(picks, iso))}
+          />
+          <View accessibilityLiveRegion="polite">
+            <Quiet small>{rangeHint(field, picks)}</Quiet>
+          </View>
+        </>
+      );
+    case "time_input":
+      return (
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 240, marginHorizontal: -16 }}>
+          <View accessibilityLabel={field.label}>
+            {timeChoices(field).map((time, i) => (
+              <Choice
+                key={time}
+                mark=""
+                title={timeText(time)}
+                first={!i}
+                on={text === time}
+                onPress={() => onChange(time)}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      );
+    case "toggle":
+      return (
+        <View style={{ alignSelf: "flex-start" }}>
+          <Switch on={value === true} label={field.label} onChange={onChange} />
+        </View>
+      );
+    case "rating":
+      return (
+        <>
+          <View accessibilityLabel={field.label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {Array.from({ length: field.max }, (_, i) => i + 1).map((n) => (
+              <CardButton
+                key={n}
+                title={String(n)}
+                yes={value === n}
+                onPress={() => onChange(n)}
+                style={{ flexGrow: 1, flexBasis: 36, borderRadius: 14, paddingHorizontal: 0 }}
+              />
+            ))}
+          </View>
+          {field.low || field.high ? (
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+              <Quiet small>{field.low ?? ""}</Quiet>
+              <Quiet small>{field.high ?? ""}</Quiet>
+            </View>
+          ) : null}
+        </>
+      );
+    default:
+      return (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <TextInput
+            value={text}
+            onChangeText={onChange}
+            multiline={long}
+            maxLength={4000}
+            keyboardType={field.type === "number_input" ? "decimal-pad" : "default"}
+            accessibilityLabel={field.label}
+            placeholder={field.type === "text_input" ? field.placeholder : undefined}
+            placeholderTextColor={c.ink3}
+            style={[
+              TYPE.body,
+              {
+                flex: 1,
+                minHeight: long ? 96 : 46,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderRadius: 14,
+                backgroundColor: c.bubble2,
+                color: c.ink,
+                textAlignVertical: long ? "top" : "center",
+              },
+            ]}
+          />
+          {field.type === "number_input" && field.unit ? <Quiet>{field.unit}</Quiet> : null}
+        </View>
+      );
+  }
+}
+
+function Blocks({ card, botId }: { card: DynamicCard; botId: string }) {
+  return card.blocks.map((block, i) =>
+    isField(block) || (block.type === "links" && asksToReconnect(card)) ? null : (
+      <Display key={i} block={block} botId={botId} />
+    ),
+  );
+}
+
+export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
+  return (
+    <Frame label={card.title}>
+      <T v="sub">{card.title}</T>
+      <Blocks card={card} botId={item.botId} />
+    </Frame>
+  );
+}
+
+export function AnsweredForm({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
+  const lines = item.answer?.type === "values" ? answerLines(card, item.answer.values) : [];
+  return (
+    <>
+      <Blocks card={card} botId={item.botId} />
+      <Rows rows={lines.map((line) => [line.label, line.blank ? "Skipped" : line.text] as const)} />
+    </>
+  );
+}
+
+export function DynamicForm({ asked, card, wide }: { asked: CardState; card: DynamicCard; wide?: boolean }) {
+  const { c } = useTheme();
+  const { busy, error, answer } = useAnswer(asked);
+  const saved = { id: asked.id, botId: asked.botId, at: asked.postedAt ?? 0 };
+  const [form, setForm] = useState(() => getClient().prompts.read(saved));
   const [problem, setProblem] = useState<string | null>(null);
-  if (item.answer && item.answer.type !== "values") return null;
-  const answered = item.answer ? answerLines(card, item.answer.values).filter((l) => !l.blank) : null;
-  const page = answered ? null : promptStep(card, step);
+  const { draft, step } = form;
+  const page = promptStep(card, step);
   const values = valuesFromDraft(card, draft);
   const save = (next: typeof form) => {
-    if (busy) return;
-    getClient().prompts.save(item, next);
+    getClient().prompts.save(saved, next);
     setForm(next);
     setProblem(null);
   };
-  const set = (id: string, value: CardDraft[string]) => save({ step, draft: { ...draft, [id]: value } });
-  const move = (nextStep: number) => {
-    save({ step: nextStep, draft });
-  };
-  const send = () => {
-    if (busy) return;
-    if (page?.field) {
-      const problem = stepProblem(page.field, values);
-      if (problem) setProblem(problem);
-      else move(page.index + 1);
-      return;
-    }
-    const wrong = answerProblem(card, values);
+  const move = (to: number) => save({ step: to, draft });
+  const next = () => {
+    const wrong = page?.field ? stepProblem(page.field, values) : answerProblem(card, values);
     if (wrong) setProblem(wrong);
-    else answer("send", { type: "values", values });
+    else if (page?.field && page.total > 1) move(page.index + 1);
+    else void answer({ type: "values", values });
   };
-  const action =
-    busy === "send"
-      ? "Sending…"
-      : page?.field
-        ? page.index === page.total - 1
-          ? "Review answers"
-          : "Next"
-        : card.submit;
-  const summary = page?.review ? answerLines(card, values) : answered;
-  const shownError = problem ?? error;
-  const reconnect = !hasFields(card) && asksToReconnect(card) && !answered;
-  const reconnectLinks = reconnect ? card.blocks.flatMap((block) => (block.type === "links" ? block.links : [])) : [];
+  const field = page?.field;
+  const connect = asksToReconnect(card) ? card.blocks.flatMap((b) => (b.type === "links" ? b.links : [])) : [];
   return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        width: wide ? "100%" : "96%",
-        gap: 12,
-        ...frame,
-      }}
-    >
+    <Frame label={card.title} wide={wide}>
       <T v="sub">{card.title}</T>
-      {page ? (
-        <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
-          <T v="meta">
-            {page.review ? "Review your answers" : `Question ${page.index + 1} of ${page.total}`} · Nothing sent yet
-          </T>
-          <View style={{ height: 4, borderRadius: 4, backgroundColor: c.line }}>
-            <View
-              style={{
-                height: 4,
-                borderRadius: 4,
-                backgroundColor: c.ink,
-                width: `${(100 * Math.min(page.index + 1, page.total)) / page.total}%`,
-              }}
-            />
-          </View>
+      <Blocks card={card} botId={asked.botId} />
+      {page && (page.review || page.total > 1) ? (
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 12 }}>
+          {page.index > 0 && !busy ? (
+            <Pressable onPress={() => move(page.index - 1)} accessibilityRole="button" hitSlop={14}>
+              <T v="cap" style={{ fontFamily: FONTS.semibold }}>
+                Back
+              </T>
+            </Pressable>
+          ) : null}
+          <Quiet small>{page.review ? "Check your answers" : `${page.index + 1} of ${page.total}`}</Quiet>
         </View>
       ) : null}
-      {card.blocks.map((block, i) =>
-        isField(block) ? (
-          answered || (page && page.field?.id !== block.id) ? null : (
-            <Field
-              key={block.id}
-              field={block}
-              value={Object.hasOwn(draft, block.id) ? draft[block.id] : undefined}
-              onChange={(v) => set(block.id, v)}
-            />
-          )
-        ) : reconnect && block.type === "links" ? null : (
-          <Display key={`block-${i}`} block={block} botId={item.botId} />
-        ),
-      )}
-      {summary ? (
-        <View style={{ padding: 12, gap: 10, borderRadius: 14, backgroundColor: c.me }}>
-          {summary.map((line, i) => (
-            <View key={line.id} style={{ gap: 2 }}>
-              <T v="cap" color={c.onMe} style={{ opacity: 0.72 }}>
+      {field ? (
+        <View style={{ gap: 8 }}>
+          <T style={[TEXT, { fontFamily: FONTS.semibold }]}>
+            {field.label}
+            {field.required || field.type === "toggle" ? (
+              ""
+            ) : (
+              <T color={c.ink3} style={TEXT}>
+                {" (optional)"}
+              </T>
+            )}
+          </T>
+          <Control
+            key={field.id}
+            field={field}
+            value={Object.hasOwn(draft, field.id) ? draft[field.id] : undefined}
+            onChange={(value) => save({ step, draft: { ...draft, [field.id]: value } })}
+          />
+          {field.help ? <Quiet small>{field.help}</Quiet> : null}
+        </View>
+      ) : null}
+      {page?.review
+        ? answerLines(card, values).map((line, i) => (
+            <Pressable
+              key={line.id}
+              disabled={busy}
+              onPress={() => move(i)}
+              accessibilityRole="button"
+              accessibilityLabel={`Change ${line.label}`}
+              hitSlop={4}
+              style={{ flexDirection: "row", gap: 16, minHeight: 28 }}
+            >
+              <T color={c.ink3} style={[TEXT, { maxWidth: "50%" }]}>
                 {line.label}
               </T>
-              <T color={c.onMe}>{line.blank ? "Skipped" : line.text}</T>
-              {page?.review ? (
-                <Button title={`Edit ${line.label}`} disabled={Boolean(busy)} onPress={() => move(i)} />
-              ) : null}
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {shownError ? (
-        <T v="meta" color={c.need}>
-          {shownError}
-        </T>
-      ) : null}
-      {needsHim(card) && !answered ? (
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          {page && page.index > 0 ? (
-            <Button title="Back" disabled={Boolean(busy)} onPress={() => move(page.index - 1)} />
-          ) : null}
-          {hasFields(card) ? <Button primary title={action} disabled={Boolean(busy)} onPress={send} /> : null}
-          {reconnectLinks.map((link) => (
-            <Button key={link.url} primary title={link.label} onPress={() => Linking.openURL(absolute(link.url))} />
-          ))}
-          <Button
+              <T style={[TEXT, { flex: 1, textAlign: "right", textDecorationLine: "underline" }]}>
+                {line.blank ? "Skipped" : line.text}
+              </T>
+            </Pressable>
+          ))
+        : null}
+      <Problem error={problem ?? error} />
+      {hasFields(card) ? (
+        <Buttons
+          no={card.dismiss}
+          yes={!field || page.total === 1 ? card.submit : page.index === page.total - 1 ? "Review" : "Next"}
+          busy={busy}
+          onNo={() => answer({ type: "dismissed" })}
+          onYes={next}
+        />
+      ) : (
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+          <CardButton
             title={card.dismiss}
-            disabled={Boolean(busy)}
-            onPress={() => answer("dismiss", { type: "dismissed" })}
+            busy={busy}
+            onPress={() => answer({ type: "dismissed" })}
+            style={{ flex: 1 }}
           />
+          {connect.map((link) => (
+            <CardButton
+              key={link.url}
+              yes
+              title={link.label}
+              onPress={() => openLink(asked.botId, link.url)}
+              style={{ flex: 1.35 }}
+            />
+          ))}
         </View>
-      ) : null}
-    </View>
+      )}
+    </Frame>
   );
 }

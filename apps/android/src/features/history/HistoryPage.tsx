@@ -6,7 +6,7 @@ import { View } from "react-native";
 import { useApiResult, useChitti, useNow } from "../../lib/store";
 import { Page } from "../../ui/Page";
 import { ActRow, EmptyPage, Group, Note, Segments } from "../../ui/rows";
-import { ApprovalBody } from "../chat/Cards";
+import { ApprovalBody } from "../chat/Card";
 
 const VIEWS = [
   { value: "all", label: "Everything" },
@@ -50,7 +50,7 @@ export function HistoryPage() {
                 />
                 {unfolded ? (
                   <View style={{ gap: 10, paddingHorizontal: 16, paddingBottom: 14 }}>
-                    <ApprovalBody card={unfolded.card} heading={false} />
+                    <ApprovalBody card={unfolded.card} />
                   </View>
                 ) : null}
               </Fragment>

@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated, {
   interpolateColor,
@@ -9,7 +9,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { CardInset, TYPE, useTheme } from "../lib/theme";
+import { TYPE, useTheme } from "../lib/theme";
 
 const SquishPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -21,16 +21,18 @@ export function T({
   style,
   children,
   lines,
+  onPress,
 }: {
   v?: Variant;
   color?: string;
   style?: StyleProp<TextStyle>;
   children: ReactNode;
   lines?: number;
+  onPress?: () => void;
 }) {
   const { c } = useTheme();
   return (
-    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines}>
+    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines} onPress={onPress}>
       {children}
     </Text>
   );
@@ -49,17 +51,6 @@ export function usePress(to = 0.97) {
       press.value = withSpring(0, { stiffness: 420, damping: 30 });
     },
   };
-}
-
-export function useMessageBody(mine: boolean): ViewStyle {
-  const { c } = useTheme();
-  return { backgroundColor: mine ? c.me : c.bubble };
-}
-
-export function useCardFrame(): ViewStyle {
-  const body = useMessageBody(false);
-  const inset = useContext(CardInset);
-  return inset ? {} : { padding: 14, borderRadius: 22, ...body };
 }
 
 export function useFloat(): ViewStyle {

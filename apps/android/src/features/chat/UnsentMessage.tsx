@@ -9,7 +9,7 @@ import { Bubble, QuoteLine } from "./Message";
 import { deleteUnsent, resend } from "./outbox";
 import type { Unanswered } from "./outbox.logic";
 
-export function UnsentMessage({ row, last }: { row: Unanswered; last: boolean }) {
+export function UnsentMessage({ row }: { row: Unanswered }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
   const { status } = useChitti();
@@ -29,7 +29,7 @@ export function UnsentMessage({ row, last }: { row: Unanswered; last: boolean })
   return (
     <View style={{ alignItems: "flex-end", marginTop: 4 }}>
       {row.replyTo ? <QuoteLine quote={row.replyTo} by={HUMAN} present={false} /> : null}
-      <View style={{ maxWidth: Math.min(width * 0.72, 280) }}>
+      <View style={{ maxWidth: Math.min(width * 0.78, 320) }}>
         <Bubble
           item={{
             kind: "user",
@@ -39,7 +39,6 @@ export function UnsentMessage({ row, last }: { row: Unanswered; last: boolean })
             text: row.text,
             attachments: row.paths.map((path) => ({ path })),
           }}
-          tail={last}
         />
       </View>
       {line ? (

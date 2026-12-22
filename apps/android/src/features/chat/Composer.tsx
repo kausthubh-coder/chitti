@@ -3,14 +3,14 @@ import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
-import { ArrowUp, Plus, Square, X } from "lucide-react-native";
+import { ArrowUp, Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
-import { fetchChitti, getClient } from "../../lib/store";
+import { fetchChitti } from "../../lib/store";
 import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
 import { Fab, T, useFloat, usePress } from "../../ui/kit";
 import { sendMessage } from "./outbox";
@@ -36,14 +36,12 @@ export function startWriting(botId: string, text: string) {
 export function Composer({
   botId,
   name,
-  working,
   onHeight,
   replying,
   onCancelReply,
 }: {
   botId: string;
   name: string;
-  working: boolean;
   onHeight: (height: number) => void;
   replying: Talk | null;
   onCancelReply: () => void;
@@ -288,33 +286,13 @@ export function Composer({
                     borderRadius: 14,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: c.ink,
+                    backgroundColor: c.me,
                   },
                   squish.style,
                 ]}
               >
-                <ArrowUp size={17} color={c.onInk} strokeWidth={2.5} />
+                <ArrowUp size={17} color={c.onMe} strokeWidth={2.5} />
               </Animated.View>
-            </Pressable>
-          ) : working ? (
-            <Pressable
-              onPress={() => {
-                feel.stop();
-                getClient().send({ type: "turn.stop", botId });
-              }}
-              accessibilityLabel={`Stop ${name}`}
-              hitSlop={8}
-              style={{
-                width: 32,
-                height: 32,
-                marginBottom: 3,
-                borderRadius: 16,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: c.bubble,
-              }}
-            >
-              <Square size={12} color={c.ink2} fill={c.ink2} />
             </Pressable>
           ) : null}
         </View>
