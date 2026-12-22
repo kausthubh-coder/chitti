@@ -80,7 +80,7 @@ export const step = (action: string, from: any, to: any) => {
   if (BUGS.has(b)) return selfSteps[action] ?? null;
   if (action !== "YouPressStop" && JSON.stringify(from.dropped) !== JSON.stringify(to.dropped)) return selfSteps[action] ?? action;
   const pair = `${a}|${b}`;
-  if (action === "ChittiRestarts") return RESTARTS[pair] ?? null;
+  if (action === "ChittiRestarts" || action === "ChittiCarriesOn") return RESTARTS[pair] ?? null;
   if (action === "ManagerHitsLimit" || action === "TimerFires") return selfSteps[action];
   const only = shown[pair];
   if (only && !only.includes(action)) return null;

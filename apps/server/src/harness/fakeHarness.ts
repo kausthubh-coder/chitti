@@ -1,4 +1,5 @@
 import type { HarnessName } from "@chitti/core/protocol";
+import { NOT_RUN } from "../restart/safePoint.ts";
 import type { Account, Harness, HarnessEvent, Limits, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
 const pause = (ms: number, signal: AbortSignal) =>
@@ -11,7 +12,16 @@ const pause = (ms: number, signal: AbortSignal) =>
     });
   });
 
-async function callTool(request: TurnRequest, name: string, args: unknown) {
+async function whenAllowed<T>(request: TurnRequest, tool: string, call: () => Promise<T>): Promise<T> {
+  const id = crypto.randomUUID();
+  if (request.calls && !(await request.calls.start(id, tool))) throw new Error(NOT_RUN);
+  return call().finally(() => request.calls?.ended(id));
+}
+
+const callTool = (request: TurnRequest, name: string, args: unknown) =>
+  whenAllowed(request, name, () => sendCall(request, name, args));
+
+async function sendCall(request: TurnRequest, name: string, args: unknown) {
   const res = await fetch(request.tools.url, {
     method: "POST",
     headers: { authorization: `Bearer ${request.tools.token}`, "content-type": "application/json" },
@@ -57,7 +67,8 @@ const heardText = (raw: string) =>
       (line) =>
         !line.startsWith("Kausthubh reacted ") &&
         !line.startsWith("Claude stopped during this request.") &&
-        !line.startsWith("The previous attempt may have started this request."),
+        !line.startsWith("The previous attempt may have started this request.") &&
+        !line.startsWith("Chitti restarted for an update and stopped you between two calls."),
     )
     .join("\n")
     .replace(/^\[msg \w+(?:, [^\]]*)?\] (?:Kausthubh replied to .*?": )?/m, "")
@@ -93,7 +104,7 @@ export class FakeHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const result = await this.turn(request, emit).catch((error) => {
-      if (!request.signal.aborted) throw error;
+      if (!request.signal.aborted && error.message !== NOT_RUN) throw error;
       return { session: request.session ?? "", status: "interrupted" as const, error: null };
     });
     if (request.signal.aborted && this.stopMs) await new Promise((r) => setTimeout(r, this.stopMs));
@@ -188,7 +199,7 @@ export class FakeHarness implements Harness {
       });
     } else if (browse) {
       emit({ type: "step", itemId: `chrome-${turn}`, step: { kind: "browse", title: "Used Chrome" } });
-      await pause(Number(browse[1]) * 1000, request.signal);
+      await whenAllowed(request, "browse", () => pause(Number(browse[1]) * 1000, request.signal));
       reply = "Done browsing.";
     } else if (tool) {
       reply = await callTool(request, tool[1]!, JSON.parse(tool[2]!));

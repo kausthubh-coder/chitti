@@ -30,6 +30,7 @@ export type SkillsList = { data: { cwd: string; skills: { name: string; scope: s
 
 type ActiveTurn = {
   turnId: string | null;
+  calls: TurnRequest["calls"];
   worked: boolean;
   acknowledge: () => void;
   emit: (event: HarnessEvent) => void;
@@ -62,7 +63,9 @@ export type CodexLive = {
   close(): void;
 };
 
-type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort">;
+type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort" | "calls">;
+
+const NOT_CALLS = ["userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"];
 
 const _readOnly = { type: "readOnly" as const, networkAccess: false };
 
@@ -299,6 +302,7 @@ export class CodexHarness implements Harness {
     const finished = new Promise<TurnResult>((resolve) => {
       const turn: ActiveTurn = {
         turnId: null,
+        calls: request.calls,
         worked: false,
         acknowledge: () => {
           if (request.answerId) accept();
@@ -537,6 +541,10 @@ export class CodexHarness implements Harness {
       method === "thread/tokenUsage/updated"
     )
       turn.worked = true;
+    if (item && !NOT_CALLS.includes(String(item.type))) {
+      if (method === "item/started") turn.calls?.started(String(item.id), String(item.tool ?? item.type));
+      if (method === "item/completed") turn.calls?.ended(String(item.id));
+    }
     switch (method) {
       case "turn/started":
         turn.turnId ??= (params.turn as { id: string }).id;

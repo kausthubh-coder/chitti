@@ -34,7 +34,7 @@ import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
 import { moveOldBots } from "./bots/jobs.ts";
-import { createRunner, originKey } from "./bots/runner.ts";
+import { createRunner, originKey, RESUME_AFTER_RESTART } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
 import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
@@ -95,6 +95,8 @@ import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createNotices } from "./push/notices.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
+import { createSafePoint } from "./restart/safePoint.ts";
+import { type StoppedWork, saveStoppedWork, takeStoppedWork } from "./restart/stoppedWork.ts";
 import { githubHooks } from "./routines/githubHooks.ts";
 import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
@@ -175,22 +177,27 @@ export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where 
 export const GREET_HIM =
   "He just made you and is looking at your empty chat. Say hi in one or two short sentences: your name and what you will do for him. Then ask the one thing you need first with ask_question, such as which account to start from. If you have no job yet, ask what he wants you to do. Do nothing else until he answers.";
 
-export const RESUME_AFTER_RESTART =
-  "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome keeps its tabs and sign-ins; Sol's task was stopped), then carry on. Don't redo anything that already went through. Check open decisions first. Ask again only if the decision is still needed and the original card closed without an answer.";
+const STOP_LIMIT_MS = 6000;
 
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
   moveOldBots(options.home, log);
-  const routineHistory = openRoutineHistory(log);
+  const stoppedWork = takeStoppedWork(options.home);
+  const goesOn = new Set(
+    Object.values(log.state().bots)
+      .filter(({ bot, turn }) => turn && !turn.stopped && !bot.paused && stoppedWork[bot.id]?.turnId === turn.id)
+      .map(({ bot }) => bot.id),
+  );
+  const routineHistory = openRoutineHistory(log, goesOn);
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();
-  restartCards(log);
+  restartCards(log, goesOn);
   const cutOff: { botId: string; origin: RunOrigin }[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
-    if (turn) {
+    if (turn && !goesOn.has(s.bot.id)) {
       if (!turn.stopped && (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN)))
         cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
       log.append({
@@ -207,7 +214,7 @@ export function createChitti(options: AppOptions) {
     );
     if (keptReports.length !== (s.reports?.length ?? 0))
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
-    for (const w of s.works ?? [])
+    for (const w of goesOn.has(s.bot.id) ? [] : (s.works ?? []))
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     if (s.call) {
       const call = s.items.find((i) => i.id === s.call?.id);
@@ -253,10 +260,8 @@ export function createChitti(options: AppOptions) {
         status === "open" &&
         ((card.type === "approval" && !!card.shot) || (card.type === "blocked" && !!card.tab)),
     );
-  let keptChromes: string[] = [];
-  const keepWaitingTabs = () => {
-    keptChromes = [...new Set([...keptChromes, ...Object.keys(log.state().bots).filter(waitsOnTab)])];
-  };
+  const safePoint = createSafePoint(log);
+  let parked: { work: StoppedWork; chromes: string[] } | null = null;
   const browsers = createBrowsers({
     opened: dialogs.watch,
     keepOpen: waitsOnTab,
@@ -303,6 +308,7 @@ export function createChitti(options: AppOptions) {
     },
     undefined,
     maps.unknown,
+    [...goesOn].flatMap((botId) => stoppedWork[botId]!.cards),
   );
   const quick = createQuick(log, options.harnesses);
   const permissions = createPermissions(log, quick, newId);
@@ -372,6 +378,7 @@ export function createChitti(options: AppOptions) {
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
+    safePoint,
   });
   const subscriptions = createSubscriptions({
     log,
@@ -557,6 +564,7 @@ export function createChitti(options: AppOptions) {
   const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
   const skillReview = (name: string) => reviewSharedSkill(options.sharedSkills ?? null, name);
+  const localToken = threadToken(options.home);
   const gateway = createToolGateway(
     options.toolsBaseUrl,
     [
@@ -633,7 +641,7 @@ export function createChitti(options: AppOptions) {
         : []),
       ...(signIns?.tools ?? []),
     ],
-    threadToken(options.home),
+    localToken,
     () => {
       const { reason } = ctoAvailability(log.state());
       return reason ? { askCtoUnavailable: reason } : undefined;
@@ -641,6 +649,7 @@ export function createChitti(options: AppOptions) {
     screenTools.guard,
     runner.origin,
     permissions.sawResult,
+    safePoint.atServer,
   );
   const approved = approvedCalls({
     log,
@@ -649,6 +658,7 @@ export function createChitti(options: AppOptions) {
     newId,
     pickUp: (botId) => runner.pickUp(botId),
     toThread: deliverToThread,
+    begin: safePoint.begin,
     report: options.report,
   });
 
@@ -897,6 +907,10 @@ export function createChitti(options: AppOptions) {
     return { commandId, ok: true };
   }
 
+  for (const botId of goesOn) {
+    browsers.setBusy(botId, true);
+    runner.carryOn(botId, stoppedWork[botId]!);
+  }
   for (const { botId, origin } of cutOff) {
     log.append({
       type: "item.added",
@@ -914,6 +928,23 @@ export function createChitti(options: AppOptions) {
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
   routineWebhooks.start();
   approved.start();
+
+  async function park() {
+    if (parked) return;
+    parked = { work: {}, chromes: [] };
+    const chromes = Object.keys(log.state().bots).filter((botId) => waitsOnTab(botId) || runner.isRunning(botId));
+    const cut = await safePoint.stop(STOP_LIMIT_MS);
+    let left: string[] = [];
+    const turns = await runner.park(() => {
+      safePoint.refuse();
+      left = cards.leaveForRestart();
+    });
+    const work: StoppedWork = {};
+    for (const [botId, turn] of Object.entries(turns))
+      if (!cut.has(botId))
+        work[botId] = { ...turn, cards: left.filter((id) => log.state().cards[id]?.botId === botId) };
+    parked = { work, chromes };
+  }
 
   return {
     approvalShot(cardId: string) {
@@ -1016,9 +1047,10 @@ export function createChitti(options: AppOptions) {
       liveListeners.add(listener);
       return () => liveListeners.delete(listener);
     },
-    keepWaitingTabs,
+    askToRestart: (authorization: string | null) => (authorization === `Bearer ${localToken}` ? safePoint.ask() : null),
+    park,
     async close({ restarting = false } = {}) {
-      if (restarting) keepWaitingTabs();
+      if (restarting) await park();
       await stopAccountSignIns(connectionServices);
       await mcp.close();
       if (gmailTimer) clearInterval(gmailTimer);
@@ -1041,7 +1073,7 @@ export function createChitti(options: AppOptions) {
       browserStreams.close();
       macViewers.close();
       dialogs.close();
-      await browsers.close(keptChromes);
+      await browsers.close(parked?.chromes);
       for (const harness of Object.values(options.harnesses)) await harness.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();
@@ -1050,6 +1082,8 @@ export function createChitti(options: AppOptions) {
       maps.close();
       ledger.close();
       sessions.close();
+      safePoint.close();
+      if (parked) saveStoppedWork(options.home, parked.work);
       log.close();
     },
   };

@@ -1,6 +1,7 @@
 import type { HarnessName, ModelSettings, Step } from "@chitti/core/protocol";
 import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 import type { WorkerKind } from "../bots/workers.logic.ts";
+import type { CallGate } from "../restart/safePoint.ts";
 
 export type ToolServer = { url: string; token: string; agent: string };
 
@@ -18,6 +19,7 @@ export type TurnRequest = {
   computer?: boolean;
   browser: { socket: string } | null;
   scripts?: ScriptGrant;
+  calls?: CallGate;
   signal: AbortSignal;
 };
 

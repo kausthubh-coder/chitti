@@ -121,11 +121,11 @@ try {
   await until(() => itsTab() === signIn.id, "the first card");
   await app.browsers.sweep(Date.now() + 12 * 60_000);
   assert(await chrome.running(), "a waiting card keeps Chrome open through the idle sweep");
-  app.keepWaitingTabs();
+  await app.park();
   serverStops.abort();
   await cut;
   await http.stop(true);
-  await app.close({ restarting: true });
+  await app.close();
   ({ app, http } = boot());
   const adopted = await app.browsers.peek("jobs");
   assert.equal(adopted?.endpoint, chrome.endpoint, "the same Chrome after a restart");
