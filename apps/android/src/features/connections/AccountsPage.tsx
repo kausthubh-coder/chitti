@@ -38,7 +38,7 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
   const bots = Object.values(state.bots).map((s) => s.bot);
   const rows = accountRows(view?.apps ?? []);
   const broken = rows.filter(({ account }) => account.health !== "working");
-  const apps = (view?.apps ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
+  const apps = [...(view?.apps ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const servers = view?.mcps ?? [];
   const brokenServers = servers.filter(({ status }) => status !== "working" && status !== "connecting");
   const phone = phoneDevice(state);
