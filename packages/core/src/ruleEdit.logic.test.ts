@@ -1,15 +1,17 @@
 import { expect, test } from "bun:test";
 import { PHONE_PLUGINS, phoneApp } from "./phone.logic.ts";
 import { PLUGINS, pluginApp } from "./plugins.logic.ts";
-import type { Rule } from "./protocol.ts";
+import type { Rule, RuleDraft } from "./protocol.ts";
 import {
   kindChoices,
   lastUsed,
   movedTo,
   ruleGroups,
   rulesForApp,
+  saysChoices,
   siteTyped,
   whereChoices,
+  withOfferedSays,
   withoutRules,
 } from "./ruleEdit.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
@@ -118,4 +120,18 @@ test("an app's page shows its own rules and the ones for anywhere that reach it"
     ].map((rule) => [rule.id, rule]),
   );
   expect(rulesForApp({ rules }, "gmail").map(({ id }) => id)).toEqual(["sends", "own"]);
+});
+
+test("a rule only about merging can ask or say never, because a merge always asks", () => {
+  const offered = (draft: RuleDraft) => saysChoices(draft).map(({ value }) => value);
+  const t3 = { type: "app", app: pluginApp("t3") } as const;
+  const merge: RuleDraft = { says: "does", botId: null, kinds: ["send"], where: t3, inRoutines: true };
+  const both: RuleDraft = { ...merge, kinds: ["read", "send"] };
+  const mail: RuleDraft = { ...merge, where: { type: "app", app: "gmail" } };
+  expect(offered(merge)).toEqual(["asks", "never"]);
+  expect(withOfferedSays(merge)).toEqual({ ...merge, says: "asks", inRoutines: undefined });
+  for (const draft of [both, mail]) {
+    expect(offered(draft)).toEqual(["does", "asks", "never"]);
+    expect(withOfferedSays(draft)).toEqual(draft);
+  }
 });

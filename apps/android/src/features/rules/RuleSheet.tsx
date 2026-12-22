@@ -5,11 +5,13 @@ import {
   lastUsed,
   movedTo,
   placeChoices,
+  saysChoices,
   sentenceIn,
   siteTyped,
   whereKey,
+  withOfferedSays,
 } from "@chitti/core/ruleEdit.logic";
-import { SAYS_CHOICES, winsOver } from "@chitti/core/rules.logic";
+import { winsOver } from "@chitti/core/rules.logic";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -43,7 +45,8 @@ export function RuleSheet({
   const { state } = useChitti();
   const now = useNow(60_000);
   const { off, problem, save } = useSave();
-  const [draft, setDraft] = useState(start);
+  const [draft, setAnyDraft] = useState(() => withOfferedSays(start));
+  const setDraft = (next: RuleDraft) => setAnyDraft(withOfferedSays(next));
   const [site, setSite] = useState<string | null>(null);
   const places = placeChoices(state, useConnectionsView()?.apps ?? [], start.where);
   const parsed = RuleDraft.safeParse({ ...draft, when: draft.when?.trim() || undefined });
@@ -89,7 +92,7 @@ export function RuleSheet({
       <Segments
         wide
         label="What happens"
-        options={SAYS_CHOICES}
+        options={saysChoices(draft)}
         picked={says}
         onPick={(next) => setDraft({ ...draft, says: next, ...(next === "does" ? {} : { inRoutines: undefined }) })}
       />

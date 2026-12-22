@@ -20,6 +20,7 @@ import {
   isWeb,
   loginAccessFor,
   ruleSentence,
+  SAYS_CHOICES,
   saysFor,
   whereText,
 } from "./rules.logic.ts";
@@ -118,6 +119,15 @@ export function movedTo(draft: RuleDraft, where: RuleWhere): RuleDraft {
   const kept = draft.kinds.filter((kind) => offered.includes(kind));
   return { ...draft, where, kinds: kept.length ? kept : [offered[0]!] };
 }
+
+const onlyMerges = ({ where, kinds }: RuleDraft) =>
+  where.type === "app" && where.app === pluginApp("t3") && kinds.length > 0 && kinds.every((kind) => kind === "send");
+
+export const saysChoices = (draft: RuleDraft) =>
+  onlyMerges(draft) ? SAYS_CHOICES.filter(({ value }) => value !== "does") : SAYS_CHOICES;
+
+export const withOfferedSays = (draft: RuleDraft): RuleDraft =>
+  draft.says === "does" && onlyMerges(draft) ? { ...draft, says: "asks", inRoutines: undefined } : draft;
 
 export function siteTyped(text: string): string {
   const typed = text.trim().toLowerCase();
