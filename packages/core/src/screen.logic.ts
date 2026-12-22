@@ -1,6 +1,6 @@
 import { botName } from "./bots.logic.ts";
 import { activity } from "./chat.logic.ts";
-import type { BotState, PageDialog } from "./protocol.ts";
+import type { BotState, PageDialog, PageSpot } from "./protocol.ts";
 import { openCard } from "./state.logic.ts";
 
 export type Size = { width: number; height: number };
@@ -40,6 +40,25 @@ export function zoomAt(zoom: Zoom, scale: number, at: Point, page: Size, box: Si
   return clampZoom({ scale: next, x: cx - (cx - zoom.x) * k, y: cy - (cy - zoom.y) * k }, page, box);
 }
 
+const READABLE = 0.75;
+const EDGE = 24;
+
+export function zoomOn(spot: PageSpot, page: Size, box: Size): Zoom {
+  const fit = fitSize(page, box);
+  if (!fit.width) return FIT;
+  const scale = Math.max(1, Math.min(MAX_ZOOM, (READABLE * page.width) / fit.width));
+  const [width, height] = [fit.width * scale, fit.height * scale];
+  const wide = spot.width * width > box.width - 2 * EDGE;
+  const x = wide ? EDGE - box.width / 2 - (spot.x - 0.5) * width : -(spot.x + spot.width / 2 - 0.5) * width;
+  if (scale === 1) return FIT;
+  return clampZoom({ scale, x, y: -(spot.y + spot.height / 2 - 0.5) * height }, page, box);
+}
+
+export const sameSpot = (one: PageSpot | undefined, two: PageSpot) =>
+  one?.x === two.x && one.y === two.y && one.width === two.width && one.height === two.height;
+
+export const sameZoom = (a: Zoom, b: Zoom) => a.scale === b.scale && a.x === b.x && a.y === b.y;
+
 export function toggleZoom(zoom: Zoom, at: Point, page: Size, box: Size): Zoom {
   return zoom.scale > 1 ? FIT : zoomAt(zoom, STEP_ZOOM, at, page, box);
 }
@@ -66,8 +85,6 @@ export function boxPoint(at: Point, zoom: Zoom, page: Size, box: Size): Point {
     y: (at.y - 0.5) * fit.height * zoom.scale + zoom.y + box.height / 2,
   };
 }
-
-const EDGE = 24;
 
 function nudge(at: number, box: number) {
   if (at < EDGE) return EDGE - at;

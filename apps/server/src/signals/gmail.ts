@@ -118,7 +118,7 @@ export function createGmailWatch(deps: GmailWatchDeps) {
     const accounts = deps.accounts;
     const watched = watchedGmailAccounts(deps.log.state());
     if (!accounts || !watched.length) return;
-    const connections = await accounts.connections("gmail");
+    const connections = await accounts.connections(["gmail"]);
     for (const account of watched) {
       const c = connections.find((c) => c.integration === "gmail" && c.name === account);
       if (!c) {

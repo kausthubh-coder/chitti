@@ -228,6 +228,17 @@ export function columnWidths(
   });
 }
 
+export function columnFloors(
+  table: { head: Inline[][]; rows: Inline[][][] },
+  size: { perChar: number; padding: number; max: number },
+): number[] {
+  return table.head.map((_, column) => {
+    const words = [table.head, ...table.rows].flatMap((row) => plain(row[column] ?? []).split(/\s+/));
+    const longest = Math.max(...words.map((word) => word.length));
+    return Math.min(size.max, Math.ceil(longest * size.perChar + size.padding));
+  });
+}
+
 export function plainLine(text: string): string {
   const line = text.split("\n").find((l) => l.trim()) ?? "";
   return plain(inline(line.replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/, ""))).trim();

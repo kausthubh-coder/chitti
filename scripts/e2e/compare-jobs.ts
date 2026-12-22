@@ -6,6 +6,7 @@ type Job = {
   problems: string[];
   stuck: string[];
   cards: string[];
+  wentThrough: string[];
   minutes: number;
   sideCalls: number;
   tokens: { fresh: number; cached: number; written: number; output: number; calls: number };
@@ -28,9 +29,9 @@ for (const [version, summaries] of Object.entries(versions))
     `${version}: ${summaries.length} job runs of ${[...new Set(summaries.map((s) => s.commit.slice(0, 8)))]}`,
   );
 console.log(
-  "\n| Job | Version | Finished | Cards | Take-overs | Approvals | Minutes | Model calls | Tokens read | Read per call | Tokens written |",
+  "\n| Job | Version | Finished | Cards | Take-overs | Approvals | Went through on his request | Minutes | Model calls | Tokens read | Read per call | Tokens written |",
 );
-console.log("|---|---|---|---|---|---|---|---|---|---|---|");
+console.log("|---|---|---|---|---|---|---|---|---|---|---|---|");
 const names = new Set(Object.values(versions).flatMap((all) => all.flatMap((s) => Object.keys(s.results))));
 const failures: string[] = [];
 for (const name of names)
@@ -45,6 +46,7 @@ for (const name of names)
       of((job) => job.cards.length),
       of((job) => cardsLike(job, "blocked")),
       of((job) => cardsLike(job, "approval")),
+      of((job) => job.wentThrough.length),
       of((job) => job.minutes),
       of((job) => job.tokens.calls + job.sideCalls),
       k(of(read)),

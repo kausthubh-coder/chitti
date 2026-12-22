@@ -16,6 +16,10 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
   if (card.type === "question" && answer.type === "dismissed")
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
+  if (card.type === "connect")
+    return answer.type === "connected"
+      ? `Kausthubh connected ${answer.title}. You can use it now: call account_tools with app="${answer.item}". Carry on with what he asked and don't ask him to repeat it.`
+      : `Kausthubh closed the card to add ${card.target.name}. Do what you can without it. Don't ask again unless he brings it up.`;
   if (card.type === "blocked" && answer.type === "dismissed")
     return "Kausthubh closed the card without doing the step. Stop here. Don't ask again for 12 hours unless he brings it up.";
   if (card.type === "login-permission" && card.saved && answer.type === "login-permission")
@@ -33,6 +37,8 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
   const asked = card.type === "approval" ? (audience === "voice" ? " the action on the card" : ` "${card.title}"`) : "";
   if (answer.type === "approve" && card.type === "approval" && card.scriptAccess)
     return `Kausthubh allowed it: your scripts can now ${scriptsCan(askedGrant(card.scriptAccess))}. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.`;
+  if (answer.type === "approve" && card.type === "approval" && answer.written?.length)
+    return `Kausthubh allowed${asked} once, with his own wording. First put exactly this in the form:\n${(card.written ?? []).map(({ question }, at) => `- ${question}: ${answer.written![at]}`).join("\n")}\nThen do it now yourself, without asking again, and check the result on screen.`;
   if (answer.type === "approve" && card.type === "approval" && card.site)
     return `Kausthubh allowed${asked}${answer.always ? " and saved a rule, so he won't be asked for this again" : " once"}. Do it now yourself, then check the result on screen.`;
   if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;

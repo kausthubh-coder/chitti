@@ -1,5 +1,12 @@
 import { type BrowserHold, browserViewer } from "@chitti/core/browserViewer.logic";
-import { type BrowserInput, BrowserMessage, type PageDialog, SESSION_EXPIRED_CODE } from "@chitti/core/protocol";
+import {
+  type BrowserInput,
+  BrowserMessage,
+  type PageDialog,
+  type PageSpot,
+  SESSION_EXPIRED_CODE,
+} from "@chitti/core/protocol";
+import { sameSpot } from "@chitti/core/screen.logic";
 import { screenTimings } from "@chitti/core/timings.logic";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterPaint } from "../../lib/paint";
@@ -30,6 +37,7 @@ export function useBrowserStream(
   const opening = useRef<number | undefined>(undefined);
   const image = useRef<HTMLImageElement>(null);
   const [frame, setFrame] = useState<Frame | null>(null);
+  const [focus, setFocus] = useState<PageSpot>();
   const [tabs, setTabs] = useState<Extract<BrowserMessage, { type: "tabs" }>["tabs"]>([]);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [message, setMessage] = useState("Connecting");
@@ -87,6 +95,8 @@ export function useBrowserStream(
           return;
         }
         if (data.type === "frame") {
+          const spot = data.focus;
+          if (spot) setFocus((seen) => (seen && sameSpot(seen, spot) ? seen : spot));
           setFrame({ ...data, drawn: session.frame(data, width <= 640), socket: ws });
           setMessage("");
         } else if (data.type === "input.applied") measured.inputApplied(data.timingId);
@@ -141,5 +151,16 @@ export function useBrowserStream(
     });
   }, [frame]);
   useEffect(frameLoaded, [frameLoaded]);
-  return { ref, frame, tabs, dialog, message, input, image, frameLoaded, frameFailed: () => frame?.socket.close() };
+  return {
+    ref,
+    frame,
+    focus,
+    tabs,
+    dialog,
+    message,
+    input,
+    image,
+    frameLoaded,
+    frameFailed: () => frame?.socket.close(),
+  };
 }

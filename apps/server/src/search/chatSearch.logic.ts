@@ -37,6 +37,8 @@ function outcomeOf(card: Card, answer: HistoryEntry["answer"]): string {
       return answer.decision === "no" ? "Declined" : "Allowed";
     case "values":
       return "Answered";
+    case "connected":
+      return "Connected";
   }
 }
 

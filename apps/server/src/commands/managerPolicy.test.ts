@@ -29,6 +29,7 @@ type Examples = {
 };
 const examples: Examples = {
   "assist.context": [{ type: "assist.context", context: null }, "refused"],
+  "account.name": [{ type: "account.name", app: "gmail", account: "school", label: "School" }, "approval"],
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "plugin.give": [{ type: "plugin.give", plugin: "cto", botId: "other" }, "refused"],
   "notifications.set": [{ type: "notifications.set", on: false }, "refused"],

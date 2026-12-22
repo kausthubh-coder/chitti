@@ -1,6 +1,6 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import type { Cdp } from "./cdp.ts";
+import { encryptedFile, type KeySource } from "./encryptedFile.ts";
 import { keychainSecret } from "./keychain.ts";
 
 export type StoredCredential = {
@@ -12,10 +12,8 @@ export type StoredCredential = {
   signCount: number;
 };
 
-export type KeySource = () => Promise<Buffer>;
-
-export function keychainKey(service = "chitti-passkeys"): KeySource {
-  const secret = keychainSecret(service, "Chitti passkeys");
+export function keychainKey(service = "chitti-passkeys", label = "Chitti passkeys"): KeySource {
+  const secret = keychainSecret(service, label);
   let cached: Buffer | null = null;
   return async () => {
     if (cached) return cached;
@@ -30,25 +28,11 @@ export function keychainKey(service = "chitti-passkeys"): KeySource {
 }
 
 export function passkeyStore(file: string, key: KeySource) {
+  const { load, save } = encryptedFile<Record<string, StoredCredential[]>>(file, key, () => ({}));
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
   };
-  async function load(): Promise<Record<string, StoredCredential[]>> {
-    if (!existsSync(file)) return {};
-    const raw = readFileSync(file);
-    const iv = raw.subarray(0, 12);
-    const tag = raw.subarray(12, 28);
-    const decipher = createDecipheriv("aes-256-gcm", await key(), iv);
-    decipher.setAuthTag(tag);
-    return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
-  }
-  async function save(all: Record<string, StoredCredential[]>) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", await key(), iv);
-    const body = Buffer.concat([cipher.update(JSON.stringify(all), "utf8"), cipher.final()]);
-    writeFileSync(file, Buffer.concat([iv, cipher.getAuthTag(), body]), { mode: 0o600 });
-  }
   async function remember(cred: StoredCredential) {
     const all = await load();
     const list = (all[cred.rpId] ?? []).filter((c) => c.credentialId !== cred.credentialId);

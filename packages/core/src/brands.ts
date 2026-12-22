@@ -1,3 +1,15 @@
+const TOOLKITS: Record<string, string> = {
+  drive: "googledrive",
+  cal: "googlecalendar",
+  cf: "cloudflare",
+  calcom: "cal",
+};
+const KEYS = Object.fromEntries(Object.entries(TOOLKITS).map(([key, toolkit]) => [toolkit, key]));
+
+export const toolkitOf = (app: string) => TOOLKITS[app] ?? app;
+export const appKeyOf = (toolkit: string) => KEYS[toolkit] ?? toolkit;
+export const appLogo = (app: string) => `https://logos.composio.dev/api/${encodeURIComponent(toolkitOf(app))}`;
+
 export const APP_NAMES: Record<string, string> = {
   gmail: "Gmail",
   drive: "Drive",
@@ -12,6 +24,15 @@ export const APP_NAMES: Record<string, string> = {
   op: "1Password",
   posthog: "PostHog",
 };
+
+export const appName = (app: string) =>
+  APP_NAMES[app] ??
+  app
+    .replace(/^mcp\./, "")
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join(" ");
 
 export const BRANDS: Record<string, readonly [color: string, path: string]> = {
   gmail: [

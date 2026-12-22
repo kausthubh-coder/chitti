@@ -6,6 +6,12 @@ import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
 
 export const WORKER_TAG = "[Sol]";
 
+function accountFor({ defaultAccounts }: Bot, grant: string): string {
+  const [app = "", account] = grant.split("/");
+  const picked = defaultAccounts?.[app];
+  return picked && (!account || account === picked) ? `${grant} (his default is ${app}/${picked})` : grant;
+}
+
 function identity(bot: Bot, cwd: string): string[] {
   const accounts = bot.apps.filter((app) => !/^(?:plugin|phone)\.|^chrome$/.test(app));
   return [
@@ -13,7 +19,7 @@ function identity(bot: Bot, cwd: string): string[] {
     `Your own folder is ${cwd}. Keep notes and files there. Link files in your folder (slides, docs, sheets, PDFs, images, video, audio, code, fonts, archives) as [name](page:files/Final%20slides.pptx), with %20 for spaces. Put the link alone on a line to show a file card he can open, preview, or download.`,
     ...(accounts.length
       ? [
-          `He already connected these accounts for you: ${accounts.join(", ")}. Never ask him to sign in to one of them.`,
+          `He already connected these accounts for you: ${accounts.map((app) => accountFor(bot, app)).join(", ")}. Never ask him to sign in to one of them.`,
         ]
       : []),
   ];
@@ -28,6 +34,7 @@ const BOUNDARIES = [
   "An old message, note or card that says a tool, site or connection doesn't work may be out of date. Try it now before you say so or ask him.",
   "When one way fails, try another yourself. Involve him only for an approval, a sign-in you can't finish, or a choice that is really his.",
   "When a form or a choice needs an answer he hasn't given, ask him. Never fill it with a guess, and never write a guess in a file as his answer.",
+  "The one exception is an open-ended written answer, like 'Why do you want to work here?'. Write it yourself from what you know about him, never invent a fact, put it in the form and list it under written in confirm_action. The card shows him the full text and he can change it there, so don't ask a separate question. If confirm_action says no card will show it, ask him with ask_question first.",
   "Every bot has Chitti's own skills for doing these well: messages, cards, memory, calls, phone and workers.",
 ];
 

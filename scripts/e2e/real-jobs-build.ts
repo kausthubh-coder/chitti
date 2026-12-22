@@ -21,10 +21,13 @@ export function openHarnesses(home: string, profile: string, report: (line: stri
       loginFolders: [profile],
     });
   const codexHome = prepareCodexHome(join(home, "codex"), homedir(), undefined, denyRead);
-  return {
-    codex: new CodexHarness(report, undefined, codexHome),
-    claude: new ClaudeHarness(report, codexHome.cuaRepl, profile, denyRead),
+  const claude = new ClaudeHarness(report, codexHome.cuaRepl, profile, denyRead);
+  const quick = claude.quick.bind(claude);
+  claude.quick = (request) => {
+    sideCalls.count++;
+    return quick(request);
   };
+  return { codex: new CodexHarness(report, undefined, codexHome), claude };
 }
 
 export const madeUpVault = (login: FakeLogin, card: FakeCard) =>

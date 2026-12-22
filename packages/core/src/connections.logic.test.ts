@@ -1,27 +1,28 @@
 import { expect, test } from "bun:test";
-import { accountRows, accountTitle, addable, addGroups } from "./connections.logic.ts";
+import { accountRows, accountTitle, connectTitle, freeAccountName } from "./connections.logic.ts";
 import type { ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 const account = (name: string, health: ConnectionAccount["health"]): ConnectionAccount => ({
   name,
+  label: name === "main" ? null : name,
   identity: null,
   health,
   problem: health === "working" ? null : "problem",
   checkedAt: null,
 });
 
-const app = (key: string, name: string, accounts: ConnectionAccount[], featured = true): ConnectionApp => ({
+const app = (key: string, name: string, accounts: ConnectionAccount[]): ConnectionApp => ({
   key,
   name,
+  about: null,
   accounts,
-  featured,
 });
 
 const apps = [
   app("posthog", "PostHog", [account("main", "failing")]),
   app("gmail", "Gmail", [account("school", "signin"), account("personal", "working")]),
   app("cf", "Cloudflare", []),
-  app("neon", "Neon", [], false),
+  app("neon", "Neon", []),
 ];
 
 test("accounts that need him come first: sign-in, then failing, then working", () => {
@@ -37,23 +38,29 @@ test("an app's only main account is called by the app's name; others add the acc
   expect(rows.map(accountTitle)).toEqual(["Gmail · school", "PostHog", "Gmail · personal"]);
 });
 
-test("the add sheet lists new popular apps, then apps he already has, then the rest", () => {
-  const groups = addGroups(apps);
-  expect({
-    popular: groups.popular.map((a) => a.key),
-    yours: groups.yours.map((a) => a.key),
-    more: groups.more.map((a) => a.key),
-  }).toEqual({ popular: ["cf"], yours: ["gmail", "posthog"], more: ["neon"] });
-  expect(addable(apps).map((a) => a.key)).toEqual(["cf", "gmail", "posthog", "neon"]);
+test("accounts without his own name show their address once there are two", () => {
+  const gmail = app("gmail", "Gmail", [
+    { ...account("main", "working"), identity: "k@example.com" },
+    { ...account("main-2", "working"), label: null, identity: "k@school.example.edu" },
+    { ...account("main-3", "working"), label: "Work", identity: "k@work.example.com" },
+  ]);
+  expect(accountRows([gmail]).map(accountTitle)).toEqual([
+    "Gmail · k@example.com",
+    "Gmail · k@school.example.edu",
+    "Gmail · Work",
+  ]);
 });
 
-test("the add picker keeps supported apps discoverable by group", () => {
-  const groups = addGroups([
-    app("gmail", "Gmail", []),
-    app("github", "GitHub", [], false),
-    app("drive", "Drive", [account("school", "working")]),
-  ]);
-  expect(groups.popular.map(({ key }) => key)).toEqual(["gmail"]);
-  expect(groups.yours.map(({ key }) => key)).toEqual(["drive"]);
-  expect(groups.more.map(({ key }) => key)).toEqual(["github"]);
+test("a new account gets the first free name", () => {
+  expect(freeAccountName([])).toBe("main");
+  expect(freeAccountName(["main", "school"])).toBe("main-2");
+  expect(freeAccountName(["main", "main-2"])).toBe("main-3");
+});
+
+test("a card for another account says so", () => {
+  const target = { kind: "app" as const, app: "gmail", name: "Gmail", about: null };
+  expect(connectTitle({ type: "connect", why: "", target })).toBe("Connect Gmail");
+  expect(connectTitle({ type: "connect", why: "", target: { ...target, another: true } })).toBe(
+    "Connect another Gmail",
+  );
 });

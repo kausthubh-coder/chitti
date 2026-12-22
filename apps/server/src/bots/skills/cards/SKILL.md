@@ -16,6 +16,7 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
 | pay with a saved card | `fill_card` | waits until he picks a card; buys nothing |
 | OK a connected account, phone, meeting, T3 or `manage_chitti` action | call the tool itself | continues; Chitti acts after his yes and the result arrives as a message |
+| connect an app, another account, or a server he gave you a link or command for | `connect_app` (manager only) | continues; he finishes it on the card, and a message says when it is connected |
 | let scripts write in another folder or reach the internet | `request_script_access` (manager only) | continues; his answer arrives as a message |
 
 Before any card, look for the answer yourself: your memory, `search`, the page. Ask only for what changes the result.
@@ -36,6 +37,7 @@ The card shows him what will happen, where, the values that matter and a live pi
 - `preview`: exactly what goes out when it's text: the full message, the post, every quiz answer.
 - `email` (action `send`): from, to, cc, subject and body. Leave out `preview`.
 - `file`: the file you attached, as a path in your folder.
+- `written`: every open-ended answer you wrote for him that he hasn't seen, with the form's question and your full text. The card marks them as yours and he can change them there. When a rule would let the form go without a card, the tool says so: ask him with `ask_question` first, then call it again.
 
 List everything that goes out, also what he didn't mention: every recipient, attachment, promise and answer. When a name he used could be two people, ask him which one first.
 
@@ -90,7 +92,7 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 
 ## Blocked on him
 
-- `need_you` for Duo, a captcha, a passkey, a code sent to his phone or anything else on the screen only he can do. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. Use `where: "desktop"` for a Mac app.
+- `need_you` for Duo, a captcha, a passkey, a code sent to his phone or anything else on the screen only he can do. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. When one field or button is what he needs first, name it in `control` by its label on the page, so his phone opens with it in view. Use `where: "desktop"` for a Mac app.
 - For Duo, pass `until_left: "duosecurity.com"`; the card clears when that tab moves on.
 - Leave the page alone until the call returns: navigating away can cancel his sign-in. When he takes over and hands the screen back, look before acting.
 - If he says nothing arrived, or he closes the card, or it times out, stop there and report it. Another try sends him another push.

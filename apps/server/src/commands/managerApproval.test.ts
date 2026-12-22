@@ -2,7 +2,6 @@ import { expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assetPath } from "@chitti/core/dynamicCard.logic";
 import { noticesOf } from "@chitti/core/notices.logic";
 import type { Command } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
@@ -14,26 +13,12 @@ import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
 
-function boot(publicUrl?: string) {
+function boot() {
   const home = mkdtempSync(join(tmpdir(), "chitti-manager-review-"));
   const app = createChitti({
     home,
     toolsBaseUrl: "http://127.0.0.1:5072",
     harnesses: { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
-    publicUrl,
-    kriyan: {
-      auth: {
-        connected: () => false,
-        connectUrl: async () => "https://planner.example.test/authorize?state=fixture",
-        complete: async () => null,
-        token: async () => null,
-      },
-      client: {
-        async call() {
-          throw new Error("Unexpected planner request");
-        },
-      },
-    },
   });
   const controller = new AbortController();
   afterConcurrentTest(async () => {
@@ -158,31 +143,6 @@ test("an approval to edit a bot applies only to the bot that was on the card", a
   await result;
 
   expect(app.state().bots.target?.bot.job).toBe("");
-});
-
-test("approved OAuth links open from the browser's current Chitti origin", async () => {
-  const app = boot("https://chitti.example.ts.net");
-  const testServer = app.serve();
-  const result = app.propose({ connect: { kind: "kriyan" } });
-  const item = await app.card();
-  app.answer(item.id, "approve");
-  await result;
-
-  const signIn = app
-    .state()
-    .bots.helper!.items.findLast((entry) => entry.kind === "card" && entry.card.type === "dynamic");
-  if (signIn?.kind !== "card" || signIn.card.type !== "dynamic") throw new Error("No approved sign-in card");
-  const block = signIn.card.blocks.find((entry) => entry.type === "links");
-  const href = assetPath("helper", block!.links[0]!.url);
-  const chat = new URL("http://chitti/b/helper");
-  const destination = new URL(href!, chat);
-  const response = await fetch(new URL(destination.pathname, testServer), {
-    redirect: "manual",
-    headers: { "sec-fetch-site": destination.origin === chat.origin ? "same-origin" : "cross-site" },
-  });
-
-  expect(response.status).toBe(303);
-  expect(response.headers.get("location")).toBe("https://planner.example.test/authorize?state=fixture");
 });
 
 test("cross-bot reads and approval summaries leave private jobs, memory and prompts out", async () => {

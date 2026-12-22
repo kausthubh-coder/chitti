@@ -3,6 +3,7 @@
 # <old checkout> is a worktree on the version production runs, set up with `bun run setup`. "-" tests only this checkout.
 # With no jobs named, it runs every job three times and then the checks at the end. "stops" means the four stop jobs.
 # RUNS=1 runs each job once. Needs CHITTI_CLAUDE_CONFIG_DIR, a signed-in Claude folder. Spends real usage.
+# GUARD=<command> runs before each pair of runs and each check. When it fails, the test stops there.
 # Results are saved after each job. Run the same command again to continue where it stopped.
 A=${0:A:h:h:h}
 RUNS=${RUNS:-3}
@@ -26,6 +27,7 @@ mkdir -p $out/logs $out/shots
 export CHITTI_HARNESS=real E2E_CLAUDE_FOLDER=$CHITTI_CLAUDE_CONFIG_DIR
 unset CHITTI_SEED
 load() { echo "$(date +%H:%M:%S) $1 load $(sysctl -n vm.loadavg | tr -d '{}') free $(memory_pressure -Q | tail -1 | grep -o '[0-9]*%')" | tee -a $out/load.txt }
+guard() { [[ -z $GUARD ]] || $GUARD || { echo "Stopped by the guard before $1."; exit 4 } }
 limited() { grep -qiE "usage limit|limit reached|hit your .*limit|weekly limit|session limit" $1 }
 
 if [[ -z $DRY ]]; then
@@ -48,6 +50,7 @@ for n in {1..$RUNS}; do
   for job in $JOBS; do
     (( n % 2 )) && order=(new old) || order=(old new)
     [[ $P == - ]] && order=(new)
+    [[ -s $out/new-$job-$n.json && ( $P == - || -s $out/old-$job-$n.json ) ]] || guard "$job, round $n"
     for v in $order; do
       name=$v-$job-$n
       [[ -s $out/$name.json ]] && continue
@@ -74,6 +77,7 @@ check() {
   local name=$1; shift
   [[ -e $out/checks/$name.ok ]] && return
   mkdir -p $out/checks
+  guard $name
   load "$name start"
   if [[ -n $DRY ]]; then echo "$@" > $out/logs/$name.txt; else "$@" > $out/logs/$name.txt 2>&1; fi
   local code=$?

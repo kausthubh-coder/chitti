@@ -31,6 +31,7 @@ import { fcmFromFile } from "./push/fcm.ts";
 import { startPush } from "./push/push.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { LAB_LIMITS, seedLab, seedUsage } from "./seed/lab.ts";
+import { connectLabMcp } from "./seed/labMcp.ts";
 import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
@@ -106,6 +107,10 @@ const chitti: Chitti = createChitti({
   browse: config.harness === "real",
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
   watchGmail: config.seed !== "lab",
+  mcpKey:
+    process.platform === "darwin" && config.seed !== "lab"
+      ? keychainKey(config.mcpItem, "Chitti MCP servers")
+      : undefined,
   webhookOrigin: config.publicOrigin ?? undefined,
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
   report,
@@ -124,6 +129,7 @@ const server = startHttp({
   whoIs: config.trustLocal ? trustLocal : tailscaleWhoIs(config.port),
   publicIngress: devices ? { devices, access: config.access ? cloudflareAccessWhoIs(config.access) : null } : null,
 });
+if (config.seed === "lab") report(`lab MCP servers: ${await connectLabMcp(chitti.mcp)}`);
 const push = startPush(
   chitti.log,
   chitti.notices,

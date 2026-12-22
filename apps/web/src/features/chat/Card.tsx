@@ -1,7 +1,9 @@
 import {
   approvalOrigin,
   approvalScreen,
+  approveWith,
   checksSummary,
+  hisWording,
   meetLink,
   paymentView,
   shortLink,
@@ -12,12 +14,14 @@ import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import type { OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
+import { mcpAddress, mcpApp } from "@chitti/core/mcp.logic";
 import {
   type ApprovalCard,
   type BlockedCard,
   type CardAnswer,
   type CardState,
   type ChatItemOf,
+  type ConnectCard,
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
@@ -30,11 +34,15 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
+import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
+import { ConnectApp } from "../connections/ConnectApp";
+import { OwnServer } from "../connections/OwnServer";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
 import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import { ChangeAnswers, WrittenAnswers } from "./WrittenAnswers";
 import "./card.css";
 
 type CardItem = ChatItemOf<"card">;
@@ -137,11 +145,17 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
   const [changing, setChanging] = useState(false);
+  const [texts, setTexts] = useState<string[] | null>(null);
   const screen = approvalScreen(card);
   if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
-  const { payment } = card;
+  const { payment, written = [] } = card;
   return (
     <>
+      {texts ? (
+        <ChangeAnswers answers={written} texts={texts} onChange={setTexts} />
+      ) : (
+        <WrittenAnswers card={card} botId={asked.botId} />
+      )}
       {expired ? (
         <p className="cwarn">
           This waited too long to use. Say no, then ask {nameOf(state, asked.botId)} to try again.
@@ -151,7 +165,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         no={declineLabel(card)}
         yes={acceptLabel(card)}
         busy={busy}
-        off={expired}
+        off={expired || texts?.some((text) => !text.trim())}
         danger={card.action === "delete"}
         onNo={() => answer({ type: "decline" })}
         onYes={() =>
@@ -160,9 +174,14 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
                 { type: "decline" },
                 `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
               )
-            : answer({ type: "approve" })
+            : answer(approveWith(card, texts))
         }
       />
+      {written.length && !texts && !busy ? (
+        <button type="button" className="cmore" onClick={() => setTexts(written.map(({ text }) => text))}>
+          {written.length === 1 ? "Change the answer" : "Change the answers"}
+        </button>
+      ) : null}
       {card.ruleChange?.draft && !busy ? (
         <button type="button" className="cmore" onClick={() => setChanging(true)}>
           Change it first
@@ -241,6 +260,33 @@ function AccessButtons({ asked, choice }: { asked: CardState; choice?: string })
   );
 }
 
+function ConnectButtons({ asked, card: { target } }: { asked: CardState; card: ConnectCard }) {
+  const { busy, error, answer } = useAnswer(asked);
+  const [open, setOpen] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const close = (tried: boolean) => {
+    setOpen(false);
+    setUnfinished(tried);
+  };
+  return (
+    <>
+      {unfinished ? <p className="cwarn">{target.name} didn't finish connecting.</p> : null}
+      <Buttons
+        no="Not now"
+        yes={unfinished ? "Try again" : target.kind === "mcp" ? "Review" : "Connect"}
+        busy={busy}
+        onNo={() => answer({ type: "dismissed" })}
+        onYes={() => setOpen(true)}
+      />
+      <Problem error={error} />
+      {open && target.kind === "app" ? (
+        <ConnectApp app={{ ...target, key: target.app }} card={asked.id} onClose={close} />
+      ) : null}
+      {open && target.kind === "mcp" ? <OwnServer suggested={target} card={asked.id} onClose={close} /> : null}
+    </>
+  );
+}
+
 export function CardButtons({ card: asked }: { card: CardState }) {
   const { card } = asked;
   switch (card.type) {
@@ -248,6 +294,8 @@ export function CardButtons({ card: asked }: { card: CardState }) {
       return <ApprovalButtons asked={asked} card={card} />;
     case "blocked":
       return <TurnButtons asked={asked} card={card} />;
+    case "connect":
+      return <ConnectButtons asked={asked} card={card} />;
     case "phone-access":
       return <AccessButtons asked={asked} />;
     case "login-permission":
@@ -375,6 +423,29 @@ function CardBody({ asked }: { asked: CardState }) {
           ) : null}
         </>
       );
+    case "connect": {
+      const { target, why } = card;
+      return (
+        <IconHead
+          icon={<Brand name={target.kind === "app" ? target.app : mcpApp(target.name)} />}
+          title={askTitle(card)}
+        >
+          <p className="cd">{why}</p>
+          {target.kind === "app" ? (
+            target.about ? (
+              <p className="cd">{target.about}</p>
+            ) : null
+          ) : (
+            <p className="cd mono">{mcpAddress(target.link)}</p>
+          )}
+          {target.kind === "mcp" ? (
+            <p className="cd">
+              {target.link.type === "command" ? "A custom MCP. It runs on your Mac." : "A custom MCP."}
+            </p>
+          ) : null}
+        </IconHead>
+      );
+    }
     case "phone-access":
       return (
         <IconHead icon={<Smartphone className="i" />} title={askTitle(card)}>
@@ -511,6 +582,7 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
               </button>
               <WhoAsked asked={asked} />
               <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
+              <WrittenAnswers card={card} botId={botId} />
             </div>
           );
         })}
@@ -741,7 +813,12 @@ export function SettledCard({ items, newest }: { items: CardItem[]; newest: bool
           {items.map((each) => (
             <div key={each.id}>
               {several ? <b>{settledTitle(each)}</b> : null}
-              {each.card.type === "approval" ? <ApprovalBody card={each.card} /> : null}
+              {each.card.type === "approval" ? (
+                <>
+                  <ApprovalBody card={each.card} />
+                  <WrittenAnswers card={each.card} botId={each.botId} written={hisWording(each.answer)} />
+                </>
+              ) : null}
               {each.card.type === "approval" ? <RuleUsed card={each.card} /> : null}
               {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
             </div>

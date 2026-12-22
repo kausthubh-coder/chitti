@@ -26,7 +26,7 @@ test("lists provider status and identity without copying data outside the accoun
     expect(req.headers.get("x-consumer-api-key")).toBe("fixture-key");
     return toolkitLists(await composioRequest(req), inventory);
   }) as typeof fetch);
-  expect(await accounts.connections()).toEqual([
+  expect(await accounts.connections(["gmail", "github"])).toEqual([
     {
       id: "gmail_personal",
       name: "personal",

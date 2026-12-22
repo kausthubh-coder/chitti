@@ -25,6 +25,7 @@ const MOVED_STATE = new Set<string>([
   "rules",
   "loginAccess",
   "sitesOff",
+  "accountLabels",
 ]);
 
 const comparable = (state: AppState) =>

@@ -1,6 +1,13 @@
 import { basename } from "node:path";
 import { isWebSite } from "@chitti/core/approval.logic";
-import { type ApprovalCard, CHAT_ORIGIN, EmailDraft, PaymentFacts, type RunOrigin } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  CHAT_ORIGIN,
+  EmailDraft,
+  PaymentFacts,
+  type RunOrigin,
+  WrittenAnswer,
+} from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
 import { pageOf } from "../bots/workers.logic.ts";
@@ -25,6 +32,7 @@ export type ApprovalRequest = {
   preview?: string;
   email?: EmailDraft;
   file?: { name: string; size: number };
+  written?: WrittenAnswer[];
   address?: string;
   answerOnCard?: true;
   confirm?: string;
@@ -79,6 +87,10 @@ export function createApprovals(deps: {
     signal.throwIfAborted();
     if (generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
+    if (ruling.says === "does" && request.written?.length) {
+      if (!ruling.request) return { id, card, ...ruling, says: "unseen" as const };
+      ruling = { says: "asks", again: ruling.again };
+    }
     if (ruling.says === "does" && !permissions.letThrough(botId, card, ruling, id))
       ruling = { says: "asks", again: ruling.again };
     return { id, card, ...ruling };
@@ -144,6 +156,13 @@ export function createApprovals(deps: {
       })
         .optional()
         .describe("For an email: sender, recipients, subject and body. Leave out preview."),
+      written: z
+        .array(WrittenAnswer)
+        .max(20)
+        .optional()
+        .describe(
+          "Every open-ended answer you wrote for him that he hasn't seen: the form's question and your full text, word for word. The card marks them as yours and he can change them. Leave out answers he gave or already changed",
+        ),
       file: z
         .string()
         .trim()
@@ -152,7 +171,7 @@ export function createApprovals(deps: {
         .optional()
         .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
     }),
-    async run({ why, action, title, site, details, payment, preview, email, file }, ctx) {
+    async run({ why, action, title, site, details, payment, preview, email, written, file }, ctx) {
       if (action === "pay" && !payment)
         throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
       const where = siteOf(site);
@@ -174,6 +193,7 @@ export function createApprovals(deps: {
           ...(action === "pay" && payment ? { payment } : {}),
           ...(preview ? { preview } : {}),
           ...(email ? { email: { ...email, from: email.from ?? null } } : {}),
+          ...(written?.length ? { written } : {}),
           ...(attached ? { file: { name: basename(attached.path), size: attached.size } } : {}),
           address: site,
         },
@@ -185,6 +205,8 @@ export function createApprovals(deps: {
         },
       );
       if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
+      if (says === "unseen")
+        return `Not yet: his rule lets this go without a card, so he wouldn't see what you wrote for ${(written ?? []).map(({ question }) => `"${question}"`).join(", ")}. Ask him with ask_question first, with your text as an option. Then call this again without written, using his answer.`;
       if (says === "does")
         return `${request ? "He asked for exactly this, so no card is needed." : "His rule allows this."} Do it now yourself, once, just as you described it. Then check the result on screen.`;
       cards.show(

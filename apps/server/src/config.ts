@@ -17,6 +17,7 @@ export type Config = {
   secretsDir: string;
   onePasswordItem: string;
   elevenLabsItem: string;
+  mcpItem: string;
   publicUrl: string | null;
   t3Db: string;
   t3: T3Options | null;
@@ -85,6 +86,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             model: env.CHITTI_T3_MODEL ?? "auto",
           },
     elevenLabsItem: production ? "chitti-elevenlabs" : "chitti-elevenlabs-dev",
+    mcpItem: production ? "chitti-mcp" : "chitti-mcp-dev",
     onePasswordItem: production ? "op-agent-token" : "op-agent-token-dev",
     secretsDir: resolve(env.CHITTI_SECRETS ?? join(home, "secrets")),
     sharedSkills:

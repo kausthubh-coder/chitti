@@ -1441,7 +1441,7 @@ test("public account sign-in stays on the hosted page and Kriyan still consumes 
   const { origin: _origin, ...ingress } = app.headers;
   ingress["sec-fetch-site"] = "cross-site";
   const connect = async (start: string) => {
-    const response = await app.write(start, { app: "vercel", name: "main", reconnect: true }, headers);
+    const response = await app.write(start, { app: "vercel", reconnect: "main" }, headers);
     expect(response.status).toBe(200);
     return new URL((await response.json()).url).searchParams.get("state")!;
   };
@@ -1451,13 +1451,9 @@ test("public account sign-in stays on the hosted page and Kriyan still consumes 
       redirect: "manual",
     });
   expect((await app.write("/api/connections/accounts", {}, app.headers)).status).toBe(401);
-  const connected = await app.write(
-    "/api/connections/accounts",
-    { app: "vercel", name: "main", reconnect: true },
-    headers,
-  );
+  const connected = await app.write("/api/connections/accounts", { app: "vercel", reconnect: "main" }, headers);
   expect(connected.status).toBe(200);
-  expect(await connected.json()).toEqual({ url: "https://connect.example.test/link/vercel" });
+  expect(await connected.json()).toEqual({ url: "https://connect.example.test/link/vercel", account: "main" });
   expect(starts).toEqual([["vercel", "main"]]);
   const path = "/api/kriyan/callback";
   expect((await app.write("/api/kriyan/connect", {}, app.headers)).status).toBe(401);

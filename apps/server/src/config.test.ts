@@ -26,6 +26,19 @@ test("only a checkout's own data may trust every program on this Mac as him", ()
   expect(loadConfig({ PORT: "4870" }).trustLocal).toBe(false);
 });
 
+test("a checkout keeps its keychain secrets apart from production's", () => {
+  const items = ({ elevenLabsItem, onePasswordItem, mcpItem }: ReturnType<typeof loadConfig>) => [
+    elevenLabsItem,
+    onePasswordItem,
+    mcpItem,
+  ];
+  const production = ["chitti-elevenlabs", "op-agent-token", "chitti-mcp"];
+  expect(items(loadConfig({ PORT: "4870" }))).toEqual(production);
+  expect(items(loadConfig({ PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev" }))).toEqual(
+    production.map((item) => `${item}-dev`),
+  );
+});
+
 test("Cloudflare Access requires the team, audience, email allow list and public hostname together", () => {
   const env = { PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev" };
   expect(loadConfig(env).access).toBeNull();

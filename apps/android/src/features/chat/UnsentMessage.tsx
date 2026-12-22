@@ -3,7 +3,7 @@ import { HUMAN } from "@chitti/core/protocol";
 import { useEffect, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { useChitti } from "../../lib/store";
-import { FONTS, useTheme } from "../../lib/theme";
+import { bubbleWidth, FONTS, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Bubble, QuoteLine } from "./Message";
 import { deleteUnsent, resend } from "./outbox";
@@ -29,7 +29,7 @@ export function UnsentMessage({ row }: { row: Unanswered }) {
   return (
     <View style={{ alignItems: "flex-end", marginTop: 4 }}>
       {row.replyTo ? <QuoteLine quote={row.replyTo} by={HUMAN} present={false} /> : null}
-      <View style={{ maxWidth: Math.min(width * 0.78, 320) }}>
+      <View style={{ maxWidth: bubbleWidth(width) }}>
         <Bubble
           item={{
             kind: "user",

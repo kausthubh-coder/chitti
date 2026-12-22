@@ -16,7 +16,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { feel } from "../../lib/haptics";
-import { useTheme } from "../../lib/theme";
+import { BUBBLE_PADDING, bubbleWidth, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
@@ -44,7 +44,7 @@ export function Bubble({ item }: { item: Talk }) {
       {media}
       <View
         style={{
-          paddingHorizontal: 14,
+          paddingHorizontal: BUBBLE_PADDING,
           paddingVertical: 8,
           borderRadius: 18,
           backgroundColor: mine ? c.me : c.bubble,
@@ -250,7 +250,7 @@ export const Message = memo(function Message({
                 { name: "activate", label: "Reply" },
               ]}
               onAccessibilityAction={(e) => (e.nativeEvent.actionName === "longpress" ? hold() : reply())}
-              style={{ maxWidth: Math.min(screen.width * 0.78, 320), opacity: hidden ? 0 : 1 }}
+              style={{ maxWidth: bubbleWidth(screen.width), opacity: hidden ? 0 : 1 }}
             >
               <Bubble item={item} />
               <Animated.View
