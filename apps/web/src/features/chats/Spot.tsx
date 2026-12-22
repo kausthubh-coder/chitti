@@ -80,6 +80,7 @@ export function Spot({
         </span>
         <span className="q">{ask.title}</span>
         {ask.facts ? <span className="facts">{ask.facts}</span> : null}
+        {ask.detail ? <span className="bought ell">{ask.detail}</span> : null}
       </button>
       <button type="button" className="skip" aria-label={`Skip ${name} for now`} onClick={onSkip}>
         Skip

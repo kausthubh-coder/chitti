@@ -81,6 +81,7 @@
 }
 
 .cx .spotwrap {
+  container-type: inline-size;
   position: relative;
   z-index: 2;
 }
@@ -139,6 +140,10 @@
   font: 400 14px / 19px var(--font);
   color: var(--ink2);
   white-space: pre-line;
+}
+.cx .spot .bought {
+  font: 400 14px / 19px var(--font);
+  color: var(--ink2);
 }
 .cx.phone .stext {
   padding-top: 8px;
@@ -209,6 +214,32 @@
 }
 .cx .spot .err {
   grid-column: 1 / -1;
+}
+@container (max-width: 250px) {
+  .cx .spot .sface {
+    position: absolute;
+    top: 26px;
+    left: 8px;
+  }
+  .cx .spot .stext {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+  .cx .spot .stext .who {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    height: 64px;
+    margin: 0 44px 6px 76px;
+    padding: 0;
+  }
+  .cx .spot .skip {
+    top: 34px;
+  }
+  .cx .spot .answers button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+  }
 }
 @keyframes cx-ready {
   from,
