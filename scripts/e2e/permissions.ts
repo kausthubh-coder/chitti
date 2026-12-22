@@ -47,6 +47,12 @@ try {
         const base = `http://127.0.0.1:${server.port}`;
         const page = await ctx.newPage();
         const errors: string[] = [];
+        const leaveProfile = async () => {
+          await page.keyboard.press("Escape");
+          await page.locator(".activity-sheet").waitFor({ state: "detached" });
+          await page.keyboard.press("Escape");
+          await page.locator(".bot-profile").waitFor({ state: "detached" });
+        };
         page.on("pageerror", (e) => errors.push(e.message));
         page.setDefaultTimeout(10000);
         await ctx.addInitScript((value) => localStorage.setItem("chitti-theme", value), theme);
@@ -123,7 +129,7 @@ try {
         await page.getByText(/permission saved/).waitFor();
         chitti.log.append({ type: "rule.set", botId, app: "login:rail", group: "read", action: "never" });
         await page.getByText(/no saved grant/).waitFor();
-        await page.keyboard.press("Escape");
+        await leaveProfile();
         post("temporary", {
           type: "phone-access",
           plugin: "contacts",
@@ -219,7 +225,7 @@ try {
         await page.getByRole("button", { name: /: details$/ }).click();
         await page.getByRole("button", { name: /^Activity/ }).click();
         await page.getByText(/always allowed from now on/).waitFor();
-        await page.keyboard.press("Escape");
+        await leaveProfile();
         post("payment", {
           type: "approval",
           action: "pay",

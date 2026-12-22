@@ -82,7 +82,7 @@ async function proveFollowup(kind: "group" | "weekly" | "contrast") {
       await answer("second", "decline");
       const dropped = page.getByText("You said no to this one", { exact: true });
       await dropped.waitFor({ timeout: 3000 });
-      await page.getByText("First draft", { exact: true }).first().waitFor();
+      await page.locator(".chat").getByText("First draft", { exact: true }).first().waitFor();
       await dropped.scrollIntoViewIfNeeded();
       await screenshot("one-dropped");
       await page.getByRole("button", { name: "Send", exact: true }).click();
