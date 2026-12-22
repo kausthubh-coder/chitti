@@ -38,6 +38,7 @@ export function cardTools(deps: {
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
+  const listedOn = new Map<string, string>();
 
   async function askForCard(
     botId: string,
@@ -133,10 +134,14 @@ export function cardTools(deps: {
       try {
         const chrome = await deps.chromeFor(botId);
         const pages = (await chrome.pages()).filter((page) => exactHost(hostOf(page.url) ?? "", host));
+        const atAddress = pages.filter((page) => page.url === site.trim());
+        const likely = atAddress.length ? atAddress : pages;
         const target =
-          pages.find((page) => page.url === site.trim()) ??
-          (pages.length > 1 ? await chrome.activePage(pages) : pages[0]);
+          (fields && pages.find((page) => page.id === listedOn.get(key))) ??
+          (likely.length > 1 ? await chrome.activePage(likely) : likely[0]) ??
+          atAddress[0];
         if (!target) return `failed: no open tab shows ${host}. Open the checkout page first.`;
+        listedOn.set(key, target.id);
         cdp = await chrome.connect(target, permit.signal, permit.check);
         const tab = await signInPage(cdp, permit.signal);
         if (!fields) return cardForm(await tab.readCardForm(), host);

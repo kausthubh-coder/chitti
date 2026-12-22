@@ -80,9 +80,21 @@ function setup(saved: FakeCard[] = [VISA]) {
     },
   };
   const target = { id: "tab", type: "page", url: "https://shop.example.com/checkout", title: "Checkout" };
+  const tabs = { all: [target], shown: target.id };
+  const chrome = {
+    pages: async () => tabs.all,
+    activePage: async (pages: (typeof target)[]) => pages.find((page) => page.id === tabs.shown) ?? null,
+    connect: async (tab: typeof target) => ({
+      ...cdp,
+      send: async (...args: Parameters<typeof cdp.send>) =>
+        tab.id !== target.id && args[0] === "Page.getFrameTree"
+          ? { frameTree: { frame: { loaderId: "othertab" } } }
+          : cdp.send(...args),
+    }),
+  } as unknown as ChittiChrome;
   const cards = createCards(log, () => crypto.randomUUID(), 2000);
   const service = loginTools({
-    chromeFor: async () => ({ pages: async () => [target], connect: async () => cdp }) as unknown as ChittiChrome,
+    chromeFor: async () => chrome,
     leases: createLeases(log),
     vault: onePassword(fakeToken(), fakeOp([], ["agent"], saved).command),
     passkeys: { attach: async () => {} } as unknown as PasskeyStore,
@@ -111,8 +123,11 @@ function setup(saved: FakeCard[] = [VISA]) {
     service.tools
       .find((entry) => entry.name === tool)!
       .run({ site: "shop.example.com", ...input }, { botId: "errands", signal: abort.signal });
-  const fill = () =>
-    call("fill_card", { fields: { number: "document-0", code: "document-1", name: "document-2" } }) as Promise<string>;
+  const fill = (site = "shop.example.com") =>
+    call("fill_card", {
+      site,
+      fields: { number: "document-0", code: "document-1", name: "document-2" },
+    }) as Promise<string>;
   const waitCard = async () => {
     for (let n = 0; n < 100; n++) {
       const card = log
@@ -127,7 +142,7 @@ function setup(saved: FakeCard[] = [VISA]) {
     run({ type: "card.answer", botId: "errands", itemId, answer: value, ...(via ? { via } : {}) });
   const pick = (item: ChatItemOf<"card">) =>
     answer(item.id, { type: "login-permission", decision: "once", choice: service.choices(item.id)![0]!.ref });
-  return { log, run, service, typed, page, call, fill, waitCard, answer, pick, confirmPay };
+  return { log, run, service, typed, page, tabs, target, call, fill, waitCard, answer, pick, confirmPay };
 }
 
 test("he picks a saved card every time; it can't be always allowed or answered away from the card", async () => {
@@ -162,6 +177,29 @@ test("he picks a saved card every time; it can't be always allowed or answered a
     { name: "name", host: "shop.example.com" },
   ]);
   expect(JSON.stringify(f.log.state())).not.toContain(VISA.number);
+});
+
+test("the card goes into the tab that listed the fields, though another tab on the same address is showing now", async () => {
+  for (const site of ["https://shop.example.com/checkout", "shop.example.com"]) {
+    const f = setup();
+    f.tabs.all = [{ ...f.target, id: "receipt" }, f.target];
+    expect(await f.call("fill_card", { site })).toContain('document-0 text "number"');
+    f.tabs.shown = "receipt";
+    const waiting = f.fill(site);
+    f.pick(await f.waitCard());
+    expect(await waiting).toStartWith('Chitti filled the saved card "Travel Visa".');
+    expect(f.typed).toHaveLength(3);
+  }
+});
+
+test("when the tab that listed the fields is gone, nothing is typed into the other one", async () => {
+  const f = setup();
+  const other = { ...f.target, id: "receipt" };
+  f.tabs.all = [other, f.target];
+  await f.call("fill_card");
+  f.tabs.all = [other];
+  expect(await f.fill()).toStartWith("The page changed, so nothing was filled.");
+  expect(f.typed).toEqual([]);
 });
 
 test("after No the bot isn't asked again until he writes, and signing in there still works", async () => {
