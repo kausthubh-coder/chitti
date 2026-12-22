@@ -1,214 +1,339 @@
-import { attentionOf, cardHasAlert } from "./attention.logic.ts";
-import { nameOf } from "./bots.logic.ts";
+import { ACCESSORIES, type AccessoryMark, accessoryMarks } from "./accessories.logic.ts";
+import { approvalSummary, paymentView } from "./approval.logic.ts";
+import { attentionOf } from "./attention.logic.ts";
+import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath } from "./avatar.logic.ts";
+import { botName } from "./bots.logic.ts";
+import { cardCue } from "./cards.logic.ts";
+import { activity, andList, cardAsked, needsHim, showsAsNew } from "./chat.logic.ts";
+import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
+import { poseOf } from "./facePoses.ts";
+import { plainMarkdown } from "./markdown.logic.ts";
+import { startedByHim } from "./origin.logic.ts";
+import { looksSecret } from "./phone.logic.ts";
 import {
-  activityData,
-  activityFor,
-  alertData,
-  alertFor,
-  type FinishedTurn,
-  messageData,
-  missedCallFor,
-} from "./notify.logic.ts";
-import type { AppState, ChittiEvent, Notice, NoticesMessage } from "./protocol.ts";
+  type ApprovalCard,
+  type AppState,
+  type Bot,
+  type BotNotice,
+  type BotState,
+  type CardAnswer,
+  type CardState,
+  CHAT_ORIGIN,
+  type LiveNotice,
+  type NoticeFace,
+  type NoticesMessage,
+} from "./protocol.ts";
+import { threadAskLabel } from "./t3Card.logic.ts";
+import { TOKENS } from "./tokens.gen.ts";
 
-type Watching = (botId: string) => boolean;
+export const LIVE_AFTER_MS = 60_000;
+export const REMIND_AFTER_MS = 60 * 60_000;
+export const PRIVATE_MESSAGE = "I have something for you that looks private. Open the chat to read it.";
 
-const liveData = (state: AppState) => activityData(activityFor(state));
+const FITS = { letters: 420, lines: 9 };
+const MOST_LINES = 6;
 
-export const muted = (state: AppState, notice: Pick<Notice, "op" | "kind">) =>
-  state.notificationsOff === true && notice.op !== "close" && (notice.kind === "alert" || notice.kind === "message");
+type Line = BotNotice["lines"][number];
+type Ask = Pick<BotNotice, "actions" | "choices"> & { text: string };
 
-export function latestNotices(state: AppState, ledgerId: string): NoticesMessage {
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const fits = (text: string) => text.length <= FITS.letters && text.split("\n").length <= FITS.lines;
+const mayHoldCode = (text: string) => looksSecret(text) && /\d/.test(text);
+const told = (text: string) => (looksSecret(text) ? PRIVATE_MESSAGE : clip(plainMarkdown(text), 600));
+
+export function noticeFace(bot: Bot, face: AvatarFace): NoticeFace {
+  const colors = TOKENS.light;
+  const paint = (name: AccessoryMark["fill"]) =>
+    name && (name === "ink" ? AVATAR_INK : name === "white" ? AVATAR_WHITE : colors[name]);
+  const marks = bot.accessory ? accessoryMarks(bot.accessory, bot.blob, bot.color, false) : [];
+  return {
+    shape: blobPath(bot.blob),
+    color: colors[bot.color],
+    values: Object.values(poseOf(face)).flatMap((part) =>
+      Object.values(part).map((value) => Math.round(value * 100) / 100),
+    ),
+    follows: bot.accessory ? ACCESSORIES[bot.accessory].follows : "body",
+    marks: marks.map((mark) => ({ ...mark, fill: paint(mark.fill), stroke: paint(mark.stroke) })),
+  };
+}
+
+function approvalText(card: ApprovalCard) {
+  if (card.about?.kind === "email") {
+    const { to, cc, bcc = [], subject, body } = card.about.email;
+    return [
+      `Send this to ${andList(to)}?`,
+      cc.length ? `Cc ${andList(cc)}` : "",
+      bcc.length ? `Bcc ${andList(bcc)}` : "",
+      subject,
+      body,
+    ];
+  }
+  if (card.about?.kind === "pr") return [card.title, approvalSummary(card) ?? ""];
+  return [
+    card.title,
+    ...(card.payment ? [approvalSummary(card), paymentView(card).warning] : []),
+    ...card.rows.map(([label, value]) => `${label}: ${value}`),
+    card.preview ?? "",
+    card.file ? `File: ${card.file.name}` : "",
+  ];
+}
+
+const YES = { send: "Send", post: "Post", delete: "Delete", use: "Allow", merge: "Merge", other: "Approve" };
+
+function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
+  const text = approvalText(card).filter(Boolean).join("\n");
+  const decline = { label: "Not now", itemId, answer: { type: "decline" as const } };
+  const open = (label: string, path = `/b/${botId}`) => ({
+    text: clip(text, FITS.letters),
+    choices: [],
+    actions: [{ label, path }, ...(card.answerOnCard ? [] : [decline])],
+  });
+  const isPrivate = card.about?.kind === "email" ? looksSecret(text) : card.about?.kind !== "pr" && mayHoldCode(text);
+  if (isPrivate) return { ...open("Read it"), text: PRIVATE_MESSAGE };
+  if (card.action === "pay") return open("Review payment", `/card/${botId}/${itemId}`);
+  if (card.action === "submit") return open("Review submission", `/approve/${botId}/${itemId}`);
+  if (card.reviewInChat || card.answerOnCard || card.scriptAccess) return open("Review in chat");
+  if (!fits(text)) return open("Read it");
+  return {
+    text,
+    choices: [],
+    actions: [{ label: YES[card.action], itemId, answer: { type: "approve" } }, decline],
+  };
+}
+
+function askOf({ id, botId, card, fromThread }: CardState): Ask {
+  const answer = (label: string, value: CardAnswer) => ({ label, itemId: id, answer: value });
+  const open = (label: string, path = `/b/${botId}`) => ({ label, path });
+  const notNow = answer("Not now", { type: "dismissed" });
+  const plain = (text: string, reason: string | undefined, ...actions: Ask["actions"]): Ask => ({
+    text: reason && !looksSecret(reason) ? `${text}\n${reason}` : text,
+    actions,
+    choices: [],
+  });
+  const ask = (text: string, ...actions: Ask["actions"]) =>
+    mayHoldCode(text) ? plain(PRIVATE_MESSAGE, undefined, open("Read it"), notNow) : plain(text, undefined, ...actions);
+  switch (card.type) {
+    case "approval":
+      return approvalAsk(card, botId, id);
+    case "question": {
+      const short = card.options.length <= 3 && card.options.every(({ label }) => label.length <= 24);
+      const listed = short ? [] : card.options.map(({ key, label }) => `${key}. ${label}`);
+      const asked = ask([card.prompt, ...listed].join("\n"));
+      if (asked.text === PRIVATE_MESSAGE) return asked;
+      return {
+        ...asked,
+        choices: card.options.map(({ key, label }) => answer(short ? label : key, { type: "option", key })),
+      };
+    }
+    case "blocked":
+      return plain(
+        mayHoldCode(card.reason) ? cardCue(card) : card.reason,
+        undefined,
+        open("Take over", `/screen/${botId}?mode=take&item=${id}&screen=${card.screen}`),
+      );
+    case "login-permission": {
+      const text = `Can I use your saved ${card.saved ?? "login"} on ${card.host}?`;
+      if (card.choices) return plain(text, card.reason, open(card.saved ? "Choose card" : "Choose login"), notNow);
+      const decide = (label: string, decision: "once" | "always" | "no") =>
+        answer(label, { type: "login-permission", decision });
+      return plain(
+        text,
+        card.reason,
+        decide("Once", "once"),
+        ...(fromThread ? [] : [decide("Always", "always")]),
+        decide("No", "no"),
+      );
+    }
+    case "phone-access":
+      return plain(
+        cardCue(card),
+        card.reason,
+        answer("Once", { type: "access", decision: "once" }),
+        answer("Always", { type: "access", decision: "always" }),
+        answer("No", { type: "access", decision: "no" }),
+      );
+    case "dynamic": {
+      if (hasFields(card))
+        return ask(
+          [card.title, ...fieldsOf(card).map(({ label }) => label)].join("\n"),
+          open("Answer", `/card/${botId}/${id}`),
+          notNow,
+        );
+      const about = card.blocks.find((block) => block.type === "text")?.text ?? "";
+      return plain(card.title, plainMarkdown(about), open("Reconnect"), notNow);
+    }
+    case "webhook-secret":
+      return plain("Open Chitti to copy the signing secret for your webhook.", undefined, open("Open"));
+    case "watch":
+      return ask(card.note);
+  }
+}
+
+const REMINDER = {
+  approval: "I still need your yes.",
+  question: "I still need your answer.",
+  blocked: "I'm still stuck.",
+};
+
+export const wantsReminder = (card: CardState): card is CardState & { type: keyof typeof REMINDER } =>
+  card.status === "open" && card.remindedAt === undefined && card.type in REMINDER;
+
+function failuresOf(state: AppState, botId: string) {
+  const runs = Object.values(state.failedRuns ?? {}).filter((run) => run.botId === botId);
+  const routines = new Set(runs.flatMap((run) => (run.kind === "routine" && run.itemId ? [run.itemId] : [])));
+  return runs.filter((run) => run.kind === "routine" || !run.itemId || !routines.has(run.itemId));
+}
+
+function newsOf(state: AppState, s: BotState, through: number) {
+  const since = s.readAt ?? 0;
+  const fresh = (at: number) => at > since && at <= through;
+  const cards = attentionOf(state)
+    .filter(({ botId }) => botId === s.bot.id)
+    .map(({ card }) => state.cards[card.id]!)
+    .reverse();
+  const failures = failuresOf(state, s.bot.id).filter(({ at }) => fresh(at));
+  const times = [
+    ...cards.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]),
+    ...failures.map(({ at }) => at),
+  ];
+  const mayAlert = (at: number) => fresh(at) && !state.notificationsOff && at > (state.notificationsOnAt ?? 0);
+  const loudAt = Math.max(0, ...[...times, s.finished?.loud ? s.finished.at : 0].filter(mayAlert));
+  const at = Math.max(0, ...[...times, s.finished?.at ?? 0].filter(fresh));
+  return { at, loudAt, failures, cards: cards.filter(({ postedAt = 0 }) => postedAt <= through) };
+}
+
+export function unreadThrough(state: AppState, s: BotState): number | null {
+  const news = newsOf(state, s, Number.POSITIVE_INFINITY).at;
+  const since = s.readAt ?? 0;
+  if (!news && !s.items.some((item) => item.at > since && showsAsNew(item))) return null;
+  return Math.max(news, s.items.at(-1)?.at ?? 0);
+}
+
+function botNotice(state: AppState, s: BotState, through: number): BotNotice | null {
+  const { at, loudAt, failures, cards } = newsOf(state, s, through);
+  if (!at) return null;
+  const botId = s.bot.id;
+  const name = botName(s.bot);
+  const since = s.readAt ?? 0;
+  const said: Line[] = s.items.flatMap((item) =>
+    item.kind === "bot" && !item.spoken && item.at > since && item.at <= at
+      ? [{ from: "bot", text: item.privateToChat ? PRIVATE_MESSAGE : told(item.text), at: item.at }]
+      : [],
+  );
+  const failed = failures.map((run): Line => {
+    const text = run.kind === "routine" ? `My routine "${run.title}" failed.` : "I hit a problem and couldn't finish.";
+    return { from: "bot", text: `${text} Tap to see what happened.`, at: run.at };
+  });
+  const news = [...said, ...failed].sort((a, b) => a.at - b.at);
+  const first = news[0]?.at ?? at;
+  const before = s.items.findLast((item) => item.kind === "user" && item.at < first);
+  const asked: Line[] =
+    before?.kind === "user" && !before.privateToChat && before.text && !looksSecret(before.text)
+      ? [{ from: "you", text: clip(before.text, 160), at: before.at }]
+      : [];
+  const card = cards.at(-1);
+  const others = cards.slice(0, -1).map(
+    ({ card, postedAt = 0 }): Line => ({
+      from: "bot",
+      text: told(cardAsked(card)),
+      at: postedAt,
+    }),
+  );
+  const ask = card && askOf(card);
+  const from = card?.fromThread ? `${threadAskLabel(card.fromThread.title, name)}.\n` : "";
+  const reminder: Line[] =
+    card?.remindedAt && card.remindedAt <= through && card.type in REMINDER
+      ? [
+          {
+            from: "bot",
+            text: `${REMINDER[card.type as keyof typeof REMINDER]} It's been an hour.`,
+            at: card.remindedAt,
+          },
+        ]
+      : [];
+  const lines = [
+    ...news.slice(-MOST_LINES),
+    ...others,
+    ...(ask ? [{ from: "bot" as const, text: from + ask.text, at: card.postedAt ?? at }] : []),
+    ...reminder,
+  ];
+  const waiting = Boolean(card);
+  const failure = failures.at(-1);
+  return {
+    botId,
+    name,
+    face: noticeFace(s.bot, waiting ? "need" : failure ? "error" : "finished"),
+    at,
+    loudAt,
+    needsHim: waiting,
+    short: waiting ? "needs you" : failure ? "ran into a problem" : "sent you a message",
+    path: !card && failure?.itemId ? `/b/${botId}?item=${encodeURIComponent(failure.itemId)}` : `/b/${botId}`,
+    lines: [...asked, ...lines],
+    actions: ask?.actions ?? [],
+    choices: ask?.choices ?? [],
+    reply: (ask?.actions.length ?? 0) < 3,
+    count: news.length + cards.length,
+  };
+}
+
+const worksForHim = (s: BotState) =>
+  s.turn &&
+  !s.turn.stopped &&
+  startedByHim(s.turn.origin ?? CHAT_ORIGIN) &&
+  !s.items.some((item) => item.kind === "card" && !item.answer && needsHim(item.card));
+
+function liveNotice(state: AppState, now: number): LiveNotice | null {
+  const jobs = Object.values(state.bots)
+    .flatMap((s) => (worksForHim(s) && now - s.turn!.startedAt >= LIVE_AFTER_MS ? [{ s, at: s.turn!.startedAt }] : []))
+    .sort((a, b) => a.at - b.at);
+  const [first] = jobs;
+  if (!first) return null;
+  const doing = (s: BotState) => (activity(s, false) ?? "Working").replace(/…$/, "");
+  const names = jobs.map(({ s }) => botName(s.bot));
+  const alone = jobs.length === 1;
+  return {
+    title: alone ? `${names[0]} is working` : `${jobs.length} bots are working`,
+    text: alone ? doing(first.s) : andList(names),
+    lines: alone ? [] : jobs.map(({ s }) => `${botName(s.bot)}: ${doing(s)}`),
+    chip: alone ? names[0]! : `${jobs.length} bots`,
+    path: alone ? `/b/${first.s.bot.id}` : "/",
+    startedAt: jobs.at(-1)!.at,
+    since: first.at,
+    stops: jobs.slice(0, 3).map(({ s }) => ({ label: alone ? "Stop" : `Stop ${botName(s.bot)}`, botId: s.bot.id })),
+  };
+}
+
+export function noticesOf(state: AppState, ledgerId: string, now: number, graceMs: number): NoticesMessage {
+  const bots = Object.values(state.bots).flatMap((s) => botNotice(state, s, now - graceMs) ?? []);
   return {
     type: "notices",
     ledgerId,
     asOf: state.seq,
-    latest: [
-      ...attentionOf(state).map(
-        ({ key, botId, card }): Notice => ({
-          key,
-          seq: state.seq,
-          op: "show",
-          kind: "alert",
-          loud: false,
-          data: alertData(alertFor(state, botId, card)!, card.card),
-        }),
-      ),
-      { key: "live", seq: state.seq, op: "update", kind: "live", loud: false, data: liveData(state) } satisfies Notice,
-    ].filter((notice) => !muted(state, notice)),
+    takenAt: now,
+    bots: bots.sort((a, b) => Number(b.needsHim) - Number(a.needsHim) || b.at - a.at),
+    live: liveNotice(state, now),
   };
 }
 
-export function durableNotices(event: ChittiEvent, state: AppState, watching: Watching): Notice[] {
-  const closed =
-    event.type === "card.closed" || event.type === "card.answered"
-      ? [{ botId: event.botId, id: event.itemId }]
-      : event.type === "item.added" && event.item.kind === "card"
-        ? (event.item.supersedes ?? []).map((id) => ({ botId: event.item.botId, id }))
-        : [];
-  const result: Notice[] = closed.flatMap(({ botId, id }) => {
-    const card = state.cards[id];
-    if (card && (!cardHasAlert(card.card) || card.closedSeq !== event.seq)) return [];
-    return [
-      {
-        key: `card:${id}`,
-        seq: event.seq,
-        op: "close",
-        kind: "alert",
-        loud: false,
-        data: { chitti_kind: "alert-closed", updated_at: String(event.at), bot_id: botId, item_id: id },
-      },
-    ];
+export function nextNoticeAt(state: AppState, now: number, graceMs: number): number {
+  const times = Object.values(state.bots).flatMap((s) => {
+    const news = newsOf(state, s, Number.POSITIVE_INFINITY).at;
+    return [news && news + graceMs, worksForHim(s) ? s.turn!.startedAt + LIVE_AFTER_MS : 0];
   });
-  if (
-    (event.type === "routine.run.ended" ||
-      ((event.type === "turn.ended" || event.type === "work.ended") && event.failure)) &&
-    event.status === "failed" &&
-    state.bots[event.botId]
-  ) {
-    const routine = event.type === "routine.run.ended";
-    const id = routine ? event.id : event.type === "turn.ended" ? `turn:${event.turnId}` : `work:${event.workId}`;
-    const name = nameOf(state, event.botId);
-    const chat = `/b/${encodeURIComponent(event.botId)}`;
-    result.push({
-      key: `routine:${id}`,
-      seq: event.seq,
-      op: "show",
-      kind: "alert",
-      loud: !event.failure?.quiet && !watching(event.botId),
-      data: {
-        chitti_kind: "routine-failed",
-        updated_at: String(event.at),
-        bot_id: event.botId,
-        bot_name: name,
-        item_id: id,
-        title: `${name}'s ${routine ? "routine" : "run"} failed`,
-        body: "Tap to see what happened.",
-        path: event.failure ? `${chat}?item=${encodeURIComponent(event.failure.itemId)}` : chat,
-      },
-    });
-  }
-  return result.filter((notice) => !muted(state, notice));
+  const reminders = Object.values(state.cards).map((card) =>
+    wantsReminder(card) ? (card.postedAt ?? 0) + REMIND_AFTER_MS : 0,
+  );
+  return Math.min(...[...times, ...reminders].filter((at) => at > now));
 }
 
-export function reminderNotice(state: AppState, itemId: string, watching: Watching, now: number): Notice | null {
-  const card = state.cards[itemId];
-  if (card?.status !== "open" || state.notificationsOff) return null;
-  const alert = alertFor(state, card.botId, card);
-  if (!alert) return null;
-  const data = alertData(alert, card.card);
-  if (data.urgent !== "true" && watching(card.botId)) return null;
+export function noticePush({ botId, name, short, loudAt, face, path }: BotNotice): Record<string, string> {
   return {
-    key: `reminder:${itemId}`,
-    seq: card.postedSeq,
-    op: "show",
-    kind: "alert",
-    loud: true,
-    data: { ...data, updated_at: String(now) },
+    chitti_kind: "notices",
+    bot_id: botId,
+    bot_name: name,
+    short,
+    loud_at: String(loudAt),
+    path,
+    face: JSON.stringify(face),
   };
-}
-
-export function notices(
-  prev: AppState,
-  next: AppState,
-  event: ChittiEvent,
-  watching: Watching,
-  finished: (FinishedTurn & { seq: number }) | null,
-): Notice[] {
-  const result = durableNotices(event, next, watching);
-  const stamp = { updated_at: String(event.at) };
-  if (prev.bots !== next.bots || prev.cards !== next.cards) {
-    const before = new Map(attentionOf(prev).map((entry) => [entry.key, entry]));
-    const after = attentionOf(next);
-    for (const entry of after) {
-      const old = before.get(entry.key);
-      if (old && prev.bots[entry.botId]?.bot === next.bots[entry.botId]?.bot && old.card.card === entry.card.card)
-        continue;
-      const data = alertData(alertFor(next, entry.botId, entry.card)!, entry.card.card);
-      if (
-        old &&
-        JSON.stringify(alertData(alertFor(prev, old.botId, old.card)!, old.card.card)) === JSON.stringify(data)
-      )
-        continue;
-      result.push({
-        key: entry.key,
-        seq: event.seq,
-        op: old ? "update" : "show",
-        kind: "alert",
-        loud: !old,
-        data: { ...data, ...stamp },
-      });
-    }
-    if (event.type === "bot.deleted") {
-      for (const { key, botId, card } of before.values()) {
-        if (botId === event.botId)
-          result.push({
-            key,
-            seq: event.seq,
-            op: "close",
-            kind: "alert",
-            loud: false,
-            data: { chitti_kind: "alert-closed", bot_id: botId, item_id: card.id, ...stamp },
-          });
-      }
-    }
-    const live = liveData(next);
-    if (JSON.stringify(liveData(prev)) !== JSON.stringify(live))
-      result.push({
-        key: "live",
-        seq: event.seq,
-        op: "update",
-        kind: "live",
-        loud: false,
-        data: { ...live, ...stamp },
-      });
-  }
-  if (finished && next.bots[finished.botId]?.bot.tellsWhenDone !== false)
-    result.push({
-      key: `message:${finished.botId}`,
-      seq: finished.seq,
-      op: "show",
-      kind: "message",
-      loud: true,
-      data: { ...messageData(next, finished, finished.seq), ...stamp },
-    });
-  if (event.type === "call.started" && event.from === "bot") {
-    const bot = next.bots[event.botId]?.bot;
-    result.push({
-      key: `call:${event.callId}`,
-      seq: event.seq,
-      op: "show",
-      kind: "call",
-      loud: true,
-      data: {
-        chitti_kind: "call",
-        call_id: event.callId,
-        bot_id: event.botId,
-        bot_color: bot?.color ?? "blue",
-        bot_blob: String(bot?.blob ?? 0),
-        title: event.botId,
-        body: event.reason ?? "Calling you",
-        path: `/b/${event.botId}`,
-        ...stamp,
-      },
-    });
-  }
-  if (event.type === "call.answered" || event.type === "call.ended")
-    result.push({
-      key: `call:${event.callId}`,
-      seq: event.seq,
-      op: "close",
-      kind: "call",
-      loud: false,
-      data: {
-        chitti_kind: event.type === "call.answered" ? "call-answered" : "call-ended",
-        call_id: event.callId,
-        bot_id: event.botId,
-        ...stamp,
-        ...(event.type === "call.ended"
-          ? { status: event.status, ...missedCallFor(next, event.botId, event.callId) }
-          : {}),
-      },
-    });
-  return result.filter((notice) => !muted(next, notice));
 }

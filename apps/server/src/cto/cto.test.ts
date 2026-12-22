@@ -11,7 +11,7 @@ import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { followUpHandoffs, handoffTools, nudgeText } from "../handoff/handoffTools.ts";
 import { pluginGate } from "../plugins/plugins.ts";
-import { createPresence } from "../push/presence.ts";
+import { createNotices } from "../push/notices.ts";
 import { startPush } from "../push/push.ts";
 import { createToolGateway } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
@@ -347,19 +347,14 @@ test("a thread's ask goes to the bot that started it; what that bot can't do bec
     device: { id: "android-1", name: "Pixel", platform: "android", pushToken: "tok", at: 0 },
   });
   const sent: Record<string, string>[] = [];
-  const push = startPush(
-    log,
-    {
-      project: "test",
-      send: async (_t, data) => {
-        sent.push(data);
-        return "sent";
-      },
+  const notices = createNotices(log, 1);
+  const push = startPush(log, notices, {
+    project: "test",
+    send: async (_t, data) => {
+      sent.push(data);
+      return "sent";
     },
-    () => {},
-    createPresence(),
-    1,
-  );
+  });
   log.append({
     type: "t3.thread",
     thread: {
@@ -391,10 +386,13 @@ test("a thread's ask goes to the bot that started it; what that bot can't do bec
   );
   const card = log.state().bots.jarvis!.items.find((i) => i.id === "card-1");
   expect(card).toMatchObject({ kind: "card", fromThread: { id: "th-1", title: "Add scores table" } });
-  await Bun.sleep(20);
-  const alert = sent.find((d) => d.chitti_kind === "alert" && d.item_id === "card-1")!;
-  expect(alert.body).toBe("● Add scores table asked Jarvis");
-  expect(JSON.parse(alert.actions!).map((a: { label: string }) => a.label)).toEqual(["Once", "No"]);
+  await Bun.sleep(100);
+  expect(sent.filter((data) => data.bot_id).map(({ bot_id, short }) => [bot_id, short])).toEqual([
+    ["jarvis", "needs you"],
+  ]);
+  const notice = notices.current().bots[0]!;
+  expect(notice.lines.at(-1)?.text).toStartWith("Add scores table asked Jarvis.\n");
+  expect(notice.actions.map(({ label }) => label)).toEqual(["Once", "No"]);
   expect(() =>
     decide(
       log.state(),
@@ -410,6 +408,7 @@ test("a thread's ask goes to the bot that started it; what that bot can't do bec
     ),
   ).toThrow("A coding thread's sign-in can only be allowed once.");
   push.stop();
+  notices.stop();
   log.close();
 });
 

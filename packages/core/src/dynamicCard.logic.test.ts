@@ -15,7 +15,7 @@ import {
   typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";
-import { alertFor } from "./notify.logic.ts";
+import { noticesOf } from "./notices.logic.ts";
 import { createPromptDrafts } from "./promptDrafts.ts";
 import { type AppState, type BotState, type CardState, type ChatItem, DynamicCard } from "./protocol.ts";
 import { openCard, summarize } from "./state.logic.ts";
@@ -223,15 +223,19 @@ test("a card with answer blocks needs him; a display-only card doesn't", () => {
 });
 
 test("the notification opens the card's sheet and names what it asks", () => {
-  const state = { bots: { b: botState([cardItem("f", form)]) } } as unknown as AppState;
-  const alert = alertFor(state, "b");
-  expect(alert?.title).toBe("Which laptop stand?");
-  expect(alert?.body).toContain("Pick one · Extras");
-  expect(alert?.actions).toEqual([
-    { type: "open", label: "Answer", path: "/card/b/f" },
-    { type: "answer", label: "Not now", answer: { type: "dismissed" } },
-  ]);
-  expect(alertFor({ bots: { b: botState([cardItem("s", showOnly)]) } } as unknown as AppState, "b")).toBeNull();
+  const noticeOf = (id: string, card: DynamicCard) => {
+    const open = { id, botId: "b", type: "dynamic", card, status: "open", postedSeq: 1, postedAt: 10 };
+    const state = { bots: { b: botState([cardItem(id, card)]) }, cards: { [id]: open } } as unknown as AppState;
+    return noticesOf(state, "ledger", 100, 0).bots[0];
+  };
+  expect(noticeOf("f", form)).toMatchObject({
+    lines: [{ text: expect.stringMatching(/^Which laptop stand\?\nPick one\nExtras/) }],
+    actions: [
+      { label: "Answer", path: "/card/b/f" },
+      { label: "Not now", itemId: "f", answer: { type: "dismissed" } },
+    ],
+  });
+  expect(noticeOf("s", showOnly)).toBeUndefined();
 });
 
 test("only a dynamic card with answer blocks can be answered by typing", () => {

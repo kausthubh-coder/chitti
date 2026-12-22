@@ -37,9 +37,11 @@ export function fitData(data: Record<string, string>): Record<string, string> {
   return out;
 }
 
+export type Delivery = { priority: "HIGH" | "NORMAL"; ttl: string; collapse_key?: string };
+
 export type FcmSender = {
   project: string;
-  send(token: string, data: Record<string, string>, collapseKey?: string): Promise<"sent" | "unregistered" | "failed">;
+  send(token: string, data: Record<string, string>, delivery: Delivery): Promise<"sent" | "unregistered" | "failed">;
 };
 
 export function fcmFromFile(path: string, fetcher: typeof fetch = fetch): FcmSender | null {
@@ -64,7 +66,7 @@ export function fcmFromFile(path: string, fetcher: typeof fetch = fetch): FcmSen
   }
   return {
     project: account.project_id,
-    async send(deviceToken, data, collapseKey) {
+    async send(deviceToken, data, android) {
       const res = await fetcher(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
         method: "POST",
         headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
@@ -72,7 +74,7 @@ export function fcmFromFile(path: string, fetcher: typeof fetch = fetch): FcmSen
           message: {
             token: deviceToken,
             data: fitData(data),
-            android: { priority: "HIGH", ttl: "300s", ...(collapseKey ? { collapse_key: collapseKey } : {}) },
+            android,
           },
         }),
       });

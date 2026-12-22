@@ -20,7 +20,7 @@ import {
   typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";
-import { alertFor } from "./notify.logic.ts";
+import { noticesOf } from "./notices.logic.ts";
 import { type AppState, CardBlock, DynamicCard } from "./protocol.ts";
 
 const trip = DynamicCard.parse({
@@ -113,11 +113,13 @@ test("answers read back in words for history, the model and the answered card", 
 test("the notification names what the new fields ask", () => {
   const bot = {
     bot: { id: "b", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
-    items: [{ kind: "card", id: "c1", botId: "b", at: 10, card: trip, answer: null }],
+    items: [],
     turn: null,
   };
-  expect(alertFor({ bots: { b: bot } } as unknown as AppState, "b")?.body).toBe(
-    "Which flight? · Hotel nights · Dinner on day one",
+  const open = { id: "c1", botId: "b", type: "dynamic", card: trip, status: "open", postedSeq: 1, postedAt: 10 };
+  const state = { bots: { b: bot }, cards: { c1: open } } as unknown as AppState;
+  expect(noticesOf(state, "ledger", 100, 0).bots[0]?.lines[0]?.text).toEndWith(
+    "Which flight?\nHotel nights\nDinner on day one",
   );
 });
 

@@ -46,8 +46,6 @@ class ChittiRingActivity : Activity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    botId = intent.getStringExtra("bot_id") ?: return finish()
-    callId = intent.getStringExtra("call_id") ?: return finish()
     shown = WeakReference(this)
     if (Build.VERSION.SDK_INT >= 27) {
       setShowWhenLocked(true)
@@ -57,12 +55,22 @@ class ChittiRingActivity : Activity() {
       window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    if (intent.getBooleanExtra("answer", false)) {
-      if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return finish()
-      answer()
-      return
-    }
-    setContentView(layout(intent.getStringExtra("reason")))
+    val again = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (again && intent.getBooleanExtra("answer", false)) return finish()
+    ring()
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    ring()
+  }
+
+  private fun ring() {
+    botId = intent.getStringExtra("bot_id") ?: return finish()
+    callId = intent.getStringExtra("call_id") ?: return finish()
+    if (intent.getBooleanExtra("answer", false)) answer()
+    else setContentView(layout(intent.getStringExtra("reason")))
   }
 
   override fun onDestroy() {
@@ -75,7 +83,8 @@ class ChittiRingActivity : Activity() {
     val bg = if (dark) Color.parseColor("#121110") else Color.WHITE
     val ink = if (dark) Color.parseColor("#EDEAE5") else Color.parseColor("#1C1A17")
     val ink2 = if (dark) Color.parseColor("#B9B4AC") else Color.parseColor("#4A4741")
-    val wash = ColorUtils.blendARGB(bg, ChittiRing.colorOf(this, botId), 0.3f)
+    val face = ChittiRing.faceOf(this, botId)
+    val wash = ColorUtils.blendARGB(bg, ChittiFace.color(face) ?: bg, 0.3f)
     window.statusBarColor = Color.TRANSPARENT
     val root = FrameLayout(this).apply {
       background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(wash, bg, bg))
@@ -87,10 +96,10 @@ class ChittiRingActivity : Activity() {
     }
     column.addView(text("Chitti call", 13f, ink2, false), LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
     val blob = ImageView(this).apply {
-      setImageBitmap(ChittiRing.blobBitmap(this@ChittiRingActivity, botId, dp(128f).toInt()))
+      setImageBitmap(ChittiFace.plain(face, dp(224f).toInt()))
       contentDescription = botId
     }
-    column.addView(blob, LinearLayout.LayoutParams(dp(128f).toInt(), dp(128f).toInt()).apply { topMargin = dp(48f).toInt() })
+    column.addView(blob, LinearLayout.LayoutParams(dp(224f).toInt(), dp(224f).toInt()))
     ObjectAnimator.ofPropertyValuesHolder(
       blob,
       PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.06f, 0.96f, 1f),
@@ -102,7 +111,7 @@ class ChittiRingActivity : Activity() {
       repeatMode = ObjectAnimator.RESTART
       start()
     }
-    column.addView(text(botId, 30f, ink, true), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(20f).toInt() })
+    column.addView(text(botId, 30f, ink, true), LinearLayout.LayoutParams(-2, -2))
     if (!reason.isNullOrBlank())
       column.addView(
         text("“$reason”", 16f, ink2, false).apply { gravity = Gravity.CENTER },

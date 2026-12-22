@@ -160,7 +160,7 @@ Next ==
 UnsignedNeverQueued == ~unsignedAccepted
 \* The bot works on one delivery once, also when GitHub sends it again or Chitti restarts.
 DeliveryRunsOnce == acted <= 1
-\* One failure notice is projected for the run. FailedRunNotice checks delivery and sound.
+\* One failure notice is projected for the run. PhoneNotices checks delivery and sound.
 OneFailureNotice == ended = "failed" => notices = 1
 \* A run he stopped, or one a pause or restart skipped, sends nothing.
 StopStaysQuiet == ended = "skipped" => notices = 0

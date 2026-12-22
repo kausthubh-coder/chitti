@@ -1,5 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { isUnread } from "@chitti/core/chat.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { type LucideIcon, Square } from "lucide-react-native";
 import { useState } from "react";
@@ -10,7 +11,6 @@ import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { GlassFace } from "../../ui/Glass";
 import { T, useFloat } from "../../ui/kit";
-import { isUnread } from "./read";
 import { type RowAction, type RowActions, stopBot } from "./rowActions";
 import { ICONS } from "./SwipeRow";
 

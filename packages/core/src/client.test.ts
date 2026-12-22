@@ -221,97 +221,55 @@ test("Android requests a notice sync on hello and forwards notices separately fr
   const client = createClient({
     url: "ws://x/ws",
     socket: () => new FakeSocket(),
-    noticeDeviceId: "pixel",
-    onNotice: (notice) => received.push(notice),
     onNotices: (sync) => received.push(sync),
   });
   const socket = FakeSocket.all[0]!;
   socket.open();
-  expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: "hello", notices: { deviceId: "pixel" } });
+  expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: "hello", notices: true });
   socket.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
   expect(received).toEqual([]);
-  const sync = { type: "notices", ledgerId: "ledger", asOf: 1, latest: [] } as const;
-  const notice = { key: "card:c1", seq: 2, kind: "alert", op: "show", loud: true, data: {} } as const;
-  socket.receive({ ...sync, latest: [] });
-  socket.receive({ type: "notice", notice });
-  expect(received).toEqual([sync, notice]);
+  const sync = { type: "notices", ledgerId: "ledger", asOf: 1, takenAt: 1, bots: [], live: null } as const;
+  socket.receive({ ...sync, bots: [] });
+  expect(received).toEqual([sync]);
   client.close();
 });
 
-test("the chat he has open is told to the Mac once, again after a reconnect, and cleared when he leaves it", async () => {
+test("a chat he is looking at is marked read once per new message, and again when he reopens it after marking it unread", () => {
   FakeSocket.all = [];
-  const notices: Record<string, string>[] = [];
-  const client = createClient({
-    url: "ws://x/ws",
-    socket: () => new FakeSocket(),
-    retryMs: () => 0,
-    onNotify: (data) => notices.push(data),
-  });
-  client.onChat("school");
-  const first = FakeSocket.all[0]!;
-  first.open();
-  client.onChat("school");
-  first.receive({
-    type: "notify",
-    data: { chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" },
-  });
-  first.close();
-  await new Promise((r) => setTimeout(r, 5));
-  const second = FakeSocket.all[1]!;
-  second.open();
-  client.onChat(null);
-  expect(first.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true, open: "school" },
-    { type: "presence", botId: "school" },
-  ]);
-  expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true, open: "school" },
-    { type: "presence", botId: "school" },
-    { type: "presence", botId: null },
-  ]);
-  expect(notices).toEqual([{ chitti_kind: "message", bot_id: "inbox", item_id: "m1", bot_name: "inbox" }]);
-  client.close();
-});
-
-test("while a chat stays open the client keeps telling the Mac, so a laptop that sleeps without closing goes stale", async () => {
-  FakeSocket.all = [];
-  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0, renewMs: 5 });
+  const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
   const socket = FakeSocket.all[0]!;
+  const reads = () =>
+    socket.sent
+      .map((s) => JSON.parse(s))
+      .filter((m) => m.type === "command")
+      .map((m) => m.command);
+  const said = (id: string, at: number) =>
+    ({ type: "item.added", item: { kind: "bot", id, botId: "writer", at, text: id, harness: "claude" } }) as const;
   socket.open();
-  client.onChat("school");
-  await new Promise((r) => setTimeout(r, 30));
-  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
-  expect(told.length).toBeGreaterThanOrEqual(3);
-  expect(new Set(told.map((m) => m.botId))).toEqual(new Set(["school"]));
+  socket.receive({ type: "catchup", events: eventsFrom(1, [{ type: "bot.created", bot: writer }]) });
+  client.onChat("writer");
+  client.chatSeen("writer");
+  expect(reads()).toEqual([]);
+  socket.receive({ type: "event", event: eventsFrom(2, [said("m1", 50)])[0]! });
+  client.chatSeen("writer");
+  client.chatSeen("writer");
+  expect(reads()).toEqual([{ type: "chat.read", botId: "writer", readAt: 50 }]);
+  socket.receive({ type: "event", event: eventsFrom(3, [{ type: "chat.read", botId: "writer", readAt: 50 }])[0]! });
+  socket.receive({ type: "event", event: eventsFrom(4, [{ type: "chat.read", botId: "writer", readAt: 49 }])[0]! });
+  client.chatSeen("writer");
+  expect(reads()).toHaveLength(1);
   client.onChat(null);
-  const after = socket.sent.length;
-  await new Promise((r) => setTimeout(r, 30));
-  expect(socket.sent.slice(after).map((s) => JSON.parse(s))).toEqual([]);
-  client.close();
-});
-
-test("a renewal re-reads whether the app is visible, so a missed hidden event stops counting as watching", async () => {
-  FakeSocket.all = [];
-  let visible = true;
-  const client = createClient({
-    url: "ws://x/ws",
-    socket: () => new FakeSocket(),
-    retryMs: () => 0,
-    renewMs: 5,
-    visible: () => visible,
-  });
-  const socket = FakeSocket.all[0]!;
-  socket.open();
-  client.onChat("school");
-  visible = false;
-  await new Promise((r) => setTimeout(r, 30));
-  const told = socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === "presence");
-  expect(told[0]).toEqual({ type: "presence", botId: "school" });
-  expect(told.at(-1)).toEqual({ type: "presence", botId: null });
-  expect(told.filter((m) => m.botId === null)).toHaveLength(1);
-  visible = true;
-  await new Promise((r) => setTimeout(r, 15));
-  expect(socket.sent.map((s) => JSON.parse(s)).at(-1)).toEqual({ type: "presence", botId: "school" });
+  client.onChat("writer");
+  client.chatSeen("writer");
+  expect(reads()).toHaveLength(2);
+  client.onChat("writer");
+  socket.receive({ type: "event", event: eventsFrom(5, [{ type: "chat.read", botId: "writer", readAt: 50 }])[0]! });
+  client.chatSeen("writer");
+  socket.receive({ type: "event", event: eventsFrom(6, [{ type: "chat.read", botId: "writer", readAt: 49 }])[0]! });
+  client.chatSeen("writer");
+  expect(reads()).toHaveLength(2);
+  client.markRead("writer");
+  expect(reads()).toHaveLength(3);
   client.close();
 });
 
@@ -540,7 +498,7 @@ test("a server that sends whole chats is never asked for one", () => {
     state: eventsFrom(1, [{ type: "bot.created", bot: writer }]).reduce(applyEvent, emptyState()),
   });
   client.onChat("writer");
-  expect(socket.sent.map((s) => JSON.parse(s).type)).toEqual(["hello", "presence"]);
+  expect(socket.sent.map((s) => JSON.parse(s).type)).toEqual(["hello"]);
   client.close();
 });
 

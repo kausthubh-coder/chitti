@@ -1,7 +1,7 @@
 import { askTitle } from "@chitti/core/ask.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, isPinned, rowWords } from "@chitti/core/bots.logic";
-import { timeLabel } from "@chitti/core/chat.logic";
+import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { router } from "expo-router";
 import { Pin } from "lucide-react-native";
@@ -14,7 +14,6 @@ import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
 import { useUnsent } from "../chat/outbox";
 import type { RowRect } from "./RowMenu";
-import { isUnread, useReadTimes } from "./read";
 import { rowActions, stopBot } from "./rowActions";
 import { type OpenRow, SwipeRow } from "./SwipeRow";
 import { useHidden } from "./saved";
@@ -28,7 +27,6 @@ const openChat = (id: string) => {
 };
 
 function useRow(b: BotRow, { onHold, onMove }: RowEvents) {
-  useReadTimes();
   const actions = rowActions(b, useHidden(), onMove);
   const box = useRef<View>(null);
   const unread = isUnread(b.state);
