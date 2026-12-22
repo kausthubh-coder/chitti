@@ -1282,6 +1282,15 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A card always shows a picture of the whole copy. After your yes the log gets <code>page.shared</code> and <code>/p/&lt;token&gt;</code> serves that copy through the Cloudflare Worker. Stop sharing, removing the page or deleting the bot ends the link.</li>
 </ol>
 
+<h3>Bookings and flights</h3>
+<p class="what">One face for a booking and one for a flight. It shows facts and never buys.</p>
+<ol>
+<li>The bot calls <code>show_card</code> with a <code>booking</code> or <code>flight</code> block. IF a date isn't real or a flight lands before it leaves, THEN the card is refused.</li>
+<li>Each flight time is the clock at its own airport. The app never converts it to the phone's time zone.</li>
+<li>To book or pay, the bot calls <code>confirm_action</code> with the same facts in <code>booking</code>. The approval and its rules are the same as before.</li>
+<li>Chitti writes those facts into the approval's rows too. New apps draw the face once. Notifications, History and older apps read the rows.</li>
+</ol>
+
 <h3>Places on Google Maps</h3>
 <p class="what">The bot picks places. Chitti gets every fact on the card from Google.</p>
 <ol>
@@ -1333,6 +1342,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How long a waiting card waits</td><td><code>CARD_WAIT_MS</code> in <code>cards/cards.ts</code></td></tr>
 <tr><td>What a bot asks before it acts, and what the tool says back</td><td><code>confirm_action</code> in <code>approvals/approvals.ts</code>, <code>cards/answers.logic.ts</code></td></tr>
 <tr><td>Where a bot's scripts may write, and whether they reach the internet</td><td><code>bots/scriptAccess.ts</code> (the tool and folder rule), <code>harness/claude/scriptSandbox.logic.ts</code>, <code>writableRoots</code> in <code>codexHarness.ts</code>, <code>screenControls()</code> in <code>packages/core/src/screenAccess.logic.ts</code></td></tr>
+<tr><td>Booking and flight cards</td><td><code>bookings.logic.ts</code> in core, <code>features/bookings/BookedFace.tsx</code> on web and Android, <code>approvals/approvals.ts</code></td></tr>
 <tr><td>Places on a map: the search, the free limits, what Google is asked for and the card</td><td><code>maps/findPlaces.ts</code>, <code>maps/budget.ts</code>, <code>maps/google.ts</code>, <code>maps/maps.ts</code>, <code>places.logic.ts</code> in core, <code>features/places/Places.tsx</code> on web and Android</td></tr>
 <tr><td>Live pages: the tool, the packed copy, what a page may load, its look and clicking a part</td><td><code>pages/livePages.ts</code> (<code>save_page</code>, storage, serving), <code>pages/livePage.logic.ts</code> (the sandbox policy and theme), <code>pages/frame.css</code> and <code>pages/frame.js</code> (what Chitti adds to every page), <code>livePages.logic.ts</code> in core (updating and failed), the <code>pages</code> bot skill, and <code>features/pages/</code> on the web and Android (the card, the open page, Needs you), with Android's screens in <code>app/live/[id].tsx</code> and <code>app/needs.tsx</code></td></tr>
 <tr><td>Sharing a page: the frozen copy, the secrets check, the card, the public link</td><td><code>pages/sharePages.ts</code> (<code>share_page</code>, copies, serving), <code>pages/freezePage.ts</code> and <code>pages/freeze.js</code> (what the copy keeps), <code>memory/secrets.logic.ts</code>, <code>deploy/cloudflare/worker/index.js</code> (what the Worker lets through on <code>/p/</code>), and the page menu in <code>features/pages/</code> on the web and Android</td></tr>

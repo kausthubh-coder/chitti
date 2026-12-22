@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { cardOutcome, needsHim } from "./chat.logic.ts";
+import { timeText } from "./dates.logic.ts";
 import {
   answerLines,
   answerProblem,
@@ -14,7 +15,6 @@ import {
   sourceHost,
   timeChoices,
   timelineGroups,
-  timeText,
   typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";

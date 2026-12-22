@@ -49,17 +49,7 @@ import {
   X,
 } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  BackHandler,
-  Clipboard,
-  Image,
-  Keyboard,
-  Modal,
-  Pressable,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { BackHandler, Clipboard, Keyboard, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
@@ -73,12 +63,12 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
-import { afterPaint } from "../../lib/paint";
 import { useChitti } from "../../lib/store";
 import { FONTS, ThemeChoiceContext, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Fab, T } from "../../ui/kit";
 import { Buttons, CardButton, Frame, Quiet } from "../chat/cardParts";
+import { LivePage } from "./LivePage";
 import { type ScreenView, screens } from "./screenStore";
 import { type LiveFrame, useBrowserStream } from "./useBrowserStream";
 import { useScreenPip } from "./useScreenPip";
@@ -962,17 +952,7 @@ function Stage({
                   pageStyle,
                 ]}
               >
-                <Image
-                  key={frame.viewId ?? frame.targetId}
-                  source={{ uri: frame.src }}
-                  onError={frame.failed}
-                  onLoad={(e) => {
-                    if (e.nativeEvent.source.uri === frame.src) afterPaint(frame.drawn);
-                  }}
-                  style={{ width: "100%", height: "100%" }}
-                  resizeMode={full ? "cover" : "contain"}
-                  fadeDuration={0}
-                />
+                <LivePage key={frame.viewId ?? frame.targetId} frame={frame} resizeMode={full ? "cover" : "contain"} />
               </Animated.View>
             </View>
           ) : (

@@ -16,6 +16,8 @@
 | `image` | an `https://` picture, or `page:path` for a file in your folder |
 | `links` | up to 4 buttons to `https://` or `page:path` |
 | `places` | places from `find_places` on a map, each with its photo, rating, price, hours and travel time |
+| `booking` | one place he booked: `place`, `date`, and any of `end_date`, `time`, `people`, `details`, `address`, `confirmation`, `price`, `status` |
+| `flight` | one flight: `airline`, `number`, `from` and `to` with each airport's `code` and `at`, and any of `city`, `terminal`, `gate`, `seat`, `confirmation`, `price`, `status` |
 | `choice` | options to pick; `multiple: true` allows several |
 | `ranked_choice` | 2 to 5 options, best first, each with a short `why` and up to 3 `facts` |
 | `text_input`, `number_input`, `date_input` | a typed value; give numbers a `unit`, `min` and `max` |
@@ -27,7 +29,8 @@
 - Answer blocks need an `id` (lowercase, like `budget`) and a `label`, and are required unless `required: false`. Up to 8 per card.
 - With answer blocks he gets a notification, and his answers arrive later as one message. Without them the card sits in chat with no notification; use it instead of a long message.
 - He sees one question at a time. With two or more, he reviews his answers before sending.
-- Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form or moved flight `changes`, flights, jobs or apartments to pick from a `ranked_choice`.
+- Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form `changes`, a table, stay or ticket he has a `booking`, a flight he has a `flight`, flights, jobs or apartments to pick from a `ranked_choice`.
+- A `booking` or `flight` holds only facts you read in the confirmation, on the page or in the email. Leave the rest out. `at` is the clock at that airport with its offset, so a flight from Tokyo to San Francisco leaves `2027-01-10T17:05+09:00` and lands `2027-01-10T09:25-08:00`. Put both flights of a round trip in one card. These blocks only show; to book, change or cancel, use `confirm_action` with the same facts in `booking`.
 - Somewhere to go is one `find_places` call, then one card with one `places` block and nothing else in it. Pass the ids, best first, up to 6. Chitti fills in every fact, so your message only says which one you'd pick and why. For "near me" with no place named, get his spot from `phone_location`, pass it to `find_places`, and leave `near` out of the card.
 - Every finding needs a source you read. Mark shaky ones `low` instead of dropping them.
 - One pick is `ask_question`, with any text he has to read in its `body`. A sentence or two is a message.
@@ -72,6 +75,25 @@ Places from `find_places`, with the ids it returned:
   "title": "Thai near campus",
   "blocks": [
     { "type": "places", "places": ["ChIJN1t_tDeuEmsRUsoyG83frY4", "ChIJrTLr-GyuEmsRBfy61i59si0"], "near": "NC State Memorial Belltower", "travel": "walk" }
+  ]
+}
+```
+
+A flight he has:
+
+```json
+{
+  "title": "Your flight home",
+  "blocks": [
+    {
+      "type": "flight",
+      "airline": "Delta",
+      "number": "DL 880",
+      "from": { "code": "SFO", "city": "San Francisco", "at": "2027-01-10T22:40-08:00", "terminal": "1", "gate": "B12" },
+      "to": { "code": "RDU", "city": "Raleigh", "at": "2027-01-11T06:20-05:00" },
+      "seat": "14C",
+      "status": "on_time"
+    }
   ]
 }
 ```

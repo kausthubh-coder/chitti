@@ -1,5 +1,5 @@
 import { meetLink, paymentView, shortLink, siteLabel } from "./approval.logic.ts";
-
+import { rowsWithoutBooking } from "./bookings.logic.ts";
 import { appName } from "./brands.ts";
 import { andList } from "./chat.logic.ts";
 import { addressOf } from "./emailEdit.logic.ts";
@@ -105,11 +105,12 @@ const mustKnow = ({ label, value }: Fact) =>
   found(value, MONEY).length > 0 ||
   found(value, ADDRESS).length > 0;
 
-export const detailRows = (card: ApprovalCard): Fact[] => factsOf([...card.rows, ...(card.now ?? [])]);
+export const detailRows = (card: Pick<ApprovalCard, "rows" | "now">): Fact[] =>
+  factsOf([...card.rows, ...(card.now ?? [])]);
 
 function unsaidRows(card: ApprovalCard): Fact[] {
   const from = card.about?.kind === "email" && card.about.email.from ? addressOf(card.about.email.from) : null;
-  return detailRows(card).filter(
+  return detailRows({ ...card, rows: rowsWithoutBooking(card) }).filter(
     ({ label, value }) => !(from && label === "Account" && value.toLowerCase().includes(from)),
   );
 }

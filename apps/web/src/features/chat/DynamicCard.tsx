@@ -1,3 +1,4 @@
+import { timeText } from "@chitti/core/dates.logic";
 import {
   answerLines,
   answerProblem,
@@ -11,6 +12,7 @@ import {
   drawnBlocks,
   hasFields,
   isField,
+  namesItself,
   numericColumns,
   optionLetter,
   promptStep,
@@ -18,7 +20,6 @@ import {
   stepProblem,
   timeChoices,
   timelineGroups,
-  timeText,
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
@@ -29,6 +30,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { pathOf } from "../../lib/router";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
+import { BookedFace } from "../bookings/BookedFace";
 import { ChatImage } from "../files/ChatImage";
 import { openFile } from "../files/FileCards";
 import { Places } from "../places/Places";
@@ -98,6 +100,9 @@ function Display({
   switch (block.type) {
     case "places":
       return <Places block={block} path={placesPath(botId, itemId, index)} />;
+    case "booking":
+    case "flight":
+      return <BookedFace block={block} />;
     case "text":
       return <Markdown text={block.text} botId={botId} />;
     case "facts":
@@ -452,7 +457,7 @@ function Blocks({ card, botId, itemId }: { card: DynamicCard; botId: string; ite
 export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
   return (
     <section className="acard" id={`request-${item.id}`} aria-label={card.title}>
-      {drawnBlocks(card).every((block) => block.type === "places") ? null : <p className="ct">{card.title}</p>}
+      {namesItself(card) ? null : <p className="ct">{card.title}</p>}
       <Blocks card={card} botId={item.botId} itemId={item.id} />
     </section>
   );
