@@ -1,4 +1,5 @@
 import { looksSecret, SECRET_HIDDEN } from "@chitti/core/phone.logic";
+import type { PhoneExit } from "@chitti/core/protocol";
 import { z } from "zod";
 
 export type PhoneArgs = Record<string, unknown>;
@@ -22,6 +23,12 @@ const clip = (text: string, max: number) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+
+export const exitLine = ({ reason, at, version, open, stack }: PhoneExit) =>
+  [
+    `phone app ${version ?? "(version unknown)"}: ${reason}, ${open ? "on screen" : "in the background"}, ${when(at)}`,
+    ...(stack ? [stack] : []),
+  ].join("\n");
 
 export function parseWhen(text: string, now: number): number | null {
   const trimmed = text.trim();
