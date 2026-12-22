@@ -78,6 +78,7 @@ import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { rememberTool } from "./memory/rememberTool.ts";
 import { createFiles } from "./pages/files.ts";
+import { createLivePages } from "./pages/livePages.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
 import { makePdfTool } from "./pdf/makePdf.ts";
 import { exitLine } from "./phone/phone.logic.ts";
@@ -117,6 +118,7 @@ import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
+import { type Speak, voiceNoteTool } from "./voiceNotes/voiceNotes.ts";
 
 const MODEL_NAMES: Record<string, string> = { claude: "Opus", codex: "Astra" };
 
@@ -129,6 +131,7 @@ export type AppOptions = {
   openHarness?: OpenHarness;
   manager?: "opus" | "astra";
   voices?: Voices | null;
+  speakVoiceNote?: Speak;
   callAwayMs?: number;
   callKey?: ElevenLabsKeyStore | null;
   callRingMs?: number;
@@ -506,6 +509,7 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
+  const pages = createLivePages({ log, home: options.home, newId });
   const search = openChatSearch(
     log,
     (botId) => botFolder(options.home, botId),
@@ -532,11 +536,19 @@ export function createChitti(options: AppOptions) {
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
       ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
+      pages.tool,
       approvals.tool,
       changeRuleTool({ log, cards, newId }),
       showRulesTool({ log, newId }),
       ...botTools(log, runner),
       ...chatTools(log, newId, runner.privateTurn),
+      voiceNoteTool({
+        log,
+        botsHome: options.home,
+        newId,
+        privateTurn: runner.privateTurn,
+        speak: options.speakVoiceNote,
+      }),
       searchTool(log, (botId) => botFolder(options.home, botId)),
       rememberTool(log),
       ...managerTools({
@@ -626,7 +638,7 @@ export function createChitti(options: AppOptions) {
       if (bot) ensureBotFolder(options.home, bot, options.sharedSkills);
     }
     if (event.type === "bot.updated" && event.patch.voiceSettings) calls.voiceChanged(event.botId);
-    if (event.type === "item.added" && event.item.kind === "bot") calls.botSaid(event.item);
+    if (event.type === "item.added" && event.item.kind === "bot" && !event.item.voiceNote) calls.botSaid(event.item);
     if (event.type === "item.added" && event.item.kind === "error") calls.problem(event.item.botId);
     if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "steps.updated")
       calls.activity(event.botId);
@@ -927,6 +939,7 @@ export function createChitti(options: AppOptions) {
       }
     },
     search,
+    pages,
     files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
     runner,
     leases,
@@ -970,6 +983,7 @@ export function createChitti(options: AppOptions) {
       notices.stop();
       signals.close();
       search.close();
+      pages.close();
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();

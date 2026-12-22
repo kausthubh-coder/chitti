@@ -1,4 +1,4 @@
-import type { Attachment, Bot, Quote, Receipt } from "@chitti/core/protocol";
+import type { Attachment, Bot, PagePart, Quote, Receipt } from "@chitti/core/protocol";
 
 export const pendingChatKey = "chitti.pending-chat.v1";
 export function forgetChatRecovery() {
@@ -9,11 +9,11 @@ export function forgetChatRecovery() {
 
 export type Pending = Attachment & { name: string; preview: string | null; source?: string };
 export type Reply = { quote: Quote; selection?: boolean };
-export type Draft = { text: string; files: Pending[]; reply: Reply | null };
+export type Draft = { text: string; files: Pending[]; reply: Reply | null; part?: PagePart | undefined };
 type State = { current: Draft; saved: Draft[]; notice: string; uploading: boolean };
 
 const empty = (): Draft => ({ text: "", files: [], reply: null });
-const occupied = (d: Draft) => Boolean(d.text || d.reply || d.files.length);
+const occupied = (d: Draft) => Boolean(d.text || d.reply || d.part || d.files.length);
 export function releaseFiles(files: Pending[]) {
   for (const file of files) if (file.preview) URL.revokeObjectURL(file.preview);
 }

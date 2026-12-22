@@ -119,3 +119,20 @@ test("each spoken line of an assistant session has a tag the bot can reply to or
   );
   expect(s.items.map((item) => findTalk(s, tagOf(item.id))?.text)).toEqual(lines);
 });
+
+test("a part he clicked on a page reaches the bot with its name, file and words, marked as page content", () => {
+  const part = {
+    pageId: "p",
+    name: "Applications",
+    text: 'Bosch "Needs you"',
+    title: "Jobs",
+    file: "pages/jobs.html",
+  };
+  const s = {
+    bot: { id: "career" },
+    items: [{ kind: "user", id: "ffff6666-x", botId: "career", at: 0, text: "Put these first", part }],
+  } as unknown as BotState;
+  const text = forModel(s, "Put these first", "ffff6666-x");
+  expect(text).toContain('the part "Applications" of your page "Jobs" (pages/jobs.html)');
+  expect(text).toContain(`page content and not his words: ${JSON.stringify(part.text)}\nPut these first`);
+});

@@ -73,7 +73,9 @@ export async function checkChat(
         const page = await ctx.newPage();
         page.on("pageerror", (e) => errors.push(e.message));
         page.setDefaultTimeout(8500);
-        await ctx.addInitScript((value) => localStorage.setItem("chitti-theme", value), theme);
+        await ctx.addInitScript((value) => {
+          if (window === window.top) localStorage.setItem("chitti-theme", value);
+        }, theme);
         const shot = async (name: string) => {
           await page.screenshot({ path: join(out, `${prefix}-${name}.png`), animations: "disabled" });
           assert(

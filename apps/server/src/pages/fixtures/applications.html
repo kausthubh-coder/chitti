@@ -1,0 +1,27 @@
+<div class="stats" id="counts"></div>
+<div class="card" data-part="Applications">
+  <table>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<script>
+  const TONES = { "Needs you": "need", Interview: "good" };
+  const counts = document.getElementById("counts");
+  for (const [label, value] of Object.entries(data.counts)) {
+    const stat = document.createElement("div");
+    stat.className = "stat";
+    stat.dataset.part = label;
+    const number = document.createElement("b");
+    number.textContent = value;
+    stat.append(number, label);
+    counts.append(stat);
+  }
+  for (const job of data.applications) {
+    const row = document.getElementById("rows").insertRow();
+    row.insertCell().textContent = job.company;
+    row.insertCell().textContent = job.role;
+    const status = row.insertCell();
+    status.textContent = job.status;
+    status.className = TONES[job.status] || "quiet";
+  }
+</script>

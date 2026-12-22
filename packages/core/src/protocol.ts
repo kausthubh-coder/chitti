@@ -1397,6 +1397,21 @@ export const Routine = z.object({
 });
 export type Routine = z.infer<typeof Routine>;
 
+export const LivePage = z.object({
+  id: z.string(),
+  botId: z.string(),
+  title: z.string().min(1).max(80),
+  file: z.string(),
+  version: z.number().int().positive(),
+  updatedAt: z.number(),
+  routineId: z.string().optional(),
+});
+export type LivePage = z.infer<typeof LivePage>;
+export type LivePageState = LivePage & {
+  updating?: string;
+  problem?: { at: number; reason: string };
+};
+
 export const RoutineRunCause = z.object({
   type: z.enum(["schedule", "email", "phone", "webhook"]),
   sourceId: z.string(),
@@ -1475,6 +1490,24 @@ export const CallLine = z.object({
 });
 export type CallLine = z.infer<typeof CallLine>;
 
+export const PagePart = z.object({
+  pageId: z.string().max(80),
+  name: z.string().min(1).max(80),
+  text: z.string().max(600),
+});
+export type PagePart = z.infer<typeof PagePart>;
+
+export const PageMessage = z.discriminatedUnion("type", [
+  z.object({ chitti: z.literal(1), type: z.literal("ready") }),
+  z.object({ chitti: z.literal(1), type: z.literal("scroll"), y: z.number().nonnegative() }),
+  z.object({
+    chitti: z.literal(1),
+    type: z.literal("part"),
+    part: PagePart.omit({ pageId: true }).nullable(),
+  }),
+]);
+export type PageMessage = z.infer<typeof PageMessage>;
+
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 const Talk = {
   privateToChat: z.literal(true).optional(),
@@ -1524,6 +1557,13 @@ const CallItem = z.object({
   lines: z.array(CallLine),
   done: z.array(z.string()),
 });
+export const VoiceNote = z.object({
+  path: z.string(),
+  ms: z.number().nonnegative(),
+  wave: z.array(z.number().min(0).max(1)).max(100),
+});
+export type VoiceNote = z.infer<typeof VoiceNote>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,
@@ -1532,6 +1572,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     attachments: z.array(Attachment).optional(),
     spoken: z.literal(true).optional(),
     notHisWords: z.literal(true).optional(),
+    part: PagePart.extend({ title: z.string(), file: z.string() }).optional(),
     ...Talk,
   }),
   z.object({
@@ -1542,6 +1583,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     routine: z.string().optional(),
     routines: z.array(z.string()).optional(),
     spoken: z.literal(true).optional(),
+    voiceNote: VoiceNote.optional(),
     ...Talk,
   }),
   z.object({
@@ -1566,6 +1608,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
       .optional(),
   }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
+  z.object({ ...ItemBase, kind: z.literal("page"), pageId: z.string(), title: LivePage.shape.title }),
   z.object({
     ...ItemBase,
     kind: z.literal("note"),
@@ -1755,6 +1798,8 @@ export const EventBody = z.discriminatedUnion("type", [
     failure: RunFailure.optional(),
     reason: z.string(),
   }),
+  z.object({ type: z.literal("page.saved"), page: LivePage }),
+  z.object({ type: z.literal("page.removed"), pageId: z.string() }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
@@ -2022,6 +2067,7 @@ export const Command = z.discriminatedUnion("type", [
     attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
     quoteText: z.string().min(1).max(2000).optional(),
+    part: PagePart.optional(),
   }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number().nonnegative() }),
   z.object({
@@ -2064,6 +2110,7 @@ export const Command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
+  z.object({ type: z.literal("page.remove"), pageId: z.string() }),
   z.object({ type: z.literal("rule.save"), draft: RuleDraft, id: z.string().optional() }),
   z.object({ type: z.literal("rule.remove"), ruleId: z.string() }),
   z.object({ type: z.literal("rule.undo"), botId: BotId, itemId: z.string() }),
@@ -2495,6 +2542,7 @@ export type AppState = {
   routines: Record<string, Routine>;
   activeRoutineRuns?: Record<string, Pick<RoutineRun, "routineId" | "botId" | "title">>;
   failedRuns?: Record<string, FailedRun>;
+  pages?: Record<string, LivePageState>;
   leases: Record<string, Lease>;
   cards: Record<string, CardState>;
   takeOvers: Record<
