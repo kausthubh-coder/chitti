@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import type { ApprovalCard, RuleDraft } from "@chitti/core/protocol";
 import { createChitti } from "../../apps/server/src/app.ts";
 import { postCard } from "../../apps/server/src/cards/ledger.ts";
@@ -14,6 +15,8 @@ import { seedLab } from "../../apps/server/src/seed/lab.ts";
 
 const [agentDevice, theme = "light", ...only] = process.argv.slice(2);
 assert(agentDevice, "Pass the agent-device command that device_open printed.");
+assert(theme === "light" || theme === "dark", "The look is light or dark.");
+const look = theme === "dark" ? "Dark" : "Light";
 const port = Number(process.env.PORT);
 const out = resolve(".agents/reports/rules-android");
 mkdirSync(out, { recursive: true });
@@ -51,34 +54,34 @@ const server = startHttp({
 });
 
 const [command, ...given] = agentDevice.split(" ");
-const phone = (...args: string[]) =>
-  execFileSync(command!, [...given, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-const until = async (what: string, ready: () => boolean) => {
-  for (const end = Date.now() + 20_000; !ready(); await Bun.sleep(300)) assert(Date.now() < end, `No ${what}`);
+const run = promisify(execFile);
+const phone = async (...args: string[]) => (await run(command!, [...given, ...args])).stdout;
+const until = async (what: string, ready: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 20_000; !(await ready()); await Bun.sleep(300)) assert(Date.now() < end, `No ${what}`);
 };
-const shows = (text: string) => until(text, () => phone("snapshot").includes(text));
-const refOf = (label: string) => {
-  const lines = phone("snapshot", "-i").split("\n");
+const shows = (text: string) => until(text, async () => (await phone("snapshot")).includes(text));
+const refOf = async (label: string) => {
+  const lines = (await phone("snapshot", "-i")).split("\n");
   const line = lines.find((each) => each.includes(`"${label}"`)) ?? lines.find((each) => each.includes(`"${label}`));
   return line?.match(/@e\d+/)?.[0];
 };
 const find = async (label: string) => {
   let ref: string | undefined;
-  await until(label, () => {
-    ref = refOf(label);
+  await until(label, async () => {
+    ref = await refOf(label);
     return ref !== undefined;
   });
   return ref!;
 };
-const press = async (label: string) => void phone("click", await find(label), "--settle");
+const press = async (label: string) => void (await phone("click", await find(label), "--settle"));
 const arrived = async (text: string) => {
   await shows(text);
   await Bun.sleep(1500);
 };
-const fill = async (label: string, text: string) => void phone("fill", await find(label), text);
+const fill = async (label: string, text: string) => void (await phone("fill", await find(label), text));
 const shot = async (name: string) => {
   await Bun.sleep(500);
-  phone("screenshot", join(out, `${theme}-${name}.png`));
+  await phone("screenshot", join(out, `${theme}-${name}.png`));
 };
 const open = (path: string) => phone("open", "dev.kausthubh.chitti", `chitti://${path}`);
 const rules = () => Object.values(log.state().rules);
@@ -90,7 +93,7 @@ const add = (id: string, draft: RuleDraft, usedAt?: number) =>
 
 const steps: Record<string, () => Promise<void>> = {
   async add() {
-    open("settings/rules");
+    await open("settings/rules");
     await press("Add a rule");
     await fill("Say it in your own words", "You can pay for anything under $20");
     await press("Next");
@@ -114,7 +117,7 @@ const steps: Record<string, () => Promise<void>> = {
       Date.now() - 86_400_000,
     );
     add("never", { says: "never", botId: "school", kinds: ["delete"], where: { type: "anywhere" } });
-    open("settings/rules");
+    await open("settings/rules");
     await shows("Every bot asks before posting anywhere");
     await shot("3-list");
     await press("inbox can send in Gmail (school) without asking");
@@ -133,14 +136,14 @@ const steps: Record<string, () => Promise<void>> = {
     await until("the removed rule", () => log.state().rules.never === undefined);
   },
   async places() {
-    open("settings/accounts?item=gmail%2Fschool");
+    await open("settings/accounts?item=gmail%2Fschool");
     await shows("Who may use it");
-    phone("scroll", "down");
+    await phone("scroll", "down");
     await shows("With no rule, bots can read, draft and edit");
     await shot("5-account");
-    open("details/inbox");
+    await open("details/inbox");
     await shows("What it's for");
-    phone("scroll", "down");
+    await phone("scroll", "down");
     await shot("6-profile");
     await press("Rules");
     await shows("Just inbox");
@@ -157,7 +160,7 @@ const steps: Record<string, () => Promise<void>> = {
       decline: "Deny",
     };
     add("asks", { says: "asks", botId: null, kinds: ["post"], where: { type: "anywhere" } });
-    open("b/errands");
+    await open("b/errands");
     await arrived("It's on your calendar");
     postCard(log, "errands", "apply", application, { kind: "none" });
     await arrived("Submit your application to Acme?");
@@ -236,8 +239,16 @@ const steps: Record<string, () => Promise<void>> = {
 };
 
 try {
-  phone("open", "dev.kausthubh.chitti", "--relaunch");
-  phone("settings", "appearance", theme);
+  await phone("open", "dev.kausthubh.chitti", "--relaunch");
+  await open("settings");
+  await arrived("Connected");
+  await phone("scroll", "down");
+  await press(look);
+  await until(`the ${theme} look`, async () =>
+    (await phone("snapshot", "-i"))
+      .split("\n")
+      .some((line) => line.includes(`"${look}"`) && line.includes("[checked]")),
+  );
   for (const [name, step] of Object.entries(steps)) {
     if (only.length && !only.includes(name)) continue;
     await step();
