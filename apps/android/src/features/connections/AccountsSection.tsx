@@ -1,7 +1,6 @@
 import { canUse } from "@chitti/core/access.logic";
 import { type AccountRow, accountRows, accountTitle, agoLine, HEALTH_LABEL } from "@chitti/core/connections.logic";
-import type { ToolGroup } from "@chitti/core/protocol";
-import { GROUP_LABELS, ruleFor } from "@chitti/core/rules.logic";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, appRuleCommand, SAYS_CHOICES, saysFor } from "@chitti/core/rules.logic";
 import { router } from "expo-router";
 import { Plus, RotateCw } from "lucide-react-native";
 import { useState } from "react";
@@ -22,8 +21,6 @@ import {
   removeAccount,
   useConnectionsView,
 } from "./connectionsApi";
-
-const GROUPS: ToolGroup[] = ["read", "write", "send", "delete"];
 
 function AccountDetail({ row, bots }: { row: AccountRow; bots: Bot[] }) {
   const { c } = useTheme();
@@ -67,16 +64,23 @@ function AccountDetail({ row, bots }: { row: AccountRow; bots: Bot[] }) {
       <T v="cap" color={c.ink3} style={{ paddingTop: 8 }}>
         Rules for {app.accounts.length > 1 ? `every ${app.name} account` : app.name}
       </T>
-      {GROUPS.map((g) => (
+      {ACCOUNT_KINDS.map((g) => (
         <View key={g}>
           <RulePicker
-            label={GROUP_LABELS[g]}
+            label={ACCOUNT_KIND_LABELS[g]}
             where={app.name}
-            current={ruleFor(state, app.key, g)}
-            askOnly={g === "send"}
-            pick={(a) => getClient().send({ type: "rule.set", app: app.key, group: g, action: a })}
+            current={saysFor(state, app.key, g)}
+            choices={
+              g === "send"
+                ? SAYS_CHOICES.filter(({ value }) => value === "asks" || value === saysFor(state, app.key, g))
+                : SAYS_CHOICES
+            }
+            pick={(says) => {
+              const command = appRuleCommand(state.rules, app.key, g, says);
+              if (command) getClient().send(command);
+            }}
           />
-          {g === "read" ? <StoppedWatches app={app.key} rule={ruleFor(state, app.key, g)} /> : null}
+          {g === "read" ? <StoppedWatches app={app.key} rule={saysFor(state, app.key, g)} /> : null}
         </View>
       ))}
       <Divider />

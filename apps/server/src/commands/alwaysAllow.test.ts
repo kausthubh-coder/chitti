@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ApprovalCard, Card, CardAnswer, Command } from "@chitti/core/protocol";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { alwaysOffer } from "@chitti/core/settled.logic";
 import { cardPosted, postCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -55,10 +56,17 @@ test("after a yes, always allow saves the approval for that bot, site and kind o
   f.post("a", send);
   expect(f.always("a")).toMatchObject(REFUSED);
   f.answer("a", { type: "approve" });
-  expect(f.offer("a")).toBe("Always allow inbox to send messages on mail.google.com");
+  expect(f.offer("a")).toBe("Always allow: inbox can send on mail.google.com without asking");
   expect(f.always("a")).toMatchObject({ ok: true });
-  expect(f.log.state().bots.inbox?.grants).toMatchObject([
-    { site: "https://mail.google.com", action: "send", cardId: "a", grantedAt: now },
+  expect(Object.values(f.log.state().rules)).toEqual([
+    {
+      id: expect.any(String),
+      says: "does",
+      botId: "inbox",
+      kinds: ["send"],
+      where: { type: "site", site: "https://mail.google.com" },
+      savedAt: now,
+    },
   ]);
   expect(f.offer("a")).toBeNull();
   expect(f.always("a")).toMatchObject(REFUSED);
@@ -76,7 +84,7 @@ test.each([
   expect(f.log.state().cards.a?.status).toBe("answered");
   expect(f.offer("a")).toBeNull();
   expect(f.always("a")).toMatchObject(REFUSED);
-  expect(f.log.state().bots.inbox?.grants).toBeUndefined();
+  expect(f.log.state().rules).toEqual({});
 });
 
 test("a no, a card Chitti closed, and another bot's card can't be always allowed", () => {
@@ -111,7 +119,7 @@ test("a login he allowed once can be always allowed, unless a coding thread aske
   f.answer("a", once);
   expect(f.offer("a")).toBe("Always allow inbox to use it");
   expect(f.always("a")).toMatchObject({ ok: true });
-  expect(f.log.state().rules["inbox:login:vault-1:read"]).toBe("allow");
+  expect(loginAccessFor(f.log.state(), "inbox", "vault-1")).toBe("allow");
 
   const posted = cardPosted(
     f.log.state(),
@@ -139,7 +147,7 @@ test("the login he picked from a list is the one that gets always allowed", () =
   expect(f.always("a")).toMatchObject(REFUSED);
   f.log.append({ type: "card.login", botId: "inbox", itemId: "a", login: "vault-9" });
   expect(f.always("a")).toMatchObject({ ok: true });
-  expect(f.log.state().rules["inbox:login:vault-9:read"]).toBe("allow");
+  expect(loginAccessFor(f.log.state(), "inbox", "vault-9")).toBe("allow");
 });
 
 test("phone access he allowed once can be always allowed", () => {

@@ -4,7 +4,8 @@ import { botName, jobLine } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
-import type { BotState, Live, NoteHandoff } from "@chitti/core/protocol";
+import type { BotState, ChatItemOf, Live, NoteHandoff } from "@chitti/core/protocol";
+import { canUndo } from "@chitti/core/rules.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -13,6 +14,7 @@ import { atScreen, onReturn } from "../../lib/read";
 import { useReveal } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
 import { client, delivery, useChitti, useNow } from "../../lib/store";
+import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
@@ -67,12 +69,35 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
+  const { state } = useChitti();
+  const { off, problem, save } = useSave();
+  return (
+    <>
+      <p className="ev">
+        {line.text}
+        {canUndo(state, line) ? (
+          <button
+            type="button"
+            className="undo"
+            disabled={off}
+            onClick={() => save({ type: "rule.undo", botId: line.botId, itemId: line.id })}
+          >
+            Undo
+          </button>
+        ) : null}
+      </p>
+      {problem ? <p className="ev bad">{problem}</p> : null}
+    </>
+  );
+}
+
 function QuietItem({ item }: { item: Quiet }) {
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
-      return <p className="ev">{item.text}</p>;
+      return item.rule ? <RuleNote line={item} /> : <p className="ev">{item.text}</p>;
     case "steps":
       return <p className="ev">{stepsLine(item.steps.filter((step) => step.kind === "you"))}</p>;
     case "error":

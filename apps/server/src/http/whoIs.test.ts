@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { appDraft } from "@chitti/core/testRules";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { reserveTestPort } from "../testFixtures.ts";
@@ -107,7 +108,8 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
   await until(() => Boolean(chitti.log.state().bots.infra?.items.some((i) => i.kind === "card")));
   const card = chitti.log.state().bots.infra!.items.find((i) => i.kind === "card")!;
   const approve = { type: "card.answer", botId: "infra", itemId: card.id, answer: { type: "approve" } };
-  const rule = { type: "rule.set", app: "gmail", group: "send", action: "allow", botId: "infra" };
+  const draft = { ...appDraft("gmail", "send", "does"), botId: "infra" };
+  const rule = { type: "rule.save", draft };
   const forged = { "tailscale-user-login": HIM };
 
   for (const headers of [{}, forged]) {
@@ -130,7 +132,9 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
   });
   expect(await (await signOut(proxy)).json()).toEqual({ ok: false, error: "Pick a bot and a site." });
   expect(await (await command(proxy, rule)).json()).toMatchObject({ ok: true });
-  expect(chitti.log.state().rules).toEqual({ "infra:gmail:send": "allow" });
+  expect(Object.values(chitti.log.state().rules)).toEqual([
+    { ...draft, id: expect.any(String), savedAt: expect.any(Number) },
+  ]);
   expect(await (await command(proxy, approve)).json()).toMatchObject({ ok: true });
   expect(chitti.log.state().bots.infra!.items.find((i) => i.id === card.id)).toMatchObject({
     answer: { type: "approve" },

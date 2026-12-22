@@ -97,19 +97,20 @@ try {
           );
         };
         const card = (id: string) => page.locator(`#request-${id}`);
+        const rules = () => Object.values(chitti.log.state().rules).filter((rule) => rule.botId === botId);
         const action = (id: string, name: string) => card(id).getByRole("button", { name, exact: true });
         await shot("login");
         assert.equal(await card("grant").getByRole("button").count(), 2);
         await action("grant", "Use it").click();
         await card("grant").getByText("You said yes").waitFor();
         assert.deepEqual(chitti.log.state().cards.grant?.close?.answer, { type: "login-permission", decision: "once" });
-        assert.equal(chitti.log.state().rules["travel:login:rail:read"], undefined);
+        assert.equal(chitti.log.state().loginAccess["travel:rail"], undefined);
         await shot("login-always");
         await action("grant", "Always allow travel to use it").click();
         await card("grant")
           .getByText(/Allowed from now on/)
           .waitFor();
-        assert.equal(chitti.log.state().rules["travel:login:rail:read"], "allow");
+        assert.equal(chitti.log.state().loginAccess["travel:rail"], "allow");
         post("temporary", {
           type: "phone-access",
           plugin: "contacts",
@@ -183,7 +184,7 @@ try {
         await action("forms", "Allow once").click();
         await card("forms").getByText("You said yes").waitFor();
         assert.deepEqual(chitti.log.state().cards.forms?.close?.answer, { type: "approve" });
-        assert.equal(chitti.log.state().bots[botId]?.grants?.length ?? 0, 0);
+        assert.deepEqual(rules(), []);
         const always = card("forms").getByRole("button", { name: /^Always allow/ });
         const covered = await always.evaluate((button) => {
           const box = button.getBoundingClientRect();
@@ -197,8 +198,20 @@ try {
           .getByText(/Allowed from now on/)
           .waitFor();
         assert.deepEqual(
-          chitti.log.state().bots[botId]?.grants?.map(({ site, action }) => ({ site, action })),
-          [{ site: "https://travel.example.test", action: "submit" }],
+          rules().map(({ says, botId, kinds, where }) => ({
+            says,
+            botId,
+            kinds,
+            where,
+          })),
+          [
+            {
+              says: "does",
+              botId,
+              kinds: ["submit"],
+              where: { type: "site", site: "https://travel.example.test" },
+            },
+          ],
         );
         post("payment", {
           type: "approval",

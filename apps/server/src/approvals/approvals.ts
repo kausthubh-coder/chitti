@@ -6,11 +6,11 @@ import { botFile } from "../bots/folders.ts";
 import { pageOf } from "../bots/workers.logic.ts";
 import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
-import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { type ApprovalAction, grantFor, grantSite } from "./approvals.logic.ts";
+import { type ApprovalAction, siteOf } from "./approvals.logic.ts";
 import { saysAmount } from "./pageTotal.logic.ts";
+import type { Permissions } from "./permissions.ts";
 
 export type Shot = { url: string; total: string | null };
 export type Shoot = (botId: string, cardId: string, site: string, address: string) => Promise<Shot | null>;
@@ -33,12 +33,13 @@ export type ApprovalRequest = {
 export function createApprovals(deps: {
   log: EventLog;
   cards: Cards;
+  permissions: Permissions;
   newId: () => string;
   botsHome: string;
   shoot?: Shoot;
   claim?: (botId: string, page: string) => string | null;
 }) {
-  const { log, cards, newId } = deps;
+  const { log, cards, permissions, newId } = deps;
 
   async function review(
     botId: string,
@@ -68,30 +69,24 @@ export function createApprovals(deps: {
       confirm: confirm ?? "Allow once",
       decline: "Deny",
     };
-    const granted = !!grantFor(log.state().bots[botId]?.grants, request.site, request.action, origin);
-    if (granted)
-      postDecided(
-        log,
-        botId,
-        id,
-        card,
-        { kind: "none" },
-        { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
-        {
-          kind: "steps",
-          id: newId(),
-          botId,
-          at: Date.now(),
-          steps: [{ kind: "you", title: `Allowed by your saved approval: ${request.action} on ${request.site}` }],
-          open: false,
-        },
-      );
-    return { id, card, granted };
+    const { shot: _shot, confirm: _confirm, decline: _decline, ...content } = card;
+    let ruling = await permissions.check(
+      { botId, kinds: [request.action], place: { site: request.site }, origin },
+      card,
+      content,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (generation !== log.state().bots[botId]?.createdSeq || !sameWork())
+      throw new Error("The assignment changed before the card was shown. Check the new request first.");
+    if (ruling.says === "does" && !permissions.letThrough(botId, card, ruling, id))
+      ruling = { says: "asks", again: ruling.again };
+    return { id, card, ...ruling };
   }
 
   async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
-    const { id, card, granted } = await review(botId, request, origin, signal);
-    if (granted) return true;
+    const { id, card, says } = await review(botId, request, origin, signal);
+    if (says !== "asks") return says === "does";
     const answer = await cards.ask(botId, card, cards.approvalSignal(botId, signal), null, id);
     return answer ? answer.type === "approve" : null;
   }
@@ -100,7 +95,7 @@ export function createApprovals(deps: {
     name: "confirm_action",
     loaded: true,
     description:
-      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once he allows it, do that one action yourself on the same tab, then check the result. If he denies it, don't.",
+      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready, even when he asked for it himself: a rule or his own request can let it go ahead without a card. Otherwise the card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once it is allowed, do that one action yourself on the same tab, then check the result. If he denies it, don't. When he asked for this send, post or submission himself, use his words and add nothing but a greeting and his name: an extra date, offer, question or reason, also one from a draft you showed him, means he gets a card. List everything that goes out, also what he didn't mention.",
     input: z.object({
       why: z
         .string()
@@ -160,7 +155,7 @@ export function createApprovals(deps: {
     async run({ why, action, title, site, details, payment, preview, email, file }, ctx) {
       if (action === "pay" && !payment)
         throw new Error("Give payment with the exact amount and the card, so he can check them before he pays.");
-      const where = grantSite(site);
+      const where = siteOf(site);
       if (!where) throw new Error("Give the page's http(s) address or the Mac app's bundle ID as site.");
       const page = pageOf(site);
       const owner = page && deps.claim?.(ctx.botId, page);
@@ -168,7 +163,7 @@ export function createApprovals(deps: {
         return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
-      const { id, card, granted } = await review(
+      const { id, card, says, rule, request } = await review(
         ctx.botId,
         {
           action,
@@ -189,8 +184,9 @@ export function createApprovals(deps: {
           return current?.id === work?.id && current?.revision === work?.revision;
         },
       );
-      if (granted)
-        return `Allowed by his saved approval for ${action} on ${where}. Do it now yourself, then check the result on screen.`;
+      if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
+      if (says === "does")
+        return `${request ? "He asked for exactly this, so no card is needed." : "His rule allows this."} Do it now yourself, once, just as you described it. Then check the result on screen.`;
       cards.show(
         ctx.botId,
         {

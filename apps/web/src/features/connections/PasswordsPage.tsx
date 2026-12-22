@@ -1,7 +1,14 @@
 import { botName } from "@chitti/core/bots.logic";
-import { botsAllowedLogin, expiryLine, offSites, onePasswordLine, siteApp, siteOff } from "@chitti/core/logins.logic";
-import type { ConnectionsView, RuleAction, VaultLogin } from "@chitti/core/protocol";
-import { loginRuleFor, RULE_CHOICES } from "@chitti/core/rules.logic";
+import {
+  botsAllowedLogin,
+  expiryLine,
+  LOGIN_CHOICES,
+  offSites,
+  onePasswordLine,
+  siteOff,
+} from "@chitti/core/logins.logic";
+import type { ConnectionsView, LoginAccess, VaultLogin } from "@chitti/core/protocol";
+import { loginAccessFor } from "@chitti/core/rules.logic";
 import { Ban, KeyRound, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { navigate } from "../../lib/router";
@@ -25,7 +32,7 @@ function sitesOf(view: ConnectionsView | null, signIns: SignInsView | null, off:
   const others = [...new Set([...seen, ...off])].filter((site) => !known.has(site)).sort();
   return [
     ...logins.map((login) => ({ key: login.id, host: login.host, site: login.site, login })),
-    ...others.map((site) => ({ key: siteApp(site), host: site, site, login: null })),
+    ...others.map((site) => ({ key: `site:${site}`, host: site, site, login: null })),
   ];
 }
 
@@ -200,16 +207,15 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
               bot={s}
               title={botName(s.bot)}
               name={`${botName(s.bot)} signs in to ${host}`}
-              options={RULE_CHOICES}
-              picked={loginRuleFor(state, s.bot.id, login.id)}
+              options={LOGIN_CHOICES}
+              picked={loginAccessFor(state, s.bot.id, login.id)}
               disabled={off}
               onPick={(action) =>
                 save({
-                  type: "rule.set",
-                  app: `login:${login.id}`,
-                  group: "read",
+                  type: "login.access",
                   botId: s.bot.id,
-                  action: action as RuleAction,
+                  login: login.id,
+                  access: action as LoginAccess,
                 })
               }
             />
@@ -279,9 +285,7 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
           title="Never sign in here"
           on={siteOff(state, site)}
           disabled={off}
-          onChange={(on) =>
-            save({ type: "rule.set", app: siteApp(site), group: "read", action: on ? "never" : "allow" })
-          }
+          onChange={(on) => save({ type: "site.signIn", site, on: !on })}
         />
       </Group>
     </Frame>

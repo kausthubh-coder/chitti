@@ -482,6 +482,22 @@
   &.bad {
     color: var(--bad);
   }
+  > .undo {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    font-weight: 500;
+    color: var(--ink2);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -13px -10px;
+    }
+    &:hover {
+      color: var(--ink);
+    }
+  }
 }
 .cx .evbody {
   align-self: center;

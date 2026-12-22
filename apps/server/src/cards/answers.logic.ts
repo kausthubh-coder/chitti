@@ -34,7 +34,7 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
   if (answer.type === "approve" && card.type === "approval" && card.scriptAccess)
     return `Kausthubh allowed it: your scripts can now ${scriptsCan(askedGrant(card.scriptAccess))}. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.`;
   if (answer.type === "approve" && card.type === "approval" && card.site)
-    return `Kausthubh allowed${asked}${answer.always ? ` and won't be asked again for ${card.action} on ${card.site}` : " once"}. Do it now yourself, then check the result on screen.`;
+    return `Kausthubh allowed${asked}${answer.always ? " and saved a rule, so he won't be asked for this again" : " once"}. Do it now yourself, then check the result on screen.`;
   if (answer.type === "approve") return `Kausthubh approved${asked}. Go ahead.`;
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
@@ -51,7 +51,7 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
 
 export function answerItem(card: Card, answer: CardAnswer, botId: string, id: string, at: number): ChatItem | null {
   if (answer.type === "option" && card.type === "question")
-    return { kind: "user", id, botId, at, privateToChat: true, text: pickedText(card, answer.key) };
+    return { kind: "user", id, botId, at, privateToChat: true, notHisWords: true, text: pickedText(card, answer.key) };
   if (card.type !== "approval" || !LINE_AFTER.has(card.action)) return null;
   const title = answer.type === "approve" ? approvedLine(card) : answer.type === "decline" ? "You said no" : null;
   return title ? { kind: "steps", id, botId, at, steps: [{ kind: "you", title }], open: false } : null;

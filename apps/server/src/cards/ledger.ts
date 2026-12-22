@@ -7,7 +7,6 @@ import {
   type CardClose,
   type CardState,
   type CardWaiter,
-  type ChatItem,
   type EventBody,
   HUMAN,
   type RunOrigin,
@@ -70,13 +69,15 @@ export function postDecided(
   card: Card,
   waiter: CardWaiter,
   close: Close,
-  line: ChatItem,
+  stillTrue: (state: AppState) => boolean,
 ) {
   const commandId = `${close.why}:${id}`;
+  const at = Date.now();
   return log.commit(commandId, (state) => {
-    const posted = cardPosted(state, botId, id, card, waiter, line.at);
-    const shown = applyEvent(state, { ...posted, seq: state.seq + 1, at: line.at });
-    return [posted, ...decideClose(shown, id, close, commandId), { type: "item.added", item: line }];
+    if (!stillTrue(state)) throw new Error("This changed before it could go ahead.");
+    const posted = cardPosted(state, botId, id, card, waiter, at);
+    const shown = applyEvent(state, { ...posted, seq: state.seq + 1, at });
+    return [posted, ...decideClose(shown, id, close, commandId)];
   });
 }
 

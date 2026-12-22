@@ -2,10 +2,15 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { EventBody } from "@chitti/core/protocol";
+import { appRule, saved } from "@chitti/core/testRules";
+import type { AskQuick } from "../approvals/quick.ts";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { currentEvent } from "../events/oldEvents.logic.ts";
 import type { Accounts, Connection } from "./accounts.ts";
 import { type ComposioRequest, composioRequest, toolkitLists, toolResult } from "./composio.fixture.ts";
 import { httpComposio } from "./composio.ts";
@@ -17,7 +22,7 @@ const schoolDenied = `You can't use gmail/school. Check that account_tools lists
 const mime = (lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
 const DRAFT = mime(["To: ta@ncsu.edu", "Subject: Lab section swap", "", "Can I move to Thursday's lab?"]);
 
-function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
+function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number, ask?: AskQuick) {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-gw-")), "e.sqlite"));
   log.append({
     type: "bot.created",
@@ -65,7 +70,7 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
   };
   let n = 0;
   const cards = createCards(log, () => `card-${++n}`, waitMs);
-  const tools = gatewayTools(log, cards, upstream ?? accounts, () => `use-${++n}`);
+  const tools = gatewayTools(log, cards, testPermissions(log, ask), upstream ?? accounts, () => `use-${++n}`);
   const [list, use] = tools;
   const { gateway: mcp } = runsApprovedCalls(log, cards, tools);
   const listFor = (app?: string, what?: string, schema?: string) =>
@@ -158,8 +163,8 @@ test.each([
   ["QUICK_ADD", { text: "Discuss the report on Friday", send_notifications: true }],
 ] as const)("Calendar %s waits for a send card before notifying guests", async (method, args) => {
   const { log, calls, run } = setup(["cal"], undefined, 0);
-  log.append({ type: "rule.set", app: "cal", group: "write", action: "allow" });
-  log.append({ type: "rule.set", app: "cal", group: "delete", action: "allow" });
+  log.append(saved(appRule("cal", "edit", "does")));
+  log.append(saved(appRule("cal", "delete", "does")));
   const tool = `cal/school/GOOGLECALENDAR_${method}_EVENT`;
   const unsubscribe = log.subscribe((event) => {
     if (event.type !== "item.added" || event.item.kind !== "card") return;
@@ -190,7 +195,7 @@ test("Calendar writes with an explicit sendUpdates none keep their usual rules",
     }),
   ).toBe("ran cal/school/GOOGLECALENDAR_UPDATE_EVENT");
   expect(await run("cal/school/GOOGLECALENDAR_DELETE_EVENT", undefined, { sendUpdates: "none" })).toContain(
-    'rules don\'t allow "Delete"',
+    "Kausthubh doesn't let bots do that in cal. Don't do it.",
   );
   expect(calls).toEqual(["cal/school/GOOGLECALENDAR_UPDATE_EVENT"]);
 });
@@ -293,7 +298,7 @@ test("a successful call records working again and only refreshes after a minute"
 test("reads run, deletes never do, and other apps are off limits", async () => {
   const { log, calls, run } = setup();
   expect(await run(`${P}/GMAIL_FETCH_EMAILS`)).toBe("ran gmail/personal/GMAIL_FETCH_EMAILS");
-  expect(await run(`${P}/GMAIL_TRASH_MESSAGE`)).toContain('don\'t allow "Delete" on gmail');
+  expect(await run(`${P}/GMAIL_TRASH_MESSAGE`)).toContain("Kausthubh doesn't let bots do that in gmail. Don't do it.");
   expect(await run("github/personal/GITHUB_LIST_REPOSITORIES")).toContain("You can't use github/personal");
   expect(await run("gmail.users.messages.list")).toContain("isn't a tool address");
   expect(calls).toEqual(["gmail/personal/GMAIL_FETCH_EMAILS"]);
@@ -322,7 +327,9 @@ test("a bot given one account can't use the app's other accounts", async () => {
 
 test("sending waits for his approval card and only runs if he approves", async () => {
   const { log, calls, run } = setup();
-  log.append({ type: "rule.set", app: "gmail", group: "send", action: "allow" });
+  log.append(
+    currentEvent({ type: "rule.set", app: "gmail", group: "send", action: "allow" } as unknown as EventBody, 1),
+  );
   const pending = run(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs);
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
@@ -358,6 +365,7 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card.kind === "card" && card.card).toEqual({
     type: "approval",
+    scope: { kinds: ["send"], where: { type: "app", app: "gmail", account: "school" } },
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     title: "Send the reply",
@@ -576,7 +584,7 @@ test("a retry after revocation cannot retrieve an approved account result", asyn
     );
   });
   try {
-    log.append({ type: "rule.set", app: "gmail", group: "read", action: "ask" });
+    log.append(saved(appRule("gmail", "read", "asks")));
     const read = () => call(`${S}/GMAIL_FETCH_EMAILS`, undefined, {}, "mail-request");
     const original = await read();
     expect(original.content).toEqual([{ type: "text", text: "ran gmail/school/GMAIL_FETCH_EMAILS" }]);
@@ -720,6 +728,34 @@ test("retrying an approved request after Accounts times out returns the warning 
   }
 });
 
+test("an email he asked for goes out once from his account, and neither a retry nor a second try sends it again", async () => {
+  const said = "Email reader@example.test the latest news update";
+  const asked: unknown[] = [];
+  const { call, calls, log } = setup(["gmail"], undefined, undefined, async (_, question) => {
+    asked.push(question);
+    return { message: 1, quote: said, told: "yes", who: "yes", says: "yes", nothing_more: "yes", where: "yes" };
+  });
+  log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "inbox", at: Date.now(), text: said } });
+  const send = (requestId?: string) => call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs, requestId);
+  const [first, again] = await Promise.all([send("send-once"), send("send-once")]);
+  expect([first, again].map(({ content }) => content[0].text)).toContain("ran gmail/school/GMAIL_SEND_EMAIL");
+  expect((await send("send-once")).content[0].text).toBe(
+    "This request_id already went ahead once. Don't repeat it; check the result instead.",
+  );
+  expect(asked[0]).toMatchObject({
+    messages: [{ number: 1, text: said }],
+    action: { content: { arguments: sendArgs, email: { email: { to: [sendArgs.recipient_email] } } } },
+  });
+  expect(calls).toEqual(["gmail/school/GMAIL_SEND_EMAIL"]);
+
+  const second = send("send-twice");
+  const open = () => Object.values(log.state().cards).find((item) => item.status === "open");
+  while (!open()) await Bun.sleep(1);
+  closeCard(log, open()!.id, { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "decline" } });
+  await second;
+  expect(calls).toHaveLength(1);
+});
+
 test("Stop during a draft lookup cancels the pending read and never opens an approval", async () => {
   const abort = new AbortController();
   const requests: string[] = [];
@@ -748,7 +784,7 @@ test("Stop during a draft lookup cancels the pending read and never opens an app
 
 test("Chitti's approval shows the bot's reason for the action", async () => {
   const { call, log } = setup(["gmail"], undefined, 250);
-  log.append({ type: "rule.set", app: "gmail", group: "read", action: "ask" });
+  log.append(saved(appRule("gmail", "read", "asks")));
   const pending = call(`${S}/GMAIL_GET_PROFILE`);
   for (let i = 0; i < 50 && !Object.keys(log.state().cards).length; i++) await Bun.sleep(2);
   const [item] = Object.values(log.state().cards);

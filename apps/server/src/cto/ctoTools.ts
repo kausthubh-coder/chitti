@@ -1,6 +1,7 @@
 import { botName } from "@chitti/core/bots.logic";
-import { ctoBot, pluginRuleFor } from "@chitti/core/plugins.logic";
+import { ctoBot } from "@chitti/core/plugins.logic";
 import type { Bot, RunOrigin } from "@chitti/core/protocol";
+import { saysFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { APPROVAL_SHOWN } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -46,7 +47,7 @@ export function ctoTools(deps: {
         ownerId &&
         ownerId !== cto.id &&
         gate.available("t3")(ownerId) &&
-        pluginRuleFor(log.state(), "cto", "write") === "allow"
+        saysFor(log.state(), "plugin.cto", "edit", ownerId) === "does"
           ? log.state().bots[ownerId]?.bot
           : undefined;
       const id = ctx.approval ?? newId();
@@ -68,7 +69,7 @@ export function ctoTools(deps: {
       return gate
         .perform(
           "cto",
-          "write",
+          "edit",
           cto.id,
           ctx,
           {
