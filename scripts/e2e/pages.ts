@@ -141,6 +141,7 @@ await checkChat("pages", async ({ chitti, page, home, base, shot, touch }) => {
   await page.goto(`${base}/b/research/live/${saved.id}`);
   await live.getByText("Bosch").waitFor();
   await page.getByRole("button", { name: "Page options" }).click();
+  await page.waitForTimeout(200);
   await page.getByRole("button", { name: "Remove page" }).click();
   await page.waitForTimeout(300);
   await shot("7-remove");

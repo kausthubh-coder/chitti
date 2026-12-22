@@ -62,6 +62,7 @@ const examples: Examples = {
   "routine.update": [{ type: "routine.update", routineId: "mine", patch: { enabled: false } }, "free"],
   "routine.remove": [{ type: "routine.remove", routineId: "mine" }, "free"],
   "page.remove": [{ type: "page.remove", pageId: "mine" }, "free"],
+  "page.unshare": [{ type: "page.unshare", pageId: "mine" }, "free"],
   "routine.run": [{ type: "routine.run", routineId: "mine" }, "free"],
   "rule.save": [{ type: "rule.save", draft: appDraft("plugin.cto", "edit", "never") }, "refused"],
   "rule.remove": [{ type: "rule.remove", ruleId: "saved" }, "refused"],

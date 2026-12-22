@@ -4,7 +4,7 @@ import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
-import { refreshEnded, refreshStarted, withoutBot, withoutRoutine } from "./livePages.logic.ts";
+import { refreshEnded, refreshStarted, saved, shared, withoutBot, withoutRoutine } from "./livePages.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { routineThread, startedByHim } from "./origin.logic.ts";
 import { phonePlugin } from "./phone.logic.ts";
@@ -197,7 +197,9 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return r ? withWatchablePending(removed) : removed;
     }
     case "page.saved":
-      return { ...next, pages: { ...state.pages, [event.page.id]: event.page } };
+      return { ...next, ...saved(state, event.page) };
+    case "page.shared":
+      return { ...next, ...shared(state, event.pageId, event.share) };
     case "page.removed":
       return { ...next, pages: without(state.pages ?? {}, event.pageId) };
     case "signal.matched": {

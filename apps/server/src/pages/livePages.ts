@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileType } from "@chitti/core/files.logic";
-import { pageStatus } from "@chitti/core/livePages.logic";
+import { pageStatus, pageTime } from "@chitti/core/livePages.logic";
 import { type EventBody, type FileLink, type LivePage, type LivePageState, Schedule } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
@@ -96,10 +96,13 @@ async function selfContained(html: string, folder: Folder): Promise<string> {
 const LINK_LIFETIME_MS = 15 * 60_000;
 const inFolder = (what: string) => z.string().trim().min(1).max(300).describe(what);
 
+export type LivePages = ReturnType<typeof createLivePages>;
+
 export function createLivePages({ log, home, newId }: { log: EventLog; home: string; newId: () => string }) {
   const folderOf = (pageId: string) => join(home, "pages", pageId);
   const storedAt = (page: LivePage) => join(folderOf(page.id), `${page.version}.html`);
   const pageOf = (pageId: string): LivePageState | undefined => log.state().pages?.[pageId];
+  const colorOf = (page: LivePage) => log.state().bots[page.botId]!.bot.color;
   const saving = new Set<string>();
   const links = new Map<string, { pageId: string; expiresAt: number }>();
   let loading: ReturnType<typeof loadFrame> | undefined;
@@ -258,6 +261,18 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
 
   return {
     tool: savePage,
+    async whole(page: LivePage): Promise<string> {
+      const { css } = await frame();
+      const body = await Bun.file(storedAt(page)).text();
+      const { title } = page;
+      return framedPage({ title, status: "", color: colorOf(page), theme: "light", body, css, script: "" });
+    },
+    async framed(page: LivePage, at: number): Promise<(body: string) => string> {
+      const { css } = await frame();
+      const status = `A copy from ${pageTime(page.updatedAt, at)}`;
+      return (body) =>
+        framedPage({ title: page.title, status, color: colorOf(page), theme: null, body, css, script: "" });
+    },
     close: unsubscribe,
     link(pageId: string): Response {
       if (!pageOf(pageId)) return notFound();

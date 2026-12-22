@@ -28,6 +28,12 @@ async function readTotal(cdp: Cdp, signal: AbortSignal) {
   return pageTotal(texts);
 }
 
+export async function saveApprovalShot(home: string, botId: string, cardId: string, jpeg: Uint8Array) {
+  await mkdir(shotsFolder(home, botId), { recursive: true, mode: 0o700 });
+  await writeFile(shotPath(home, botId, cardId), jpeg, { mode: 0o600 });
+  return shotUrl(cardId);
+}
+
 export async function captureApprovalShot(
   chrome: ChittiChrome,
   home: string,
@@ -51,9 +57,8 @@ export async function captureApprovalShot(
       undefined,
       signal,
     );
-    await mkdir(shotsFolder(home, botId), { recursive: true, mode: 0o700 });
-    await writeFile(shotPath(home, botId, cardId), Buffer.from(data, "base64"), { mode: 0o600 });
-    return { url: shotUrl(cardId), total: await readTotal(cdp, signal).catch(() => null) };
+    const url = await saveApprovalShot(home, botId, cardId, Buffer.from(data, "base64"));
+    return { url, total: await readTotal(cdp, signal).catch(() => null) };
   } finally {
     cdp.close();
   }
