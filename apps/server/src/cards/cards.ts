@@ -198,6 +198,7 @@ export function createCards(
 
   const askQuestion = defineTool({
     name: "ask_question",
+    loaded: true,
     description:
       "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Returns right away; his pick arrives later as a new message.",
     input: z.object({
@@ -220,6 +221,20 @@ export function createCards(
         decision_id,
       );
       return ASKED;
+    },
+  });
+
+  const closeOwnCard = defineTool({
+    name: "close_card",
+    loaded: true,
+    description: "Take back one of your open cards when what it says or asks is out of date.",
+    input: z.object({ card: z.string().min(1).max(128) }),
+    async run({ card: id }, { botId }) {
+      const card = log.state().cards[id];
+      if (card?.botId !== botId || card.status !== "open" || card.waiter.kind !== "message")
+        return "That card isn't open in your chat.";
+      closeCard(log, id, { status: "withdrawn", why: "withdrawn", by: "chitti", via: "chitti" });
+      return "Closed. If he still needs to know or decide something, say what is true now.";
     },
   });
 
@@ -249,6 +264,7 @@ export function createCards(
 
   const needYou = defineTool({
     name: "need_you",
+    loaded: true,
     description:
       "Use when you're blocked on something only Kausthubh can do on the Mac: a Duo or SMS check, a captcha, a login that needs him. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and says he's done. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he didn't get to your last card for the same page, Chitti waits up to 30 minutes before showing another unless he writes or acts.",
     input: z.object({
@@ -349,6 +365,6 @@ export function createCards(
       return requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal;
     },
     stopApprovals,
-    tools: [askQuestion, showCard, needYou],
+    tools: [askQuestion, showCard, closeOwnCard, needYou],
   };
 }

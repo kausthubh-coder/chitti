@@ -6,7 +6,7 @@ import type { Subscription } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { prepareCodexHome } from "../harness/codex/codexHome.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { HarnessError, type HarnessEvent, type TurnRequest, type TurnResult } from "../harness/harness.ts";
+import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 
 const closing: (() => unknown)[] = [];
@@ -30,7 +30,6 @@ class Login extends FakeHarness {
     const session = request.session ?? `${this.subscription.id}-cut-short`;
     emit({ type: "session", session });
     emit({ type: "step", itemId: "sent", step: { kind: "tool", title: "Archived the May folder" } });
-    this.past.set(session, [{ at: Date.now(), tool: "archive", input: "May", text: "archived May" }]);
     this.limitsValue = {
       harness: this.name,
       windows: [{ id: "five_hour", label: "5-hour", usedPercent: 100, resetsAt: this.outUntil }],
@@ -99,7 +98,7 @@ test("a limit in the middle of a turn is invisible: the next login finishes it k
   const taken = app.logins["claude-2"]!.requests;
   expect(taken).toHaveLength(1);
   expect(taken[0]!.text).toContain("Archive the old folders");
-  expect(taken[0]!.text).toContain("archived May");
+  expect(taken[0]!.text).toContain("Archived the May folder");
   expect(taken[0]!.text).toContain("Do not repeat actions that already succeeded.");
   expect(app.bot().items.map((item) => item.kind)).toEqual(["user", "steps", "steps", "bot"]);
   expect(app.bot().subscription).toBe("claude-2");
@@ -201,24 +200,6 @@ test("an email both logins were too limited to handle survives a restart and is 
   expect(again.logins.claude!.requests.filter(({ text }) => text.includes("Your appeal"))).toHaveLength(1);
 });
 
-test("memory notes use the next login too, and say when they will work again", async () => {
-  const app = twoLogins();
-  const now = Date.now();
-  app.logins.claude!.limitsValue = { harness: "claude", windows: [], blocked: true, at: now, resetsAt: now + 60_000 };
-  await app.chitti.runner.refreshLimits();
-  const asked: string[] = [];
-  for (const [id, login] of Object.entries(app.logins))
-    login.ask = async () => {
-      asked.push(id);
-      return "noted";
-    };
-  expect(await app.chitti.runner.ask("Read this chat")).toBe("noted");
-  expect(asked).toEqual(["claude-2"]);
-  app.logins["claude-2"]!.limitsValue = { ...app.logins.claude!.limitsValue };
-  await app.chitti.runner.refreshLimits();
-  await expect(app.chitti.runner.ask("Read this chat")).rejects.toThrow("back around");
-});
-
 test("a login that still refuses just after its reset rests before the next try", async () => {
   const app = twoLogins();
   const now = Date.now();
@@ -232,18 +213,7 @@ test("a login that still refuses just after its reset rests before the next try"
       resetsAt: now + 1_000,
     };
   await app.chitti.runner.refreshLimits();
-  setSystemTime(now + 2_000);
-  const asked: string[] = [];
-  for (const [id, login] of Object.entries(app.logins)) {
-    login.refusals = 5;
-    login.ask = async () => {
-      asked.push(id);
-      if (asked.length > 8) return "gave in";
-      throw new HarnessError("limit", "Claude usage limit reached.");
-    };
-  }
-  await expect(app.chitti.runner.ask("Read this chat")).rejects.toThrow("back around");
-  expect(asked).toEqual(["claude", "claude-2"]);
+  for (const login of Object.values(app.logins)) login.refusals = 5;
 
   const later = now + 20 * 60_000;
   for (const login of Object.values(app.logins))

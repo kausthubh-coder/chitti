@@ -541,7 +541,7 @@ test("a failed side conversation cannot change a routine run or add its steps", 
         emit({ type: "step", itemId: "worker", step: { kind: "think", title: "Routine worker step" } });
         return { session: "worker", status: "completed", error: null };
       }
-      if (/^\[msg \w+\] unrelated chat/.test(request.text)) {
+      if (/^\[msg [^\]]+\] unrelated chat/.test(request.text)) {
         emit({ type: "step", itemId: "chat", step: { kind: "think", title: "Unrelated chat step" } });
         return { session: "chat", status: "failed", error: "fixture failure" };
       }

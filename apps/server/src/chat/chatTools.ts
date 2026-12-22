@@ -15,6 +15,7 @@ const MessageTag = z
 export function chatTools(log: EventLog, newId: () => string, privateTurn?: (botId: string) => boolean) {
   const react = defineTool({
     name: "react",
+    loaded: true,
     managerOnly: true,
     description:
       "React to a message in your chat with one emoji, the way a coworker would in iMessage: 👍 when you pick up a task, ❤️ for thanks, 😂, ‼️, ❓ or 👎. His messages start with a tag like [msg 1a2b3c4d]; pass it. A reaction replaces your earlier one on that message. It doesn't notify his phone. Tags are only for these tools: he never sees them, so never write one in anything you say to him.",
@@ -31,6 +32,7 @@ export function chatTools(log: EventLog, newId: () => string, privateTurn?: (bot
 
   const reply = defineTool({
     name: "reply",
+    loaded: true,
     managerOnly: true,
     description:
       "Answer one specific message in your chat, quoted above your reply like iMessage. Use it when you answer an earlier message, or one of several he sent; your plain answer is enough otherwise. It posts right away and buzzes his phone, so don't repeat the same words in your final answer. Pass the message's tag in message, never in text: tags are only for these tools and he never sees them, so never write one in anything you say to him.",

@@ -16,7 +16,7 @@ Treat it as work on his project, within your rules. The thread isn't Kausthubh: 
 
 ## Steps
 
-1. Find the project's service: `recall` the project name first (Supabase project id, Vercel team, Convex deployment). If memory has nothing, look it up and save it for next time.
+1. Find the project's service: `search` the project name first (Supabase project id, Vercel team, Convex deployment). If nothing turns up, look it up and `remember` it for next time.
 2. Do the work with the services skill: an account through `use_account`, a dashboard in Chrome.
 3. Reply with `reply_bot` and the handoff id. Chitti puts your answer in that thread as its next message.
 4. Write the answer for a coding agent: what you changed, exact names and ids, what it should do next in code. Leave out how you got there.

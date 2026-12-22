@@ -144,7 +144,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="286" y="122" width="262" height="46" rx="10" class="bx"/><text x="417" y="142" text-anchor="middle" font-size="14" font-weight="600">Runner</text><text x="417" y="160" text-anchor="middle" class="m" font-size="12">one busy period per bot</text>
 <rect x="286" y="178" width="126" height="46" rx="10" class="bx"/><text x="349" y="198" text-anchor="middle" font-size="14" font-weight="600">chitti MCP</text><text x="349" y="216" text-anchor="middle" class="m" font-size="12">per-bot token</text>
 <rect x="422" y="178" width="126" height="46" rx="10" class="bx"/><text x="485" y="198" text-anchor="middle" font-size="14" font-weight="600">Cards, leases</text><text x="485" y="216" text-anchor="middle" class="m" font-size="12">wait on you</text>
-<rect x="286" y="234" width="126" height="46" rx="10" class="bx"/><text x="349" y="254" text-anchor="middle" font-size="14" font-weight="600">Scheduler</text><text x="349" y="272" text-anchor="middle" class="m" font-size="12">routines, tidy</text>
+<rect x="286" y="234" width="126" height="46" rx="10" class="bx"/><text x="349" y="254" text-anchor="middle" font-size="14" font-weight="600">Scheduler</text><text x="349" y="272" text-anchor="middle" class="m" font-size="12">routines</text>
 <rect x="422" y="234" width="126" height="46" rx="10" class="bx"/><text x="485" y="254" text-anchor="middle" font-size="14" font-weight="600">Push</text><text x="485" y="272" text-anchor="middle" class="m" font-size="12">FCM</text>
 <rect x="286" y="290" width="126" height="46" rx="10" class="bx"/><text x="349" y="310" text-anchor="middle" font-size="14" font-weight="600">Browser streams</text><text x="349" y="328" text-anchor="middle" class="m" font-size="12">tiles, take over</text>
 <rect x="422" y="290" width="126" height="46" rx="10" class="bx"/><text x="485" y="310" text-anchor="middle" font-size="14" font-weight="600">Calls, phone</text><text x="485" y="328" text-anchor="middle" class="m" font-size="12">setup, requests</text>
@@ -221,7 +221,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <dt>Lease</dt><dd>A record of who may use a shared thing now: the Mac's apps, the whole screen, or one bot's browser.</dd>
 <dt>Skill</dt><dd>A folder with a <code>SKILL.md</code> that tells a model how to do one kind of task.</dd>
 <dt>Plugin</dt><dd>An optional power you give to chosen bots: phone plugins (alarms, texts…) and Chitti plugins (handoffs, T3 Code).</dd>
-<dt>Fact</dt><dd>One remembered sentence with a source and date. Its scope is Everyone or one bot.</dd>
+<dt>Fact</dt><dd>One short sentence a bot saved, with its date and source. It belongs to one bot, or to every bot.</dd>
 </dl>
 
 <!-- 2 -->
@@ -253,12 +253,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </ol>
 <ul class="rules">
 <li><code>manage_chitti</code> passes the same Zod commands to <code>dispatch()</code> in <code>app.ts</code>. The gateway offers the tool to managers. <code>managerPolicy.logic.ts</code> assigns a policy to every command.</li>
-<li>Own routines and unpinned private memory apply immediately. The existing approval card names the change and shows the proposed values. Approve settings changes in the full chat card. After approval the tool checks the current value and policy before dispatch. Device changes, card answers and screen control belong to Kausthubh.</li>
+<li>Changes to its own routines apply immediately. The existing approval card names the change and shows the proposed values. Approve settings changes in the full chat card. After approval the tool checks the current value and policy before dispatch. Device changes, card answers and screen control belong to Kausthubh.</li>
 <li>An approved OAuth connection posts a sign-in link in chat. The link stays on the current Chitti origin and uses the same handlers as Connections. The provider redirect goes to Kausthubh's browser.</li>
 <li>Connections reads account status from Composio. Chitti also uses the latest health records from its event log. Reconnect uses the same account name. Removing an account removes its individual bot grants through <code>bot.update</code> and clears its health record.</li>
 <li><code>node scripts/service.mjs status</code> checks what coding threads see at <code>/mcp/t3</code>. The authenticated tool list explains a missing <code>ask_cto</code> when the CTO plugin is off or no bot has the app.</li>
 <li>A command id runs once, even if a dropped connection sends it twice (the receipts table).</li>
-<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>chat_history</code> reads them.</li>
+<li>State keeps the last 300 items of each chat (<code>ITEMS_KEPT</code>). Older items stay in the log, and <code>search</code> reads them.</li>
 <li>Wire messages are Zod schemas in <code>packages/core/src/protocol.ts</code>. Old logs must always replay.</li>
 <li><span class="if">LOGIN</span> Tailscale adds a <code>tailscale-user-login</code> header, and the server trusts it. Only Tailscale's own proxy counts as you. The server checks that the connection comes from the root <code>tailscaled</code> process (<code>http/whoIs.ts</code>). A program on the Mac gets 403, even with a forged header. Dev trusts localhost only with <code>CHITTI_TRUST_LOCAL=1</code>, and production refuses to start with it.
 </li>
@@ -308,10 +308,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>The app sends <code>chat.send</code>. <code>forModel()</code> tags your message <code>[msg 1a2b3c4d]</code> and adds any replies, reactions and images.</li>
 <li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn, THEN it steers your message into that turn instead.</li>
-<li>The runner builds the prompt: shared text, manager role, memory block. A session that starts fresh also gets a record of the earlier one.</li>
+<li>The runner builds the prompt: shared text, manager role, the bot’s short memory. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
-<li>Describe the job or send a first request. Edit the suggested name and appearance. Review accounts, screen access and memory sharing. The new profile starts blank. Changing the primary bot preserves both bots’ chats, facts, grants and inbox rules.</li>
+<li>Describe the job or send a first request. Edit the suggested name and appearance. Review accounts and screen access. The new profile starts blank. Changing the primary bot preserves both bots’ chats, facts, grants and inbox rules.</li>
 <li>When you enter a first request during setup, Chitti saves the bot, chat message and queued request in one transaction. The manager picks it up through the usual queue. The request stays out of the bot’s permanent instructions.</li>
 <li>Sol resumes its Codex thread with the worker prompt, Chitti's tools and the bot's Chrome. The header says "working…".</li>
 <li>Sol finishes. The runner wraps its last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code>.</li>
@@ -363,7 +363,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Unavailable</td><td>Unavailable</td><td>None</td><td>None. Messages, card answers and worker reports wait in the queue. The bot posts one message with its expected return time and updates it if the estimate changes. Work resumes when the first login returns.</td></tr>
 </tbody></table></div>
 <ul class="rules">
-<li>One decision, <code>selectCrew</code> in <code>bots/crew.logic.ts</code>, picks the login for the manager, helpers, memory notes and calls. Limits belong to one login and never block another.</li>
+<li>One decision, <code>selectCrew</code> in <code>bots/crew.logic.ts</code>, picks the login for the manager, helpers and calls. Limits belong to one login and never block another.</li>
 <li><span class="if">IF</span> a login hits its limit or is signed out mid-turn, <span class="if">THEN</span> the same request continues on the next login. The new session gets a record of the old one and every step the cut-off attempt took. It checks an unconfirmed action before repeating it.</li>
 <li>You add a login in Settings: pick a folder already signed in on this Mac, or sign in there. The token stays in the login's own folder (<code>subscriptions/subscriptions.ts</code>).</li>
 <li> A reported limit lasts until its reset. When the reset time is unknown, Chitti retries after 15 minutes. A known reset replaces that estimate when it arrives. The limit and the bot's waiting notice survive a restart. Stop clears waiting messages.</li>
@@ -384,7 +384,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <rect x="220" y="100" width="200" height="78" rx="39" class="op"/><text x="320" y="132" text-anchor="middle" font-weight="700" font-size="14">Live session</text><text x="320" y="152" text-anchor="middle" class="m" font-size="12">same id on every turn</text>
 <path d="M290 100C280 50 360 50 350 100" class="ln" marker-end="url(#a4)"/><text x="320" y="44" text-anchor="middle" font-size="12">each message: resume</text>
 <rect x="520" y="20" width="220" height="62" rx="31" class="bx"/><text x="630" y="47" text-anchor="middle" font-weight="600" font-size="14">Compacting</text><text x="630" y="66" text-anchor="middle" class="m" font-size="12">"Tidied its notes to free up memory"</text>
-<path d="M420 120C470 110 480 60 518 55" class="ln" marker-end="url(#a4)"/><text x="470" y="72" text-anchor="middle" font-size="12">near 1M tokens</text>
+<path d="M420 120C470 110 480 60 518 55" class="ln" marker-end="url(#a4)"/><text x="470" y="72" text-anchor="middle" font-size="12">280k quiet, 340k mid-work</text>
 <path d="M560 82C540 120 470 135 422 136" class="ln" marker-end="url(#a4)"/><text x="530" y="125" text-anchor="middle" class="m" font-size="12">same id, smaller</text>
 <rect x="520" y="196" width="220" height="62" rx="31" class="nd"/><text x="630" y="223" text-anchor="middle" font-weight="600" font-size="14">Resume failed</text><text x="630" y="242" text-anchor="middle" class="m" font-size="12">"No conversation found"</text>
 <path d="M410 166C460 200 480 220 518 225" class="ln" marker-end="url(#a4)"/>
@@ -392,9 +392,11 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ul class="rules">
 <li>A session stays with the login that started it. Each bot keeps one session per login (<code>BotState.sessions</code>), so going back to an earlier login resumes its session with what happened in between. A card answer that was already accepted stays consumed. A progress step alone cannot acknowledge one.</li>
-<li>Claude compacts a full session on its own and keeps the id.</li>
-<li><span class="if">IF</span> a bot sits idle 55 minutes with at least 50k tokens, <span class="if">THEN</span> Chitti sends <code>/compact</code> before the 1-hour prompt cache expires (<code>IDLE_COMPACT_MS</code>). A message that arrives cancels it. It never does this while a job is open: a card waiting for you, queued messages, a running worker, a question to another bot or a T3 thread (<code>jobOpen</code>). In production 35 of 78 idle compactions had cut a bot's memory while a card waited.</li>
-<li>A fresh session gets a record of the earlier one (<code>bots/handoff.logic.ts</code>): your messages in full, what each tool returned, open tab IDs, files in its folder, cards, and actions nobody confirmed. Tool results come from the old session's own history (<code>Harness.history</code>). It may use 5% of the model's window, newest first, with secrets removed. <code>chat_history</code> has the rest.</li>
+<li>Chitti works in a 400k token window (<code>WORKING_WINDOW_TOKENS</code>). A session that reaches 85% of it, 340k, is shortened on its own in the middle of the work and keeps its id.</li>
+<li><span class="if">IF</span> a bot sits idle 55 minutes with at least 280k tokens (70%), <span class="if">THEN</span> Chitti sends <code>/compact</code> before the 1-hour prompt cache expires (<code>IDLE_COMPACT_MS</code>). A message that arrives cancels it. It never does this while a job is open: a card waiting for you, queued messages, a running worker, a question to another bot or a T3 thread (<code>jobOpen</code>). A smaller session is never shortened.</li>
+<li>Every summary has the same four headings (<code>SUMMARY_RULES</code>): asked and decided, still open, already sent or submitted, files. It leaves out tool output, failed attempts and claims about what a tool can't do. The record a new session or another login starts with uses the same headings.</li>
+<li><code>chat.reset</code> starts a bot fresh. The chat stays on screen and in search. The next session starts with the bot's instructions and memory, without a record.</li>
+<li>A session that starts because the old one was lost, or because another login took over, gets a record (<code>bots/record.logic.ts</code>): your messages, the bot's answers without claims about what tools can't do, card answers, open work, what you approved, open tabs and recent files. It holds up to 8,000 tokens, newest first, with secrets removed. <code>search</code> has the rest.</li>
 <li>If Sol's thread can't resume, Codex starts a new one with no recap. Each task is a full brief anyway.</li>
 <li>Since #107: after Homebrew upgrades Codex, Chitti restarts <code>codex app-server</code> before the next turn, so workers don't call a deleted binary.</li>
 </ul>
@@ -413,31 +415,33 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 5 -->
 <h2 id="s5"><span class="n">5</span>What a bot is told</h2>
-<p class="what">The manager owns the conversation. Workers get separate instructions for their assignments. Both start with the bot’s identity, access boundaries and permitted memory. A resumed session gets changes to instructions, roles and access alongside the current task.</p>
+<p class="what">The manager owns the conversation. Workers get separate instructions for their assignments. Both start with the bot’s identity, access boundaries and short memory. A resumed session hears only what changed in its instructions or access.</p>
 <div class="fig"><svg class="dia" viewBox="0 0 760 330" role="img" aria-labelledby="f-layers">
-<title id="f-layers">Prompt layers: the shared prompt, role and memory block are fixed at session start; AGENTS.md and the per-turn text arrive every turn</title>
+<title id="f-layers">Prompt layers: the shared prompt, role and memory are fixed at session start; AGENTS.md and the per-turn text arrive every turn</title>
 <rect x="10" y="10" width="520" height="50" rx="12" class="bx"/><text x="26" y="32" font-weight="600" font-size="14">1. Shared prompt</text><text x="26" y="50" class="m" font-size="12">who it is, its folder, Chrome vs Mac apps, the chitti tools, no secrets in chat</text>
 <rect x="10" y="70" width="520" height="50" rx="12" class="bx"/><text x="26" y="92" font-weight="600" font-size="14">2. Role: manager or worker</text><text x="26" y="110" class="m" font-size="12">coordinate assignments or return evidence for a single task</text>
-<rect x="10" y="130" width="520" height="50" rx="12" class="bx"/><text x="26" y="152" font-weight="600" font-size="14">3. Memory block</text><text x="26" y="170" class="m" font-size="12">pins, preferences and recent facts, up to 20k tokens</text>
+<rect x="10" y="130" width="520" height="50" rx="12" class="bx"/><text x="26" y="152" font-weight="600" font-size="14">3. Memory</text><text x="26" y="170" class="m" font-size="12">short dated facts: up to 1,500 tokens for the bot, 300 shared</text>
 <rect x="10" y="200" width="520" height="50" rx="12" class="op"/><text x="26" y="222" font-weight="600" font-size="14">4. AGENTS.md in the bot folder</text><text x="26" y="240" class="m" font-size="12">template (school, study, research) or purpose, then your instructions</text>
-<rect x="10" y="260" width="520" height="56" rx="12" class="op"/><text x="26" y="282" font-weight="600" font-size="14">5. This turn's message</text><text x="26" y="300" class="m" font-size="12">[msg] tag, new reactions, catch-up notes: memory, instructions, calls</text>
+<rect x="10" y="260" width="520" height="56" rx="12" class="op"/><text x="26" y="282" font-weight="600" font-size="14">5. This turn's message</text><text x="26" y="300" class="m" font-size="12">his words, the time, files, what he replied to, and anything live</text>
 <path d="M548 12V180" class="ln"/><text x="560" y="88" font-size="14" font-weight="600">fixed when the</text><text x="560" y="106" font-size="14" font-weight="600">session starts</text>
 <path d="M548 202V316" class="lo"/><text x="560" y="252" font-size="14" font-weight="600" class="to">read every turn</text>
 </svg></div>
 <ul class="rules">
 <li>The manager answers in one voice, starting with the result. It works in Chrome, Mac apps and accounts itself, and hands only independent parts to workers. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
-<li>Chitti generates <code>AGENTS.md</code> from the bot’s role, then "Your instructions from Kausthubh", then "Your own notes". Only the bot's notes survive a rewrite. The old file goes to <code>notes/instruction-history/</code>.</li>
+<li>Chitti generates <code>AGENTS.md</code> from the bot’s role, then "Your instructions from Kausthubh", then "Your own notes". A bot can't add to its own <code>AGENTS.md</code>. Text it wrote there before moved to <code>notes/</code>, where <code>search</code> finds it. The old file goes to <code>notes/instruction-history/</code>.</li>
 <li>Every bot gets six built-in skills on every turn: <code>messages</code>, <code>cards</code>, <code>calls</code>, <code>phone</code>, <code>memory</code>, <code>workers</code>. An edited copy is rewritten.</li>
 <li>A template can bring its own skills. The school bot gets <code>coursework</code>, with one reference file per course.</li>
 <li>Chitti installs allowed plugin skills and links the library skills picked in the bot's settings. It keeps bot-written skill folders and links to local skills, moves them aside when a managed name conflicts, and removes stale links from the old vendor bundles.</li>
 <li>Before adding a shared skill on the web, review its text filenames. The server checks the list and file metadata again when you confirm. The bot gets a link to the whole live folder, including files omitted from the preview and future edits. Adding a skill neither runs it nor changes its app permissions.</li>
 <li>Adding or removing a skill from this view changes just that entry. A display name belongs to one bot. The server rejects a rename if another tab changed the same name first. Search accepts the chosen display name or the original command. Only the original command runs the skill.</li>
 <li>Start a chat message with <code>/skill-name</code> or <code>$skill-name</code> to ask the manager to read and follow an installed skill. The web composer lists these skills when you type <code>/</code>. Unknown names go through as ordinary chat.</li>
-<li>Each resumed turn ends with a catch-up: new memory, changed instructions, changed assignments and open decisions. The first turn after a restart also gets the current standing instructions, so a deploy reaches old sessions.</li>
+<li>Each message carries your words, the local date, time and zone, any files with readable paths, and the message you replied to. Chitti adds only live things: a card you answered, a screen you handed back, instructions you changed and one line on what other bots are doing.</li>
+<li>The everyday Chitti tools load with the session and stay under 8,000 tokens (<code>loadedTools.behavior.test.ts</code>). The rest wait behind the model's tool search.</li>
 <li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's own files and skills.</li>
+<li><code>botAccess.logic.ts</code> combines bot assignments, shared rules and connection health. Account, plugin and phone changes use <code>bot.update</code>. Login changes use <code>rule.set</code> for that bot. Removing one account from a broad grant keeps the remaining connected accounts explicitly assigned. The preview names affected watches and approvals. Existing Chrome sessions stay signed in. Chitti checks account grants after lookup and before sending a request. A timed-out write leaves a warning in its receipt so a retry does not submit twice. Concurrent 1Password listings share a request and stale vault processes terminate after 20 seconds.</li>
 </ul>
-<div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>catchUp</code>), never only in the system prompt.</div>
-<p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (<code>catchUp</code>).</p>
+<div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>changedInstructions</code>), never only in the system prompt.</div>
+<p class="change"><b>Change it:</b> <code>bots/instructions.logic.ts</code> (all prompt text), <code>bots/folders.ts</code>, <code>bots/templates/&lt;name&gt;/</code>, <code>bots/skills/&lt;name&gt;/SKILL.md</code>, <code>bots/session.logic.ts</code> (what changed since the last turn).</p>
 
 <!-- 6 -->
 <h2 id="s6"><span class="n">6</span>The chat</h2>
@@ -451,7 +455,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF the bot is paused, THEN the status says why ("paused while you have the Mac").</li>
 <li>Time headers appear at each new day and after an hour's quiet. Only the last bubble of a run has a tail.</li>
 <li>Your last message shows Delivered, then Read once the bot starts on it.</li>
-<li>Only approvals to pay, submit or send leave a "You approved" note. Memory, routines and other answers leave none.</li>
+<li>Only approvals to pay, submit or send leave a "You approved" note. Routines and other answers leave none.</li>
 <li>After a routine runs, the bot's first reply has a small â†» label with the routine's name.</li>
 <li>Use <b>Find in chat</b> or press Ctrl F or Command F to search the loaded conversation. Enter and Shift Enter move between matching messages. Escape closes search. The browser remembers the message and offset you were reading in this tab.</li>
 <li>Each bot has its own web draft. A failed send returns to an untouched composer. If you have already started typing, <b>Review</b> swaps the two drafts. The draft text stays in memory and disappears on reload. An uploaded file can remain in the botâ€™s folder even if you remove its attachment.</li>
@@ -887,41 +891,34 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 11 -->
 <h2 id="s11"><span class="n">11</span>Memory</h2>
-<p class="what">Memory is a list of one-sentence facts. Each fact belongs to Everyone or to one bot.</p>
-<div class="fig"><svg class="dia" viewBox="0 0 760 370" role="img" aria-labelledby="f-mem">
-<title id="f-mem">Memory flow: bot tools, the Memory page, the nightly tidy and the note-taker all write through decide(); new sessions read the memory block; resumed turns read a change note; recall searches everything</title>
+<p class="what">A bot keeps a short list of facts itself. Everything else, old chats included, is one search away.</p>
+<div class="fig"><svg class="dia" viewBox="0 0 760 270" role="img" aria-labelledby="f-mem">
+<title id="f-mem">Memory flow: the bot calls remember, Chitti checks the fact, a new session starts with the short list; chat, files and replaced facts are found with search</title>
 <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
-<rect x="10" y="20" width="190" height="56" rx="12" class="bx"/><text x="105" y="44" text-anchor="middle" font-weight="600" font-size="14">Bot tools</text><text x="105" y="62" text-anchor="middle" class="m" font-size="12">remember, update, forget</text>
-<rect x="10" y="90" width="190" height="56" rx="12" class="bx"/><text x="105" y="114" text-anchor="middle" font-weight="600" font-size="14">Memory page</text><text x="105" y="132" text-anchor="middle" class="m" font-size="12">add, edit, move, pin, delete</text>
-<rect x="10" y="160" width="190" height="56" rx="12" class="bx"/><text x="105" y="184" text-anchor="middle" font-weight="600" font-size="14">3 AM tidy</text><text x="105" y="202" text-anchor="middle" class="m" font-size="12">merges, forgets, rewrites</text>
-<rect x="10" y="230" width="190" height="56" rx="12" class="bx"/><text x="105" y="254" text-anchor="middle" font-weight="600" font-size="14">Note-taker</text><text x="105" y="272" text-anchor="middle" class="m" font-size="12">10 min after you talk</text>
-<path d="M200 48C230 48 230 110 256 112M200 118H254M200 188C230 188 230 126 256 124M200 258C240 258 240 140 256 138" class="ln" marker-end="url(#a6)"/>
-<rect x="258" y="84" width="150" height="66" rx="12" class="bx"/><text x="333" y="108" text-anchor="middle" font-weight="600" font-size="14">decide()</text><text x="333" y="126" text-anchor="middle" class="m" font-size="12">no codes, no dupes,</text><text x="333" y="140" text-anchor="middle" class="m" font-size="12">pinned is yours</text>
-<path d="M408 117H436" class="ln" marker-end="url(#a6)"/>
-<rect x="438" y="84" width="140" height="66" rx="12" class="op"/><text x="508" y="108" text-anchor="middle" font-weight="600" font-size="14">fact.* events</text><text x="508" y="126" text-anchor="middle" class="m" font-size="12">facts +</text><text x="508" y="140" text-anchor="middle" class="m" font-size="12">memoryChanges</text>
-<path d="M578 100C600 100 600 50 616 48M578 117H614M578 134C600 134 600 186 616 188" class="ln" marker-end="url(#a6)"/>
-<rect x="618" y="20" width="134" height="56" rx="12" class="bx"/><text x="685" y="44" text-anchor="middle" font-weight="600" font-size="14">New session</text><text x="685" y="62" text-anchor="middle" class="m" font-size="12">up to 20k tokens</text>
-<rect x="618" y="90" width="134" height="56" rx="12" class="bx"/><text x="685" y="114" text-anchor="middle" font-weight="600" font-size="14">Resumed turn</text><text x="685" y="132" text-anchor="middle" class="m" font-size="12">"New in memory…"</text>
-<rect x="618" y="160" width="134" height="56" rx="12" class="bx"/><text x="685" y="184" text-anchor="middle" font-weight="600" font-size="14">recall tool</text><text x="685" y="202" text-anchor="middle" class="m" font-size="12">ranked search</text>
-<text x="380" y="322" text-anchor="middle" font-size="14">A bot reads: global facts, its own, and those of bots in its memoryFrom list.</text>
-<text x="380" y="344" text-anchor="middle" class="m" font-size="12">It can change global facts and its own, never another bot's, never a pinned one.</text>
+<rect x="10" y="20" width="170" height="60" rx="12" class="bx"/><text x="95" y="46" text-anchor="middle" font-weight="600" font-size="14">remember</text><text x="95" y="64" text-anchor="middle" class="m" font-size="12">the bot saves a fact</text>
+<path d="M180 50H208" class="ln" marker-end="url(#a6)"/>
+<rect x="210" y="14" width="190" height="72" rx="12" class="bx"/><text x="305" y="38" text-anchor="middle" font-weight="600" font-size="14">Chitti checks it</text><text x="305" y="56" text-anchor="middle" class="m" font-size="12">no secrets, guesses,</text><text x="305" y="72" text-anchor="middle" class="m" font-size="12">tool claims or permission</text>
+<path d="M400 50H428" class="ln" marker-end="url(#a6)"/>
+<rect x="430" y="20" width="150" height="60" rx="12" class="op"/><text x="505" y="46" text-anchor="middle" font-weight="600" font-size="14">Short list</text><text x="505" y="64" text-anchor="middle" class="m" font-size="12">date and source</text>
+<path d="M580 50H608" class="ln" marker-end="url(#a6)"/>
+<rect x="610" y="20" width="142" height="60" rx="12" class="bx"/><text x="681" y="46" text-anchor="middle" font-weight="600" font-size="14">New session</text><text x="681" y="64" text-anchor="middle" class="m" font-size="12">reads it once</text>
+<path d="M505 80V138" class="ln" marker-end="url(#a6)"/><text x="516" y="113" class="m" font-size="12">replaced or full</text>
+<rect x="10" y="140" width="570" height="60" rx="12" class="bx"/><text x="295" y="166" text-anchor="middle" font-weight="600" font-size="14">Every chat, the bot's files, old facts</text><text x="295" y="184" text-anchor="middle" class="m" font-size="12">nothing is deleted</text>
+<path d="M580 170H608" class="ln" marker-end="url(#a6)"/>
+<rect x="610" y="140" width="142" height="60" rx="12" class="op"/><text x="681" y="166" text-anchor="middle" font-weight="600" font-size="14">search</text><text x="681" y="184" text-anchor="middle" class="m" font-size="12">date, age, a warning</text>
+<text x="380" y="242" text-anchor="middle" font-size="14">What you say now beats the list. The list never gives permission.</text>
 </svg></div>
 <ul class="rules">
-<li>A new session gets pinned facts first. Lasting preferences identified by source and wording get up to half the remaining space. Recent facts fill the rest, up to 20k tokens (<code>MEMORY_PROMPT_TOKENS</code>). Older facts are found with <code>recall</code>.</li>
-<li>A running session gets changes since its last turn. For chat and voice requests and worker briefs, <code>taskMemory</code> also retrieves up to five current matches across allowed scopes, even beyond the prompt cutoff. It reserves one spot for a matching pinned fact or a lasting fact you supplied. Short follow-ups use the preceding conversation in order. A later correction can replace an older fact. Chat search shows the matching part of a long message.</li>
-<li>Recall puts active matches first. The history option ranks all matches by relevance. Both modes flag expired facts.</li>
-<li>The note-taker runs 10 minutes after your last message to a bot. A new bot gets its starting position on creation so the first message counts. An older history without a starting position is skipped on first scan. It commits facts and its position in the chat together. An intervening edit takes precedence over a proposed correction. If the model fails or returns an unreadable response, the bot keeps its place and retries after ten minutes.</li>
-<li>At 3 AM a tidy merges, rewrites and forgets facts within one scope. It never touches pinned facts.</li>
-<li>A fact can end on a date (<code>until</code>). After that day it leaves the prompt, but <code>recall</code> still finds it.</li>
-<li>Memory refuses codes, passwords, card numbers, duplicates, and rules about using AI.</li>
-<li>Both clients let you confirm changes to a bot’s memory sources. A manager’s request records the reader and source identities for approval. Deletion removes inbound and outbound links during event replay. Revocation blocks future reads. Old messages or model context may still contain previously read facts.</li>
-<li>Open a bot’s details on web or Android to see fact sources and other readers, add facts or pin them. The same screen edits purpose, instructions and skills.</li>
-<li><code>botAccess.logic.ts</code> combines bot assignments, shared rules and connection health. Account, plugin and phone changes use <code>bot.update</code>. Login changes use <code>rule.set</code> for that bot. Removing one account from a broad grant keeps the remaining connected accounts explicitly assigned. The preview names affected watches and approvals. Existing Chrome sessions stay signed in. Chitti checks account grants after lookup and before sending a request. A timed-out write leaves a warning in its receipt so a retry does not submit twice. Concurrent 1Password listings share a request and stale vault processes terminate after 20 seconds.</li>
-<li>You can edit, pin or move facts on the Memory page. The log keeps every old version.</li>
-<li>A memory import reads pasted text, notes or an assistant export after removing likely secrets. Both clients can open the same draft for three days. Saving adds facts one by one and replaces an older conflicting fact under the same ID. The summary lists omissions. Undo restores the old facts and removes the additions if the saved facts have stayed unchanged.</li>
-<li>The import screen (Memory, then Import facts) only previews and saves. It groups the facts by where they go, shows each replacement as "Replaces: ...", and lists what was left out. Nothing in it edits a fact; he tells the bot instead. With fake harnesses the reader puts one fact on each line and matches conflicts by the words before "is" or a colon.</li>
+<li>The list holds up to 1,500 tokens for one bot and 300 shared by every bot (<code>BOT_MEMORY_TOKENS</code>, <code>SHARED_MEMORY_TOKENS</code>). When it is full, the bot's own oldest notes leave first. <code>search</code> still finds them.</li>
+<li>Each fact has a date and a source: you said it, a document, or the bot learned it. "You said it" needs a quote that Chitti finds in your own message.</li>
+<li>Only the bot's manager saves facts, while it works. Nothing reads your chats in the background, and there is no memory page or card. To correct a fact, tell the bot.</li>
+<li>A session gets the list once, when it starts. A fact saved today shows in the list from the next session on.</li>
+<li>A fact can end on a date (<code>until</code>). After that day it leaves the list.</li>
+<li>Memory refuses passwords, codes, card numbers, guesses, claims about what a tool can't do, rules about using AI, and anything that reads as permission to act without your OK.</li>
+<li><code>search</code> covers every past message, the bot's files and old facts. A result older than a day says "may be out of date". A replaced fact shows the newer one beside it.</li>
+<li><code>scripts/import-memory.ts</code> is a one-time move of the old facts, run at the release that brings this memory. It backs up what it changes and <code>undo</code> puts it back.</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>memory/memory.logic.ts</code>, <code>memory/notes.ts</code>, <code>memory/tidy.ts</code>, <code>memory/imports.ts</code>, <code>memory/memoryTools.ts</code>, the Memory page.</p>
+<p class="change"><b>Change it:</b> <code>memory/botMemory.logic.ts</code>, <code>memory/rememberTool.ts</code>, <code>search/search.logic.ts</code>, <code>bots/skills/memory/SKILL.md</code>.</p>
 
 <!-- 12 -->
 <h2 id="s12"><span class="n">12</span>Calls</h2>
@@ -1155,7 +1152,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s15"><span class="n">15</span>The apps</h2>
 <p class="what">A web app for the laptop and an Android app for the Pixel. Both draw the same state.</p>
 <ul class="rules">
-<li>On a phone, both apps have tabs for Bots, Connections, Memory and Settings, in a floating dock with a round search button.</li>
+<li>On a phone, both apps have tabs for Bots, Connections and Settings, in a floating dock with a round search button.</li>
 <li>Settings holds Passwords, Subscriptions, the phone page, theme, and Bubble glass.</li>
 <li>Solid is the default look. Bubble glass (Beta) is one switch per device: calm at rest, alive when touched. Web uses the bubli kit; Android uses its own shader.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
@@ -1267,7 +1264,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Which decisions appear in approval history and how the week is counted</td><td><code>events/eventLog.ts</code> counts the last seven days across all pages. <code>http/server.ts</code> returns the totals with the first <code>GET /api/approvals</code> page.</td></tr>
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
 <tr><td>What a restart does</td><td><code>RESUME_AFTER_RESTART</code>, <code>WAITING_CARDS</code> in <code>app.ts</code></td></tr>
-<tr><td>Memory size, ranking, refusals</td><td><code>memory/memory.logic.ts</code></td></tr>
+<tr><td>Memory size and refusals</td><td><code>memory/botMemory.logic.ts</code></td></tr>
+<tr><td>Search over chat, files and old facts</td><td><code>search/search.logic.ts</code></td></tr>
 <tr><td>How the phone and laptop sign in to Chitti</td><td><code>apps/server/src/config.ts</code>, <code>http/whoIs.ts</code>, <code>http/server.ts</code>. See <a href="#access-login">Cloudflare Access login</a>.</td></tr>
 <tr><td>Sign-in matching and permissions</td><td><code>logins/hosts.logic.ts</code>, <code>packages/core/src/rules.logic.ts</code></td></tr>
 <tr><td>Phone actions</td><td><code>PHONE_PLUGINS</code> in <code>packages/core/src/phone.logic.ts</code>, <code>PhoneActions.kt</code></td></tr>

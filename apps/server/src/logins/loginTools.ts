@@ -225,6 +225,7 @@ export function loginTools(deps: {
 
   const signIn = defineTool({
     name: "sign_in",
+    loaded: true,
     description:
       "Sign in on the page open in your Chitti Chrome with a login saved in 1Password. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti checks that the saved login belongs to that field's site, types the values, presses the button and returns what the page shows next. Name the fields again for each next step. You never see passwords or codes. When only he can finish (no saved login, a captcha, a code sent to his phone or email, a passkey, a rejected password), call it with askHim: he gets one Sign in needed card, takes over the tab and signs in himself. Never ask for a password or code in chat.",
     input: z.object({

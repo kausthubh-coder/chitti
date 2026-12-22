@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Bot, CardAnswer, CodingAccess } from "@chitti/core/protocol";
 import { threadCard, threadStage } from "@chitti/core/t3Card.logic";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
-import { catchUp, seenNow } from "../bots/session.logic.ts";
+import { elsewhereSince } from "../bots/session.logic.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { type EventLog, openEventLog } from "../events/eventLog.ts";
@@ -814,11 +814,19 @@ test("he answers a thread's question from Chitti, once, and the bot learns what 
   await expect(t3.answer("mcp:t1", { ask: "request-1", answers: { "Which colour?": "Red" } })).rejects.toThrow(
     "That was already answered, or the thread moved on.",
   );
-  const seen = seenNow(log.state(), "cto", after.heSaid![0]!.at - 1);
-  expect(catchUp(log.state(), "cto", seen)).toBe(
+  const lastTurn = (at: number) => ({
+    session: "s",
+    botId: "cto",
+    thread: "manager",
+    standing: "",
+    role: "",
+    seq: 0,
+    at,
+  });
+  expect(elsewhereSince(log.state(), "cto", lastTurn(after.heSaid![0]!.at - 1), false)).toBe(
     `\n\nKausthubh dealt with your T3 threads himself. Don't repeat or contradict this:\n- "Fix the login bug" (mcp:t1): He answered "Which colour?" with "Blue"`,
   );
-  expect(catchUp(log.state(), "cto", seenNow(log.state(), "cto"))).toBe("");
+  expect(elsewhereSince(log.state(), "cto", lastTurn(Date.now() + 1), false)).toBe("");
   t3.close();
   log.close();
 });

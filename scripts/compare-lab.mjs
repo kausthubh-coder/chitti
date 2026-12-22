@@ -20,7 +20,6 @@ const SCREENS = [
         .first()
         .click(),
   },
-  { key: "memory", path: "/memory" },
   { key: "usage", path: "/usage" },
   {
     key: "new",

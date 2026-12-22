@@ -589,7 +589,7 @@ test("RevokedNeverDelivers through any wait: access taken away while the bot fin
   const home = mkdtempSync(join(tmpdir(), "chitti-signals-compact-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5, 300) };
-  harnesses.claude.contextTokens = 80_000;
+  harnesses.claude.contextTokens = 300_000;
   harnesses.claude.compactMs = 10_000;
   const chitti = createChitti({
     home,

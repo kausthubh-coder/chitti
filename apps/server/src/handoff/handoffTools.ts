@@ -106,6 +106,7 @@ export function handoffTools(deps: {
   };
   const askBot = defineTool({
     name: "ask_bot",
+    loaded: true,
     managerOnly: true,
     available: gate.available("handoff"),
     description:

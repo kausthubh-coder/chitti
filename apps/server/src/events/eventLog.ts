@@ -171,6 +171,9 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) AND at >= ? ORDER BY seq",
   );
 
+  const ofType = db.prepare<Row, [string]>(
+    "SELECT seq, at, payload FROM events WHERE type IN (SELECT value FROM json_each(?)) ORDER BY seq",
+  );
   const byBotSince = db.prepare<Row, [string, number, string]>(
     "SELECT seq, at, payload FROM events WHERE bot_id = ? AND seq > ? AND type IN (SELECT value FROM json_each(?)) ORDER BY seq",
   );
@@ -401,6 +404,8 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       if (!bot) return [];
       return byBotSince.all(botId, bot.createdSeq ?? 0, JSON.stringify(types)).map(decode);
     },
+    eventsOfType: (types: readonly EventBody["type"][]) =>
+      ofType.all(JSON.stringify(types)).map(decode) as ChittiEvent[],
     webhookSeen: (id: string, delivery: string, body: string) =>
       Boolean(webhookDelivery.get(id, delivery) || webhookBody.get(id, body)),
     webhookCount: (routineId: string, after: number) => webhookCount.get(routineId, after)!.count,

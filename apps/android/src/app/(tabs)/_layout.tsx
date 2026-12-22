@@ -10,7 +10,6 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" />
       <Tabs.Screen name="connections" />
-      <Tabs.Screen name="memory" />
       <Tabs.Screen name="settings" />
     </Tabs>
   );

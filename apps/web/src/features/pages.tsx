@@ -1,11 +1,10 @@
-import { Brain, Gauge, KeyRound, Plug, ShieldCheck, Smartphone, Zap } from "lucide-react";
+import { Gauge, KeyRound, Plug, ShieldCheck, Smartphone, Zap } from "lucide-react";
 import type { ComponentType } from "react";
 import type { Route } from "../lib/router";
 import { ApprovalsPage } from "./approvals/ApprovalsPage";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { PasswordsPage } from "./connections/PasswordsPage";
 import { DevicesPage } from "./devices/DevicesPage";
-import { MemoryPage } from "./memory/MemoryPage";
 import { RoutinesPage } from "./routines/RoutinesPage";
 import { UsagePage } from "./usage/UsagePage";
 
@@ -47,7 +46,6 @@ export const PAGES: {
     icon: ShieldCheck,
     Page: ApprovalsPage,
   },
-  { name: "memory", label: "Memory", line: "What your bots remember, with sources", icon: Brain, Page: MemoryPage },
   {
     name: "usage",
     label: "Subscriptions",

@@ -1,16 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ChittiEvent, EventBody, Routine } from "@chitti/core/protocol";
 import { nextRun } from "@chitti/core/schedule.logic";
 import { isWatch } from "@chitti/core/signals.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import { routineCommandEvents } from "./requests.logic.ts";
-
-export const TIDY_HOUR = 3;
-
-export function tidyDue(lastDay: string | null, now: Date) {
-  return now.getHours() >= TIDY_HOUR && lastDay !== now.toDateString();
-}
 
 function routineUpcoming(routine: Routine, paused: boolean, anchor: number): NonNullable<Routine["upcoming"]> | null {
   if (!routine.enabled || paused) return null;
@@ -109,18 +101,7 @@ export function openRoutineScheduleView(log: EventLog) {
   return log.subscribe((event) => refresh(advance(event)));
 }
 
-export function createScheduler(opts: {
-  log: EventLog;
-  home: string;
-  tidy: () => Promise<unknown>;
-  takeNotes?: () => Promise<unknown>;
-  report?: (line: string) => void;
-  everyMs?: number;
-}) {
-  const stamp = join(opts.home, "tidy-last");
-  let tidying = false;
-  let noting = false;
-
+export function createScheduler(opts: { log: EventLog; everyMs?: number }) {
   function tick(now = Date.now()) {
     for (const id of Object.keys(opts.log.state().routines)) {
       const state = opts.log.state();
@@ -130,26 +111,6 @@ export function createScheduler(opts: {
       if (upcoming?.kind !== "scheduled" || upcoming.at > now) continue;
       const events = routineCommandEvents(state, [{ type: "routine.ran", routineId: id, source: "schedule" }]);
       if (events.length) opts.log.append(...events);
-    }
-    const last = existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : null;
-    if (!tidying && tidyDue(last, new Date(now))) {
-      tidying = true;
-      writeFileSync(stamp, new Date(now).toDateString());
-      opts
-        .tidy()
-        .catch((error) => opts.report?.(`nightly tidy failed: ${error instanceof Error ? error.message : error}`))
-        .finally(() => {
-          tidying = false;
-        });
-    }
-    if (!noting && opts.takeNotes) {
-      noting = true;
-      opts
-        .takeNotes()
-        .catch((error) => opts.report?.(`taking notes failed: ${error instanceof Error ? error.message : error}`))
-        .finally(() => {
-          noting = false;
-        });
     }
   }
 

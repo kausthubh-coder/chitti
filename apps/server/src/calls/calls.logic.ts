@@ -4,7 +4,8 @@ import { needsFingerprint } from "@chitti/core/chat.logic";
 import { plainMarkdown } from "@chitti/core/markdown.logic";
 import type { AppState, AssistContext, Card, ChatItemOf, RunOrigin } from "@chitti/core/protocol";
 import { assistContext } from "../assist/assist.logic.ts";
-import { sensitiveFact } from "../memory/memory.logic.ts";
+import { sensitiveText } from "../memory/safeText.logic.ts";
+import { dayAndTime } from "../text.logic.ts";
 
 export const RING_MS = 35_000;
 export const NOTE_CHARS = 6_000;
@@ -34,7 +35,7 @@ const CODE_DIGITS = /\b(?:\d{5,8}|\d{3}[ .-]\d{3}|(?:\d[ ,.-]+){3,7}\d)\b|^\s*\d
 
 export function scrubSpeech(text: string) {
   const plain = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-  if (sensitiveFact(plain) || stripSecrets(plain) !== plain || CODE_DIGITS.test(plain) || SPOKEN_DIGITS.test(plain))
+  if (sensitiveText(plain) || stripSecrets(plain) !== plain || CODE_DIGITS.test(plain) || SPOKEN_DIGITS.test(plain))
     return "[removed]";
   return text;
 }
@@ -167,14 +168,14 @@ export function callNote(item: CallItem, budget = NOTE_CHARS): string {
     : item.from === "bot"
       ? "You called Kausthubh"
       : "Kausthubh called you";
-  const when = new Date(item.at).toISOString().slice(0, 16).replace("T", " ");
+  const when = dayAndTime(item.at);
   const length = item.answeredAt && item.endedAt ? ` for ${duration(item.endedAt - item.answeredAt)}` : "";
   const lines = item.lines
     .filter((l) => !l.typed && l.text !== "[removed]")
     .map((l) => `${l.role === "you" ? "Kausthubh" : "You"}: ${withoutScreen(l.text)}`)
     .join("\n");
   const done = item.done.length ? `\nWhat you did during the call:\n${item.done.map((d) => `- ${d}`).join("\n")}` : "";
-  const header = `[${item.assistant ? "Voice" : "Call"}] ${who} at ${when}${length}.\nTranscript:\n`;
+  const header = `[${item.assistant ? "Voice" : "Call"}] ${who}, ${when}${length}.\nTranscript:\n`;
   const actionsText = done.slice(-Math.floor(budget / 3));
   const room = budget - header.length - actionsText.length;
   return header + (lines.length > room ? `…${lines.slice(1 - room)}` : lines || "(nothing said)") + actionsText;

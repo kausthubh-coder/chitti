@@ -2,7 +2,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { cardAsked, needsHim } from "@chitti/core/chat.logic";
 import { type AppState, type CallSpeaker, TEAM } from "@chitti/core/protocol";
 import { languageName, voiceSettingsOf } from "@chitti/core/voice.logic";
-import { factsFor } from "../memory/memory.logic.ts";
+import { currentMemory, longDay } from "../memory/botMemory.logic.ts";
 import { duration, type screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
 
 const CHAT_ITEMS = 24;
@@ -81,7 +81,9 @@ export function voicePrompt(
 ): string {
   const { bot } = state.bots[call.botId]!;
   const { persona, speed, language } = voiceSettingsOf(bot);
-  const facts = factsFor(state, call.botId).map((f) => `- ${f.scope === TEAM ? "" : "(this bot) "}${f.text}`);
+  const facts = [TEAM, call.botId]
+    .flatMap((scope) => currentMemory(state, scope))
+    .map((fact) => `- ${fact.text} (${longDay(fact.at)})`);
   const opening = call.assistant
     ? "He opened you as the voice assistant on his phone. This isn't a phone call: don't greet him or say your name, and stay silent until he speaks. Answer in one or two short sentences."
     : call.from === "bot"

@@ -1,9 +1,9 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botMemory } from "@chitti/core/botAccess.logic";
 import { botName, primaryBot, primaryTarget } from "@chitti/core/bots.logic";
+import { INSTRUCTIONS_MAX } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Toggle } from "bubli";
-import { Brain, ChevronRight, Pencil, Pin, Star, Trash2, X } from "lucide-react";
+import { Pencil, Pin, Star, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti } from "../../lib/store";
@@ -104,92 +104,6 @@ function About({ botId, current }: { botId: string; current: string }) {
         }
       }}
     />
-  );
-}
-
-function MemorySources({ memory }: { memory: ReturnType<typeof botMemory> }) {
-  const { status } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const online = status === "online";
-  const save = async (choice: (typeof memory.choices)[number]) => {
-    if (!online || busy) return;
-    setBusy(true);
-    const receipt = await client.send(choice.command);
-    setBusy(false);
-    setError(receipt.ok ? null : receipt.error);
-    setSelected(null);
-  };
-  const toggle = () => {
-    setOpen(!open);
-    setSelected(null);
-    setError(null);
-  };
-  return (
-    <div>
-      <p>{memory.readers}</p>
-      {memory.choices.length ? (
-        <button type="button" className="access-toggle" aria-expanded={open} onClick={toggle}>
-          <span className="grow">
-            <b>Memory sources</b>
-            {memory.sources}
-          </span>
-          <ChevronRight className="i s" aria-hidden />
-        </button>
-      ) : (
-        <p>{memory.sources}</p>
-      )}
-      {open
-        ? memory.choices.map((choice) => {
-            const active = choice.key === selected;
-            return (
-              <div key={choice.id} className="access-item">
-                <button
-                  type="button"
-                  className="access-toggle"
-                  aria-expanded={active}
-                  disabled={busy}
-                  onClick={() => {
-                    setError(null);
-                    setSelected(active ? null : choice.key);
-                  }}
-                >
-                  <b className="grow">{choice.name}</b>
-                  {choice.on ? "Reading" : "Off"}
-                  <ChevronRight className="i s" aria-hidden />
-                </button>
-                {active ? (
-                  <div className="access-detail">
-                    <p>{choice.impact}</p>
-                    {online ? (
-                      <Bubble
-                        type="button"
-                        className={`btn ${choice.on ? "remove" : "pri"}`}
-                        disabled={busy}
-                        onClick={() => save(choice)}
-                      >
-                        {choice.action}
-                      </Bubble>
-                    ) : (
-                      <p role="alert">Reconnect to change access.</p>
-                    )}
-                    <button type="button" className="btn ghost" disabled={busy} onClick={() => setSelected(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
-        : null}
-      {error ? (
-        <p role="alert" className="err">
-          {error}
-        </p>
-      ) : null}
-    </div>
   );
 }
 
@@ -314,7 +228,7 @@ function Instructions({ botId, saved }: { botId: string; saved: string }) {
       <textarea
         className="in ta instructions"
         rows={3}
-        maxLength={12000}
+        maxLength={INSTRUCTIONS_MAX}
         aria-labelledby={`instructions-${botId}`}
         value={instructions}
         onChange={(e) => {
@@ -357,91 +271,6 @@ function Instructions({ botId, saved }: { botId: string; saved: string }) {
           {error}
         </p>
       ) : null}
-    </section>
-  );
-}
-
-function BotMemory({ botId, name }: { botId: string; name: string }) {
-  const { state } = useChitti();
-  const [open, setOpen] = useState(false);
-  const [fact, setFact] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const s = state.bots[botId];
-  if (!s) return null;
-  const memory = botMemory(state, s.bot);
-  return (
-    <section className="sec bot-memory" aria-labelledby={`memory-${botId}`}>
-      <h3 id={`memory-${botId}`}>Memory</h3>
-      <div className="panel">
-        <button type="button" className="access-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Brain className="i" aria-hidden />
-          <span className="grow">
-            <b>What {name} remembers</b>
-            {memory.summary}
-          </span>
-          <ChevronRight className="i s" aria-hidden />
-        </button>
-        {open ? (
-          <div className="access-list facts">
-            <MemorySources memory={memory} />
-            <input
-              className="in"
-              value={fact}
-              aria-label="New fact"
-              maxLength={500}
-              placeholder={`Tell ${name} something`}
-              onChange={(e) => setFact(e.target.value)}
-            />
-            {fact.trim() ? (
-              <Bubble
-                type="button"
-                className="btn pri"
-                onClick={async () => {
-                  const result = await client.send({ type: "fact.add", scope: botId, text: fact.trim() });
-                  if (result.ok) setFact("");
-                  setError(result.ok ? null : result.error);
-                }}
-              >
-                Add fact
-              </Bubble>
-            ) : null}
-            {error ? (
-              <p role="alert" className="err">
-                {error}
-              </p>
-            ) : null}
-            {memory.own.map((f) => (
-              <div key={f.id} className="memory-fact">
-                <span className="grow">
-                  {f.text}
-                  <span className="meta">
-                    {f.workLog ? "Work log" : f.source} · {new Date(f.workLog?.at ?? f.at).toLocaleDateString()}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className="btn ico"
-                  aria-label={`Pin ${f.text}`}
-                  aria-pressed={f.pinned}
-                  onClick={async () => {
-                    const result = await client.send({
-                      type: "fact.update",
-                      factId: f.id,
-                      patch: { pinned: !f.pinned },
-                    });
-                    setError(result.ok ? null : result.error);
-                  }}
-                >
-                  <Pin className="i s" fill={f.pinned ? "currentColor" : "none"} />
-                </button>
-              </div>
-            ))}
-            <button type="button" className="btn ghost" onClick={() => navigate({ name: "memory" })}>
-              Manage all memory <ChevronRight className="i s" />
-            </button>
-          </div>
-        ) : null}
-      </div>
     </section>
   );
 }
@@ -490,7 +319,6 @@ export function BotDetails({ botId, onClose }: { botId: string; onClose: () => v
       <Instructions key={`${botId}-${s.bot.instructions ?? ""}`} botId={botId} saved={s.bot.instructions ?? ""} />
       <BotVoice key={`voice-${botId}-${s.createdSeq}`} bot={s.bot} />
       <CallHistory key={`calls-${botId}-${s.createdSeq}`} botId={botId} createdSeq={s.createdSeq} />
-      <BotMemory botId={botId} name={name} />
       <Skills key={`${botId}:${s.bot.createdAt}`} bot={s.bot} />
       <Routines botId={botId} />
       <section className="sec" aria-labelledby={`advanced-${botId}`}>

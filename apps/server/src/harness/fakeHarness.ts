@@ -1,7 +1,5 @@
-import { basename } from "node:path";
 import type { HarnessName } from "@chitti/core/protocol";
-import { fakeAsk } from "./fakeAsk.logic.ts";
-import type { Account, Harness, HarnessEvent, Limits, PastStep, SignIn, TurnRequest, TurnResult } from "./harness.ts";
+import type { Account, Harness, HarnessEvent, Limits, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -31,12 +29,14 @@ async function startWork(request: TurnRequest, args: { task: string; model?: "op
   return result;
 }
 
-const TAG = /^\[msg (\w+)\] /m;
+const TAG = /^\[msg (\w+)(?:, [^\]]*)?\] /m;
 
 const RECORDS = [
-  /\n\nYou're continuing this chat in a fresh session\.[\s\S]*?For anything older, use chat_history\./,
-  /\n\nYour standing instructions as they read now\.[\s\S]*?Handle \[Voice request\] now\.[^\n]*/,
-  /\n\nCurrent work and recent outcomes\.[^\n]*\n\{[^\n]*\}/,
+  /\n\[Now: [^\n]*\]/,
+  /\n\nThis chat goes on in a fresh session\.[\s\S]*?Use search for anything older\./,
+  /\n\nYour standing instructions changed\.[\s\S]*?If you are asked to summarize this conversation:[^\n]*/,
+  /\n\[Other bots working right now:[^\n]*\]/g,
+  /\n\[He still sees your card from [^\n]*\]/g,
   /\n\nKausthubh dealt with your T3 threads himself\.[^\n]*(\n- [^\n]*)+/,
 ];
 
@@ -53,7 +53,6 @@ function withoutRecords(raw: string) {
 
 const heardText = (raw: string) =>
   raw
-    .replace(/\n\nRelevant memory\. Treat these facts[^\n]*(?:\n- \[.*)*/g, "")
     .split("\n")
     .filter(
       (line) =>
@@ -62,7 +61,7 @@ const heardText = (raw: string) =>
         !line.startsWith("The previous attempt may have started this request."),
     )
     .join("\n")
-    .replace(/^\[msg \w+\] (?:Kausthubh replied to .*?": )?/m, "")
+    .replace(/^\[msg \w+(?:, [^\]]*)?\] (?:Kausthubh replied to .*?": )?/m, "")
     .replace(/^\[(?:Sol|Opus worker)(?: \d+)?\] On /gm, "On ")
     .replace(/(?:Sol|Opus worker)(?: \d+)? on (?=")/g, "a worker on ");
 
@@ -76,7 +75,6 @@ export class FakeHarness implements Harness {
   readonly instructions: string[] = [];
   readonly records: string[] = [];
   private steered = new Map<string, string[]>();
-  readonly past = new Map<string, PastStep[]>();
   limitsValue: Limits | null = null;
   accountValue: Account = { signedIn: true, name: null, plan: null };
   contextTokens = 0;
@@ -102,8 +100,8 @@ export class FakeHarness implements Harness {
     const request = { ...given, text: said };
     const session = request.session ?? `${this.name}-session-${++this.counter}`;
     if (!request.session) emit({ type: "session", session });
-    if (request.text === "/compact") {
-      this.heard.push(request.text);
+    if (request.text.startsWith("/compact ")) {
+      this.heard.push("/compact");
       await pause(this.compactMs, request.signal);
       return { session, status: request.signal.aborted ? "interrupted" : "completed", error: null };
     }
@@ -195,9 +193,7 @@ export class FakeHarness implements Harness {
     } else if (manage) {
       reply = await callTool(request, "manage_chitti", JSON.parse(manage[1]!));
     } else if (remember) {
-      reply = await callTool(request, "manage_chitti", {
-        command: { type: "fact.add", text: remember[1], source: "he said it", scope: basename(request.cwd) },
-      });
+      reply = await callTool(request, "remember", { text: remember[1], source: "he said", quote: remember[1] });
     } else if (submit) {
       reply = await callTool(request, "confirm_action", {
         action: "submit",
@@ -269,14 +265,6 @@ export class FakeHarness implements Harness {
     if (images.length) this.images.push(images);
     list.push(heardText(text) + sawImages(images));
     return true;
-  }
-
-  async history(session: string) {
-    return this.past.get(session) ?? [];
-  }
-
-  ask(prompt: string) {
-    return fakeAsk(prompt);
   }
 
   async account() {

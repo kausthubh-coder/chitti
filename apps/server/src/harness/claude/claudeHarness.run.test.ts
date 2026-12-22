@@ -97,36 +97,6 @@ test("an update reaches a resumed Claude session while its turn runs", async () 
   expect(calls).toEqual([{ resume: "opus-worker-session", prompts: ["Draft the email", "Also cc his advisor"] }]);
 });
 
-test("a note-taking request that fails tries the next login, then names the reason instead of returning an empty answer", async () => {
-  onTestFinished(() => {
-    profileScript = undefined;
-  });
-  const failing = (text: string) => () =>
-    (function* () {
-      yield { type: "result", subtype: "success", session_id: "notes", is_error: true, result: text };
-      throw new Error(`Claude Code returned an error result: ${text}`);
-    })() as unknown as unknown[];
-  const cases = [
-    ["You've hit your weekly limit · resets 4pm (America/New_York)", "Claude usage limit reached."],
-    [
-      "Failed to authenticate: OAuth session expired and could not be refreshed",
-      "Claude service unavailable. The subscription needs sign-in.",
-    ],
-  ] as const;
-  for (const [text, reason] of cases) {
-    profileScript = failing(text);
-    await expect(new ClaudeHarness().ask("Read this chat", tmpdir())).rejects.toThrow(reason);
-  }
-  profileScript = () => [{ type: "result", subtype: "success", session_id: "notes", result: '{"facts":[]}' }];
-  expect(await new ClaudeHarness().ask("Read this chat", tmpdir())).toBe('{"facts":[]}');
-  const app = profileRunner();
-  app.responses.push(quota(Math.floor(Date.now() / 1000) + 60), [
-    { type: "result", subtype: "success", session_id: "notes", result: "second login" },
-  ]);
-  expect(await app.runner.ask("Read this chat")).toBe("second login");
-  expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
-});
-
 test("a turn stopped before it starts never reaches Claude", async () => {
   calls.length = 0;
   const controller = new AbortController();
@@ -404,7 +374,6 @@ test.serial("a named helper picked up by another login gets its own earlier work
   await app.runner.work("infra", { task: "Draft the notes", worker: "opus" });
   await app.idle();
   const before = app.options.length;
-  app.claude.history = async () => [{ at: Date.now(), tool: "Read", input: "notes.md", text: "Lab moved to Friday" }];
   app.responses.push(quota(Math.floor(Date.now() / 1000) + 300));
   await app.runner.work("infra", { task: "Add the new lab day", worker: "opus" });
   await app.idle();
@@ -413,7 +382,7 @@ test.serial("a named helper picked up by another login gets its own earlier work
     [app.dirs[1], undefined],
   ]);
   expect(app.prompts[before + 1]).toStartWith("Add the new lab day");
-  expect(app.prompts[before + 1]).toContain("Lab moved to Friday");
+  expect(app.prompts[before + 1]).toContain("Draft the notes");
 });
 
 test.serial(

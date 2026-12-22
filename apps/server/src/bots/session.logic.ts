@@ -1,15 +1,23 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import type { AppState, SessionState } from "@chitti/core/protocol";
+import { cardAsked } from "@chitti/core/chat.logic";
+import type { AppState, BotState, SessionState } from "@chitti/core/protocol";
 import { callsSince } from "../calls/calls.logic.ts";
-import { memoryBlock, memoryNote } from "../memory/memory.logic.ts";
 import { toldThreads } from "../t3/t3.logic.ts";
-import { assignmentContext, instructionsNote, PRIMARY_ROLE, screenInstructions } from "./instructions.logic.ts";
+import { clip, dayAndTime } from "../text.logic.ts";
+import { instructionsNote } from "./instructions.logic.ts";
 
 export const IDLE_COMPACT_MS = 55 * 60_000;
 
-export const IDLE_COMPACT_MIN_TOKENS = 50_000;
+export const WORKING_WINDOW_TOKENS = 400_000;
+export const IDLE_SHARE = 0.7;
+export const FULL_SHARE = 0.85;
 
-const TOLD_BEFORE_MS = 24 * 60 * 60_000;
+export const workingWindow = (windowTokens: number | null | undefined) =>
+  Math.min(windowTokens || WORKING_WINDOW_TOKENS, WORKING_WINDOW_TOKENS);
+
+export function nearlyFull({ usedTokens, windowTokens }: Pick<SessionState, "usedTokens" | "windowTokens">): boolean {
+  return usedTokens >= workingWindow(windowTokens) * IDLE_SHARE;
+}
 
 export function jobOpen(state: AppState, botId: string): boolean {
   const bot = state.bots[botId];
@@ -41,89 +49,97 @@ export function lostSession(error: string | null): boolean {
   return Boolean(error && LOST_SESSION.test(error));
 }
 
-export type Seen = {
+export type Told = {
+  session: string;
+  botId: string;
+  thread: string;
+  standing: string;
+  role: string;
   seq: number;
   at: number;
-  sources: string;
-  instructions: string;
-  job: string;
-  screen: string;
-  name: string;
-  primary: boolean;
-  access: string;
-  assignments: string;
 };
 
-export function seenNow(state: AppState, botId: string, now = Date.now()): Seen {
-  const bot = state.bots[botId]?.bot;
+export type Sessions = {
+  told: (session: string) => Told | null;
+  last: (botId: string, thread: string) => Told | null;
+  tell: (told: Told) => void;
+  forget: (botId: string) => void;
+};
+
+export function sessionsInMemory(): Sessions {
+  const rows = new Map<string, Told>();
   return {
-    seq: state.seq,
-    sources: JSON.stringify(
-      (state.bots[botId]?.bot.memoryFrom ?? []).toSorted().map((id) => [id, state.bots[id]?.createdSeq]),
-    ),
-    at: now,
-    instructions: bot?.instructions ?? "",
-    job: bot?.about.trim() ?? "",
-    screen: bot ? screenInstructions(bot).join(" ") : "",
-    name: nameOf(state, botId),
-    primary: state.bots[botId]?.bot.primary === true,
-    assignments: assignmentContext(state, botId),
-    access: JSON.stringify({
-      apps: state.bots[botId]?.bot.apps.toSorted(),
-      coding: bot?.coding,
-      inbox: state.bots[botId]?.bot.handoffFrom?.toSorted() ?? null,
-      plugins: Object.entries(state.plugins)
-        .filter(([, on]) => on)
-        .map(([id]) => id)
-        .sort(),
-    }),
+    told: (session) => rows.get(session) ?? null,
+    last: (botId, thread) =>
+      [...rows.values()]
+        .filter((row) => row.botId === botId && row.thread === thread)
+        .reduce<Told | null>((latest, row) => (latest && latest.at > row.at ? latest : row), null),
+    tell: (row) => void rows.set(row.session, row),
+    forget: (botId) => {
+      for (const row of rows.values()) if (row.botId === botId) rows.delete(row.session);
+    },
   };
 }
 
-export function codingNote(state: AppState, botId: string, since = Date.now() - TOLD_BEFORE_MS): string {
-  return toldThreads(
-    Object.values(state.t3Threads).filter((thread) => thread.botId === botId),
-    since,
+export const fingerprint = (text: string) => Bun.hash(text).toString(36);
+
+export function changedInstructions(before: Told | null, standing: string, role: string): string {
+  return (
+    (before?.standing === fingerprint(standing)
+      ? ""
+      : `\n\nYour standing instructions changed. They now read:\n${standing}`) +
+    (before && before.role !== fingerprint(role) ? instructionsNote(role) : "")
   );
 }
 
-export function catchUp(
-  state: AppState,
-  botId: string,
-  before: Seen | undefined,
-  now = Date.now(),
-  role: "manager" | "worker" = "manager",
-): string {
-  const { instructions, name, sources, primary, access, job, screen, assignments } = seenNow(state, botId, now);
-  const accessChanged = before !== undefined && before.sources !== sources;
-  const changed = before !== undefined && before.instructions !== instructions;
-  const renamed = before !== undefined && before.name !== name;
+export function elsewhereSince(state: AppState, botId: string, before: Told | null, missed: boolean): string {
   return (
-    (accessChanged
-      ? "\n\nMemory access changed. Disregard previous memory, including facts from sources you can no longer read. Use only the following snapshot or a fresh recall." +
-        memoryBlock(state, botId, now)
-      : memoryNote(state, botId, before?.seq ?? 0, before?.at ?? now, now)) +
-    (before && before.access !== access
-      ? "\n\nAvailable connections or bot permissions changed. Check your tools and current grants again. A previous grant cannot authorize this action."
-      : "") +
-    (before && before.screen !== screen
-      ? `\n\nScreen settings changed. Check which tools are available and keep all approval requirements. ${screen}`.trimEnd()
-      : "") +
-    (before && before.job !== job
-      ? job
-        ? `\n\nYour job changed. Replace the previous description with this one.\n${job}`
-        : "\n\nYour job description was cleared. Disregard the previous description."
-      : "") +
-    (role === "manager" && before && before.primary !== primary
-      ? "\n\n" +
-        (primary
-          ? PRIMARY_ROLE
-          : "You are no longer the primary bot. Continue this chat and existing assignments within their original limits.")
-      : "") +
-    (renamed ? `\n\nKausthubh renamed you to "${name}". Go by that name from now on.` : "") +
-    (changed ? instructionsNote(instructions) : "") +
-    (role === "manager" && before?.assignments !== assignments ? assignments : "") +
-    callsSince(state, botId, before?.seq ?? 0) +
-    (role === "manager" ? codingNote(state, botId, before?.at ?? now - TOLD_BEFORE_MS) : "")
+    (before && !missed ? callsSince(state, botId, before.seq) : "") +
+    toldThreads(
+      Object.values(state.t3Threads).filter((thread) => thread.botId === botId),
+      before?.at ?? state.bots[botId]?.resetAt ?? 0,
+    )
   );
+}
+
+const STALE_CARD_MS = 3 * 60 * 60_000;
+
+export function staleCards(state: AppState, botId: string, now = Date.now()): string {
+  return Object.values(state.cards)
+    .filter(
+      (card) =>
+        card.botId === botId &&
+        card.status === "open" &&
+        card.waiter.kind === "message" &&
+        card.type !== "approval" &&
+        now - (card.postedAt ?? now) >= STALE_CARD_MS,
+    )
+    .map(
+      (card) =>
+        `\n[He still sees your card from ${dayAndTime(card.postedAt ?? now)}: "${clip(cardAsked(card.card), 120)}". If any of it is no longer true, call close_card with ${card.id}.]`,
+    )
+    .join("");
+}
+
+const OTHERS_SHOWN = 3;
+
+function doing(s: BotState): string {
+  const work = s.works?.find((w) => !w.stopping);
+  if (work) return work.task;
+  const origin = s.turn?.origin;
+  if (origin?.type === "routine") return origin.title ?? "";
+  const asked = s.items.findLast((item) => item.kind === "user");
+  return asked?.kind === "user" && !asked.privateToChat ? asked.text : "";
+}
+
+export function othersWorking(state: AppState, botId: string): string {
+  const others = Object.values(state.bots).filter(
+    (s) => s.bot.id !== botId && ((s.turn && !s.turn.stopped) || s.works?.length),
+  );
+  if (!others.length) return "";
+  const names = others.slice(0, OTHERS_SHOWN).map((s) => {
+    const about = clip(doing(s), 70);
+    return nameOf(state, s.bot.id) + (about ? ` on "${about}"` : "");
+  });
+  return `\n[Other bots working right now: ${names.join("; ")}]`;
 }

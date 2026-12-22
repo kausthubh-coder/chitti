@@ -19,6 +19,7 @@ import { attachmentUpload } from "../../android/src/features/chat/upload.logic.t
 import { type AppOptions, createChitti, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN, UNANSWERED } from "./cards/cards.ts";
+import { datedTag } from "./chat/chat.logic.ts";
 import {
   type ComposioRequest,
   composioRequest,
@@ -472,9 +473,10 @@ test("only the manager is offered work; both can read chat history", async () =>
     );
     return ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
   };
-  expect(await names("manager")).toEqual(expect.arrayContaining(["work", "stop_work", "chat_history"]));
+  expect(await names("manager")).toEqual(expect.arrayContaining(["work", "stop_work", "search", "remember"]));
   const worker = await names("worker");
-  expect(worker).toContain("chat_history");
+  expect(worker).toContain("search");
+  expect(worker).not.toContain("remember");
   expect(worker).not.toContain("work");
   expect(worker).not.toContain("stop_work");
 });
@@ -558,7 +560,7 @@ clockTest(
     for (const text of ["work: check the server", "check the backup too"])
       await dispatchOverHttp(port, { type: "chat.send", botId: "infra", text });
     const bot = () => chitti.log.state().bots.infra!;
-    expect(bot().queue?.map((entry) => entry.text.replace(/^\[msg \w+\] /, ""))).toEqual([
+    expect(bot().queue?.map((entry) => entry.text.replace(/^\[msg [^\]]+\] /, ""))).toEqual([
       "work: check the server",
       "check the backup too",
     ]);
@@ -627,7 +629,7 @@ clockTest("review: a report steered into a failed manager reaches its replacemen
   const run = codex.run.bind(codex);
   codex.run = async (request, emit) => {
     if (request.text === "read the backup") await releaseWorker.promise;
-    if (/^\[msg \w+\] Has it finished\?/.test(request.text)) {
+    if (/^\[msg [^\]]+\] Has it finished\?/.test(request.text)) {
       emit({ type: "session", session: "astra-review" });
       releaseWorker.resolve();
       await reportSteered.promise;
@@ -1114,22 +1116,27 @@ test("requests from outside the tailnet are refused", async () => {
   expect(mcp.status).toBe(401);
 });
 
-test("a bot saves a fact through its tools, and the next fresh session starts with it", async () => {
-  const { port } = boot();
+test("a bot saves a fact through its tools, and only the next fresh session starts with it", async () => {
+  const { port, harnesses } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "school", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.school));
   c.send({ type: "chat.send", botId: "school", text: "remember: Courses are Econ 201 and CS 220." });
-  await c.until((s) => Object.keys(s.facts).length === 1 && !s.bots.school!.turn);
-  expect(Object.values(c.state().facts)[0]).toMatchObject({
-    scope: "school",
-    text: "Courses are Econ 201 and CS 220.",
-    source: "he said it",
-  });
+  await c.until((s) => s.memory.school?.length === 1 && idle("school")(s));
+  expect(c.state().memory.school![0]).toMatchObject({ text: "Courses are Econ 201 and CS 220.", source: "he said" });
+  c.send({ type: "chat.send", botId: "school", text: "thanks" });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 2 && idle("school")(s));
+  expect(harnesses.claude.heard.at(-1)).not.toContain("Econ 201");
+  c.send({ type: "chat.reset", botId: "school" });
+  await c.until((s) => Boolean(s.bots.school!.resetAt));
+  c.send({ type: "chat.send", botId: "school", text: "hello again" });
+  await c.until((s) => s.bots.school!.items.filter((i) => i.kind === "bot").length === 3 && idle("school")(s));
+  expect(harnesses.claude.heard.at(-1)).not.toContain("thanks");
+  expect(harnesses.claude.instructions.at(-1)).toContain("] Courses are Econ 201 and CS 220. (");
   c.close();
 });
 
-test("resumed sessions hear about new facts and changed instructions instead of starting over", async () => {
+test("resumed sessions hear about changed instructions instead of starting over", async () => {
   const { port, chitti } = boot();
   const c = await client(port);
   const replies = () => c.state().bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []));
@@ -1141,14 +1148,11 @@ test("resumed sessions hear about new facts and changed instructions instead of 
   await c.until((s) => Boolean(s.bots.school));
   await say("hello", 1);
 
-  c.send({ type: "fact.add", scope: "school", text: "Quizzes close Friday at noon." });
   c.send({ type: "bot.update", botId: "school", patch: { instructions: "Keep reports to two lines." } });
-  await c.until((s) => Object.keys(s.facts).length === 1 && Boolean(s.bots.school!.bot.instructions));
-  const factId = Object.keys(c.state().facts)[0]!;
-  const date = new Date().toISOString().slice(0, 10);
+  await c.until((s) => Boolean(s.bots.school!.bot.instructions));
   await say("what changed?", 2);
   expect(replies()[1]).toBe(
-    `Got it: what changed?\n\nNew in memory since last turn (these replace earlier versions of the same ids):\n- [${factId}] Quizzes close Friday at noon. (scope: school; source: you said it; date: ${date})\n\nYour instructions changed. They now read:\nKeep reports to two lines.`,
+    "Got it: what changed?\n\nYour instructions changed. They now read:\nKeep reports to two lines.",
   );
   await say("and now?", 3);
   expect(replies()[2]).toBe("Got it: and now?");
@@ -1206,7 +1210,7 @@ test("running a routine now starts the bot's turn and labels its reply with the 
 clockTest("the app sees the scheduler's next weekly and monthly runs and the effect of pausing", async () => {
   const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
   setSystemTime(at(7, 6));
-  const { chitti, port, home } = boot();
+  const { chitti, port } = boot();
   const c = await client(port);
   afterConcurrentTest(c.close);
   const command = async (value: Command) => expect(await dispatchOverHttp(port, value)).toMatchObject({ ok: true });
@@ -1244,7 +1248,7 @@ clockTest("the app sees the scheduler's next weekly and monthly runs and the eff
     { kind: "watching" },
   ]);
 
-  const scheduler = createScheduler({ log: chitti.log, home, tidy: async () => {} });
+  const scheduler = createScheduler({ log: chitti.log });
   afterConcurrentTest(scheduler.stop);
   setSystemTime(at(7, 6, 59));
   scheduler.tick();
@@ -1678,7 +1682,7 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
   await a.until((s) => Boolean(s.bots.cto && s.bots.school));
   a.send({ type: "chat.send", botId: "cto", text: "hello" });
   await a.until((s) => s.bots.cto!.items.some((i) => i.kind === "bot") && !s.bots.cto!.turn);
-  a.send({ type: "fact.add", scope: "cto", text: "Deploys go through ship-chitti." });
+  a.send({ type: "chat.send", botId: "cto", text: "remember: Deploys go through ship-chitti." });
   a.send({
     type: "routine.add",
     botId: "cto",
@@ -1686,7 +1690,7 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
     prompt: "Check CI.",
     schedule: { kind: "weekly", time: "02:00", days: [1] },
   });
-  await a.until((s) => Object.keys(s.facts).length === 1 && Object.keys(s.routines).length === 1);
+  await a.until((s) => s.memory.cto?.length === 1 && idle("cto")(s) && Object.keys(s.routines).length === 1);
 
   const rename = (commandId: string, botId: string, name: string) =>
     first.chitti.dispatch(commandId, { type: "bot.update", botId, patch: { name } });
@@ -1703,18 +1707,21 @@ test("renaming a bot changes the name it shows and answers to, and keeps its id,
   });
 
   a.send({ type: "chat.send", botId: "cto", text: "who are you?" });
-  await a.until((s) => s.bots.cto!.items.filter((i) => i.kind === "bot").length === 2 && !s.bots.cto!.turn);
+  await a.until((s) => s.bots.cto!.items.filter((i) => i.kind === "bot").length === 3 && !s.bots.cto!.turn);
   expect(first.harnesses.claude.instructions.at(-1)).toStartWith('You are "Potibo CTO", one of Kausthubh\'s bots');
-  expect(first.harnesses.claude.heard.at(-1)).toContain('Kausthubh renamed you to "Potibo CTO".');
+  expect(first.harnesses.claude.records.at(-1)).toContain(
+    'Your standing instructions changed. They now read:\nYou are "Potibo CTO", one of Kausthubh\'s bots',
+  );
 
   const state = a.state();
   expect(Object.keys(state.bots).sort()).toEqual(["cto", "school"]);
   expect(state.bots.cto!.bot).toMatchObject({ id: "cto", name: "Potibo CTO" });
   expect(state.bots.cto!.items.filter((i) => i.kind === "user").map((i) => i.kind === "user" && i.text)).toEqual([
     "hello",
+    "remember: Deploys go through ship-chitti.",
     "who are you?",
   ]);
-  expect(Object.values(state.facts).map((f) => f.scope)).toEqual(["cto"]);
+  expect(Object.keys(state.memory)).toEqual(["cto"]);
   expect(Object.values(state.routines).map((r) => r.botId)).toEqual(["cto"]);
   a.close();
 
@@ -1806,7 +1813,7 @@ test("the bot sees each message's short tag, his reactions since its last turn, 
   c.send({ type: "chat.send", botId: "inbox", text: "Archive the promos" });
   await c.until(idle("inbox"));
   const [mine, answer] = c.state().bots.inbox!.items.filter((i) => i.kind === "user" || i.kind === "bot");
-  expect(heard()).toEqual([`[msg ${mine!.id.slice(0, 8)}] Archive the promos`]);
+  expect(heard()).toEqual([`${datedTag(mine!)} Archive the promos`]);
 
   c.send({ type: "chat.react", botId: "inbox", itemId: answer!.id, emoji: "👍" });
   await c.until((s) => s.bots.inbox!.items.some((i) => i.kind === "bot" && i.reactions?.length));
@@ -1825,7 +1832,7 @@ test("the bot sees each message's short tag, his reactions since its last turn, 
   expect(heard()[1]).toBe(
     [
       `Kausthubh reacted 👍 to your message [msg ${a}] "Got it: Archive the promos".`,
-      `[msg ${reply.id.slice(0, 8)}] Kausthubh replied to your message [msg ${a}] "Got it: Archive the promos": And the newsletters`,
+      `${datedTag(reply)} Kausthubh replied to your message [msg ${a}] "Got it: Archive the promos": And the newsletters`,
     ].join("\n"),
   );
   expect(c.state().bots.inbox!.items.findLast((i) => i.kind === "bot")).toMatchObject({
@@ -1880,7 +1887,7 @@ test("a ❓ on the bot's message asks it to explain; a 👍 doesn't start a turn
 
 test("an idle Opus session with a big context compacts once before its cache expires, with nothing in chat", async () => {
   const { port, harnesses } = boot(0, 5, 100);
-  harnesses.claude.contextTokens = 80_000;
+  harnesses.claude.contextTokens = 300_000;
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.inbox));
@@ -1896,7 +1903,7 @@ test("an idle Opus session with a big context compacts once before its cache exp
 
 test("an idle Opus session keeps everything while a card still waits for his answer", async () => {
   const { port, harnesses, chitti } = boot(0, 5, 100);
-  harnesses.claude.contextTokens = 80_000;
+  harnesses.claude.contextTokens = 300_000;
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.inbox));
@@ -1927,9 +1934,9 @@ test("an idle Opus session keeps everything while a card still waits for his ans
   c.close();
 });
 
-test("an idle Opus session with a small context is left alone", async () => {
+test("an idle Opus session with room to spare is left alone", async () => {
   const { port, harnesses } = boot(0, 5, 100);
-  harnesses.claude.contextTokens = 20_000;
+  harnesses.claude.contextTokens = 270_000;
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.inbox));
@@ -1942,7 +1949,7 @@ test("an idle Opus session with a small context is left alone", async () => {
 
 test("his message during an idle compaction stops it and gets answered right away", async () => {
   const { port, harnesses } = boot(0, 5, 100);
-  harnesses.claude.contextTokens = 80_000;
+  harnesses.claude.contextTokens = 300_000;
   harnesses.claude.compactMs = 10_000;
   const c = await client(port);
   c.send({ type: "bot.create", id: "inbox", about: "", apps: [] });
@@ -2173,7 +2180,7 @@ test("HeGetsAnAnswer: a message he wrote into a failed signal call is answered w
   });
   signalFailed.resolve({ session: "ride-watch", status: "failed", error: "503 Service Unavailable" });
   await fallbackWaitFor(() => !chitti.runner.isRunning("errands"));
-  expect(codex.heard).toEqual([expect.stringMatching(/check chat_history.*reply to Kausthubh/is)]);
+  expect(codex.heard).toEqual([expect.stringMatching(/use search.*reply to Kausthubh/is)]);
 });
 
 test("stopping a bot while its Duo card waits closes the card, so the bot no longer needs him", async () => {
@@ -2518,10 +2525,8 @@ function writesAroundATool(): Heard {
       return { session: "m1", status: "completed", error: null };
     },
     steer: async () => false,
-    ask: async () => "",
     account: async () => null,
     signIn: () => Promise.reject(new Error("no sign-in here")),
-    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };
@@ -2767,7 +2772,7 @@ async function managerRpc(
   return { text: result.content[0]!.text, error: result.isError };
 }
 
-test("a manager saves its routine and memory through chat and can read them back", async () => {
+test("a manager saves its routine through chat and can read it back", async () => {
   const { port, chitti } = boot();
   const c = await client(port);
   c.send({ type: "bot.create", id: "helper", about: "", apps: [] });
@@ -2799,19 +2804,6 @@ test("a manager saves its routine and memory through chat and can read them back
   await run({ type: "routine.remove", routineId: routine.id }, "Applied routine.remove.");
   expect(JSON.parse((await managerRpc(chitti, "helper", { read: "routines" })).text)).toEqual([]);
 
-  await run({ type: "fact.add", scope: "helper", text: "Kausthubh prefers tea.", source: "Chat" }, "Applied fact.add.");
-  const fact = Object.values(c.state().facts)[0]!;
-  const duplicate = await managerRpc(chitti, "helper", {
-    command: { type: "fact.add", scope: "helper", text: "Kausthubh prefers tea." },
-  });
-  expect(duplicate.text).toBe("Already remembered in this memory or Everyone.");
-  const after = { text: "Kausthubh prefers coffee.", source: "Correction" };
-  await run({ type: "fact.update", factId: fact.id, patch: after }, "Applied fact.update.");
-  expect(JSON.parse((await managerRpc(chitti, "helper", { read: "memory" })).text)).toEqual([
-    { ...fact, ...after, at: c.state().facts[fact.id]!.at },
-  ]);
-  await run({ type: "fact.remove", factId: fact.id }, "Applied fact.remove.");
-  expect(c.state().facts).toEqual({});
   expect(Object.values(c.state().cards)).toEqual([]);
   c.close();
 });
@@ -2943,14 +2935,6 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
     [
       { command: { type: "bot.update", botId: "helper", patch: { instructions: "OTP: 123456" } } },
       "Enter secrets on the provider's sign-in page.",
-    ],
-    [
-      { command: { type: "fact.add", scope: "helper", text: "My six digit code is 123456" } },
-      "Memory can't hold passwords, codes or card numbers.",
-    ],
-    [
-      { command: { type: "fact.add", scope: "helper", text: "ChatGPT is prohibited in class" } },
-      "Memory doesn't keep rules or policies about using AI.",
     ],
   ] as const;
   const before = chitti.log.state().seq;
@@ -3886,54 +3870,6 @@ test("shared skill review rejects stale files, preserves competing edits and lea
   expect(chitti.log.state().bots.travel!.items).toEqual([]);
 });
 
-test("an active manager sees a granted memory source and its withdrawal on the next accepted input", async () => {
-  const claude = new FakeHarness("claude");
-  const sent: string[] = [];
-  const first = Promise.withResolvers<TurnResult>();
-  const running = Promise.withResolvers<void>();
-  const run = claude.run.bind(claude);
-  claude.run = async (request, emit) => {
-    if (request.session) return run(request, emit);
-    emit({ type: "session", session: "memory-busy" });
-    running.resolve();
-    return first.promise;
-  };
-  claude.steer = async (_session, text) => {
-    sent.push(text);
-    return true;
-  };
-  const { port } = bootWith({ claude, codex: new FakeHarness("codex") });
-  const c = await client(port);
-  try {
-    c.send({ type: "bot.create", id: "office", about: "", apps: [] });
-    c.send({ type: "bot.create", id: "travel", about: "", apps: [] });
-    c.send({ type: "fact.add", scope: "travel", text: "Conference seats are in row L." });
-    await c.until((s) => !!s.bots.office && Object.keys(s.facts).length === 1);
-    c.send({ type: "chat.send", botId: "office", text: "Plan my day." });
-    await running.promise;
-    for (const [memoryFrom, text] of [
-      [["travel"], "Check the other details."],
-      [[], "Check again."],
-    ] as const) {
-      c.send({ type: "bot.update", botId: "office", patch: { memoryFrom: [...memoryFrom] } });
-      c.send({ type: "chat.send", botId: "office", text });
-      await c.until((s) => s.bots.office!.items.some((i) => i.kind === "user" && i.text === text));
-    }
-    await c.until(() => sent.length === 2);
-    expect(sent[0]).toContain("Conference seats are in row L.");
-    expect(sent[1]).toContain("Memory access changed.");
-    expect(sent[1]).not.toContain("row L.");
-    first.resolve({ session: "memory-busy", status: "completed", error: null });
-    await c.until((s) => !s.bots.office!.turn);
-    c.send({ type: "chat.send", botId: "office", text: "Complete." });
-    await c.until((s) => s.bots.office!.items.some((i) => i.kind === "bot" && i.text.includes("Complete.")));
-    expect(claude.heard.at(-1)).toMatch(/^\[msg [^\]]+\] Complete\.$/);
-  } finally {
-    first.resolve({ session: "memory-busy", status: "interrupted", error: null });
-    c.close();
-  }
-});
-
 for (const stop of [false, true]) {
   test(
     stop
@@ -4022,45 +3958,6 @@ test("work_status pages older revisions in the current bot without starting work
   await dispatchOverHttp(port, { type: "bot.delete", botId: "desk" });
   await dispatchOverHttp(port, { type: "bot.create", id: "desk", about: "", apps: [] });
   expect((await read({})).assignments).toEqual([]);
-});
-
-test("a source link survives the live transcript window and stops working when a report changes", async () => {
-  const { port, chitti } = boot();
-  await dispatchOverHttp(port, { type: "bot.create", id: "archive", about: "", apps: [] });
-  const log = chitti.log;
-  const text = "The meeting was moved. I confirmed the room.";
-  const at = Date.now();
-  const item = { kind: "bot" as const, id: "reply", botId: "archive", harness: "claude" as const, at, text };
-  const fact = {
-    id: "entry",
-    scope: "archive",
-    text: "I confirmed the room.",
-    source: "work log",
-    pinned: false,
-    at,
-    workLog: { at, itemId: "reply" },
-  };
-  log.append(
-    { type: "item.added", item },
-    { type: "fact.added", fact },
-    ...Array.from({ length: 310 }, (_, i) => ({
-      type: "item.added" as const,
-      item: { ...item, id: `new-${i}`, text: `Later ${i}.` },
-    })),
-  );
-  expect(log.state().bots.archive!.items.some((i) => i.id === item.id)).toBe(false);
-  const read = (id = "entry") => fetch(`http://127.0.0.1:${port}/api/memory/source?id=${id}`);
-  const response = await read();
-  expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.json()).toEqual({ text, at });
-  expect((await read("reply")).status).toBe(404);
-  await dispatchOverHttp(port, { type: "fact.update", factId: "entry", patch: { text: "The room booking changed." } });
-  expect((await read()).status).toBe(404);
-  log.append(
-    { type: "item.added", item: { ...item, id: "private", privateToChat: true } },
-    { type: "fact.added", fact: { ...fact, id: "other", workLog: { at, itemId: "private" } } },
-  );
-  expect((await read("other")).status).toBe(404);
 });
 
 test("StopTheShownAssignment: a stale or repeated request leaves other helpers and their questions alone", async () => {
@@ -4165,46 +4062,6 @@ test("CorrectionSurvivesLimit: a corrected report stays corrected when both mana
   }
 });
 
-test("a revoked source is removed even when a previous memory update is still being acknowledged", async () => {
-  const claude = new FakeHarness("claude", 5);
-  const sent: string[] = [];
-  const ack = Promise.withResolvers<boolean>();
-  const running = Promise.withResolvers<void>();
-  const done = Promise.withResolvers<TurnResult>();
-  claude.run = async (_, emit) => {
-    emit({ type: "session", session: "memory-race" });
-    running.resolve();
-    return done.promise;
-  };
-  claude.steer = async (_, text) => {
-    sent.push(text);
-    return sent.length === 1 ? ack.promise : true;
-  };
-  const { port } = bootWith({ claude, codex: new FakeHarness("codex") });
-  const dispatch = (c: object) => dispatchOverHttp(port, c);
-  try {
-    for (const id of ["reader", "owner"]) await dispatch({ type: "bot.create", id, about: "", apps: [] });
-    await dispatch({ type: "fact.add", scope: "owner", text: "The desk is on the east side." });
-    const say = (text: string) => dispatch({ type: "chat.send", botId: "reader", text });
-    const allow = (memoryFrom: string[]) => dispatch({ type: "bot.update", botId: "reader", patch: { memoryFrom } });
-    await say("Review my notes.");
-    await running.promise;
-    await allow(["owner"]);
-    await say("Locate the desk.");
-    await fallbackWaitFor(() => sent.length === 1);
-    await allow([]);
-    await say("Check again.");
-    ack.resolve(true);
-    await fallbackWaitFor(() => sent.length === 2);
-    expect(sent[0]).toContain("east side");
-    expect(sent[1]).toContain("Memory access changed.");
-    expect(sent[1]).not.toContain("east side");
-  } finally {
-    ack.resolve(true);
-    done.resolve({ session: "memory-race", status: "completed", error: null });
-  }
-});
-
 test("closing while a manager is responding discards late output and cannot start another compaction", async () => {
   const started = Promise.withResolvers<AbortSignal>();
   const release = Promise.withResolvers<void>();
@@ -4304,10 +4161,8 @@ function finishesWhenStopped(text: string): Heard {
       return { session: "t1", status: "completed", error: null };
     },
     steer: async () => false,
-    ask: async () => "",
     account: async () => null,
     signIn: () => Promise.reject(new Error("no sign-in here")),
-    history: async () => [],
     limits: async () => null,
     close: async () => {},
   };

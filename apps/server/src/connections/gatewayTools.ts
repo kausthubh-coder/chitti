@@ -110,6 +110,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
 
   const list = defineTool({
     name: "account_tools",
+    loaded: true,
     description:
       "List connected accounts and which ones you can use. A manager can request one named account with request_account_access. To find tools for an app or account, describe what you want to do. Pass a full tool address as schema to get its input schema.",
     input: z.object({
@@ -191,6 +192,7 @@ export function gatewayTools(log: EventLog, cards: Cards, accounts: Accounts | n
 
   const use = defineTool({
     name: "use_account",
+    loaded: true,
     description:
       "Call one tool of a connected account, by its full address from account_tools (it names the account, e.g. gmail/school/GMAIL_FETCH_EMAILS). Chitti checks Kausthubh's rules: some tools run, some ask him first (you wait), some are never allowed.",
     input: z.object({

@@ -15,6 +15,11 @@ const root = resolve(import.meta.dir, "..");
 const current = { applyEvent, emptyState, historyEntries, HISTORY_EVENTS, EventBody };
 type Reducers = typeof current;
 
+const MEMORY_STATE = new Set<string>(["memory", "facts", "imports", "memoryChanges", "tidy", "notedAt"]);
+
+const comparable = (state: AppState) =>
+  Object.fromEntries(Object.entries(state).filter(([key]) => !MEMORY_STATE.has(key)));
+
 class CheckFailed extends Error {}
 
 function check(condition: unknown, failure: string): asserts condition {
@@ -194,7 +199,7 @@ function compareState(before: AppState, old: AppState, prior: AppState, next: Ap
     check(isDeepStrictEqual(expected, next.handoffs), "handoffs");
   }
   for (const key of Object.keys({ ...before, ...old, ...prior, ...next }) as (keyof AppState)[]) {
-    if (key === "bots" || key === "handoffs") continue;
+    if (key === "bots" || key === "handoffs" || MEMORY_STATE.has(key)) continue;
     if (before[key] !== old[key] || prior[key] !== next[key])
       check(isDeepStrictEqual(old[key], next[key]), key === "cards" ? "cards" : "state");
   }
@@ -203,7 +208,7 @@ function compareState(before: AppState, old: AppState, prior: AppState, next: Ap
 function compareLog(db: Database, baseline: Reducers, candidate: Reducers) {
   let old = baseline.emptyState();
   let next = candidate.emptyState();
-  check(isDeepStrictEqual(old, next), "initial");
+  check(isDeepStrictEqual(comparable(old), comparable(next)), "initial");
   const generations: Generations = new Map();
   const ids = new Set<string>();
   const chats = new Map<string, { events: ChittiEvent[]; items: Set<string> }>();

@@ -50,7 +50,6 @@ test("a purpose suggests an editable, available name without granting coding too
     about,
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
-    memoryFrom: [],
   });
   expect(botSetup(state, null, { ...draft, name: "Build Buddy", about: "Read email" }).id).toBe("build-buddy");
   expect(botSetup(state, null, { ...draft, about: "Keep up with my classes and tell me what's due" }).id).toBe(
@@ -66,7 +65,7 @@ test("only the chosen accounts and enabled plugins reach bot.create, even when e
   state.plugins = { t3: true, cto: true, health: true };
   state.rules["plugin.health:read"] = "never";
   const view = connections();
-  const draft = { ...newBotDraft, name: "study", memoryFrom: ["school"] };
+  const draft = { ...newBotDraft, name: "study" };
   const choices = botSetup(state, view, draft).groups.flatMap((group) => group.choices);
   expect(choices.map((row) => row.key)).toEqual(["plugin.t3", "gmail/personal", "gmail/school"]);
   expect(choices[2]?.detail).toContain("school@example.com");
@@ -78,7 +77,6 @@ test("only the chosen accounts and enabled plugins reach bot.create, even when e
     about: "",
     apps: ["gmail/personal", "gmail/school", "plugin.t3"],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
-    memoryFrom: ["school"],
   });
   if (!create) throw new Error("Expected a create command");
   expect(canUse(create.apps, "gmail", "future")).toBe(false);
@@ -97,7 +95,7 @@ test("a replacement account, lost connection or disabled plugin requires a fresh
   const choices = botSetup(state, view, draft).groups.flatMap((group) => group.choices);
   const picked = { ...draft, selected: choices.map((row) => row.choice) };
   expect(botSetup(state, view, picked, true).command).toBeNull();
-  expect(botSetup(state, view, { ...draft, memoryFrom: ["gone"] }).command).toBeNull();
+  expect(botSetup(state, view, { ...draft, handoffFrom: ["gone"] }).command).toBeNull();
   expect(botSetup(state, null, picked).command).toBeNull();
   expect(botSetup(state, { ...view, accountsError: "Offline" }, picked).command).toBeNull();
   state.plugins.t3 = false;
@@ -117,7 +115,6 @@ test("a blank bot needs no connections, purpose, template or grants", () => {
     about: "",
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
-    memoryFrom: [],
   });
 });
 
@@ -137,7 +134,6 @@ test("a first request can name a bot without becoming its permanent purpose", ()
     about: "",
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
-    memoryFrom: [],
     firstRequest,
   });
 });
@@ -160,14 +156,13 @@ test("appearance and a display name never imply access to an account or a peer",
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
     about: "",
-    memoryFrom: [],
   });
   expect(Command.safeParse({ ...setup.command, blob: 3 }).success).toBeFalse();
 });
 test("recreating a contact with the same ID requires fresh access choices", () => {
   const initial = applyEvent(emptyState(), { type: "bot.created", seq: 12, at: 12, bot });
   const d = { ...newBotDraft, name: "Scout" };
-  const selected = { ...d, ...selectPeers(initial, d, { handoffFrom: ["school"], memoryFrom: ["school"] }) };
+  const selected = { ...d, ...selectPeers(initial, d, { handoffFrom: ["school"] }) };
   expect(botSetup(initial, null, selected).command).toMatchObject({ peerGuard: [{ id: "school", seq: 12 }] });
   const next = applyEvent(emptyState(), { type: "bot.created", seq: 15, at: 15, bot });
   expect(botSetup(next, null, selected).command).toBeNull();

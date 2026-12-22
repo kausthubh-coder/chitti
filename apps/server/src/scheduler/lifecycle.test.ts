@@ -23,7 +23,7 @@ function fixture() {
       harnesses: { claude, codex },
     });
   let app = open();
-  const scheduler = () => createScheduler({ home, log: app.log, tidy: async () => {} });
+  const scheduler = () => createScheduler({ log: app.log });
   let timer = scheduler();
   onTestFinished(async () => {
     setSystemTime();

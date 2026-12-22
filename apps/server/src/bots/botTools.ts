@@ -2,7 +2,6 @@ import { WorkLabel } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { HISTORY_EVENTS, historyEntries, historyPage } from "./history.logic.ts";
 import type { WorkRequest } from "./runner.ts";
 import { WORK_TYPES, WORKER_KINDS, WORKER_NAME } from "./workers.logic.ts";
 
@@ -19,25 +18,6 @@ const WorkerName = z
   .describe("A worker's name from an earlier work result: for example sol, opus-2 or astra");
 
 export function botTools(log: EventLog, desk: WorkDesk) {
-  const chatHistory = defineTool({
-    name: "chat_history",
-    description:
-      "Read older messages in this chat: search by words, or page back from a message id or a date. Each line starts with the message id in brackets, so you can refer or reply to it. Use item_id to get the specific source of a dated work report.",
-    input: z.object({
-      item_id: z.string().min(1).max(128).optional().describe("Return only this message in this bot's current chat."),
-      query: z.string().max(200).optional().describe("Words that must all appear, e.g. 'cloudflare renewal'"),
-      before: z
-        .string()
-        .max(64)
-        .optional()
-        .describe("A message id from an earlier result, or a date like 2026-10-20, to page further back"),
-      limit: z.number().int().min(1).max(50).optional().describe("How many messages, newest last (default 20)"),
-    }),
-    async run(args, { botId }) {
-      return historyPage(historyEntries(log.botEvents(botId, HISTORY_EVENTS), botId), args);
-    },
-  });
-
   const workStatus = defineTool({
     name: "work_status",
     managerOnly: true,
@@ -130,6 +110,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
 
   const work = defineTool({
     name: "work",
+    loaded: true,
     managerOnly: true,
     description:
       "Run a job that is independent of your own work on a parallel helper while you keep working. Do dependent steps yourself. Give a self-contained brief and set workType so Chitti can pick a helper using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Set independent=true for several separate assignments. Keep shared forms, accounts and desktop actions on one helper.",
@@ -183,5 +164,5 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     },
   });
 
-  return [chatHistory, work, workStatus, stopWork];
+  return [work, workStatus, stopWork];
 }

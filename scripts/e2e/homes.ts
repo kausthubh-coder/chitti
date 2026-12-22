@@ -173,11 +173,15 @@ try {
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
-  dispatch({
-    type: "fact.add",
+  app.log.append({
+    type: "memory.learned",
     scope: botId,
-    text: "I have one cat, Miso, and she moves with me.",
-    source: "you said it in chat",
+    entry: {
+      id: crypto.randomUUID(),
+      text: "I have one cat, Miso, and she moves with me.",
+      at: Date.now(),
+      source: "he said",
+    },
   });
   const browser = await app.browsers.chromeFor(botId);
   await browser.open(site.url.href);

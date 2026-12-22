@@ -149,50 +149,43 @@ test("settings leave an active turn alone and resume both sessions with the inte
   expect(claude.mock.calls[1]![0].text).toContain("Who else is coming?");
 });
 
-test("a switch of model hands over what the last session's tools returned, with secrets left out", async () => {
+test("a switch of model hands over what was asked and decided, without secrets or claims about what doesn't work", async () => {
   const f = fixture();
-  f.chat("Compare the two apartments");
+  f.chat("Compare the two apartments. My password: hunter2");
   await f.idle();
-  const session = f.app.log.state().bots.jarvis!.sessions.claude!.session;
-  f.claude.past.set(session, [
-    {
+  f.app.log.append({
+    type: "item.added",
+    item: {
+      kind: "bot",
+      id: "claim",
+      botId,
       at: Date.now(),
-      tool: "browser_computer",
-      input: '{"action":"look"}',
-      text: "Unit 4B: $1,850. password: hunter2",
+      harness: "claude",
+      text: "Unit 4B is $1,850. I can't open the second listing.",
     },
-  ]);
+  });
   f.models({ manager: "astra" });
   f.chat("Which is cheaper?");
   await f.idle();
   const record = f.codex.records[0]!;
   expect(record).toContain("Compare the two apartments");
-  expect(record).toContain('returned "Unit 4B: $1,850.');
+  expect(record).toContain("Unit 4B is $1,850.");
+  expect(record).not.toContain("can't open the second listing");
   expect(record).not.toContain("hunter2");
   expect(f.codex.instructions[0]).not.toContain("Compare the two apartments");
 });
 
-test("a resumed Claude session hears a changed assignment once, and after a restart its current instructions", async () => {
+test("a resumed Claude session hears nothing old, also after a restart", async () => {
   const f = fixture();
   f.chat("Plan the week");
   await f.idle();
-  f.app.log.append(
-    { type: "work.started", botId, workId: "w1", task: "Read the syllabus", worker: "sol", harness: "codex" },
-    { type: "work.ended", botId, workId: "w1", status: "completed", report: "Exam on May 4." },
-  );
   f.chat("When is the exam?");
   await f.idle();
-  f.chat("Thanks");
-  await f.idle();
-  expect(f.claude.records[1]).toContain("Exam on May 4.");
-  expect(f.claude.records[1]).not.toContain("Your standing instructions");
-  expect(f.claude.records[2]).toBe("");
+  expect(f.claude.records[1]).toBe("");
   await f.restart();
   f.chat("And the quiz?");
   await f.idle();
-  expect(f.claude.records[3]).toContain("Your standing instructions as they read now.");
-  expect(f.claude.records[3]).toContain("Do the work yourself with your own tools");
-  expect(f.claude.records[3]).toContain("Exam on May 4.");
+  expect(f.claude.records[2]).toBe("");
 });
 
 test("a bot hears once what he told its coding thread, also when its session starts over", async () => {
@@ -530,28 +523,28 @@ test("the Astra manager and a named helper pick up their own threads after a res
   expect(claude.mock.calls[0]![0].text).toStartWith("Add the Friday lab");
 });
 
-test("the manager and worker get relevant old preferences even after other courses fill the prompt", async () => {
+test("the bot and its helpers start with its own and shared memory, never another bot's or an ended fact", async () => {
   const f = fixture();
-  const text = "Keep my GPA off LinkedIn.";
-  const add = (id: string, text: string, at: number, scope = botId, until?: number) =>
+  const learn = (scope: string, id: string, text: string, until?: number) =>
     f.app.log.append({
-      type: "fact.added",
-      fact: { id, scope, text, source: "you said it in chat", pinned: false, at, until },
+      type: "memory.learned",
+      scope,
+      entry: { id, text, at: Date.now(), source: "he said", ...(until ? { until } : {}) },
     });
-  add("profile", text, 1);
-  add("other", "LinkedIn private rule", 2, "inbox");
-  add("ended", "LinkedIn expired rule", 3, botId, 4);
-  for (let i = 0; i < 220; i++) add(`course-${i}`, "Course reading ".repeat(26) + i, 5 + i);
+  learn(botId, "a", "Keep my GPA off LinkedIn.");
+  learn("team", "b", "Uses his school email for jobs.");
+  learn("inbox", "c", "LinkedIn private rule");
+  learn(botId, "d", "LinkedIn ended rule", 4);
   f.chat("Update my LinkedIn headline");
   await f.idle();
-  expect(f.claude.heard[0]).toContain(text);
-  f.chat("Draft a LinkedIn post");
-  await f.idle();
-  expect(f.claude.heard[1]).toContain(text);
   await f.app.runner.work(botId, { task: "Review the LinkedIn profile", workType: "computer" });
   await f.idle();
-  expect(f.codex.heard[0]).toContain(text);
-  for (const input of [...f.claude.heard, ...f.codex.heard]) expect(input).not.toMatch(/private rule|expired rule/);
+  for (const instructions of [f.claude.instructions[0]!, f.codex.instructions[0]!]) {
+    expect(instructions).toContain("Keep my GPA off LinkedIn.");
+    expect(instructions).toContain("Uses his school email for jobs.");
+    expect(instructions).not.toMatch(/private rule|ended rule/);
+  }
+  expect(f.claude.heard[0]).toMatch(/^\[msg [^\]]+\] Update my LinkedIn headline$/);
 });
 
 test("OnlyCurrentRevisionReports: two corrections replace a late result without releasing either claim", async () => {

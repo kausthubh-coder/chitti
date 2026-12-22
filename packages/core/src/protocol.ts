@@ -117,6 +117,8 @@ export const CodingAccess = z.strictObject({
 });
 export type CodingAccess = z.infer<typeof CodingAccess>;
 
+export const INSTRUCTIONS_MAX = 3_750;
+
 export const Bot = z.object({
   models: ModelSettings.optional(),
   screenAccess: ScreenAccess.optional(),
@@ -128,7 +130,7 @@ export const Bot = z.object({
   color: BotColor,
   blob: z.number().int().min(0).max(2),
   about: z.string(),
-  instructions: z.string().max(12000).optional(),
+  instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
   task: z.string(),
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
@@ -136,7 +138,6 @@ export const Bot = z.object({
   skillTitles: z.array(z.object({ name: z.string(), title: SkillTitle })).optional(),
   createdAt: z.number(),
   template: z.string().optional(),
-  memoryFrom: z.array(z.string()).optional(),
   handoffFrom: z.array(BotId).nullable().optional(),
 });
 export type Bot = z.infer<typeof Bot>;
@@ -456,7 +457,7 @@ const CardTime = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "24-hour HH:MM")
   .describe("24-hour HH:MM, e.g. '18:30'");
 
-const CardDate = z
+export const CardDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
   .describe("YYYY-MM-DD");
@@ -746,6 +747,7 @@ export const CloseReason = z.enum([
   "take-over-closed",
   "restart",
   "newer-copy",
+  "withdrawn",
   "legacy",
   "permission-revoked",
 ]);
@@ -1096,91 +1098,25 @@ export const PhoneResult = z.discriminatedUnion("ok", [
 ]);
 export type PhoneResult = z.infer<typeof PhoneResult>;
 
-export const Fact = z.object({
-  workLog: z.object({ at: z.number(), itemId: z.string().optional() }).optional(),
+export const OldFact = z.object({
   id: z.string(),
   scope: z.string(),
   text: z.string().min(1).max(500),
   source: z.string().max(80),
   at: z.number(),
-  pinned: z.boolean(),
   until: z.number().nullable().optional(),
 });
-export type Fact = z.infer<typeof Fact>;
+export type OldFact = z.infer<typeof OldFact>;
 
-export const MEMORY_IMPORT_BYTES = 1024 * 1024;
-export const MEMORY_IMPORT_FACTS = 500;
-
-const MemoryImportSource = z.object({
-  kind: z.enum(["assistant", "file", "text"]),
-  name: z.string().min(1).max(80),
-});
-export type MemoryImportSource = z.infer<typeof MemoryImportSource>;
-
-export const MemoryImportLeftOut = z.union([
-  z.object({ reason: z.literal("secret"), count: z.number().int().positive() }),
-  z.object({
-    reason: z.enum(["duplicate", "scope-gone", "conflict-changed"]),
-    text: Fact.shape.text,
-    scope: Fact.shape.scope,
-  }),
-  z.object({ reason: z.literal("empty"), scope: Fact.shape.scope }),
-  z.object({
-    reason: z.enum(["existing-newer", "same-date"]),
-    text: Fact.shape.text,
-    scope: Fact.shape.scope,
-    existing: Fact,
-  }),
-]);
-export type MemoryImportLeftOut = z.infer<typeof MemoryImportLeftOut>;
-
-const MemoryImportItem = Fact.pick({ text: true, scope: true, until: true }).extend({
+export const MemoryEntry = z.object({
   id: z.string(),
-  sourceAt: Fact.shape.at.optional(),
-  conflict: z
-    .object({
-      existing: Fact,
-      existingSeq: z.number(),
-      newer: z.enum(["imported", "existing", "same-date"]),
-    })
-    .optional(),
+  text: z.string().min(1).max(200),
+  at: z.number(),
+  source: z.enum(["he said", "my work", "document"]),
+  from: z.string().max(80).optional(),
+  until: z.number().optional(),
 });
-export type MemoryImportItem = z.infer<typeof MemoryImportItem>;
-
-const MemoryImportDraft = z.object({
-  id: z.string(),
-  source: MemoryImportSource,
-  readAt: z.number(),
-  expiresAt: z.number(),
-  items: z.array(MemoryImportItem),
-  leftOut: z.array(MemoryImportLeftOut),
-});
-export type MemoryImportDraft = z.infer<typeof MemoryImportDraft>;
-
-const MemoryImportSummary = z.object({
-  byScope: z.record(z.string(), z.number()),
-  addedIds: z.array(z.string()),
-  replaced: z.array(z.object({ before: Fact, after: Fact })),
-  leftOut: z.array(MemoryImportLeftOut),
-});
-export type MemoryImportSummary = z.infer<typeof MemoryImportSummary>;
-
-const MemoryImportSaved = MemoryImportDraft.pick({ id: true, source: true, expiresAt: true }).extend({
-  summary: MemoryImportSummary,
-});
-export type MemoryImportSaved = z.infer<typeof MemoryImportSaved> & { seq: number };
-
-const MemoryImportReceipt = z.union([
-  z.object({ status: z.literal("draft"), importId: z.string() }),
-  z.object({
-    status: z.literal("saved"),
-    importId: z.string().optional(),
-    summary: MemoryImportSummary,
-    undoUntil: z.number().optional(),
-  }),
-  z.object({ status: z.literal("undone"), importId: z.string() }),
-]);
-type MemoryImportReceipt = z.infer<typeof MemoryImportReceipt>;
+export type MemoryEntry = z.infer<typeof MemoryEntry>;
 
 const Weekly = z.object({
   kind: z.literal("weekly"),
@@ -1359,18 +1295,6 @@ export const WorkLabel = z
   .max(48)
   .regex(/^\S+(?:\s+\S+){1,2}$/);
 
-export const TidyProposal = z.object({
-  id: z.string(),
-  kind: z.enum(["merge", "forget", "rewrite", "add"]),
-  factIds: z.array(z.string()),
-  text: z.string().nullable(),
-  reason: z.string(),
-  at: z.number(),
-  scope: z.string().optional(),
-  until: z.number().nullable().optional(),
-});
-export type TidyProposal = z.infer<typeof TidyProposal>;
-
 export const Emoji = z
   .string()
   .min(1)
@@ -1487,6 +1411,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     text: z.string(),
     handoff: NoteHandoff.optional(),
     t3Thread: z.string().optional(),
+    reset: z.literal(true).optional(),
   }),
   CallItem,
 ]);
@@ -1608,20 +1533,26 @@ export const EventBody = z.discriminatedUnion("type", [
     windowTokens: z.number().nullable(),
   }),
   z.object({ type: z.literal("subscriptions.changed"), subscriptions: z.array(Subscription) }),
-  z.object({ type: z.literal("fact.added"), fact: Fact }),
+  z.object({ type: z.literal("fact.added"), fact: OldFact }),
   z.object({
     type: z.literal("fact.updated"),
     factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, at: true, until: true }).partial(),
+    patch: OldFact.pick({ text: true, scope: true, source: true, at: true, until: true }).partial(),
   }),
   z.object({ type: z.literal("fact.removed"), factId: z.string() }),
-  z.object({ type: z.literal("memory.import.read"), draft: MemoryImportDraft }),
-  z.object({ type: z.literal("memory.import.saved"), saved: MemoryImportSaved }),
-  z.object({ type: z.literal("memory.import.undone"), importId: z.string() }),
-  z.object({ type: z.literal("memory.import.recorded"), summary: MemoryImportSummary }),
-  z.object({ type: z.literal("memory.noted"), botId: z.string(), through: z.number() }),
-  z.object({ type: z.literal("tidy.proposed"), proposal: TidyProposal }),
-  z.object({ type: z.literal("tidy.resolved"), proposalId: z.string(), accepted: z.boolean() }),
+  z.object({
+    type: z.literal("memory.learned"),
+    scope: z.string(),
+    entry: MemoryEntry,
+    replaces: z.array(z.string()).optional(),
+  }),
+  z.object({
+    type: z.literal("memory.dropped"),
+    scope: z.string(),
+    ids: z.array(z.string()).min(1),
+    why: z.enum(["replaced", "forgotten", "full"]),
+  }),
+  z.object({ type: z.literal("chat.reset"), botId: z.string() }),
   z.object({ type: z.literal("routine.added"), routine: Routine }),
   z.object({
     type: z.literal("routine.updated"),
@@ -1868,7 +1799,6 @@ export const Command = z.discriminatedUnion("type", [
     apps: z.array(z.string()).default([]),
     skills: z.array(z.string()).optional(),
     template: BotTemplate.optional(),
-    memoryFrom: z.array(BotId).optional(),
     handoffFrom: z.array(BotId).optional(),
     peerGuard: z.array(z.object({ id: BotId, seq: z.number() })).optional(),
   }),
@@ -1891,13 +1821,6 @@ export const Command = z.discriminatedUnion("type", [
         senders: z.array(z.object({ id: BotId, seq: z.number() })),
       })
       .optional(),
-    memoryGuard: z
-      .object({
-        readerSeq: z.number(),
-        before: z.array(BotId),
-        sourceSeqs: z.array(z.number()),
-      })
-      .optional(),
     patch: Bot.pick({
       models: true,
       screenAccess: true,
@@ -1912,7 +1835,7 @@ export const Command = z.discriminatedUnion("type", [
       blob: true,
       paused: true,
     })
-      .extend({ memoryFrom: z.array(BotId), handoffFrom: z.array(BotId).nullable() })
+      .extend({ handoffFrom: z.array(BotId).nullable() })
       .partial(),
   }),
   z.object({
@@ -1954,33 +1877,8 @@ export const Command = z.discriminatedUnion("type", [
     revision: z.number().int().nonnegative(),
   }),
   z.object({ type: z.literal("turn.stop"), botId: z.string() }),
+  z.object({ type: z.literal("chat.reset"), botId: z.string() }),
   z.object({ type: z.literal("run.dismiss"), runId: z.string().min(1).max(128) }),
-  Fact.pick({ scope: true, text: true, source: true, until: true })
-    .partial({ source: true })
-    .extend({ type: z.literal("fact.add") }),
-  z.object({
-    type: z.literal("fact.import"),
-    facts: z
-      .array(
-        Fact.omit({ id: true, workLog: true }).extend({ text: z.string().max(500), replaces: z.string().optional() }),
-      )
-      .min(1)
-      .max(MEMORY_IMPORT_FACTS),
-  }),
-  z.object({
-    type: z.literal("memory.import.read"),
-    kind: MemoryImportSource.shape.kind,
-    name: z.string().max(255).optional(),
-    text: z.string().min(1).max(MEMORY_IMPORT_BYTES),
-  }),
-  z.object({ type: z.literal("memory.import.commit"), importId: z.string() }),
-  z.object({ type: z.literal("memory.import.undo"), importId: z.string() }),
-  z.object({
-    type: z.literal("fact.update"),
-    factId: z.string(),
-    patch: Fact.pick({ text: true, pinned: true, scope: true, source: true, until: true }).partial(),
-  }),
-  z.object({ type: z.literal("fact.remove"), factId: z.string() }),
   z.object({
     type: z.literal("routine.add"),
     botId: z.string(),
@@ -2302,7 +2200,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type Receipt =
-  | { commandId: string; ok: true; itemId?: string; assist?: AssistResult; memoryImport?: MemoryImportReceipt }
+  | { commandId: string; ok: true; itemId?: string; assist?: AssistResult }
   | { commandId: string; ok: false; error: string };
 
 export type ServerMessage =
@@ -2337,6 +2235,7 @@ export type BotState = {
   recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string; error?: string })[];
   threads?: Record<string, ThreadState>;
   heardAt?: number;
+  resetAt?: number;
   queue?: QueuedMessage[];
   managerNotice?: string;
   cutOff?: string[];
@@ -2389,11 +2288,7 @@ export type AppState = {
   subscriptions?: Subscription[];
   hostName?: string;
   bots: Record<string, BotState>;
-  facts: Record<string, Fact>;
-  imports?: Record<string, ({ status: "draft" } & MemoryImportDraft) | ({ status: "saved" } & MemoryImportSaved)>;
-  memoryChanges: Record<string, { seq: number; scopes: string[] }>;
-  tidy: Record<string, TidyProposal>;
-  notedAt: Record<string, number>;
+  memory: Record<string, MemoryEntry[]>;
   routines: Record<string, Routine>;
   activeRoutineRuns?: Record<string, Pick<RoutineRun, "routineId" | "botId" | "title">>;
   failedRuns?: Record<string, FailedRun>;

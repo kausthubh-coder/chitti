@@ -1,10 +1,11 @@
 import { tmpdir } from "node:os";
+import { SUMMARY_RULES } from "../../bots/record.logic.ts";
+import { FULL_SHARE, WORKING_WINDOW_TOKENS } from "../../bots/session.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import {
   type Account,
   answerInput,
   type Harness,
-  HarnessError,
   type HarnessEvent,
   type Limits,
   type LimitWindow,
@@ -15,7 +16,6 @@ import {
 } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import { CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
-import { codexHistory } from "./codexHistory.logic.ts";
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { newestModel } from "./codexModels.logic.ts";
@@ -64,7 +64,7 @@ export type CodexLive = {
 
 type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort">;
 
-const readOnly = { type: "readOnly" as const, networkAccess: false };
+const _readOnly = { type: "readOnly" as const, networkAccess: false };
 
 export const codexInput = (text: string, images: string[]) => [
   ...images.map((path) => ({ type: "localImage" as const, path })),
@@ -190,6 +190,8 @@ export class CodexHarness implements Harness {
       "features.apps": false,
       "features.shell_tool": true,
       "features.multi_agent": false,
+      model_auto_compact_token_limit: Math.round(WORKING_WINDOW_TOKENS * FULL_SHARE),
+      compact_prompt: `Summarize this conversation so you can carry on from the summary alone. ${SUMMARY_RULES}`,
       model_reasoning_effort: request.effort ?? (family === "astra" ? "high" : CODEX_EFFORT),
       [`mcp_servers.${CHITTI_TOOL_SERVER}`]: {
         url: request.tools.url,
@@ -348,36 +350,6 @@ export class CodexHarness implements Harness {
     return result;
   }
 
-  async ask(prompt: string, cwd: string) {
-    await this.trimBundledSkills();
-    const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
-      cwd,
-      model: await this.model("sol"),
-      ephemeral: true,
-      sandbox: "read-only",
-      environments: [],
-      approvalPolicy: "never",
-      config: { "features.apps": false, "features.shell_tool": false, "features.multi_agent": false },
-    });
-    const threadId = opened.thread.id;
-    let answer = "";
-    try {
-      const result = await this.takeTurn(
-        threadId,
-        { text: prompt, images: [], signal: new AbortController().signal },
-        (event) => {
-          if (event.type === "text" && event.done) answer = event.text;
-        },
-        readOnly,
-      );
-      if (result.status !== "completed")
-        throw new HarnessError(result.failure ?? "failed", result.error ?? "Codex stopped before it answered.");
-      return answer;
-    } finally {
-      await this.rpc.request("thread/unsubscribe", { threadId });
-    }
-  }
-
   async live(
     call: { id: string; sdp: string; prompt: string },
     on: (event: CodexLiveEvent) => void,
@@ -471,14 +443,6 @@ export class CodexHarness implements Harness {
     } catch {
       return false;
     }
-  }
-
-  async history(threadId: string) {
-    const read = await this.rpc.request<{ thread: { turns?: Parameters<typeof codexHistory>[0] } }>("thread/read", {
-      threadId,
-      includeTurns: true,
-    });
-    return codexHistory(read.thread.turns ?? []);
   }
 
   async limits() {

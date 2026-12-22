@@ -3,7 +3,6 @@ import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { isTestDevice } from "@chitti/core/devices.logic";
-import { currentMemoryImports } from "@chitti/core/memory.logic";
 import { latestNotices } from "@chitti/core/notices.logic";
 import { messageNotice } from "@chitti/core/notify.logic";
 import {
@@ -56,7 +55,6 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
-import { workSource } from "../memory/notes.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -172,8 +170,7 @@ export function startHttp(opts: {
 }) {
   const { chitti, publicIngress } = opts;
   const host = opts.hostName ?? "Chitti";
-  const appState = () =>
-    currentMemoryImports({ ...chitti.log.state(), ...(opts.hostName ? { hostName: host } : {}) }, Date.now());
+  const appState = () => ({ ...chitti.log.state(), ...(opts.hostName ? { hostName: host } : {}) });
   const devices = publicIngress?.devices;
   const auth = devices ? deviceAuth(devices) : null;
   const nativeAuth = devices
@@ -239,7 +236,6 @@ export function startHttp(opts: {
     if (command.type === "card.answer" && command.answer.type === "secret")
       return { commandId, ok: false, error: "Secrets are never sent as a card answer." };
     if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
-    if (command.type === "memory.import.read") return chitti.readMemoryImport(commandId, command);
     if (command.type === "device.approve" || command.type === "device.deny") {
       if (!canEnrollDevice(route)) return { commandId, ok: false, error: "Open Devices through Tailscale to decide." };
       if (!devices?.decideNative(command.requestId, command.type === "device.approve"))
@@ -583,12 +579,6 @@ export function startHttp(opts: {
       return new Response("expected a websocket", { status: 400 });
     }
     if (url.pathname === "/api/state") return Response.json(appState());
-    if (url.pathname === "/api/memory/source" && req.method === "GET") {
-      const source = workSource(chitti.log, url.searchParams.get("id") ?? "");
-      return source
-        ? Response.json(source, { headers: NO_STORE })
-        : new Response(null, { status: 404, headers: NO_STORE });
-    }
     if (url.pathname === "/api/device-connection" && req.method === "GET")
       return Response.json({ host, route: deviceRoute(identity?.route) ?? null }, { headers: NO_STORE });
     const callHistory = /^\/api\/bots\/([a-z][a-z0-9-]*)\/calls$/.exec(url.pathname);
@@ -855,12 +845,9 @@ export function startHttp(opts: {
       const command = Command.safeParse(body.command);
       if (!command.success || typeof body.commandId !== "string" || !body.commandId)
         return Response.json({ ok: false, error: "bad command" }, { status: 400 });
-      if (command.data.type === "memory.import.read") server.timeout(req, 0);
       return Response.json(
         await dispatchFromClient(body.commandId, command.data, false, nativeDeviceId, identity?.route),
-        command.data.type === "assist.context" || command.data.type.startsWith("memory.import.")
-          ? { headers: NO_STORE }
-          : undefined,
+        command.data.type === "assist.context" ? { headers: NO_STORE } : undefined,
       );
     }
     if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
@@ -980,7 +967,6 @@ export function startHttp(opts: {
         return Response.json({ error: "The provider didn't return a sign-in state." });
       return Response.json(result);
     }
-    if (url.pathname === "/api/tidy" && req.method === "POST") return Response.json({ applied: await chitti.tidy() });
     if (url.pathname === "/api/limits") return Response.json(await chitti.runner.refreshLimits());
     if (url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
     return serveWeb(opts.webDist, url.pathname, req.headers.get("accept-encoding") ?? "");

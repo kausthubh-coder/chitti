@@ -521,39 +521,6 @@ html {
   padding: 11px 0;
 }
 
-.cx .fact .acts .btn.on {
-  color: var(--ink);
-}
-.cx .fact.pinned > .dot {
-  box-shadow:
-    0 0 0 2px var(--bg),
-    0 0 0 3.5px var(--c);
-}
-.cx .factedit {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-.cx .factedit .in {
-  min-height: 36px;
-  padding: 0 12px;
-}
-.cx .addfact {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 0 0;
-  color: var(--ink3);
-}
-.cx .addfact .in {
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 20px;
-  background: var(--bubble);
-}
-.cx .addfact .in::placeholder {
-  color: var(--ink2);
-}
 @media (max-width: 720px) {
   .cx .scope {
     height: 44px;
@@ -1422,40 +1389,9 @@ html {
 .cx .pane .instructions ~ .meta {
   margin-top: 8px;
 }
-.cx .factedit {
-  flex-wrap: wrap;
-}
-.cx .factedit input.in {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-.cx .factedit select.in {
-  flex: 1;
-  min-width: 0;
-}
-.cx .fact:focus-within .acts,
-.cx.phone .fact .acts {
-  opacity: 1;
-}
 .cx .sheet {
   max-height: 90dvh;
   overflow-y: auto;
-}
-.cx.phone .fact {
-  grid-template-columns: 12px minmax(0, 1fr);
-}
-.cx.phone .fact .acts {
-  grid-column: 2;
-  grid-row: auto;
-  justify-self: end;
-}
-.cx.phone .fact .btn.ico {
-  min-width: 44px;
-  min-height: 44px;
-}
-.cx.phone .addfact .in,
-.cx.phone .factedit .in {
-  min-height: 44px;
 }
 .cx .signin-head {
   display: flex;

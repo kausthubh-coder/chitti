@@ -21,7 +21,6 @@ export const newBotDraft = {
   firstRequest: "",
   screenAccess: NEW_BOT_SCREEN_ACCESS,
   selected: [] as string[],
-  memoryFrom: [] as string[],
   handoffFrom: null as string[] | null,
   peerGuard: [] as { id: string; seq: number }[],
 };
@@ -29,12 +28,11 @@ export const newBotDraft = {
 export function selectPeers(
   state: AppState,
   draft: typeof newBotDraft,
-  patch: Partial<Pick<typeof newBotDraft, "memoryFrom" | "handoffFrom">>,
+  patch: Partial<Pick<typeof newBotDraft, "handoffFrom">>,
 ) {
-  const { memoryFrom, handoffFrom } = { ...draft, ...patch };
-  const peers = [...new Set([...memoryFrom, ...(handoffFrom ?? [])])].sort();
+  const { handoffFrom } = { ...draft, ...patch };
+  const peers = (handoffFrom ?? []).toSorted();
   return {
-    memoryFrom,
     handoffFrom,
     peerGuard: peers.map(
       (id) => draft.peerGuard.find((row) => row.id === id) ?? { id, seq: state.bots[id]?.createdSeq ?? 0 },
@@ -88,7 +86,7 @@ function suggestName(about: string, taken: Set<string>) {
 }
 
 export function botSetup(state: AppState, view: ConnectionsView | null, draft: typeof newBotDraft, loading = false) {
-  const { about, selected, memoryFrom, handoffFrom, peerGuard, screenAccess } = draft;
+  const { about, selected, handoffFrom, peerGuard, screenAccess } = draft;
   const taken = new Set([
     TEAM,
     "constructor",
@@ -122,7 +120,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
   const apps = [...accounts, ...plugins].filter(({ choice }) => selected.includes(choice)).map(({ key }) => key);
   const stale =
     selected.length !== apps.length ||
-    [...memoryFrom, ...(handoffFrom ?? [])].some((source) => !Object.hasOwn(state.bots, source)) ||
+    (handoffFrom ?? []).some((source) => !Object.hasOwn(state.bots, source)) ||
     peerGuard.some((row) => row.seq !== (state.bots[row.id]?.createdSeq ?? 0));
   const refreshing = loading && accounts.some(({ choice }) => selected.includes(choice));
   const error =
@@ -145,7 +143,6 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           ...(firstRequest ? { firstRequest } : {}),
           apps,
           screenAccess,
-          memoryFrom,
           ...(handoffFrom != null ? { handoffFrom } : {}),
           ...(peerGuard.length ? { peerGuard } : {}),
         };

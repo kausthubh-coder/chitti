@@ -1,12 +1,11 @@
 import { BottomNav } from "bubli";
-import { Brain, MessageCircle, Plug, Search, Settings } from "lucide-react";
+import { MessageCircle, Plug, Search, Settings } from "lucide-react";
 import { navigate, type Route } from "../../lib/router";
 import { Bubble } from "../../ui/bubbles";
 
 export const TABS = [
   { key: "home", label: "Bots", Icon: MessageCircle },
   { key: "connections", label: "Connections", Icon: Plug },
-  { key: "memory", label: "Memory", Icon: Brain },
   { key: "settings", label: "Settings", Icon: Settings },
 ] as const;
 
