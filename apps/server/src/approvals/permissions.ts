@@ -20,7 +20,7 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
     now: (act: Act) => decide(log.state().rules, act),
     async check(
       act: Act,
-      card: Pick<ApprovalCard, "action">,
+      card: ApprovalCard,
       content: unknown,
       signal: AbortSignal,
       approved = false,
@@ -57,7 +57,7 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
         { ...card, allowedBy },
         { kind: "none" },
         { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
-        (state) => !request || !requestSpent(state, botId, request, card.action),
+        (state) => !request || !requestSpent(state, botId, request, card),
       );
       if (!posted.ok) return null;
       if (rule) log.append({ type: "rule.used", ruleId: rule.id });

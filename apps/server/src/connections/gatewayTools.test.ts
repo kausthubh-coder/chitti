@@ -733,7 +733,16 @@ test("an email he asked for goes out once from his account, and neither a retry 
   const asked: unknown[] = [];
   const { call, calls, log } = setup(["gmail"], undefined, undefined, async (_, question) => {
     asked.push(question);
-    return { message: 1, quote: said, told: "yes", who: "yes", says: "yes", nothing_more: "yes", where: "yes" };
+    return {
+      message: 1,
+      quote: said,
+      told: "yes",
+      who: "yes",
+      says: "yes",
+      nothing_more: "yes",
+      where: "yes",
+      not_done: "yes",
+    };
   });
   log.append({ type: "item.added", item: { kind: "user", id: "m1", botId: "inbox", at: Date.now(), text: said } });
   const send = (requestId?: string) => call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs, requestId);
