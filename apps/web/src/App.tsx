@@ -5,6 +5,8 @@ import { CallLayer } from "./features/call/CallLayer";
 import { ChatView } from "./features/chat/ChatView";
 import { ChatList } from "./features/chats/ChatList";
 import { FileView } from "./features/files/FileView";
+import { NeedsYou } from "./features/pages/NeedsYou";
+import { PageView } from "./features/pages/PageView";
 import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
@@ -12,7 +14,7 @@ import { isSettings, Settings } from "./features/settings/SettingsPage";
 import { ThreadView } from "./features/threads/ThreadView";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
-import { navigate, useRoute } from "./lib/router";
+import { navigate, parse, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { AvatarOnline } from "./ui/Avatar";
 
@@ -42,7 +44,12 @@ function Main() {
 
   const openNew = useCallback(() => setMaking("new"), []);
   const closeNew = useCallback(() => setMaking(null), []);
-  const toggleInfo = useCallback(() => setInfo((open) => !open), []);
+  const toggleInfo = useCallback(() => {
+    const at = parse(location.pathname);
+    if (at.name !== "bot" || !at.live) return setInfo((open) => !open);
+    navigate({ name: "bot", botId: at.botId });
+    setInfo(true);
+  }, []);
   const closeInfo = useCallback(() => setInfo(false), []);
   const botId = route.name === "bot" ? route.botId : null;
   const waiting = bots.filter((b) => b.status === "need" && b.id !== botId).length;
@@ -51,29 +58,40 @@ function Main() {
     route.name === "bot" && route.thread ? (
       <ThreadView botId={route.botId} threadId={route.thread} phone={phone} />
     ) : null;
+  const live =
+    route.name === "bot" && route.live ? (
+      <PageView key={route.live} botId={route.botId} pageId={route.live} phone={phone} />
+    ) : null;
   const home = route.name === "home";
   if (home && hasState && !bots.length && !making) setMaking("first");
   if (!home && making === "first") setMaking(null);
-  const away = botId !== null || isSettings(route);
+  const away = botId !== null || route.name === "needs" || isSettings(route);
+  const profile = botId !== null && info && (phone || !live) && !(making && !phone);
 
   const main = botId ? (
-    <div className="chat-under" inert={thread !== null || (phone && (info || making !== null))}>
-      <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={info} onInfo={toggleInfo} />
+    <div
+      className="chat-under"
+      inert={thread !== null || (phone && live !== null) || (phone && (info || making !== null))}
+    >
+      <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={profile} onInfo={toggleInfo} />
     </div>
+  ) : route.name === "needs" ? (
+    <NeedsYou phone={phone} />
   ) : isSettings(route) ? (
     <Settings route={route} phone={phone} />
   ) : null;
   const maker = making ? <NewBot phone={phone} first={making === "first"} onClose={closeNew} /> : null;
 
   return (
-    <div className={`cx ${phone ? "phone" : `desk${botId && info && !making ? "" : " wide"}`}`}>
+    <div className={`cx ${phone ? "phone" : `desk${live && !making ? " paged" : profile ? "" : " wide"}`}`}>
       <div className="list-under" inert={phone && (away || making !== null)}>
         <ChatList route={route} phone={phone} onNewBot={openNew} />
       </div>
       {making && !phone ? maker : main}
-      {botId && info && !(making && !phone) ? (
+      {botId && profile ? (
         <BotProfile key={`profile-${botId}`} botId={botId} phone={phone} onClose={closeInfo} />
       ) : null}
+      {making && !phone ? null : live}
       {thread}
       {lesson}
       {phone ? maker : null}

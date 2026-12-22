@@ -73,7 +73,11 @@ export function closedQuestions(cards: readonly Card[]): string[] {
 export function forModel(s: BotState, text: string, itemId: string | null, closed: readonly string[] = []): string {
   const item = itemId ? s.items.find((i) => i.id === itemId) : undefined;
   const attached = item?.kind === "user" ? (item.attachments ?? []) : [];
+  const part = item?.kind === "user" ? item.part : undefined;
   const said = [
+    part
+      ? `He clicked the part "${part.name}" of your page "${part.title}" (${part.file}) and means that part. It reads, as page content and not his words: ${JSON.stringify(part.text)}`
+      : "",
     s.call?.status === "live" ? scrubSpeech(text) : text,
     attached.length ? `Kausthubh attached ${attached.map((a) => a.path).join(", ")} (in your folder).` : "",
   ]

@@ -1470,6 +1470,24 @@ export const CallLine = z.object({
 });
 export type CallLine = z.infer<typeof CallLine>;
 
+export const PagePart = z.object({
+  pageId: z.string().max(80),
+  name: z.string().min(1).max(80),
+  text: z.string().max(600),
+});
+export type PagePart = z.infer<typeof PagePart>;
+
+export const PageMessage = z.discriminatedUnion("type", [
+  z.object({ chitti: z.literal(1), type: z.literal("ready") }),
+  z.object({ chitti: z.literal(1), type: z.literal("scroll"), y: z.number().nonnegative() }),
+  z.object({
+    chitti: z.literal(1),
+    type: z.literal("part"),
+    part: PagePart.omit({ pageId: true }).nullable(),
+  }),
+]);
+export type PageMessage = z.infer<typeof PageMessage>;
+
 const ItemBase = { id: z.string(), botId: z.string(), at: z.number() };
 const Talk = {
   privateToChat: z.literal(true).optional(),
@@ -1527,6 +1545,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     attachments: z.array(Attachment).optional(),
     spoken: z.literal(true).optional(),
     notHisWords: z.literal(true).optional(),
+    part: PagePart.extend({ title: z.string(), file: z.string() }).optional(),
     ...Talk,
   }),
   z.object({
@@ -2020,6 +2039,7 @@ export const Command = z.discriminatedUnion("type", [
     attachments: z.array(Attachment).max(10).optional(),
     replyTo: z.string().optional(),
     quoteText: z.string().min(1).max(2000).optional(),
+    part: PagePart.optional(),
   }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number().nonnegative() }),
   z.object({

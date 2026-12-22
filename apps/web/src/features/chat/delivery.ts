@@ -17,13 +17,14 @@ export type Delivery = {
 };
 
 function chat(botId: string, draft: Draft): Extract<Command, { type: "chat.send" }> {
-  const { text, files, reply } = draft;
+  const { text, files, reply, part } = draft;
   return {
     type: "chat.send",
     botId,
     text: text.trim(),
     ...(files.length ? { attachments: files.map(({ path }) => ({ path })) } : {}),
     ...(reply ? { replyTo: reply.quote.id } : {}),
+    ...(part ? { part } : {}),
     ...(reply?.selection ? { quoteText: reply.quote.text } : {}),
   };
 }
@@ -49,7 +50,7 @@ function privateMessage(state: AppState, botId: string, draft: Draft) {
   )
     return true;
   if (draft.files.some((file) => looksSecret([file.name, file.source, file.path].join(" ")))) return true;
-  const text = [draft.text, draft.reply?.quote.text].join("\n");
+  const text = [draft.text, draft.reply?.quote.text, draft.part?.text].join("\n");
   return (
     looksSecret(text) || /\b(?:secret|cvv|cvc|ssn|bearer|api[-_ ]?key)\b|\b\d{6,8}\b|(?:\d[ -]?){13,19}\b/i.test(text)
   );
