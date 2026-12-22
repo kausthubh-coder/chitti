@@ -13,7 +13,7 @@ const SCREENS = [
   { key: "blocked", path: "/b/school" },
   {
     key: "conn",
-    path: "/connections",
+    path: "/settings",
     act: async (p) =>
       p
         .getByRole("button", { name: /^Gmail/ })
@@ -31,8 +31,7 @@ const SCREENS = [
     key: "palette",
     path: "/b/school",
     phonePath: "/",
-    act: async (p) =>
-      p.viewportSize().width < 700 ? p.getByRole("button", { name: "Search" }).click() : p.keyboard.press("Control+k"),
+    act: async (p) => p.getByRole("textbox", { name: "Search bots and messages" }).fill("dentist"),
   },
   {
     key: "take",

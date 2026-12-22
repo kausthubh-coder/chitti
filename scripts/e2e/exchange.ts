@@ -46,7 +46,8 @@ await checkChat("exchange", async ({ page, chitti, base, shot }) => {
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
   assert(await view.evaluate((node) => document.activeElement === node));
-  await page.locator(".namepill").click();
+  await page.getByRole("button", { name: /: details$/ }).click();
+  await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
   const settings = page.locator(".inbox-settings");
   await settings.getByRole("button", { name: /Bot inbox/ }).click();
   await settings.getByRole("button", { name: "Selected bots" }).click();
@@ -67,7 +68,8 @@ await checkChat("exchange", async ({ page, chitti, base, shot }) => {
   assert(log.state().bots.travel?.bot.handoffFrom?.includes("calendar"));
   await shot("inbox");
   await page.reload();
-  await page.locator(".namepill").click();
+  await page.getByRole("button", { name: /: details$/ }).click();
+  await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
   await settings.getByRole("button", { name: /Bot inbox/ }).click();
   await sender.waitFor();
   assert(!(await sender.isChecked()));

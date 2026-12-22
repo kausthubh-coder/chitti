@@ -72,6 +72,7 @@
 }
 .cx .t3card .t3-title {
   display: flex;
+  min-height: 24px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

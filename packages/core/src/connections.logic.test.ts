@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accountRows, accountTitle, addable, addGroups, agoLine, needsYou } from "./connections.logic.ts";
+import { accountRows, accountTitle, addable, addGroups, agoLine } from "./connections.logic.ts";
 import type { ConnectionAccount, ConnectionApp } from "./protocol.ts";
 
 const account = (name: string, health: ConnectionAccount["health"]): ConnectionAccount => ({
@@ -30,10 +30,6 @@ test("accounts that need him come first: sign-in, then failing, then working", (
     "posthog/main",
     "gmail/personal",
   ]);
-});
-
-test("needs you counts accounts, not apps", () => {
-  expect(needsYou(apps).map((r) => `${r.app.key}/${r.account.name}`)).toEqual(["gmail/school", "posthog/main"]);
 });
 
 test("an app's only main account is called by the app's name; others add the account", () => {

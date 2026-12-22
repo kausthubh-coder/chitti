@@ -127,6 +127,7 @@ export const Bot = z.object({
   id: BotId,
   name: BotName.optional(),
   primary: z.boolean().optional(),
+  pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
   about: z.string(),
@@ -1336,6 +1337,18 @@ const Talk = {
 export const Attachment = z.object({ path: z.string().min(1).max(400) });
 export type Attachment = z.infer<typeof Attachment>;
 
+export const MessageMatch = z.object({
+  botId: BotId,
+  itemId: z.string(),
+  at: z.number(),
+  mine: z.boolean(),
+  before: z.string(),
+  hit: z.string(),
+  after: z.string(),
+});
+export type MessageMatch = z.infer<typeof MessageMatch>;
+export const MessageMatches = z.array(MessageMatch);
+
 export const FileInfo = z.object({
   path: z.string(),
   size: z.number().int().nonnegative(),
@@ -1808,6 +1821,7 @@ export const Command = z.discriminatedUnion("type", [
     createdSeq: z.number().int().nonnegative(),
     previous: z.object({ id: BotId, seq: z.number().int().nonnegative() }).nullable(),
   }),
+  z.object({ type: z.literal("bot.pin"), botId: BotId, pinned: z.boolean() }),
   z.object({
     type: z.literal("bot.update"),
     botId: z.string(),

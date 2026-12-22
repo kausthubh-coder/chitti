@@ -4,13 +4,13 @@
 
 - Nine plugins bots call as Chitti tools: `phone_alarms`, `phone_calendar`, `phone_contacts`, `phone_messages`, `phone_location`, `phone_notifications`, `phone_focus`, `phone_device`, `phone_open`.
 - Android Phone screen (`/phone`, from Settings → Phone): a switch per plugin that asks Android for the permission (or opens the settings page for notification access and Do Not Disturb), the bots that may use it, Allow/Ask/Never per tool group, recent uses.
-- Web Connections → Phone: which plugins the phone has on, bot access, rules. Plugins can only be turned on from the phone.
+- Web Settings → Phone section: which plugins the phone has on, bot access, rules. Plugins can only be turned on from the phone.
 - Cards: `phone-access` (No, Once, Always) when a bot lacks the plugin; an approval card when the rule is Ask (a text shows its exact words). Neither card holds the turn; Chitti runs the action on Allow/Approve and messages the bot the result.
 - A text or notification about a code, password or sign-in reaches bots only as `[hidden: …]`, with its sender and time.
 
 ## How to get to it (user POV)
 
-Phone: Settings → Phone. Web: Connections, the Phone section under Accounts. A bot asks in chat ("set an alarm for 6:30").
+Phone: Settings → Phone. Web: Settings, the Phone section under Accounts. A bot asks in chat ("set an alarm for 6:30").
 
 ## Driving it
 

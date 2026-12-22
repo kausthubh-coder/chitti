@@ -69,8 +69,8 @@ async function run(browser, width, theme) {
     await page.locator(".mrow:not(.me)").filter({ hasText: prefix }).filter({ hasText: "[second]" }).first().waitFor();
     await input.fill("Keep my words");
     if (width < 700) {
-      await button(page, "Add").click();
-      await button(page, "Find in chat").click();
+      await button(page, "errands: details").click();
+      await button(page, "Search").click();
     } else {
       await page.keyboard.press("Control+f");
     }
@@ -100,7 +100,8 @@ async function run(browser, width, theme) {
     assert.equal(await selected.count(), 0);
     assert.equal(await input.inputValue(), "Keep my words");
     if (width >= 700) {
-      await button(page, "Find in chat").click();
+      await button(page, "errands: details").click();
+      await button(page, "Search").click();
       await search.waitFor();
       await button(page, "Close search").click();
     }

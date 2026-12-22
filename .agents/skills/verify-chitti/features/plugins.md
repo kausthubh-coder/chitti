@@ -2,20 +2,20 @@
 
 ## Sub-features
 
-- Plugins section on Connections (web and Android): each plugin has Turn on / Turn off for all of Chitti, the bots that may use it (`plugin.<id>` in a bot's `apps`), and Allow/Ask/Never per rule group.
+- Plugins section in Settings (web and Android): each plugin has Turn on / Turn off for all of Chitti, the bots that may use it (`plugin.<id>` in a bot's `apps`), and Allow/Ask/Never per rule group.
 - A bot only gets a plugin's tools while the plugin is on and it has the key. Check with `tools/list` over the bot's MCP endpoint, as `handoff.test.ts` and `t3.test.ts` do.
 - Handoffs: `ask_bot` and `reply_bot`; notes in both chats; the answer reaches the asking bot as a `[bot]` message.
-- Bot inbox: Bot details → Bot access → Bot inbox, "Accept messages from" All with Handoffs or Selected bots (`bot.handoffFrom`, `null` for all). New bot sets it under Inbox. `ask_bot` to a bot that doesn't accept the sender answers "<bot> isn't accepting messages from you." and sends nothing. `mode: "note"` sends information that needs no reply. When the Handoffs rule is Ask, the asking bot posts a "Let <bot> ask <bot>?" card first. View exchange opens the read-only exchange sheet. `bun scripts/e2e/exchange.ts [firefox]` covers the sheet and inbox (see `SKILL.md`).
+- Bot inbox: profile → Access and plugins → Bot inbox, "Accept messages from" All with Handoffs or Selected bots (`bot.handoffFrom`, `null` for all). New bot sets it under Inbox. `ask_bot` to a bot that doesn't accept the sender answers "<bot> isn't accepting messages from you." and sends nothing. `mode: "note"` sends information that needs no reply. When the Handoffs rule is Ask, the asking bot posts a "Let <bot> ask <bot>?" card first. View exchange opens the read-only exchange sheet. `bun scripts/e2e/exchange.ts [firefox]` covers the sheet and inbox (see `SKILL.md`).
 - Handoffs that stall: when the asked bot's turn ends without `reply_bot`, Chitti reminds it once (`handoff.nudged`); a second silent turn, or Stop on that bot, closes the handoff (`handoff.closed`), the line reads "school didn't answer" and the asking bot is told. Closed ones don't count toward the three. Covered by `apps/server/src/handoff/followUp.test.ts`.
 - T3 Code: `t3_threads`, `t3_thread`, `t3_start` (shows a Start card first unless the bot may start on its own), `t3_send`, `t3_merge` (always asks). `t3_start` and `t3_send` return at once; Chitti reads `t3 thread show` every 10 s for running threads and sends the owner bot one `[T3]` message when the run ends or the thread asks him something. Launch, answers, Stop, plan approval, details and diffs go through T3's app API (`apps/server/src/t3/t3Api.ts`).
-- Coding settings: bot details → Coding. On or off, Ask or Allow for starting, thread permissions, projects, Start a thread yourself, and the last four threads. Covered by `coding.logic.test.ts`, `commands.logic.test.ts` and `t3.test.ts`.
+- Coding settings: profile → Access and plugins → Coding. On or off, Ask or Allow for starting, thread permissions, projects, Start a thread yourself, and the last four threads. Covered by `coding.logic.test.ts`, `commands.logic.test.ts` and `t3.test.ts`.
 - T3 thread cards: a tracked thread is one card in the chat of the bot that started it ("Coding in <project>", title, one state, one line, files and line counts, checks, PR). States and their main button are in `threadStage` (`packages/core/src/t3Card.logic.ts`). Each check updates the same card; it never posts a second one. A message that looks like a key, token or password is refused before it reaches `t3`.
 - Thread view: click the card, or open `/b/<bot>/thread/<id>` (Android `chitti://thread/<bot>/<id>`). Messages, folded steps, plan, question, files with diffs, the merge card, composer, model and effort.
 - Thread asks: `ask_cto` from a thread goes to the bot that started it when that bot has T3 Code and the coding-thread rule is Allow; otherwise to the CTO. A card the bot posts for it carries `fromThread`: the chat shows "● <thread> asked <bot>" above it, the push body says the same, and a sign-in card offers only No and Allow once. Covered by `apps/server/src/cto/cto.test.ts`.
 
 ## How to get to it (user POV)
 
-Settings, then Connections, then Plugins near the bottom.
+Settings, then Chitti plugins under the accounts. Give one to a bot in its profile, under Access and plugins.
 
 ## Driving it
 

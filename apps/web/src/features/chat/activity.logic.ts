@@ -1,4 +1,4 @@
-import { cardAsked, needsHim } from "@chitti/core/chat.logic";
+import { cardAsked, needsHim, openRequests } from "@chitti/core/chat.logic";
 import { botMayUsePhone } from "@chitti/core/phone.logic";
 import type { AppState, CardState, ChatItemOf } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
@@ -75,12 +75,11 @@ export function decisionLabel(item: CardState, state: AppState) {
 }
 export function activityFor(cards: AppState["cards"], botId: string) {
   const mine = Object.values(cards).filter((c) => c.botId === botId && needsHim(c.card));
-  const open = mine.filter((c) => c.status === "open").sort((a, b) => b.postedSeq - a.postedSeq);
   const history = mine
     .filter((c) => c.status !== "open")
     .sort((a, b) => (b.closedSeq ?? 0) - (a.closedSeq ?? 0))
     .slice(0, 12);
-  return { open, history };
+  return { open: openRequests(cards, botId), history };
 }
 export function requestTitle(c: CardState) {
   const title = cardAsked(c.card).trim();

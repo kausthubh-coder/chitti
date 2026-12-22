@@ -43,7 +43,7 @@ export function codingSwitch(state: AppState, bot: Bot): CodingSwitch {
   return {
     on,
     hint: !ready
-      ? "Turn on T3 Code in Connections first"
+      ? "Turn on T3 Code in Settings first"
       : on
         ? "Can start coding threads and follow the ones it started"
         : "Can't start or see coding threads",

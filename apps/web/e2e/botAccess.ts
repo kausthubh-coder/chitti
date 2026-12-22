@@ -100,16 +100,19 @@ try {
         assert.ok(await pane.evaluate((p) => p.scrollWidth <= p.clientWidth + 1), `Overflow in ${label}`);
         await page.screenshot({ path: join(out, `${width}-${theme}-${label}.png`) });
       };
-      await button(/^Accounts .*assigned/).waitFor();
+      const open = (name: string) => button(name).click();
+      const back = () => button("Back to school").click();
       if (width === 1440 && theme === "dark") {
-        await button(/^What it's for/).click();
+        await button(/^What it's for: .*Edit$/).click();
         const about = pane.getByLabel("What it's for", { exact: true });
         await about.fill("Follow my courses and ask before submitting work.");
         await about.press("Enter");
-        await button(/^What it's for: Follow my courses/).waitFor();
+        await button(/^What it.s for: Follow my courses/).waitFor();
         assert.equal(school().about, "Follow my courses and ask before submitting work.");
       }
       await shot("details");
+      await open("Access and plugins");
+      await button(/^Accounts .*assigned/).waitFor();
       await button(/^Accounts/).click();
       await button(/^Gmail · school/).click();
       await pane.getByText(/stop watching.*WebAssign mail/).waitFor();
@@ -165,14 +168,20 @@ try {
           await login.getByRole("radio", { name: value, checked: true }).waitFor();
           assert.equal(app.log.state().rules["school:login:school:read"], value.toLowerCase());
         }
-        await button(/^Logins/).click();
-        await pane.getByLabel("Instructions", { exact: true }).fill("Check the course calendar first.");
+        await back();
+        await open("Instructions");
+        await pane.getByRole("textbox", { name: "Instructions" }).fill("Check the course calendar first.");
         await button("Save instructions").click();
         await pane.getByRole("status").filter({ hasText: "Saved" }).waitFor();
         assert.equal(school().instructions, "Check the course calendar first.");
+        await back();
+        await open("Skills");
         await pane.getByRole("button", { name: "Add skills", expanded: false }).click();
         await button(/course-check/).click();
+        await button("Add skill").click();
         await pane.getByRole("button", { name: /course-check/, pressed: true }).waitFor();
+        await button("Done choosing skills").click();
+        await pane.getByRole("button", { name: "Remove course-check" }).waitFor();
         assert.deepEqual(school().skills, ["course-check"]);
         assert.deepEqual(school().apps, ["drive", "moodle", "gmail/personal", "gmail/school"]);
         assert.deepEqual(app.log.state().plugins, before.plugins);

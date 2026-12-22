@@ -1,0 +1,207 @@
+import { avatarFace } from "@chitti/core/avatar.logic";
+import { botName } from "@chitti/core/bots.logic";
+import { timeLabel } from "@chitti/core/chat.logic";
+import { MessageMatches } from "@chitti/core/protocol";
+import { type Rankable, rank } from "@chitti/core/rank.logic";
+import { router } from "expo-router";
+import { Settings } from "lucide-react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import { Pressable, View } from "react-native";
+import type { useOrderedBots } from "../../lib/bots";
+import { feel } from "../../lib/haptics";
+import { getClient, useApiResult, useChitti, useNow } from "../../lib/store";
+import { FONTS, useTheme } from "../../lib/theme";
+import { Avatar } from "../../ui/Avatar";
+import { T } from "../../ui/kit";
+import { PLACES } from "../settings/places";
+
+const TYPING_PAUSE_MS = 120;
+
+type Row = ReturnType<typeof useOrderedBots>[number];
+type Result = Rankable & { icon: ReactNode; open: () => void };
+
+function useSettled(text: string) {
+  const [settled, setSettled] = useState(text);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(text), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return settled;
+}
+
+const loadMatches = async (request: (path: string) => Promise<Response>, path: string) => {
+  const response = await request(path);
+  if (!response.ok) throw new Error("search failed");
+  return { path, matches: MessageMatches.parse(await response.json()) };
+};
+
+const openChat = (id: string, item?: string) =>
+  router.push({ pathname: "/b/[id]", params: item ? { id, item } : { id } });
+
+export const chatResults = (bots: Row[], query: string) =>
+  rank(
+    bots.map((b) => ({
+      key: b.id,
+      label: botName(b.state.bot),
+      meta: b.line,
+      haystack: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.line}`,
+      icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
+      open: () => openChat(b.id),
+    })),
+    query,
+  );
+
+function Found({ title, children }: { title: string; children: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View>
+      <T v="cap" color={c.ink3} style={{ paddingHorizontal: 16, paddingBottom: 4, fontFamily: FONTS.semibold }}>
+        {title}
+      </T>
+      {children}
+    </View>
+  );
+}
+
+function Hit({ icon, label, onPress, children }: Pick<Result, "icon" | "label"> & HitBody) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={() => {
+        feel.toggle();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      android_ripple={{ color: c.select }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: 60,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+      }}
+    >
+      {icon}
+      <View style={{ flex: 1 }}>{children}</View>
+    </Pressable>
+  );
+}
+type HitBody = { onPress: () => void; children: ReactNode };
+
+export function SearchResults({ query, bots, onDone }: { query: string; bots: Row[]; onDone: () => void }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const now = useNow();
+  const text = query.trim();
+  const path = `/api/search?q=${encodeURIComponent(useSettled(text))}`;
+  const { data, failed, loading } = useApiResult(path, 0, loadMatches);
+  const matches = text.length < 2 ? [] : (data?.matches ?? []);
+  const pending = text.length >= 2 && !failed && (loading || data?.path !== path);
+  const chats = chatResults(bots, text);
+  const places = rank(
+    [{ path: "/settings", label: "Settings", words: "plugins accounts theme appearance", Icon: Settings } as const]
+      .concat(PLACES as never)
+      .map(({ path, label, words, Icon }) => ({
+        key: path,
+        label,
+        meta: "",
+        haystack: `${label} ${words}`,
+        icon: (
+          <View style={{ width: 44, alignItems: "center" }}>
+            <Icon size={21} color={c.ink2} strokeWidth={1.75} />
+          </View>
+        ),
+        open: () => router.push(path),
+      })),
+    text,
+  );
+  const named = bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
+  const rest = named ? text.slice(named.id.length + 1) : "";
+  return (
+    <View style={{ gap: 20, paddingTop: 4 }}>
+      {chats.length ? (
+        <Found title="Chats">
+          {chats.map((r) => (
+            <Hit key={r.key} icon={r.icon} label={`${r.label}: ${r.meta}`} onPress={r.open}>
+              <T v="sub" lines={1}>
+                {r.label}
+              </T>
+              <T color={c.ink3} lines={1} style={{ fontSize: 15, lineHeight: 20 }}>
+                {r.meta}
+              </T>
+            </Hit>
+          ))}
+        </Found>
+      ) : null}
+      {matches.length ? (
+        <Found title="Messages">
+          {matches.map((m) => {
+            const bot = state.bots[m.botId]?.bot;
+            if (!bot) return null;
+            const said = `${m.mine ? "You: " : ""}${m.before}`;
+            return (
+              <Hit
+                key={m.itemId}
+                icon={<Avatar bot={bot} face="resting" size={44} dot={false} />}
+                label={`${botName(bot)}, ${timeLabel(m.at, now)}: ${said}${m.hit}${m.after}`}
+                onPress={() => openChat(m.botId, m.itemId)}
+              >
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+                  <T v="sub" lines={1} style={{ flex: 1 }}>
+                    {botName(bot)}
+                  </T>
+                  <T v="meta" color={c.ink3}>
+                    {timeLabel(m.at, now)}
+                  </T>
+                </View>
+                <T color={c.ink3} lines={2} style={{ fontSize: 15, lineHeight: 20 }}>
+                  {said}
+                  <T color={c.ink} style={{ fontSize: 15, lineHeight: 20, fontFamily: FONTS.semibold }}>
+                    {m.hit}
+                  </T>
+                  {m.after}
+                </T>
+              </Hit>
+            );
+          })}
+        </Found>
+      ) : null}
+      {places.length ? (
+        <Found title="Settings">
+          {places.map((r) => (
+            <Hit key={r.key} icon={r.icon} label={r.label} onPress={r.open}>
+              <T v="label">{r.label}</T>
+            </Hit>
+          ))}
+        </Found>
+      ) : null}
+      {named && rest ? (
+        <Hit
+          icon={<Avatar bot={named.state.bot} face="resting" size={44} dot={false} />}
+          label={`Send to ${botName(named.state.bot)}: ${rest}`}
+          onPress={() => {
+            onDone();
+            getClient().send({ type: "chat.send", botId: named.id, text: rest });
+            openChat(named.id);
+          }}
+        >
+          <T v="sub" lines={1}>
+            Send to {botName(named.state.bot)}
+          </T>
+          <T color={c.ink3} lines={1} style={{ fontSize: 15, lineHeight: 20 }}>
+            {rest}
+          </T>
+        </Hit>
+      ) : null}
+      {failed || (!chats.length && !places.length && !matches.length && !pending) ? (
+        <View accessibilityLiveRegion="polite">
+          <T color={c.ink3} style={{ paddingHorizontal: 16, textAlign: "center" }}>
+            {failed ? "Couldn't search messages. Is the Mac reachable?" : `No results for “${text}”`}
+          </T>
+        </View>
+      ) : null}
+    </View>
+  );
+}

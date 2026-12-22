@@ -1,6 +1,3 @@
-.cx .inmeeting :is(.ptop.float, .chathead) {
-  flex-wrap: wrap;
-}
 .cx .inmeeting .chat {
   padding-top: 148px;
 }

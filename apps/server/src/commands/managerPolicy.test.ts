@@ -30,6 +30,7 @@ const examples: Examples = {
   "assist.context": [{ type: "assist.context", context: null }, "refused"],
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "bot.primary": [{ type: "bot.primary", botId: "other", createdSeq: 1, previous: null }, "refused"],
+  "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
   "bot.create": [{ type: "bot.create", id: "next", about: "", apps: [] }, "approval"],
   "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],
   "skill.rename": [

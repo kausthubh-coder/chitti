@@ -73,6 +73,41 @@ export function useFloat(): ViewStyle {
       };
 }
 
+export function IconButton({
+  onPress,
+  label,
+  children,
+  size = 48,
+}: {
+  onPress: () => void;
+  label: string;
+  children: ReactNode;
+  size?: number;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={() => {
+        feel.toggle();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({
+        minWidth: size,
+        height: size,
+        borderRadius: size / 2,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? c.select : "transparent",
+      })}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 type FabProps = { onPress?: () => void; label: string; children: ReactNode; size?: number; flat?: boolean };
 
 export function Fab({ onPress, label, children, size = 44, flat = false }: FabProps) {
@@ -220,7 +255,7 @@ export function Section({
   action,
   children,
 }: {
-  title: string;
+  title?: string;
   aside?: string;
   action?: ReactNode;
   children: ReactNode;
@@ -228,25 +263,29 @@ export function Section({
   const { c } = useTheme();
   return (
     <View style={{ gap: 8 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          paddingHorizontal: 4,
-          minHeight: action ? 40 : undefined,
-        }}
-      >
-        <T v="cap" color={c.ink2}>
-          {title}
-        </T>
-        {aside ? (
-          <T v="meta" color={c.ink3}>
-            {aside}
-          </T>
-        ) : null}
-        {action}
-      </View>
+      {title || aside || action ? (
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: title ? "space-between" : "flex-end",
+            alignItems: "center",
+            paddingHorizontal: 4,
+            minHeight: action ? 40 : undefined,
+          }}
+        >
+          {title ? (
+            <T v="cap" color={c.ink2}>
+              {title}
+            </T>
+          ) : null}
+          {aside ? (
+            <T v="meta" color={c.ink3}>
+              {aside}
+            </T>
+          ) : null}
+          {action}
+        </View>
+      ) : null}
       {children}
     </View>
   );

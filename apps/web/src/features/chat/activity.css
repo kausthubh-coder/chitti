@@ -11,46 +11,41 @@
   outline: 2px solid var(--blue);
   outline-offset: 4px;
 }
-.cx .comp .work-toggle {
+.cx .chatbar > .waiting-row {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  height: 44px;
+  padding-top: 8px;
+  pointer-events: none;
+}
+.cx .chatbar:has(> .waiting-row) ~ .scroll {
+  margin-top: 44px;
+}
+.cx .waiting-row button {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  max-width: 100%;
-  padding: 7px 11px 7px 13px;
-  min-height: 34px;
-  margin: 0 auto 9px;
-  border-radius: 19px;
-  background: var(--field);
-  box-shadow: var(--float);
-  color: var(--ink2);
-  font: var(--t-cap);
-  font-size: 13px;
-  cursor: pointer;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px 0 14px;
+  border-radius: 16px;
+  background: var(--bubble);
+  font: 600 13px / 18px var(--font);
+  color: var(--ink);
+  pointer-events: auto;
+  animation: cx-pop 200ms var(--out);
 }
-.cx .comp .work-toggle.idle {
-  min-height: 29px;
-  font-size: 12px;
-  padding-block: 5px;
+.cx .waiting-row button::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
 }
-.cx.phone .comp .work-toggle,
-.cx.phone .comp .work-toggle.idle {
-  min-height: 44px;
-  border-radius: 22px;
+.cx .waiting-row button:hover {
+  background: var(--select);
 }
-.cx .work-toggle svg {
-  flex-shrink: 0;
-}
-.cx .comp .work-toggle span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cx .work-toggle.waiting svg:first-child {
-  color: var(--need);
-}
-.cx .comp .work-toggle:hover {
-  background: var(--sunken);
+.cx .waiting-row svg {
+  color: var(--ink3);
 }
 .cx .activity-sheet {
   margin: auto;

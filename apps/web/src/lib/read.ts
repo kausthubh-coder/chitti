@@ -1,8 +1,8 @@
 import { firstUnread } from "@chitti/core/chat.logic";
-import type { Bot } from "@chitti/core/protocol";
-import { useEffect, useSyncExternalStore } from "react";
-import { useSidebarPreferences } from "../features/sidebar/preferences";
-import { botKey } from "../features/sidebar/preferences.logic";
+import type { Bot, BotState } from "@chitti/core/protocol";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useHidden } from "../features/chats/hidden";
+import { botKey } from "../features/chats/hidden.logic";
 import type { useOrderedBots } from "./bots";
 
 const prefix = "chitti-read:";
@@ -46,18 +46,32 @@ function listen(onChange: () => void) {
   };
 }
 
+function hasUnread(state: BotState) {
+  const read = readAt(state.bot);
+  return read > 0 && (state.items.at(-1)?.at ?? 0) > read && firstUnread(state.items, read) !== null;
+}
+
+export function useUnreadChats(bots: ReturnType<typeof useOrderedBots>) {
+  const ids = useSyncExternalStore(listen, () =>
+    bots
+      .filter(({ state }) => hasUnread(state))
+      .map(({ id }) => id)
+      .join(" "),
+  );
+  return useMemo(() => new Set(ids.split(" ")), [ids]);
+}
+
 let writing = Promise.resolve();
 
 export function useChatBadge(bots: ReturnType<typeof useOrderedBots>, ready: boolean) {
-  const { hidden } = useSidebarPreferences();
+  const hidden = useHidden();
   const count = useSyncExternalStore(
     listen,
     () =>
       bots.filter(({ state, status }) => {
         if (status === "need") return true;
         if (hidden.includes(botKey(state.bot))) return false;
-        const read = readAt(state.bot);
-        return read && (state.items.at(-1)?.at ?? 0) > read && firstUnread(state.items, read);
+        return hasUnread(state);
       }).length,
   );
   useEffect(() => {

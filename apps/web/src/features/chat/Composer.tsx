@@ -1,6 +1,6 @@
 import { type Bot, HUMAN } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { AppWindow, ArrowUp, FileText, Mic, Paperclip, Plus, Scan, Search, Square, X } from "lucide-react";
+import { AppWindow, ArrowUp, FileText, Mic, Paperclip, Plus, Scan, Square, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -60,8 +60,6 @@ export function Composer({
   name,
   working,
   draft,
-  activityBar,
-  onFind,
 }: {
   ref: Ref<HTMLDivElement>;
   botId: string;
@@ -69,8 +67,6 @@ export function Composer({
   name: string;
   working: boolean;
   draft: DraftStore;
-  activityBar?: ReactNode;
-  onFind?: (() => void) | undefined;
 }) {
   const {
     current: { text, files: pending, reply },
@@ -300,7 +296,6 @@ export function Composer({
   const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
-      {activityBar}
       {skillMenuOpen ? (
         <SkillMenu
           id={skillMenuId}
@@ -455,19 +450,6 @@ export function Composer({
                 Attach screenshots or files<span>{name} sees the images</span>
               </span>
             </button>
-            {onFind ? (
-              <button
-                className="mi"
-                type="button"
-                onClick={() => {
-                  setMenu(false);
-                  onFind();
-                }}
-              >
-                <Search className="i s" />
-                <span className="grow">Find in chat</span>
-              </button>
-            ) : null}
           </Grow>
           <input
             ref={file}
@@ -486,7 +468,7 @@ export function Composer({
             ref={area}
             rows={1}
             value={text}
-            placeholder={replying ? "Reply" : `Ask ${name}`}
+            placeholder={replying ? "Reply" : `Message ${name}`}
             aria-label={`Message ${name}`}
             aria-controls={skillMenuOpen ? skillMenuId : undefined}
             aria-autocomplete={skillMenuOpen ? "list" : undefined}

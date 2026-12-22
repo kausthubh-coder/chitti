@@ -26,7 +26,7 @@ async function open(browserType, width, theme) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`${base}/connections`);
+  await page.goto(`${base}/settings`);
   await row(page, "Gmail · school").waitFor();
   await page.waitForTimeout(400);
   return { browser, context, page, errors };

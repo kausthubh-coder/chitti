@@ -6,12 +6,9 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
-  ChevronRight,
   CircleAlert,
   CircleDashed,
   CircleStop,
-  GitFork,
-  Inbox,
   MessageCircleQuestion,
   ShieldCheck,
   X,
@@ -20,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { activityFor, decisionLabel, helperName, requestTitle, requestType } from "./activity.logic";
+import { requestInChat, showRequest } from "./request";
 import "./activity.css";
 
 type Assignment = WorkState & { status?: "completed" | "interrupted" | "failed"; report?: string };
@@ -144,154 +142,134 @@ function Request({ card, review, now }: { card: CardState; review?: (id: string)
   );
 }
 
-export function WorkActivity({ bot }: { bot: BotState }) {
+export function useWorkActivity(bot: BotState) {
   const { state } = useChitti();
   const botId = bot.bot.id;
-  const events = useMemo(() => activityFor(state.cards, botId), [state.cards, botId]);
+  const { open, history } = useMemo(() => activityFor(state.cards, botId), [state.cards, botId]);
   const running = bot.works ?? [];
   const recent = bot.recentWork ?? [];
+  const reports = (bot.reports?.length ?? 0) + (bot.queue?.filter((m) => m.workerReport && !m.resume).length ?? 0);
+  const summary = [
+    open.length ? `${open.length} waiting for you` : "",
+    running.length ? `${running.length} ${running.length === 1 ? "helper" : "helpers"} working` : "",
+    reports && !running.length ? "Report pending" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { open, history, running, recent, reports, summary };
+}
+
+export function ActivitySheet({
+  bot,
+  onReview,
+  onClose,
+}: {
+  bot: BotState;
+  onReview: () => void;
+  onClose: () => void;
+}) {
+  const botId = bot.bot.id;
+  const { open, history, running, recent, reports } = useWorkActivity(bot);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [opened, setOpened] = useState(false);
   const [error, setError] = useState("");
   const now = useNow();
-  const { open, history } = events;
-  const waiting = open.length;
-  const active = running.length;
-  const handoff = (bot.reports?.length ?? 0) + (bot.queue?.filter((m) => m.workerReport && !m.resume).length ?? 0);
+  const name = botName(bot.bot);
   useEffect(() => {
-    if (!opened) return;
-    const panel = dialog.current!;
-    panel.showModal();
-    return () => panel.close();
-  }, [opened]);
-  if (!opened && !waiting && !active && !recent.length && !history.length && !handoff) return null;
+    const panel = dialog.current;
+    panel?.showModal();
+    return () => panel?.close();
+  }, []);
   const review = (id: string) => {
-    const target = document.getElementById(`request-${id}`);
-    const content = target?.dataset.groupPending
-      ? target.closest<HTMLElement>(".msg.card.group")
-      : target?.classList.contains("request-wrap")
-        ? target.querySelector<HTMLElement>(".msg.card,form,.msg")
-        : target;
+    const content = requestInChat(id);
     if (!content) {
       setError("That request changed. Check the latest card in chat.");
       return;
     }
     dialog.current?.close();
-    requestAnimationFrame(() => {
-      if (!content.isConnected) return;
-      content.tabIndex = -1;
-      content.focus({ preventScroll: true });
-      content.scrollIntoView({ block: "center", behavior: "instant" });
-    });
+    onReview();
+    showRequest(content);
   };
-  const counts = [
-    waiting ? `${waiting} to review` : "",
-    active ? `${active} ${active === 1 ? "helper" : "helpers"} working` : "",
-    handoff && !active ? "Report pending" : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const Icon = waiting ? Inbox : GitFork;
-  const name = botName(bot.bot);
   return (
-    <>
-      <button
-        type="button"
-        className={`work-toggle${waiting ? " waiting" : ""}${counts ? "" : " idle"}`}
-        aria-haspopup="dialog"
-        aria-label={`Activity for ${name}${counts ? `, ${counts}` : ""}`}
-        onClick={() => {
-          setError("");
-          setOpened(true);
-        }}
-      >
-        <Icon size={15} />
-        <span>{counts || "Recent activity"}</span>
-        <ChevronRight size={14} />
-      </button>
-      {opened ? (
-        <dialog
-          ref={dialog}
-          className="activity-sheet"
-          aria-label={`Activity for ${name}`}
-          onClose={() => setOpened(false)}
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) {
-              const box = e.currentTarget.getBoundingClientRect();
-              if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)
-                e.currentTarget.close();
-            }
-          }}
+    <dialog
+      ref={dialog}
+      className="activity-sheet"
+      aria-label={`Activity for ${name}`}
+      onClose={onClose}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) {
+          const box = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)
+            e.currentTarget.close();
+        }
+      }}
+    >
+      <header>
+        <Avatar
+          bot={bot.bot}
+          face={open.length ? "need" : running.length ? workingFace(bot) : "resting"}
+          size={38}
+          dot={false}
+        />
+        <div>
+          <h2>Activity</h2>
+          <p>{name}</p>
+        </div>
+        <button
+          type="button"
+          className="activity-close"
+          aria-label="Close activity"
+          onClick={() => dialog.current?.close()}
         >
-          <header>
-            <Avatar
-              bot={bot.bot}
-              face={waiting ? "need" : active ? workingFace(bot) : "resting"}
-              size={38}
-              dot={false}
-            />
-            <div>
-              <h2>Activity</h2>
-              <p>{name}</p>
-            </div>
-            <button
-              type="button"
-              className="activity-close"
-              aria-label="Close activity"
-              onClick={() => dialog.current?.close()}
-            >
-              <X size={20} />
-            </button>
-          </header>
-          <div className="activity-body">
-            {error ? <p role="alert">{error}</p> : null}
-            {waiting ? (
-              <section>
-                <h3>
-                  Needs your answer <span>{waiting}</span>
-                </h3>
-                {open.map((c) => (
-                  <Request key={c.id} card={c} review={review} now={now} />
-                ))}
-              </section>
+          <X size={20} />
+        </button>
+      </header>
+      <div className="activity-body">
+        {error ? <p role="alert">{error}</p> : null}
+        {open.length ? (
+          <section>
+            <h3>
+              Needs your answer <span>{open.length}</span>
+            </h3>
+            {open.map((c) => (
+              <Request key={c.id} card={c} review={review} now={now} />
+            ))}
+          </section>
+        ) : null}
+        {running.length || reports ? (
+          <section>
+            <h3>In progress</h3>
+            {running.map((w) => (
+              <Helper key={`${w.id}:${w.revision ?? 0}`} work={w} botId={botId} now={now} />
+            ))}
+            {reports ? (
+              <p className="handoff-state" role="status">
+                {reports === 1 ? "One helper report is" : `${reports} helper reports are`} waiting for {name} to finish
+                reviewing.
+              </p>
             ) : null}
-            {active || handoff ? (
-              <section>
-                <h3>In progress</h3>
-                {running.map((w) => (
-                  <Helper key={`${w.id}:${w.revision ?? 0}`} work={w} botId={botId} now={now} />
-                ))}
-                {handoff ? (
-                  <p className="handoff-state" role="status">
-                    {handoff === 1 ? "One helper report is" : `${handoff} helper reports are`} waiting for {name} to
-                    finish reviewing.
-                  </p>
-                ) : null}
-              </section>
-            ) : null}
-            {recent.length ? (
-              <section>
-                <h3>Recent assignments</h3>
-                {[...recent].reverse().map((w) => (
-                  <Helper key={w.id} work={w} botId={botId} now={now} />
-                ))}
-              </section>
-            ) : null}
-            {history.length ? (
-              <section>
-                <h3>Past decisions</h3>
-                {history.map((c) => (
-                  <Request key={c.id} card={c} now={now} />
-                ))}
-                <p className="handoff-state">An approval records your decision. Check the chat for the result.</p>
-              </section>
-            ) : null}
-            {!active && !waiting && !recent.length && !history.length && !handoff ? (
-              <p>No outstanding requests.</p>
-            ) : null}
-          </div>
-        </dialog>
-      ) : null}
-    </>
+          </section>
+        ) : null}
+        {recent.length ? (
+          <section>
+            <h3>Recent assignments</h3>
+            {[...recent].reverse().map((w) => (
+              <Helper key={w.id} work={w} botId={botId} now={now} />
+            ))}
+          </section>
+        ) : null}
+        {history.length ? (
+          <section>
+            <h3>Past decisions</h3>
+            {history.map((c) => (
+              <Request key={c.id} card={c} now={now} />
+            ))}
+            <p className="handoff-state">An approval records your decision. Check the chat for the result.</p>
+          </section>
+        ) : null}
+        {!running.length && !open.length && !recent.length && !history.length && !reports ? (
+          <p>Nothing yet. Helpers, requests and your decisions show up here.</p>
+        ) : null}
+      </div>
+    </dialog>
   );
 }

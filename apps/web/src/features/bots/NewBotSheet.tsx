@@ -331,7 +331,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
                         className="btn ghost np-link"
                         onClick={() => {
                           onClose();
-                          navigate({ name: "connections" });
+                          navigate({ name: "settings" });
                         }}
                       >
                         Connect an account <ChevronRight className="i s" aria-hidden />

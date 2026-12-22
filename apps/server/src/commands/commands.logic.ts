@@ -1,6 +1,6 @@
 import { approvalScreen, grantOffered } from "@chitti/core/approval.logic";
 import { groupAnswerTargets, mayAnswerGroupFrom } from "@chitti/core/approvalGroup.logic";
-import { botName, newBotAppearance, primaryTarget } from "@chitti/core/bots.logic";
+import { botName, MAX_PINS, newBotAppearance, PIN_LIMIT, pinnedBots, primaryTarget } from "@chitti/core/bots.logic";
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, myReaction, needsHim, quoteOf, quoteSelection } from "@chitti/core/chat.logic";
 import { NEW_CODING_ACCESS } from "@chitti/core/coding.logic";
@@ -72,6 +72,14 @@ export function decide(
       if (current) changes.push({ type: "bot.updated", botId: current.id, patch: { primary: false } });
       changes.push({ type: "bot.updated", botId: command.botId, patch: { primary: true } });
       return changes;
+    }
+    case "bot.pin": {
+      const target = bot(command.botId).bot;
+      if (command.pinned === (typeof target.pinnedAt === "number")) return [];
+      const pins = pinnedBots(state);
+      if (command.pinned && pins.length >= MAX_PINS) throw new Rejected(PIN_LIMIT);
+      const pinnedAt = command.pinned ? Math.max(now, (pins.at(-1)?.bot.pinnedAt ?? 0) + 1) : null;
+      return [{ type: "bot.updated", botId: target.id, patch: { pinnedAt } }];
     }
     case "bot.create": {
       if (command.id === TEAM) throw new Rejected("That name is reserved for Everyone memory.");

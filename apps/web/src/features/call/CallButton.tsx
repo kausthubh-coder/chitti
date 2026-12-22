@@ -1,6 +1,5 @@
 import { Phone } from "lucide-react";
 import { useChitti } from "../../lib/store";
-import { Bubble } from "../../ui/bubbles";
 import { calls } from "./callSession";
 import { callOf, onCall, useCallClock, useCallSession } from "./useCall";
 
@@ -10,15 +9,15 @@ export function CallButton({ botId, name }: { botId: string; name: string }) {
   const time = useCallClock(callOf(state.bots[botId], session.callId));
   if (!onCall(session) || session.botId !== botId)
     return (
-      <Bubble
+      <button
         type="button"
-        className="fab"
+        className="tap"
         aria-label={`Call ${name}`}
         title={`Call ${name}`}
         onClick={() => calls.start(botId)}
       >
         <Phone className="i" />
-      </Bubble>
+      </button>
     );
   const open = session.panel === "transcript";
   return (

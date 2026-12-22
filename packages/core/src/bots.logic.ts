@@ -34,21 +34,35 @@ export function primaryTarget(state: AppState) {
   return current ? { id: current.bot.id, seq: current.createdSeq ?? 0 } : null;
 }
 
-export const ROSTER_PINS = 3;
+export const MAX_PINS = 3;
+export const PIN_LIMIT = `You can pin ${MAX_PINS} chats. Unpin one first.`;
 
-export function roster<T extends { id: string; state: { bot: Pick<Bot, "primary" | "createdAt"> } }>(
-  ordered: readonly T[],
-  pinned: (bot: T) => boolean = () => false,
-) {
-  if (ordered.length <= ROSTER_PINS) return { pins: [] as T[], rest: [...ordered] };
-  const rank = (b: T) => (b.state.bot.primary ? 0 : pinned(b) ? 1 : 2);
-  const pins = [...ordered]
-    .sort((a, b) => rank(a) - rank(b) || a.state.bot.createdAt - b.state.bot.createdAt)
-    .slice(0, ROSTER_PINS);
-  const chosen = new Set(pins.map((b) => b.id));
-  return { pins, rest: ordered.filter((b) => !chosen.has(b.id)) };
+export const isPinned = (bot: Pick<Bot, "pinnedAt">) => typeof bot.pinnedAt === "number";
+
+export const pinnedBots = (state: AppState) =>
+  Object.values(state.bots)
+    .filter(({ bot }) => isPinned(bot))
+    .sort((a, b) => a.bot.pinnedAt! - b.bot.pinnedAt!);
+
+export function chatList<T extends { statusAt: number; state: { bot: Pick<Bot, "pinnedAt"> } }>(rows: readonly T[]) {
+  return {
+    pins: rows.filter((row) => isPinned(row.state.bot)).sort((a, b) => a.state.bot.pinnedAt! - b.state.bot.pinnedAt!),
+    rest: rows.filter((row) => !isPinned(row.state.bot)).sort((a, b) => b.statusAt - a.statusAt),
+  };
 }
 
-export function previewLine(status: BotStatus, line: string) {
-  return status === "need" ? { lead: "Needs you", text: line } : { lead: null, text: line };
+export type ChatSignal = "error" | "unread";
+
+export const SIGNAL_LABEL: Record<ChatSignal, string> = {
+  error: "Something went wrong",
+  unread: "Unread",
+};
+
+export function chatSignal(
+  row: { status: BotStatus; state: { items: readonly { kind: string }[] } },
+  unread: boolean,
+): ChatSignal | null {
+  if (row.status === "done" && row.state.items.findLast((item) => item.kind !== "note")?.kind === "error")
+    return "error";
+  return unread ? "unread" : null;
 }

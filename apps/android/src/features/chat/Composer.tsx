@@ -118,7 +118,7 @@ export function Composer({
           flexWrap: "wrap",
           alignItems: "flex-end",
           gap: 10,
-          paddingHorizontal: 20,
+          paddingHorizontal: 12,
           paddingTop: 10,
           paddingBottom: insets.bottom + 12,
         }}
@@ -134,7 +134,7 @@ export function Composer({
           />
         ) : null}
         {replying ? (
-          <View style={{ width: "100%", paddingLeft: 56 }}>
+          <View style={{ width: "100%", paddingLeft: 50 }}>
             <View
               style={[
                 {
@@ -180,7 +180,7 @@ export function Composer({
           </View>
         ) : null}
         {note ? (
-          <View style={{ width: "100%", paddingLeft: 56 }}>
+          <View style={{ width: "100%", paddingLeft: 50 }}>
             <T v="meta" color={c.ink3}>
               {note}
             </T>
@@ -191,7 +191,7 @@ export function Composer({
             horizontal
             accessibilityLabel="Attachments"
             style={{ width: "100%" }}
-            contentContainerStyle={{ gap: 8, paddingLeft: 56 }}
+            contentContainerStyle={{ gap: 8, paddingLeft: 50 }}
           >
             {pending.map((a) => (
               <View key={a.path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
@@ -219,38 +219,40 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach images" size={46} onPress={attach}>
-          <Plus size={20} color={c.ink} strokeWidth={2} />
-        </Fab>
+        <View style={{ paddingBottom: 2 }}>
+          <Fab label="Attach images" size={40} flat={!bubbles} onPress={attach}>
+            <Plus size={20} color={c.ink2} strokeWidth={2} />
+          </Fab>
+        </View>
         <View
           style={[
             {
               flex: 1,
-              minHeight: 46,
-              borderRadius: 23,
+              minHeight: 44,
+              borderRadius: 22,
               overflow: "hidden",
               flexDirection: "row",
               alignItems: "flex-end",
               paddingLeft: 16,
               paddingRight: 4,
-              paddingVertical: 4,
+              paddingVertical: 3,
             },
-            float,
+            bubbles ? float : { borderWidth: 1, borderColor: c.line2, backgroundColor: c.bg },
           ]}
         >
-          <LiquidFill radius={23} dense />
+          {bubbles ? <LiquidFill radius={22} dense /> : null}
           <TextInput
             ref={input}
             value={text}
             onChangeText={update}
-            placeholder={`Ask ${name}`}
-            placeholderTextColor={`${c.ink3}99`}
+            placeholder={`Message ${name}`}
+            placeholderTextColor={c.ink3}
             multiline
             accessibilityLabel={`Message ${name}`}
             style={[
               TYPE.msg,
               {
-                fontFamily: text ? MSG_FONTS.regular : MSG_FONTS.medium,
+                fontFamily: MSG_FONTS.regular,
                 flex: 1,
                 color: c.ink,
                 maxHeight: 140,

@@ -86,15 +86,13 @@ function Shell() {
         <Stack
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
-          <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
+          <Stack.Screen name="index" options={{ animation: "none" }} />
           <Stack.Screen name="add-login" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="connect-one-password" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="elevenlabs-key" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="add-connection" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="card/[bot]/[item]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="new" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="search" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="details/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />
           <Stack.Screen name="file/[bot]" options={{ animation: "fade_from_bottom" }} />
           <Stack.Screen name="share" options={{ presentation: "transparentModal", animation: "fade" }} />

@@ -11,7 +11,7 @@ const state = async () => (await fetch(`${base}/api/state`)).json();
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  await page.goto(`${base}/connections`);
+  await page.goto(`${base}/settings`);
   await page.getByRole("heading", { name: /Plugins/ }).waitFor();
 
   const t3 = (checked) => page.getByRole("switch", { name: "T3 Code on", checked });
@@ -57,7 +57,7 @@ try {
       });
       await context.addInitScript((value) => localStorage.setItem("chitti-theme", value), theme);
       const shot = await context.newPage();
-      await shot.goto(`${base}/connections`);
+      await shot.goto(`${base}/settings`);
       await shot.getByRole("button", { name: /^T3 Code/ }).click();
       await shot.getByRole("button", { name: /^T3 Code/ }).scrollIntoViewIfNeeded();
       await shot.waitForTimeout(300);

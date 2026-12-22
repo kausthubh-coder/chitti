@@ -223,7 +223,7 @@ export async function addAccount(
   return editAccount(chitti, request.app, request.name, async () => {
     const { app: key, name, reconnect } = request;
     const app = CATALOG.find((entry) => entry.key === key);
-    if (!app) return { error: "Chitti couldn't find that app in Connections." };
+    if (!app) return { error: "Chitti couldn't find that app in Settings." };
     try {
       const pending = pendingSignIns(chitti);
       if (pending.some((entry) => entry.integration === app.toolkit && entry.name === name))
@@ -231,7 +231,7 @@ export async function addAccount(
       const listed = await accounts.connections(app.toolkit);
       const existing = listed.filter((entry) => entry.name === name);
       if (reconnect && existing.length !== 1)
-        return { error: "Chitti couldn't find one account to reconnect. Check Connections." };
+        return { error: "Chitti couldn't find one account to reconnect. Check Settings." };
       if (!reconnect && existing.length) return { error: `${app.name} already has an account named ${name}.` };
       let pendingAlias: string | undefined;
       const result = await accounts.addAccount(app.toolkit, name).catch((error: unknown) => {
@@ -254,7 +254,7 @@ export async function addAccount(
       monitorAccountSignIns(chitti);
       return { url: result.url };
     } catch {
-      return { error: "Chitti couldn't start the connection. Try again from Connections." };
+      return { error: "Chitti couldn't start the connection. Try again from Settings." };
     }
   });
 }

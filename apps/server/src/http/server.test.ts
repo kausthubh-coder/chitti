@@ -16,7 +16,6 @@ import {
   type ServerMessage,
 } from "@chitti/core/protocol";
 import { applyEvent, summarize } from "@chitti/core/state.logic";
-import { todayOf } from "@chitti/core/today.logic";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { seedLab } from "../seed/lab.ts";
@@ -260,7 +259,7 @@ test("an app that loads chats on open gets each bot's summary on connect and a c
     if (id !== "inbox") expect(light.bots[id]!.partial).toBe(true);
   }
   expect(attentionOf(light)).toEqual(attentionOf(full));
-  expect(todayOf(light)).toEqual(todayOf(full));
+  expect(today(light)).toEqual(today(full));
   expect(JSON.stringify(light).length).toBeLessThan(JSON.stringify(full).length);
 
   app.send({ type: "chat", botId: "errands" });
@@ -367,7 +366,7 @@ test("a client on chat summaries sees the same Today data as a client on full sn
     expect(server.failedRuns?.["turn:today-turn"]?.reason).toBe("Calendar refused the booking.");
     expect(today(light.getSnapshot().state)).toEqual(today(server));
     expect(today(fullState)).toEqual(today(server));
-    expect(todayOf(light.getSnapshot().state)).toEqual(todayOf(server));
+    expect(attentionOf(light.getSnapshot().state)).toEqual(attentionOf(server));
   } finally {
     light.close();
     full.close();

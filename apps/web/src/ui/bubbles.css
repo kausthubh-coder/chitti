@@ -20,18 +20,18 @@ html .bubli-root {
   --bubli-scrim: var(--scrim);
 }
 
-.cx :is(.fab, .namepill, .mic, .btn, .search, .names, .field) {
+.cx :is(.fab, .mic, .btn, .searchfield, .field) {
   position: relative;
 }
-.cx :is(.fab, .namepill, .mic, .btn, .search, .names, .field)[data-bubli-state="bubble"],
-.cx :is(.fab, .namepill, .mic, .btn, .search, .names):hover:not(:disabled)[data-bubli-state="bubble"] {
+.cx :is(.fab, .mic, .btn, .searchfield, .field)[data-bubli-state="bubble"],
+.cx :is(.fab, .mic, .btn, .searchfield):hover:not(:disabled)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--bubble-drop);
 }
 .cx .btn:not(.pri)[data-bubli-state="bubble"],
 .cx .mic[data-bubli-state="bubble"],
 .cx .comp .field[data-bubli-state="bubble"],
-.cx .search[data-bubli-state="bubble"] {
+.cx .searchfield[data-bubli-state="bubble"] {
   box-shadow: none;
 }
 .cx .comp .field[data-bubli-state="bubble"]:focus-within {
@@ -87,36 +87,9 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.cx.phone .pscreen.tabbed .scroll {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
-}
-.cx .pdock {
-  position: absolute;
-  z-index: 5;
-  left: 12px;
-  right: 12px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-}
-.cx .pdock-tabs {
-  flex: 1;
-  min-width: 0;
-  position: static;
-  width: auto;
-}
-.cx .pdock-search.fab {
-  width: 60px;
-  height: 60px;
-  align-self: center;
-}
 .cx .prrow > :is(.bubli-toggle, .bubli-segmented, [role="switch"], [role="radiogroup"]) {
   flex: none;
   margin-right: 16px;
-}
-.cx.phone .themeRow {
-  flex-wrap: wrap;
 }
 .cx .sec .panel {
   overflow: visible;
@@ -133,35 +106,18 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   color: var(--need);
 }
 
-.cx .pdock::before,
-.cx .chathead::before,
-.cx.phone .ptop.float::before,
+.cx .chatbar::before,
 .cx .comp::before {
   content: "";
   position: absolute;
   z-index: -1;
   pointer-events: none;
 }
-.cx .pdock::before {
-  inset: -32px -12px calc(-12px - env(safe-area-inset-bottom, 0px));
+.cx .chatbar::before {
+  inset: 0 0 -10px;
   background: var(--bg);
-  -webkit-mask-image: linear-gradient(transparent, black 45%);
-  mask-image: linear-gradient(transparent, black 45%);
-}
-.cx .chathead {
-  background: none;
-}
-.cx .chathead::before {
-  inset: 0;
-  background: var(--bg);
-  -webkit-mask-image: linear-gradient(black 50%, transparent);
-  mask-image: linear-gradient(black 50%, transparent);
-}
-.cx.phone .ptop.float::before {
-  inset: 0 0 -24px;
-  background: var(--bg);
-  -webkit-mask-image: linear-gradient(black 62%, transparent);
-  mask-image: linear-gradient(black 62%, transparent);
+  -webkit-mask-image: linear-gradient(black calc(100% - 26px), transparent);
+  mask-image: linear-gradient(black calc(100% - 26px), transparent);
 }
 .cx .comp::before {
   inset: -24px 0 0;
@@ -190,8 +146,7 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   padding-left: 12px;
   text-align: right;
 }
-.cx.phone .ptop.float,
-.cx .chathead,
+.cx .chatbar,
 .cx .comp,
 .cx .fab.jump {
   z-index: 5;
@@ -202,15 +157,6 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   outline: 0;
   color: inherit;
 }
-.cx .youmenu .mi.themes {
-  flex-wrap: wrap;
-  height: auto;
-  padding-block: 10px;
-}
-.cx .youmenu .mi.themes [role="radiogroup"] {
-  flex-basis: 100%;
-}
-
 html[data-surfaces="bubble"] .cx {
   --msg-body: var(--bubble-2);
   --msg-sunk: var(--bubble);
@@ -248,9 +194,6 @@ html .cx .mline > .msg[data-bubli-state="bubble"] {
 }
 html .cx .mrow.last > .mline > .msg[data-bubli-state="bubble"]::after {
   content: none;
-}
-html[data-theme="dark"] .cx .mline > .msg.me[data-bubli-state="bubble"] {
-  color: var(--bg);
 }
 
 .cx .count {

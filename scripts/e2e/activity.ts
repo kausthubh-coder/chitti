@@ -62,8 +62,12 @@ try {
         const input = page.locator(".comp textarea");
         await input.fill("split: Compare the morning trains | Find a return after 5");
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        const toggle = page.locator(".work-toggle");
-        await toggle.filter({ hasText: "2 helpers working" }).waitFor();
+        const toggle = page.getByRole("button", { name: /^Activity/ });
+        const openProfile = async () => {
+          if (!(await toggle.isVisible())) await page.getByRole("button", { name: /: details$/ }).click();
+        };
+        await openProfile();
+        await page.locator('button[title*="2 helpers working"]').waitFor();
         const work = chitti.log.state().bots[botId]!.works![1]!;
         chitti.log.append({
           type: "item.added",
@@ -84,7 +88,7 @@ try {
             },
           },
         });
-        await toggle.filter({ hasText: "1 to review" }).click();
+        await toggle.filter({ hasText: "1 waiting for you" }).click();
         const panel = page.getByRole("dialog", { name: /Activity for/ });
 
         await panel.getByRole("button", { name: /Which station/ }).waitFor();
@@ -107,8 +111,9 @@ try {
         await page.waitForFunction(() => document.activeElement === document.querySelector("#request-choice .card"));
         await q.getByRole("button", { name: /Riverside/ }).click();
         await q.waitFor({ state: "detached" });
-        await toggle
-          .filter({ hasText: "Recent activity" })
+        await openProfile();
+        await page
+          .locator(".bp-actions button[aria-haspopup=dialog]:not([title])")
           .waitFor({ timeout: 17000 })
           .catch(async (error) => {
             const snapshot = chitti.log.state().bots[botId]!;

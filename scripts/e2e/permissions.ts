@@ -116,7 +116,8 @@ try {
           type: "login-permission",
           decision: "always",
         });
-        await page.locator(".work-toggle").click();
+        await page.getByRole("button", { name: /: details$/ }).click();
+        await page.getByRole("button", { name: /^Activity/ }).click();
         await page.getByText(/no saved grant/).waitFor();
         chitti.log.append({ type: "rule.set", botId, app: "login:rail", group: "read", action: "allow" });
         await page.getByText(/permission saved/).waitFor();
@@ -215,7 +216,8 @@ try {
           chitti.log.state().bots[botId]?.grants?.map(({ site, action }) => ({ site, action })),
           [{ site: "https://travel.example.test", action: "submit" }],
         );
-        await page.locator(".work-toggle").click();
+        await page.getByRole("button", { name: /: details$/ }).click();
+        await page.getByRole("button", { name: /^Activity/ }).click();
         await page.getByText(/always allowed from now on/).waitFor();
         await page.keyboard.press("Escape");
         post("payment", {

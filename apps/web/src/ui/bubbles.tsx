@@ -1,3 +1,4 @@
+import { TOKENS } from "@chitti/core/tokens.gen";
 import {
   type BubbleFamily,
   type BubbleTune,
@@ -138,7 +139,7 @@ export function toneMaterial(tone: BubbleTone, dark: boolean): Partial<Material>
     case "ink":
       return { tint: dark ? INK_DARK : INK_LIGHT, ...SOLID_RIM };
     case "me":
-      return { tint: dark ? INK_DARK : INK_LIGHT, ...SOLID_RIM };
+      return { tint: TOKENS[dark ? "dark" : "light"].me, ...SOLID_RIM };
     case "them":
       return dark
         ? { tint: "oklch(0.2 0.005 70)", opacity: 0.9, iridescence: 0.5, reflectivity: 0.8, clearCenter: 1 }

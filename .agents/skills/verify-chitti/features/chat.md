@@ -5,16 +5,16 @@
 - Plain bubbles; his messages right, the bot's left with markdown (paragraphs, lists, links, code). Back-to-back bubbles from one side form a run (`.mrow.first` starts it, 2px gaps inside), and only `.mrow.last` gets a tail. A `.day` header ("**Today** 9:22 AM") starts each day and returns after an hour's quiet. His last message has `.receipt` under it: Delivered, then Read once a turn starts after it or the bot posts. The fake harness answers in milliseconds, so Delivered only shows when the bot's turn started before the message; `chat.logic.test.ts` covers it.
 - What the bot did is one quiet expandable line (`.steps`), with `…` while it is still working.
 - Typing dots while a turn runs with no text yet; live text streams in.
-- Look on a phone: the bot's face centered above a name pill; content fades and blurs under the header and input bar; message text in Inter (bubbles, input, time headers, receipts); his photos show bare above his text bubble, a photo-only message has no bubble at all.
+- Header: Back with the count of other chats that need him (phone), the bot's face above its name, which opens the profile, and Call. "N waiting for you" is a row under the header while an open card is off screen; content fades and blurs under the header and input bar; message text in Inter (bubbles, input, time headers, receipts); his photos show bare above his text bubble, a photo-only message has no bubble at all.
 - Composer: Enter sends, Shift+Enter is a new line, mic dictates (Chrome), the stop square interrupts a turn. "+" (web: one or more files; Android: the photo picker) and pasting an image on the web upload into the bot's `files/` and show a tray above the composer; Send carries them as `attachments`, and image files reach the model as images. A message can be only attachments.
 - The manager writes chat replies and does the work itself. It uses `work` for parts that run in parallel. Worker steps appear on their own line. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
 - Tapbacks: hover a bubble for React and Reply (desktop), right-click or long-press for the tapback bar plus Reply and Copy; the badge sits on the bubble's corner. Replies show a quote above the bubble; tapping it scrolls to the original and flashes it.
 - Bots react and reply through the `react` and `reply` tools; the model sees `[msg <8 chars>]` tags and "Kausthubh reacted/replied ..." lines.
-- "New" divider where he stopped reading (localStorage `chitti-read:<bot>`) and Jump to latest when scrolled up 400px. Open the bot's details to see its routines.
+- "New" divider where he stopped reading (localStorage `chitti-read:<bot>`) and Jump to latest when scrolled up 400px. Routines are in the bot's profile.
 
 ## How to get to it (user POV)
 
-Click a bot in the sidebar (desktop) or the list (phone), type in "Ask <bot>".
+Click a bot in the list, type in "Message <bot>".
 
 ## Driving it with Playwright
 

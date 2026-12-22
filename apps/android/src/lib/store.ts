@@ -72,8 +72,7 @@ let client = clientFor(server);
 if (server) ChittiNotifications?.configure(server, "chitti", enrollmentServer(server));
 const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
-let jobOnScreen: string | null = null;
-const tellChat = () => client.onChat(chatOnScreen ?? jobOnScreen);
+const tellChat = () => client.onChat(chatOnScreen);
 const readOnScreen = () => {
   const seq = client.getSnapshot().state.seq;
   if (chatOnScreen && seq > 0 && visible()) ChittiNotifications?.markRead(chatOnScreen, seq);
@@ -95,11 +94,6 @@ export function setChatOnScreen(botId: string | null) {
   ChittiNotifications?.setBotOnScreen(botId);
   tellChat();
   readOnScreen();
-}
-
-export function setJobOnScreen(botId: string | null) {
-  jobOnScreen = botId;
-  tellChat();
 }
 
 export const getClient = () => client;

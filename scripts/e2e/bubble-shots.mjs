@@ -52,9 +52,8 @@ for (const theme of ["light", "dark"])
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.goto(`${base}/settings`);
     await shot("settings");
-    await page.goto(`${base}/connections`);
     await page.getByRole("switch").first().scrollIntoViewIfNeeded();
-    await shot("connections-switch");
+    await shot("settings-switch");
     await page.goto(`${base}/b/infra`);
     await shot("card-approval");
     await page.route("**/api/calls*", () => {});
@@ -70,14 +69,10 @@ for (const theme of ["light", "dark"])
     await page.waitForSelector(".comp");
     if (size.name === "desk") {
       await page.keyboard.press("Control+k");
-      await page.waitForSelector(".pal");
+      await page.keyboard.type("dentist");
+      await page.locator(".hit").first().waitFor();
       await shot("search");
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "You", exact: true }).click();
-      await page.waitForSelector(".youmenu");
-      await shot("you-menu");
-      await page.keyboard.press("Escape");
-      await page.mouse.click(900, 500);
       await page.locator(".msg").nth(1).hover();
       await page.locator(".msg").nth(1).click({ button: "right" });
       await shot("tapback");

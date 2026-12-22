@@ -1,0 +1,449 @@
+.cx .list-under {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.cx.phone .list-under[inert] {
+  visibility: hidden;
+}
+.cx .chats {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.cx.phone .chats {
+  background: var(--bg);
+}
+.cx .chats .scroll {
+  padding: 0 8px 88px;
+  scroll-padding-block: 8px 88px;
+}
+.cx.phone .chats .scroll {
+  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 88px);
+}
+
+.cx .bot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 12px 8px 0;
+  border-radius: 14px;
+}
+.cx.phone .bot {
+  min-height: 78px;
+  padding: 9px 16px 9px 0;
+  border-radius: 0;
+}
+.cx .bot:hover {
+  background: var(--hover);
+}
+.cx .bot:active {
+  background: var(--select);
+}
+.cx .bot[aria-current="true"] {
+  background: var(--select);
+}
+.cx .bot:focus-visible {
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+.cx .bot .gutter {
+  width: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.cx.phone .bot .gutter {
+  width: 24px;
+}
+.cx .signal {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--me);
+  flex: none;
+}
+.cx .signal.error {
+  background: var(--need);
+}
+.cx .bot .lines {
+  flex: 1;
+  min-width: 0;
+  margin-left: 12px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.cx .bot + .bot .lines::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 76px;
+  right: 12px;
+  height: 1px;
+  background: var(--line);
+}
+.cx.phone .bot + .bot .lines::before {
+  left: 88px;
+  right: 0;
+}
+.cx .bot:is(:hover, [aria-current="true"]) .lines::before,
+.cx .bot:is(:hover, [aria-current="true"]) + .bot .lines::before {
+  opacity: 0;
+}
+.cx .bot .nm {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.cx .bot .nm b {
+  flex: 1;
+  min-width: 0;
+  font: 600 15px / 20px var(--font);
+}
+.cx.phone .bot .nm b {
+  font: 600 17px / 22px var(--font);
+}
+.cx .bot time,
+.cx .hit time {
+  flex: none;
+  font: var(--t-meta);
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .bot .ln {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 400 14px / 18px var(--font);
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+}
+.cx.phone .bot .ln {
+  font: 400 15px / 20px var(--font);
+}
+.cx .bot:has(.needs) .ln {
+  color: var(--ink);
+}
+.cx .bot .lnrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cx .bot .ln {
+  flex: 1;
+  min-width: 0;
+}
+.cx .chats .needs {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 2.25;
+  color: var(--ink);
+}
+.cx .bot .needs {
+  margin-top: 1px;
+}
+.cx .pin .needs {
+  width: 14px;
+  height: 14px;
+}
+.cx .waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 8px);
+  min-height: 44px;
+  margin: 0 4px 8px;
+  padding: 0 10px 0 14px;
+  border-radius: 14px;
+  background: var(--bubble);
+  font: 600 14px / 20px var(--font);
+  text-align: left;
+}
+.cx.phone .waiting {
+  width: calc(100% - 32px);
+  margin: 0 16px 10px;
+  font: 600 15px / 20px var(--font);
+}
+.cx .waiting:hover {
+  background: var(--select);
+}
+.cx .waiting > .i {
+  color: var(--ink3);
+}
+
+.cx .pins {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 4px 16px;
+}
+.cx.phone .pins {
+  gap: 12px;
+  padding: 6px 12px 20px;
+}
+.cx .pins[data-count="2"] {
+  gap: 28px;
+}
+.cx.phone .pins[data-count="2"] {
+  gap: 48px;
+}
+.cx .pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 100px;
+  min-width: 0;
+  padding: 10px 4px 8px;
+  border-radius: 18px;
+}
+.cx.phone .pin {
+  flex-basis: 116px;
+}
+.cx .pins[data-count="1"] .pin {
+  flex-basis: 150px;
+}
+.cx .pinname {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  font: 500 13px / 18px var(--font);
+  color: var(--ink2);
+}
+.cx.phone .pinname {
+  font: 500 14px / 19px var(--font);
+}
+.cx .pin .signal {
+  width: 9px;
+  height: 9px;
+}
+.cx .pin:hover {
+  background: var(--hover);
+}
+.cx .pin:active,
+.cx .pin[aria-current="true"] {
+  background: var(--select);
+}
+.cx .pin[aria-current="true"] .pinname {
+  color: var(--ink);
+}
+.cx .pin:focus-visible {
+  outline-offset: -2px;
+  border-radius: 18px;
+}
+
+.cx .hidden-bots {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  text-align: center;
+  font: var(--t-meta);
+  color: var(--ink3);
+  border-radius: 14px;
+}
+.cx .hidden-bots:hover {
+  color: var(--ink);
+}
+
+.cx .listbar {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 12px;
+}
+.cx.phone .listbar {
+  gap: 6px;
+  padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
+}
+.cx .listbar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px 0 0;
+  background: var(--chats-bg, var(--bg));
+  -webkit-mask-image: linear-gradient(transparent, black 32px);
+  mask-image: linear-gradient(transparent, black 32px);
+  pointer-events: none;
+}
+.cx .side {
+  --chats-bg: var(--side);
+}
+.cx .searchfield {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 13px;
+  border-radius: 20px;
+  background: var(--bubble);
+  color: var(--ink3);
+}
+.cx.phone .searchfield {
+  height: 44px;
+  border-radius: 22px;
+}
+.cx .searchfield:focus-within {
+  box-shadow: 0 0 0 1.5px var(--line2);
+}
+.cx .searchfield input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: var(--t-body);
+}
+.cx .searchfield input::placeholder {
+  color: var(--ink3);
+}
+.cx .searchfield .clear {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.cx .searchfield .clear::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.cx .results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding-top: 4px;
+}
+.cx .found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cx .found h2 {
+  padding: 0 12px 4px;
+  font: 600 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx.phone .found h2 {
+  padding-inline: 16px;
+}
+.cx .hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-radius: 14px;
+}
+.cx.phone .hit {
+  padding-inline: 16px;
+  border-radius: 0;
+}
+.cx .hit:hover {
+  background: var(--hover);
+}
+.cx .hit:focus-visible {
+  background: var(--select);
+  outline-offset: -2px;
+}
+.cx .hit b {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  font: 600 15px / 20px var(--font);
+}
+.cx .hit .hitline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cx .hit .grow > .ell,
+.cx .hit .snip {
+  font: 400 14px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .hit .grow > .ell {
+  display: block;
+}
+.cx .hit .snip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cx .hit mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.cx .hit.place {
+  min-height: 48px;
+}
+.cx .hit.place > svg {
+  margin-inline: 11px;
+  color: var(--ink2);
+}
+.cx .hit.place b {
+  font-weight: 500;
+}
+.cx .results .none {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.cx .menuscrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.cx .menu.rowmenu {
+  position: fixed;
+  z-index: 41;
+  inset: auto;
+  width: 236px;
+  transform-origin: 20px 20px;
+  animation: cx-menu 140ms var(--out);
+}
+.cx .menu.rowmenu .mi {
+  min-height: 40px;
+  font: 500 14px / 20px var(--font);
+}
+.cx.phone .menu.rowmenu .mi {
+  min-height: 48px;
+  font-size: 16px;
+}
+.cx .menu.rowmenu .refusal {
+  padding: 2px 12px 10px;
+  font: var(--t-meta);
+  color: var(--need);
+}
+@keyframes cx-menu {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}

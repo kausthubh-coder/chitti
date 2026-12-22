@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approvalGroups } from "@chitti/core/approvalGroup.logic";
+import { pinnedBots } from "@chitti/core/bots.logic";
 import type {
   AppState,
   Card,
@@ -4273,3 +4274,61 @@ test("AnswerReachesAsker: another bot's answer that arrives while the bot is pau
   expect(heard().filter((t) => t.includes("[school] Answer to your handoff"))).toHaveLength(1);
   while (again.log.state().bots.errands!.turn) await Bun.sleep(20);
 }, 20_000);
+
+test("three chats can be pinned, a fourth is refused, and two devices pinning at once can't pass the limit", async () => {
+  const { port, chitti } = boot();
+  const pin = (botId: string, pinned = true) => dispatchOverHttp(port, { type: "bot.pin", botId, pinned });
+  const pins = () => pinnedBots(chitti.log.state()).map(({ bot }) => bot.id);
+  for (const id of ["infra", "inbox", "school", "errands"])
+    await dispatchOverHttp(port, { type: "bot.create", id, about: "", apps: [] });
+  expect(pins()).toEqual([]);
+
+  expect(await pin("school")).toMatchObject({ ok: true });
+  expect(await pin("infra")).toMatchObject({ ok: true });
+  expect(await pin("infra")).toMatchObject({ ok: true });
+  expect(pins()).toEqual(["school", "infra"]);
+
+  const together = await Promise.all([pin("inbox"), pin("errands")]);
+  expect(together.map((receipt) => receipt.ok).sort()).toEqual([false, true]);
+  expect(together.find((receipt) => !receipt.ok).error).toBe("You can pin 3 chats. Unpin one first.");
+  expect(pins()).toHaveLength(3);
+
+  const left = ["inbox", "errands"].find((id) => !pins().includes(id))!;
+  expect(await pin("school", false)).toMatchObject({ ok: true });
+  expect(await pin(left)).toMatchObject({ ok: true });
+  expect(pins()[0]).toBe("infra");
+  expect(pins().at(-1)).toBe(left);
+
+  await dispatchOverHttp(port, { type: "bot.delete", botId: "infra" });
+  expect(pins()).not.toContain("infra");
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  expect(pins()).toHaveLength(2);
+});
+
+test("message search over HTTP returns matches from every chat", async () => {
+  const { port, chitti } = boot();
+  await dispatchOverHttp(port, { type: "bot.create", id: "infra", about: "", apps: [] });
+  chitti.log.append({
+    type: "item.added",
+    item: {
+      kind: "bot",
+      id: "renewal",
+      botId: "infra",
+      harness: "claude",
+      at: 5,
+      text: "Your domain expires Thursday.",
+    },
+  });
+  const matches = await (await fetch(`http://127.0.0.1:${port}/api/search?q=expires`)).json();
+  expect(matches).toEqual([
+    {
+      botId: "infra",
+      itemId: "renewal",
+      at: 5,
+      mine: false,
+      before: "Your domain ",
+      hit: "expires",
+      after: " Thursday.",
+    },
+  ]);
+});

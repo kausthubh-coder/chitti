@@ -8,6 +8,7 @@ import {
   firstUnread,
   handoffLine,
   isTalk,
+  openRequests,
   placeItems,
   receipt,
   stepsLine,
@@ -15,11 +16,11 @@ import {
   watchTileShows,
 } from "@chitti/core/chat.logic";
 import type { ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
+import { screenHolder } from "@chitti/core/today.logic";
 import { BlurTargetView } from "expo-blur";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import * as SecureStore from "expo-secure-store";
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react-native";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone } from "lucide-react-native";
+import { memo, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
@@ -50,18 +51,21 @@ import { Card } from "../../features/chat/Cards";
 import { Composer } from "../../features/chat/Composer";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { Tapback } from "../../features/chat/Tapback";
+import { TimesPull } from "../../features/chat/timesPull";
+import { readAt, recordRead } from "../../features/chats/read";
 import { MEET_STRIP_HEIGHT, MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { ScreenViewer } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
 import { AskedBy, ThreadCard } from "../../features/threads/ThreadCard";
+import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
 import { FONTS, MSG_FONTS, useBubbles, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { argb, OVERLAY } from "../../ui/bubble.logic";
-import { BlurTarget, LiquidFill, useGlassPress } from "../../ui/Glass";
-import { Fab, T, useFloat } from "../../ui/kit";
+import { BlurTarget } from "../../ui/Glass";
+import { Fab, IconButton, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 
 function Dot({ delay }: { delay: number }) {
@@ -293,8 +297,10 @@ const Item = memo(function Item({ item, working }: { item: Exclude<ChatItem, Tal
 const JUMP_AFTER = 400;
 const CHAT_WINDOW = 60;
 const FADE = 28;
-
-const readKey = (botId: string) => `chitti-read-${botId}`;
+const WAITING_ROW = 44;
+const LANDING_MS = 3000;
+const SCROLL_REST_MS = 150;
+const HEAD_HEIGHT = 86;
 
 function BotGround({ color, background }: { color: string; background: string }) {
   return (
@@ -356,16 +362,24 @@ export default function Chat() {
   const viewer = useScreenView();
   const inCall = here === "full" || here === "chat";
   const barSpace = here === "elsewhere" ? 52 : 0;
-  const float = useFloat();
   const seeThrough = useBubbles();
-  const namePress = useGlassPress();
   const scroll = useRef<ScrollView>(null);
   const blurTarget = useRef<View>(null);
   const stuck = useRef(true);
+  const measuredHeight = useRef(0);
   const grew = useRef(false);
   const openedNotice = useRef<string | undefined>(undefined);
+  const content = useRef<View>(null) as RefObject<View>;
+  const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const positions = useRef(new Map<string, number>());
+  const cardSpots = useRef(new Map<string, { y: number; height: number }>());
+  const viewport = useRef({ y: 0, height: 0 });
+  const timesPull = useSharedValue(0);
+  const others = useOrderedBots(state).filter((b) => b.status === "need" && b.id !== id).length;
+  const [headHeight, setHeadHeight] = useState(HEAD_HEIGHT);
+  const [offscreen, setOffscreen] = useState<{ ids: string[]; above: boolean }>({ ids: [], above: true });
   const [away, setAway] = useState(false);
+  const [following, setFollowing] = useState(true);
   const [composerHeight, setComposerHeight] = useState(96);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [held, setHeld] = useState<{ id: string; rect: BubbleRect } | null>(null);
@@ -390,9 +404,9 @@ export default function Chat() {
     if (!s?.items.length || s.partial) return;
     if (!decided.current) {
       decided.current = true;
-      setUnread(firstUnread(s.items, Number(SecureStore.getItem(readKey(s.bot.id)) ?? 0)));
+      setUnread(firstUnread(s.items, readAt(s.bot)));
     }
-    if (stuck.current) SecureStore.setItem(readKey(s.bot.id), String(latest));
+    if (stuck.current) recordRead(s.bot, latest);
   }, [s, latest]);
   const lastId = s?.items.at(-1)?.id;
   const lastMine = s?.items.at(-1)?.kind === "user";
@@ -408,7 +422,7 @@ export default function Chat() {
     scroll.current?.scrollToEnd({ animated: true });
   }, [lastId, lastMine]);
   const showOriginal = (itemId: string) => {
-    const y = positions.current.get(itemId);
+    const y = positions.current.get(itemId) ?? cardSpots.current.get(itemId)?.y;
     if (y === undefined) {
       const index = s?.items.findIndex((i) => i.id === itemId) ?? -1;
       if (index < 0 || !s || index >= s.items.length - shown) return;
@@ -423,6 +437,23 @@ export default function Chat() {
   };
   const latestShowOriginal = useRef(showOriginal);
   latestShowOriginal.current = showOriginal;
+  const latestFindWaiting = useRef<() => void>(() => {});
+  useEffect(() => () => clearTimeout(rest.current), []);
+  const latestLand = useRef<(itemId: string, y: number) => void>(() => {});
+  const landUntil = useRef(Number.POSITIVE_INFINITY);
+  const partial = s?.partial === true;
+  useEffect(() => {
+    if (!noticeItem) return;
+    landUntil.current = partial ? Number.POSITIVE_INFINITY : Date.now() + LANDING_MS;
+    const y = cardSpots.current.get(noticeItem)?.y ?? positions.current.get(noticeItem);
+    if (y !== undefined) latestLand.current(noticeItem, y);
+  }, [noticeItem, partial]);
+  const requestKey = s ? openRequests(state.cards, id).length : 0;
+  useEffect(() => {
+    void requestKey;
+    const frame = requestAnimationFrame(() => latestFindWaiting.current());
+    return () => cancelAnimationFrame(frame);
+  }, [requestKey]);
   const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
   useFocusEffect(
@@ -435,12 +466,35 @@ export default function Chat() {
     return (
       <View style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 12 }}>
         <T v="title">No bot named {id}</T>
-        <Pressable onPress={() => router.replace("/bots")}>
+        <Pressable onPress={() => router.replace("/")}>
           <T color={c.ink3}>Back to your bots</T>
         </Pressable>
       </View>
     );
   const face = avatarFace(s);
+  const requests = openRequests(state.cards, id).map((card) => card.id);
+  const findWaiting = () => {
+    const { y, height } = viewport.current;
+    if (!height) return;
+    const away = requests.flatMap((cardId) => {
+      const spot = cardSpots.current.get(cardId);
+      if (!spot) return s.items.some((i) => i.id === cardId) ? [{ cardId, above: true }] : [];
+      const above = spot.y + spot.height <= y + headerSolid + 16;
+      return above || spot.y >= y + height - footerSolid - 40 ? [{ cardId, above }] : [];
+    });
+    const next = { ids: away.map(({ cardId }) => cardId), above: away[0]?.above ?? true };
+    setOffscreen((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+  };
+  latestFindWaiting.current = findWaiting;
+  const findWaitingAtRest = () => {
+    clearTimeout(rest.current);
+    rest.current = setTimeout(() => {
+      content.current?.measureInWindow((_x, top) => {
+        viewport.current.y = -top;
+        latestFindWaiting.current();
+      });
+    }, SCROLL_REST_MS);
+  };
   const ids = new Set(s.items.map((i) => i.id));
   const heldItem = held ? s.items.find((i): i is Talk => i.id === held.id && isTalk(i)) : undefined;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
@@ -449,6 +503,18 @@ export default function Chat() {
   const sent = receipt(s);
   const noticeIndex = noticeItem ? s.items.findIndex(({ id }) => id === noticeItem) : -1;
   const from = Math.max(0, Math.min(s.items.length - shown, noticeIndex < 0 ? Infinity : noticeIndex - 5));
+  const land = (itemId: string, y: number) => {
+    if (itemId !== noticeItem || Date.now() > landUntil.current) return;
+    stuck.current = false;
+    const top = Math.max(0, y - insets.top - 140);
+    requestAnimationFrame(() => {
+      scroll.current?.scrollTo({ y: top, animated: false });
+      if (openedNotice.current !== noticeItem) setFlash(itemId);
+      openedNotice.current = noticeItem;
+    });
+    findWaitingAtRest();
+  };
+  latestLand.current = land;
   const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
   for (const group of groupView.groups)
     for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
@@ -473,36 +539,50 @@ export default function Chat() {
     if (item.id === unread)
       out.push(
         <View key="new" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8, marginBottom: 4 }}>
-          <View style={{ flex: 1, height: 1, backgroundColor: `${c.need}59` }} />
-          <T v="cap" color={c.need}>
+          <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />
+          <T v="cap" color={c.ink3}>
             New
           </T>
-          <View style={{ flex: 1, height: 1, backgroundColor: `${c.need}59` }} />
+          <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.line2 }} />
         </View>,
       );
     const inGroup = grouped.get(item.id);
     if (inGroup) {
       if (inGroup.anchor)
         out.push(
-          <ApprovalGroupCard
+          <View
             key={`group:${inGroup.group.key}:${inGroup.group.part}`}
-            group={inGroup.group}
-            botName={botName(s.bot)}
-            onReview={() =>
-              setGroupView((current) => ({
-                ...current,
-                groups: current.groups.map((group) =>
-                  group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
-                ),
-              }))
-            }
-          />,
+            onLayout={({ nativeEvent: { layout } }) => {
+              const spot = { y: layout.y, height: layout.height / 2 };
+              for (const card of inGroup.group.cards) cardSpots.current.set(card.id, spot);
+            }}
+          >
+            <ApprovalGroupCard
+              group={inGroup.group}
+              botName={botName(s.bot)}
+              onReview={() =>
+                setGroupView((current) => ({
+                  ...current,
+                  groups: current.groups.map((group) =>
+                    group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
+                  ),
+                }))
+              }
+            />
+          </View>,
         );
       continue;
     }
     out.push(
       isTalk(item) ? (
-        <View key={item.id} onLayout={(e) => positions.current.set(item.id, e.nativeEvent.layout.y)}>
+        <View
+          key={item.id}
+          onLayout={(e) => {
+            const { y } = e.nativeEvent.layout;
+            positions.current.set(item.id, y);
+            land(item.id, y);
+          }}
+        >
           <Message
             item={item}
             quotePresent={item.replyTo ? ids.has(item.replyTo.id) : true}
@@ -516,17 +596,12 @@ export default function Chat() {
             onQuote={quote}
           />
         </View>
-      ) : item.id === noticeItem ? (
+      ) : item.kind === "card" ? (
         <View
           key={item.id}
-          onLayout={(event) => {
-            if (openedNotice.current === noticeItem) return;
-            openedNotice.current = noticeItem;
-            const y = event.nativeEvent.layout.y;
-            stuck.current = false;
-            requestAnimationFrame(() => {
-              scroll.current?.scrollTo({ y: Math.max(0, y - insets.top - 140), animated: false });
-            });
+          onLayout={({ nativeEvent: { layout } }) => {
+            cardSpots.current.set(item.id, layout);
+            land(item.id, layout.y);
           }}
         >
           <Item item={item} working={watchTileShows(s, item)} />
@@ -561,9 +636,16 @@ export default function Chat() {
     );
   else if (doing && s.turn && !streaming.length) out.push(<Typing key="typing" name={botName(s.bot)} />);
   if (inCall) out.push(<CallSaying key="saying" s={s} width={screen.width} />);
-  const nameBlock = barSpace + 86 + (doing ? 18 : 0);
+  const status = doing ?? s.bot.task;
+  const onScreen = (["tab", "desktop"] as const).some((where) => {
+    const holder = screenHolder(state, id, where);
+    return holder?.kind === "bot" || holder?.kind === "you";
+  });
+  const waitingRow = !inCall && offscreen.ids.length > 0;
+  const nameBlock = barSpace + headHeight;
   const meetSpace = s.meeting && !inCall ? MEET_STRIP_HEIGHT + 10 : 0;
-  const headerSolid = insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : nameBlock + meetSpace);
+  const headerSolid =
+    insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT - 8 : nameBlock + meetSpace + (waitingRow ? WAITING_ROW : 0));
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
   const edgeOptics = {
@@ -589,10 +671,18 @@ export default function Chat() {
             {seeThrough ? <BotGround color={c[s.bot.color]} background={c.bg} /> : null}
             <ScrollView
               ref={scroll}
-              onContentSizeChange={() => {
+              innerViewRef={content}
+              onLayout={(e) => {
+                viewport.current.height = e.nativeEvent.layout.height;
+              }}
+              onContentSizeChange={(_width, height) => {
                 if (prepending.current) prepending.current = false;
-                else if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
-                else {
+                else if (stuck.current) {
+                  scroll.current?.scrollToEnd({ animated: false });
+                  requestAnimationFrame(() => {
+                    if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+                  });
+                } else if (height - viewport.current.y - viewport.current.height > 80) {
                   grew.current = true;
                   setAway(true);
                 }
@@ -600,26 +690,41 @@ export default function Chat() {
               onScroll={(e) => {
                 checkTimingVisibility();
                 const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                viewport.current = { y: contentOffset.y, height: layoutMeasurement.height };
+                findWaiting();
+                findWaitingAtRest();
                 const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
                 if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {
                   prepending.current = true;
                   setShown((n) => n + CHAT_WINDOW);
                 }
-                stuck.current = fromBottom < 80;
+                const grown = contentSize.height !== measuredHeight.current;
+                measuredHeight.current = contentSize.height;
+                stuck.current = fromBottom < 80 || (stuck.current && grown);
+                setFollowing(stuck.current);
                 if (stuck.current) grew.current = false;
                 setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
               }}
+              onScrollBeginDrag={() => {
+                landUntil.current = 0;
+              }}
               scrollEventThrottle={64}
-              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               contentContainerStyle={{
-                paddingTop: insets.top + (inCall ? STRIP_TOP + STRIP_HEIGHT + 12 : barSpace + 114 + meetSpace),
+                paddingTop:
+                  insets.top +
+                  (inCall
+                    ? STRIP_TOP + STRIP_HEIGHT + 12
+                    : nameBlock + 18 + meetSpace + (requests.length ? WAITING_ROW : 0)),
                 paddingBottom: composerHeight + keyboard.height + FADE,
                 paddingHorizontal: 14,
                 gap: 6,
               }}
               keyboardShouldPersistTaps="handled"
             >
-              <BlurTarget value={null}>{out}</BlurTarget>
+              <BlurTarget value={null}>
+                <TimesPull value={timesPull}>{out}</TimesPull>
+              </BlurTarget>
             </ScrollView>
           </BlurTargetView>
           <View
@@ -629,76 +734,126 @@ export default function Chat() {
               left: 0,
               right: 0,
               height: headerHeight,
-              paddingTop: insets.top + 8 + barSpace,
-              paddingHorizontal: 16,
+              paddingTop: insets.top + 4 + barSpace,
+              paddingHorizontal: 4,
               flexDirection: "row",
               alignItems: "flex-start",
-              gap: 10,
             }}
           >
             <GlassBackdrop
               target={blurTarget}
               {...edgeOptics}
               blur={OVERLAY.blur}
-              tint={argb(c.bg, OVERLAY.tint)}
+              tint={argb(c.bg, seeThrough ? OVERLAY.tint : 1)}
               edge="top"
-              edgeSolid={(insets.top + (inCall ? STRIP_TOP : barSpace)) / headerHeight}
+              edgeSolid={(inCall ? insets.top + STRIP_TOP : headerSolid) / headerHeight}
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerHeight }}
             />
-            <Fab label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
-              <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
-            </Fab>
+            <View style={{ flex: 1, flexDirection: "row" }}>
+              <IconButton
+                label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
+                onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+              >
+                <ChevronLeft size={27} color={c.ink} strokeWidth={2} />
+                {others ? (
+                  <View
+                    style={{
+                      minWidth: 22,
+                      minHeight: 22,
+                      marginRight: 6,
+                      paddingHorizontal: 6,
+                      borderRadius: 16,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: c.me,
+                    }}
+                  >
+                    <T v="cap" color={c.onMe} style={{ fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 16 }}>
+                      {others}
+                    </T>
+                  </View>
+                ) : null}
+              </IconButton>
+            </View>
+            <Pressable
+              onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+              onLayout={(e) => setHeadHeight(Math.round(e.nativeEvent.layout.height) + 4)}
+              accessibilityRole="button"
+              accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
+              style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
+            >
+              {inCall ? null : <Avatar bot={s.bot} face={face} size={46} dot={false} />}
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: inCall ? 10 : 3, paddingLeft: 12 }}>
+                <T
+                  v="label"
+                  lines={1}
+                  style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 18, flexShrink: 1 }}
+                >
+                  {botName(s.bot)}
+                </T>
+                <ChevronRight size={12} color={c.ink3} strokeWidth={2.5} />
+              </View>
+              {status && !inCall ? (
+                <T v="meta" color={c.ink3} lines={1} style={{ fontSize: 12, lineHeight: 16 }}>
+                  {status}
+                </T>
+              ) : null}
+            </Pressable>
+            <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
+              {onScreen ? (
+                <IconButton label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
+                  <Monitor size={22} color={c.ink} strokeWidth={1.75} />
+                </IconButton>
+              ) : null}
+              {onCall(call) ? null : (
+                <IconButton label={`Call ${botName(s.bot)}`} onPress={() => calls.start(s.bot)}>
+                  <Phone size={22} color={c.ink} strokeWidth={1.75} />
+                </IconButton>
+              )}
+            </View>
+          </View>
+          {waitingRow ? (
             <View
               pointerEvents="box-none"
-              style={{ position: "absolute", left: 0, right: 0, top: insets.top + 2 + barSpace, alignItems: "center" }}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: headerSolid - WAITING_ROW,
+                height: WAITING_ROW,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
             >
               <Pressable
-                onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
-                onPressIn={namePress.onPressIn}
-                onPressOut={namePress.onPressOut}
+                onPress={() => {
+                  feel.toggle();
+                  if (offscreen.ids[0]) showOriginal(offscreen.ids[0]);
+                }}
+                hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`${botName(s.bot)}: details`}
-                style={{ alignItems: "center" }}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  minHeight: 32,
+                  paddingLeft: 14,
+                  paddingRight: 10,
+                  borderRadius: 16,
+                  backgroundColor: pressed ? c.select : c.bubble,
+                })}
               >
-                {inCall ? null : <Avatar bot={s.bot} face={face} size={52} dot={false} />}
-                <View
-                  style={[
-                    {
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 3,
-                      height: 34,
-                      marginTop: inCall ? 6 : -6,
-                      paddingLeft: 15,
-                      paddingRight: 11,
-                      borderRadius: 17,
-                    },
-                    float,
-                  ]}
-                >
-                  <LiquidFill radius={17} dense press={namePress.press} />
-                  <T v="label" style={{ fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 }}>
-                    {botName(s.bot)}
-                  </T>
-                  <ChevronRight size={16} color={c.ink3} strokeWidth={2} />
-                </View>
-                {doing && !inCall ? (
-                  <T v="meta" color={c.ink3} style={{ fontSize: 12, lineHeight: 16, marginTop: 2 }}>
-                    {doing}
-                  </T>
-                ) : null}
+                <T v="cap" style={{ fontFamily: FONTS.semibold }}>
+                  {offscreen.ids.length} waiting for you
+                </T>
+                {offscreen.above ? (
+                  <ArrowUp size={14} color={c.ink3} strokeWidth={2.25} />
+                ) : (
+                  <ArrowDown size={14} color={c.ink3} strokeWidth={2.25} />
+                )}
               </Pressable>
             </View>
-            <View style={{ flex: 1 }} />
-            {onCall(call) ? null : (
-              <Fab label={`Call ${botName(s.bot)}`} onPress={() => calls.start(s.bot)}>
-                <Phone size={20} color={c.ink} strokeWidth={1.75} />
-              </Fab>
-            )}
-            <Fab label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
-              <Monitor size={20} color={c.ink} strokeWidth={1.75} />
-            </Fab>
-          </View>
+          ) : null}
           {inCall ? (
             <CallStrip s={s} top={insets.top + STRIP_TOP} />
           ) : s.meeting ? (
@@ -708,7 +863,7 @@ export default function Chat() {
             target={blurTarget}
             {...edgeOptics}
             blur={OVERLAY.blur}
-            tint={argb(c.bg, OVERLAY.tint)}
+            tint={argb(c.bg, seeThrough ? OVERLAY.tint : 1)}
             edge="bottom"
             edgeSolid={footerSolid / (footerSolid + FADE)}
             style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: footerSolid + FADE }}

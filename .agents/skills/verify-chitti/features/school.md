@@ -13,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-The school and study bots in the sidebar. The morning check runs at 8:00 and the study block at 8:45 as routines.
+The school and study bots in the chat list. The morning check runs at 8:00 and the study block at 8:45 as routines.
 
 ## Driving it
 
