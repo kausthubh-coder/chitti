@@ -5,6 +5,8 @@ import { basename, join, resolve } from "node:path";
 import type { Command, LoginChoices } from "@chitti/core/protocol";
 import { createChitti } from "../../apps/server/src/app.ts";
 import { botFolder } from "../../apps/server/src/bots/folders.ts";
+import { elevenLabsKey } from "../../apps/server/src/calls/elevenLabsKey.ts";
+import { openDeviceStore } from "../../apps/server/src/devices/deviceStore.ts";
 import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 import { startCheckoutSite } from "../../apps/server/src/logins/checkoutFixture.ts";
@@ -128,6 +130,7 @@ const tools = Bun.serve({
     });
   },
 });
+const devices = openDeviceStore(join(home, "device-auth.sqlite"), "chitti.test");
 const chitti = createChitti({
   home,
   manager: "opus",
@@ -139,6 +142,8 @@ const chitti = createChitti({
     source: vault,
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
+  callKey: elevenLabsKey({ read: async () => "made-up-key", write: async () => {}, clear: async () => {} }),
+  enrolledDevices: () => devices.list(),
   sharedSkills: join(home, "skills"),
   holdReportsMs: 1000,
   ...appOptions(home),
@@ -151,6 +156,7 @@ const server = startHttp({
   version: "real-jobs",
   chitti,
   whoIs: trustLocal,
+  publicIngress: { devices, access: null },
 });
 
 const send = (command: Command) => {
@@ -894,6 +900,7 @@ try {
   server.stop(true);
   tools.stop(true);
   await chitti.close();
+  devices.close();
   for (const site of [jobs, codePortal, ...Object.values(viewerPortals), books, shop, ...Object.values(stopSites)])
     site.stop();
   rmSync(home, { recursive: true, force: true });
