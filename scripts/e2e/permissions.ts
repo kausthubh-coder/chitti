@@ -162,7 +162,7 @@ try {
           .getByText(/waited too long to use/)
           .waitFor();
         assert(await action("review", "Send").isDisabled());
-        await action("review", "Skip").click();
+        await action("review", "Don't send").click();
         await card("review").getByText("You said no").waitFor();
         post("forms", {
           type: "approval",
