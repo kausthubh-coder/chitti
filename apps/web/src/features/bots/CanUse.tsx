@@ -1,0 +1,302 @@
+import { type AccessRow, accessCommand, botAccess } from "@chitti/core/botAccess.logic";
+import { botName } from "@chitti/core/bots.logic";
+import { accountRows } from "@chitti/core/connections.logic";
+import { inboxCommand } from "@chitti/core/handoffs.logic";
+import { botCanUsePlugin, chittiPluginOfApp, pluginOn } from "@chitti/core/plugins.logic";
+import type { AppState, Bot } from "@chitti/core/protocol";
+import { loginRuleFor } from "@chitti/core/rules.logic";
+import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
+import { skillTitle } from "@chitti/core/skillMenu.logic";
+import { AppWindow, Download, Folder, Globe, type LucideIcon, Plus, Sparkles, Terminal } from "lucide-react";
+import { useState } from "react";
+import { navigate } from "../../lib/router";
+import { useChitti } from "../../lib/store";
+import { useSave } from "../../lib/useSave";
+import { Brand } from "../../ui/Brand";
+import {
+  ActRow,
+  Alert,
+  DoneChip,
+  Group,
+  OpenRow,
+  PickRow,
+  Problem,
+  Row,
+  type RowLook,
+  Sheet,
+  SwitchRow,
+} from "../../ui/kit";
+import { SharedRules } from "../connections/Rules";
+import { BrokenAccount } from "../connections/SignIn";
+import { useConnections } from "../connections/useConnections";
+import type { Place } from "./BotProfile";
+import { CodeRows } from "./CodeRows";
+
+const MAC_ICONS: Record<string, LucideIcon> = {
+  browser: Globe,
+  mac: AppWindow,
+  downloads: Download,
+  internet: Terminal,
+  folders: Folder,
+};
+
+export function hasAccess(state: AppState, bot: Bot, row: AccessRow): boolean {
+  const plugin = chittiPluginOfApp(row.key);
+  if (plugin) return botCanUsePlugin(state, bot, plugin.id);
+  return row.change?.kind === "app" ? row.change.assigned : row.grant === "Connected";
+}
+
+function useAccess(bot: Bot) {
+  const { state } = useChitti();
+  const view = useConnections();
+  const [accounts, plugins, , phone] = botAccess(state, bot, view).map((group) => group.rows);
+  return { state, view, accounts: accounts!, plugins: plugins!, phone: phone! };
+}
+
+export function useUses(bot: Bot): string[] {
+  const { state, accounts, plugins, phone } = useAccess(bot);
+  return [...accounts, ...plugins, ...phone].filter((row) => hasAccess(state, bot, row)).map((row) => row.key);
+}
+
+export const brandOf = (key: string) => (key.startsWith("planner:") ? key.slice(8) : key.split("/")[0]!);
+export const siteLetter = (host: string) => host.split(".").at(-2) ?? host;
+
+const lookOf = (row: AccessRow): RowLook => ({
+  brand: brandOf(row.key),
+  title: row.title,
+  sub: row.key.startsWith("plugin.") || row.key.startsWith("phone.") ? row.detail : row.subtitle,
+});
+
+export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }) {
+  const { state, view, accounts, plugins, phone } = useAccess(bot);
+  const { off, problem, save } = useSave();
+  const [giving, setGiving] = useState(false);
+  const mine = (rows: AccessRow[]) => rows.filter((row) => hasAccess(state, bot, row));
+  const known = accountRows(view?.apps ?? []);
+  const logins = (view?.logins ?? []).filter(({ id }) => loginRuleFor(state, bot.id, id) === "allow");
+  const things = [...mine(plugins), ...mine(phone)];
+  const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
+  const askable = others.length > 0 && (pluginOn(state, "handoff") || bot.handoffFrom !== undefined);
+  const thing = (row: AccessRow) => (
+    <OpenRow
+      key={row.key}
+      {...lookOf(row)}
+      bad={row.restriction}
+      part={row.key}
+      onOpen={() => open({ name: "thing", key: row.key, title: row.title })}
+    />
+  );
+  return (
+    <>
+      {mine(accounts).length || logins.length || view?.accountsError ? (
+        <Group label="Accounts">
+          {mine(accounts).map((row) => {
+            const account = known.find((k) => row.key === `${k.app.key}/${k.account.name}`);
+            if (account && account.account.health !== "working") return <BrokenAccount key={row.key} row={account} />;
+            return row.change ? thing(row) : <Row key={row.key} {...lookOf(row)} />;
+          })}
+          {logins.map((login) => (
+            <OpenRow
+              key={login.id}
+              brand={siteLetter(login.host)}
+              title={login.host}
+              sub="Signs in with your saved login"
+              onOpen={() => navigate({ name: "passwords" })}
+            />
+          ))}
+          {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
+        </Group>
+      ) : null}
+      <Group label="This Mac">
+        {screenControls(screenAccessOf(bot)).map((control) => (
+          <PickRow
+            key={control.key}
+            icon={MAC_ICONS[control.key]!}
+            title={control.label}
+            sub={control.detail}
+            name={control.label}
+            options={control.options}
+            picked={control.value}
+            disabled={off}
+            onPick={(value) =>
+              save({ type: "bot.update", botId: bot.id, patch: { screenAccess: control.pick(value) } })
+            }
+          />
+        ))}
+      </Group>
+      <Problem>{problem}</Problem>
+      {things.length ? <Group label="Apps and tools">{things.map(thing)}</Group> : null}
+      {askable ? (
+        <Group label="Other bots">
+          <OpenRow
+            title="Who may message it"
+            value={bot.handoffFrom == null ? "Any bot" : `${bot.handoffFrom.length} of ${others.length}`}
+            part="askers"
+            onOpen={() => open({ name: "askers" })}
+          />
+        </Group>
+      ) : null}
+      <Group label="Skills">
+        {bot.skills.map((name) => (
+          <OpenRow
+            key={name}
+            icon={Sparkles}
+            title={skillTitle(name, bot.skillTitles)}
+            part={`skill:${name}`}
+            onOpen={() => open({ name: "skill", skill: name })}
+          />
+        ))}
+        <OpenRow icon={Plus} title="Add a skill" part="skills" onOpen={() => open({ name: "skills" })} />
+      </Group>
+      <Group help="It asks you before it signs in with a saved login. Change that in Passwords.">
+        <ActRow icon={Plus} title="Give it something else" onAct={() => setGiving(true)} />
+      </Group>
+      {giving ? <GiveSheet bot={bot} onClose={() => setGiving(false)} /> : null}
+    </>
+  );
+}
+
+function GiveSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+  const { state, accounts, plugins, phone } = useAccess(bot);
+  const { off, problem, save } = useSave();
+  const [added, setAdded] = useState<string[]>([]);
+  const groups = [
+    { label: "Accounts you've connected", rows: accounts },
+    { label: "On this Mac", rows: plugins },
+    { label: "Your phone", rows: phone },
+  ].map(({ label, rows }) => ({
+    label,
+    rows: rows.filter(
+      (row) => added.includes(row.key) || (!hasAccess(state, bot, row) && !row.key.startsWith("planner:")),
+    ),
+  }));
+  const give = async (row: AccessRow) => {
+    const plugin = chittiPluginOfApp(row.key);
+    const command = plugin
+      ? ({ type: "plugin.give", plugin: plugin.id, botId: bot.id } as const)
+      : accessCommand(bot.id, row);
+    if (await save(command)) setAdded((keys) => [...keys, row.key]);
+  };
+  return (
+    <Sheet title={`Give ${botName(bot)} something else`} onClose={onClose}>
+      <Problem>{problem}</Problem>
+      {groups.map(({ label, rows }) =>
+        rows.length ? (
+          <Group key={label} label={label}>
+            {rows.map((row) => (
+              <Row
+                key={row.key}
+                {...lookOf(row)}
+                bad={row.change ? undefined : row.restriction}
+                end={
+                  hasAccess(state, bot, row) ? (
+                    <DoneChip>Added</DoneChip>
+                  ) : row.change ? (
+                    <button
+                      type="button"
+                      className="ksmall"
+                      disabled={off}
+                      aria-label={`Add ${row.title}`}
+                      onClick={() => give(row)}
+                    >
+                      Add
+                    </button>
+                  ) : null
+                }
+              />
+            ))}
+          </Group>
+        ) : null,
+      )}
+      <Group>
+        <OpenRow
+          icon={Plus}
+          title="Connect another account"
+          onOpen={() => {
+            onClose();
+            navigate({ name: "accounts" });
+          }}
+        />
+      </Group>
+    </Sheet>
+  );
+}
+
+export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onGone: () => void }) {
+  const { accounts, plugins, phone } = useAccess(bot);
+  const { busy, problem, save } = useSave();
+  const [asking, setAsking] = useState(false);
+  const row = [...accounts, ...plugins, ...phone].find(({ key }) => key === thing);
+  if (!row?.change || row.change.kind !== "app") return null;
+  const { impact } = row.change;
+  const app = brandOf(row.key);
+  return (
+    <>
+      <div className="thinghead">
+        <Brand name={app} />
+        <span>{lookOf(row).sub}</span>
+      </div>
+      {thing === "plugin.t3" ? <CodeRows bot={bot} /> : null}
+      {row.rules.length ? <SharedRules app={app} name={app === row.key ? row.title : row.title.split(" · ")[0]!} /> : null}
+      <Group>
+        <ActRow title={`Take it away from ${botName(bot)}`} onAct={() => setAsking(true)} />
+      </Group>
+      {asking ? (
+        <Alert
+          art={<Brand name={app} />}
+          title={`Take ${row.title} away?`}
+          act="Take away"
+          busy={busy}
+          problem={problem}
+          onClose={() => setAsking(false)}
+          onAct={async () => {
+            if (await save(accessCommand(bot.id, row))) onGone();
+          }}
+        >
+          {impact.trim()}
+        </Alert>
+      ) : null}
+    </>
+  );
+}
+
+export function Askers({ bot }: { bot: Bot }) {
+  const { state } = useChitti();
+  const { off, problem, save } = useSave();
+  const senders = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
+  const anyone = bot.handoffFrom == null;
+  const chosen = bot.handoffFrom ?? senders.map((s) => s.bot.id);
+  const set = (list: string[] | null) => save(inboxCommand(state, bot.id, list));
+  return (
+    <>
+      <Group help="Work it already took on still gets an answer. This shares no accounts and no memory.">
+        <SwitchRow
+          title="Any bot"
+          sub="New ones too"
+          on={anyone}
+          disabled={off}
+          onChange={(on) => set(on ? null : chosen.filter((id) => botCanUsePlugin(state, state.bots[id]!.bot, "handoff")))}
+        />
+      </Group>
+      <Problem>{problem}</Problem>
+      {anyone ? null : (
+        <Group>
+          {senders.map((s) => {
+            const on = chosen.includes(s.bot.id);
+            return (
+              <SwitchRow
+                key={s.bot.id}
+                bot={s}
+                title={botName(s.bot)}
+                sub={botCanUsePlugin(state, s.bot, "handoff") ? undefined : "It can't ask other bots yet"}
+                on={on}
+                disabled={off}
+                onChange={() => set(on ? chosen.filter((id) => id !== s.bot.id) : [...chosen, s.bot.id])}
+              />
+            );
+          })}
+        </Group>
+      )}
+    </>
+  );
+}

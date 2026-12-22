@@ -577,3 +577,81 @@
     opacity: 0;
   }
 }
+
+.cx .kbigrow.two {
+  grid-template-columns: 1fr 1fr;
+}
+.cx .kbigrow + .quietbtn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+}
+.cx .kbig svg.i {
+  width: 18px;
+  height: 18px;
+}
+.cx .gr.unfold > svg.i.go {
+  transform: rotate(180deg);
+}
+.cx .gcard > .none {
+  padding: 15px 16px;
+}
+.cx .none {
+  padding: 15px 4px;
+  font: 400 15px / 21px var(--font);
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.cx .reading {
+  padding: 13px 16px 14px;
+  overflow-wrap: anywhere;
+}
+.cx button.fieldrow {
+  width: 100%;
+  text-align: left;
+}
+.cx button.fieldrow:hover {
+  background: var(--hover);
+}
+.cx .fieldrow > .written {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+  margin: 0;
+  font: 400 16px / 22px var(--font);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx .fieldrow > .written.empty {
+  color: var(--ink3);
+}
+.cx .rt small span {
+  display: block;
+}
+.cx .rt small .clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cx .gr code,
+.cx .ghelp code {
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.cx .signing {
+  padding: 0 16px 14px var(--inset, 62px);
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .gcard > .signing::before {
+  display: none;
+}
+.cx .signing p {
+  margin-top: 4px;
+}
+.cx .searchbox + .kgroup {
+  margin-top: 16px;
+}

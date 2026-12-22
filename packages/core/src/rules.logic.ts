@@ -136,6 +136,13 @@ export const GROUP_LABELS: Record<ToolGroup, string> = {
   delete: "Delete",
 };
 
+export const RULE_CHOICES: { value: RuleAction; label: string }[] = [
+  { value: "allow", label: "Does it" },
+  { value: "ask", label: "Asks you" },
+  { value: "never", label: "Never" },
+];
+export const ruleWord = (action: RuleAction) => RULE_CHOICES.find((choice) => choice.value === action)!.label;
+
 export function ruleFor(state: Pick<AppState, "rules">, app: string, group: ToolGroup): RuleAction {
   const saved = state.rules[`${app}:${group}`];
   if (group === "send") return "ask";
