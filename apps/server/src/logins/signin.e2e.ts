@@ -25,7 +25,7 @@ for (const id of ["school", "inbox"])
   log.append(...decide(log.state(), { type: "bot.create", id, job: "", apps: [] }, Date.now(), newId));
 const op = fakeOp([{ id: "test-login", title: "Test site", url: site.url, username: email, password, totp }]);
 const cards = createCards(log, newId, 60_000);
-const { tools } = loginTools({
+const { tools, enter } = loginTools({
   leases: createLeases(log),
   chromeFor: async () => chrome,
   vault: onePassword(fakeToken(), op.command),
@@ -96,7 +96,7 @@ async function frameText() {
     cdp.close();
   }
 }
-type Input = { fields?: Record<string, string>; reason?: string };
+type Input = { fields?: Record<string, string>; reason?: string; ask_him?: { account: string | null } };
 const run = (botId: string, host: string, input: Input = {}) =>
   signIn.run(
     { site: host, reason: "Open the course page.", ...input },
@@ -278,8 +278,52 @@ try {
   await go(`http://localhost:${site.port}/login`);
   const unsaved = await signInOn("school", "localhost");
   check(
-    unsaved.startsWith("No saved login for localhost. Call need_you"),
-    "no saved login for the site: nothing is filled and the bot hears to call need_you",
+    unsaved.startsWith("No saved login for localhost. Call sign_in again with ask_him"),
+    "no saved login for the site: nothing is filled and the bot hears to ask him in a private box",
+  );
+
+  const local = await chrome.connect(tab);
+  await local.send("Runtime.evaluate", {
+    expression: `document.querySelector("[name=email]").value = ${JSON.stringify(email)}; document.querySelector("form").requestSubmit();`,
+  });
+  local.close();
+  await Bun.sleep(800);
+  const passwordPage = await run("school", "localhost");
+  const boxed = run("school", "localhost", { fields: nominate(passwordPage), ask_him: { account: email } });
+  const box = await openCard("school");
+  check(
+    box.card.type === "blocked" && box.card.reason === `localhost wants the password for ${email}.` && box.card.box,
+    "the private box names the site and the account",
+  );
+  check((await enter(box.id, password)).ok, "he types the password in the private box");
+  const afterBox = await boxed;
+  console.log("private box:", afterBox);
+  check((await pageText()).text.includes(`Welcome, ${email}`), "what he typed signs the bot's tab in");
+  check(!afterBox.includes(password), "the bot never hears what he typed");
+
+  await go(`${site.url}/otp-said`);
+  const codeBoxed = run("school", host, {
+    fields: nominate(await run("school", host)),
+    ask_him: { account: null },
+  });
+  await enter((await openCard("school")).id, "551902");
+  const said = await codeBoxed;
+  console.log("a page that says the code back:", said);
+  check((await pageText()).text.includes("551902 is wrong."), "the page says the rejected code back");
+  check(said.includes("•••• is wrong.") && !said.includes("551902"), "the bot reads it with the code hidden");
+
+  await go(`${site.url}/login/password`);
+  const moved = run("school", host, {
+    fields: nominate(await run("school", host)),
+    ask_him: { account: email },
+  });
+  const stale = await openCard("school");
+  await go(`http://localhost:${site.port}/login/password`);
+  const seenBefore = site.seen.length;
+  const late = await enter(stale.id, password);
+  check(
+    !late.ok && (await moved).startsWith("The page changed") && site.seen.length === seenBefore,
+    "the page moved to another host while the box was open: nothing is typed",
   );
 
   await go(`${site.url}/login`);
@@ -299,8 +343,8 @@ try {
   log.close();
   const leaked = readdirSync(dir)
     .filter((name) => name.startsWith("events"))
-    .some((name) => readFileSync(join(dir, name)).includes(password));
-  check(!leaked, "the password is nowhere in the event log files");
+    .some((name) => [password, "551902"].some((secret) => readFileSync(join(dir, name)).includes(secret)));
+  check(!leaked, "no password or code he typed is in the event log files");
 } catch (error) {
   console.error(String(error).replaceAll(password, "[password]"));
   failed++;
