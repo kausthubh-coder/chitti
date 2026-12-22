@@ -7,7 +7,7 @@ import type { ApprovalCard, AppState } from "./protocol.ts";
 export type Fact = { label: string; value: string; long: boolean };
 export type CardFacts = { shown: Fact[]; folded: Fact[]; more: string };
 
-const LINE = 40;
+const LINE = 36;
 const FACTS_SHOWN = 5;
 const LEAD_FACTS = 3;
 const MENTIONS_SHOWN = 3;
@@ -33,6 +33,16 @@ export function plainLabel(raw: string): string {
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
+const CLOCK = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/;
+
+function timeWords(text: string): string | null {
+  const [, clock, zone] = CLOCK.exec(text) ?? [];
+  const at = clock ? new Date(`${clock}:00Z`) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  const words = at.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  return zone ? `${words} UTC${zone === "Z" ? "" : zone}` : words;
+}
+
 function parsed(text: string): unknown {
   if (!/^\s*[[{]/.test(text)) return undefined;
   try {
@@ -52,7 +62,7 @@ export function inWords(value: unknown, label = ""): string {
     if (inside !== undefined) return inWords(inside, label);
     const text = value.trim();
     if (text === "true" || text === "false") return inWords(text === "true");
-    return NAMES_AN_ID.test(label.trim()) && OPAQUE.test(text) ? "Picked by its ID" : text;
+    return NAMES_AN_ID.test(label.trim()) && OPAQUE.test(text) ? "Picked by its ID" : (timeWords(text) ?? text);
   }
   if (typeof value !== "object") return String(value);
   if (Array.isArray(value)) {

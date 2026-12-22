@@ -167,7 +167,7 @@ function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard
         yes={acceptLabel(card)}
         busy={busy}
         off={expired || texts?.some((text) => !text.trim())}
-        danger={card.action === "delete"}
+        danger={card.action === "delete" || card.confirm === "Delete"}
         onNo={() => answer({ type: "decline" })}
         onYes={() =>
           payment?.pageTotal
@@ -660,9 +660,6 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
             <br />
             {about.email.subject || "No subject"}
           </p>
-          <div className="ctext">
-            <Clip text={about.email.body}>{about.email.body}</Clip>
-          </div>
         </>
       ) : null}
       {about?.kind === "pr" ? (
@@ -678,6 +675,11 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
         </p>
       ) : null}
       <ShownFacts card={card} open={Boolean(onShot)} />
+      {about?.kind === "email" ? (
+        <div className="ctext">
+          <Clip text={about.email.body}>{about.email.body}</Clip>
+        </div>
+      ) : null}
       {card.file ? (
         <p className="cfile">
           {card.file.name}
