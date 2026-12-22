@@ -14,6 +14,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { fetchChitti, getClient, needsDeviceLogin } from "../../lib/store";
 import { type ThemeChoice, ThemeChoiceContext } from "../../lib/theme";
+import { CatchBroken } from "../../ui/Broken";
 import { AssistantSheet } from "./AssistantSheet";
 import { prepareAssistContext } from "./assist.logic";
 import { lastAssistantBot } from "./lastBot";
@@ -68,12 +69,14 @@ export function AssistantRoot() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeChoiceContext.Provider value={{ choice, setChoice: () => {} }}>
-          <AssistantSheet
-            requestId={capture?.id}
-            captureId={capture?.hasScreenshot ? capture.id : undefined}
-            result={result}
-            error={error}
-          />
+          <CatchBroken>
+            <AssistantSheet
+              requestId={capture?.id}
+              captureId={capture?.hasScreenshot ? capture.id : undefined}
+              result={result}
+              error={error}
+            />
+          </CatchBroken>
         </ThemeChoiceContext.Provider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

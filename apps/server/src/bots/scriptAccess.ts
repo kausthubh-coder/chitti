@@ -114,8 +114,8 @@ export function scriptAccessTool(deps: {
         rows: [
           ...(missing.folder ? [["Folder", shortPath(missing.folder)] as [string, string]] : []),
           ...(missing.internet ? [["Internet", "Its scripts can reach any site"] as [string, string]] : []),
-          ["Why", why],
         ],
+        goal: why,
         reviewInChat: true,
         scriptAccess: missing,
         confirm: "Allow",

@@ -89,8 +89,8 @@ test("request_script_access shows one Allow card, and his Allow gives the bot ex
     rows: [
       ["Folder", project],
       ["Internet", "Its scripts can reach any site"],
-      ["Why", why],
     ],
+    goal: why,
     reviewInChat: true,
     scriptAccess: { internet: true, folder: project },
     confirm: "Allow",

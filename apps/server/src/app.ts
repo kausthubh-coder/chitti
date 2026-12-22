@@ -15,6 +15,7 @@ import {
   type EventBody,
   HUMAN,
   type Live,
+  type PhoneExit,
   type Receipt,
   type RestView,
   type RunOrigin,
@@ -82,6 +83,7 @@ import { createLivePages } from "./pages/livePages.ts";
 import { uploadPath } from "./pages/pages.logic.ts";
 import { createSharePages } from "./pages/sharePages.ts";
 import { makePdfTool } from "./pdf/makePdf.ts";
+import { exitLine } from "./phone/phone.logic.ts";
 import { createPhone } from "./phone/phone.ts";
 import { phoneTools } from "./phone/phoneTools.ts";
 import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
@@ -913,6 +915,9 @@ export function createChitti(options: AppOptions) {
     readRule: (words: { text: string; botId: string | null }, signal: AbortSignal) =>
       ruleFromWords(quick, log.state(), words, signal),
     botSkills: (botId: string) => (log.state().bots[botId] ? botSkillNames(botFolder(options.home, botId)) : null),
+    phoneClosed: (exits: PhoneExit[]) => {
+      for (const exit of exits) options.report?.(exitLine(exit));
+    },
     androidRelease: () => latestAndroidRelease(options.home),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;

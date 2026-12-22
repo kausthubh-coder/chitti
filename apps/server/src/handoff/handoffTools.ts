@@ -1,4 +1,4 @@
-import { botName, jobLine } from "@chitti/core/bots.logic";
+import { botName, jobLine, nameOf } from "@chitti/core/bots.logic";
 import { acceptsHandoffs, pendingHandoff, sameBotPair } from "@chitti/core/handoffs.logic";
 import { routineOf } from "@chitti/core/origin.logic";
 import type { AppState, EventBody, Handoff, HandoffClosed, RunOrigin } from "@chitti/core/protocol";
@@ -159,8 +159,10 @@ export function handoffTools(deps: {
         botId,
         ctx,
         {
-          title: messageOnly ? `Let ${botId} send ${bot} a note?` : `Let ${botId} ask ${bot}?`,
-          rows: [["To", bot], ...(previous ? [["Follow-up", previous.task.slice(0, 180)] as [string, string]] : [])],
+          title: messageOnly
+            ? `Let ${nameOf(log.state(), botId)} send ${nameOf(log.state(), bot)} a note?`
+            : `Let ${nameOf(log.state(), botId)} ask ${nameOf(log.state(), bot)}?`,
+          rows: previous ? [["Follows up on", previous.task]] : [],
           preview: task,
         },
         () => ({
