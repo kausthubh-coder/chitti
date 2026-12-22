@@ -89,10 +89,10 @@ try {
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await site.waitForFunction(() => scrollY > 1070, null, { timeout: 4000 });
   assert.equal(sockets.length, 1);
-  await page.getByRole("button", { name: /Give back/ }).click();
+  await page.getByRole("button", { name: /I'm done, give it back/ }).click();
   await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   assert.equal(sockets.length, 1);
-  console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and Give back");
+  console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and I'm done");
   await site.evaluate(() => {
     document.body.replaceChildren();
     scrollTo(0, 0);
@@ -162,28 +162,21 @@ try {
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.locator(".viewer.driving").waitFor();
   await monitor.getByRole("button", { name: "Take over", exact: true }).waitFor({ timeout: 4000 });
-  await page.getByRole("button", { name: /Give back/ }).click();
+  await page.getByRole("button", { name: /I'm done, give it back/ }).click();
   await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   await monitor.close();
   console.log("ok sustained wheel input, intermediate and final pixels, a second monitor and one reconnect");
-  for (const [label, outcome] of [
-    ["I finished this step", "finished"],
-    ["I'm stuck", "stuck"],
-  ]) {
-    await page.getByRole("button", { name: "Take over", exact: true }).click();
-    await page.getByRole("button", { name: "More ways to return control" }).click();
-    await page.getByRole("button", { name: label }).click();
-    await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
-    assert.equal(returns.at(-1).outcome, outcome);
-  }
+  await page.getByRole("button", { name: "Take over", exact: true }).click();
+  await page.getByRole("button", { name: "I'm stuck", exact: true }).click();
+  await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   assert.deepEqual(
     returns.map((c) => c.outcome),
-    [undefined, undefined, "finished", "stuck"],
+    [undefined, undefined, "stuck"],
   );
   assert.ok(returns.every((c) => c.botId === "school" && c.epoch > 0 && c.takeoverSeq > 0 && !c.cancel));
-  assert.equal(new Set(returns.map((c) => c.takeoverSeq)).size, 4);
+  assert.equal(new Set(returns.map((c) => c.takeoverSeq)).size, 3);
   assert.equal(sockets.length, 2);
-  console.log("ok one-tap Give back and both optional outcomes include the current epoch and takeover number");
+  console.log("ok I'm done and I'm stuck include the current epoch and takeover number");
 } finally {
   await site.close();
   await viewer.close();

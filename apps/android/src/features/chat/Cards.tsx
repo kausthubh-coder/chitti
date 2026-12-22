@@ -308,7 +308,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
       return (
         <View style={box} collapsable={false} {...approval}>
           <ApprovalBody card={card} onShot={shot} />
-          <T color={c.ink2}>{nameOf(state, item.botId)} is paused until you give it back.</T>
+          <T color={c.ink2}>{nameOf(state, item.botId)} can't use this screen until you give it back.</T>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             {screen === "tab" ? (
               <Button primary title="I'm done" onPress={() => void screens.give(false, item.botId)} />

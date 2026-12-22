@@ -408,7 +408,7 @@ async function signIns() {
   await wide.screenshot({ path: join(out, "takeover-1440-light.png") });
   await wide
     .getByRole("dialog")
-    .getByRole("button", { name: /^Give back/ })
+    .getByRole("button", { name: /^I'm done/ })
     .first()
     .click();
   await settled("the bot to read the portal");
