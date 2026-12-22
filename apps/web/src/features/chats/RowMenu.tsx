@@ -19,7 +19,12 @@ export type RowAction = {
   run: () => Promise<string | null> | null;
 };
 
-export function rowActions(row: BotRow, unread: boolean, hidden: readonly string[], onHidden: (row: BotRow) => void) {
+export function rowActions(
+  row: BotRow,
+  unread: boolean,
+  hidden: readonly string[],
+  onMove: (row: BotRow, hid: boolean) => void,
+) {
   const { bot, items } = row.state;
   const pinned = isPinned(bot);
   const mark = unreadMark(items);
@@ -28,6 +33,7 @@ export function rowActions(row: BotRow, unread: boolean, hidden: readonly string
     icon: pinned ? "unpin" : "pin",
     label: pinned ? "Unpin" : "Pin",
     run: async () => {
+      onMove(row, false);
       const receipt = await client.send({ type: "bot.pin", botId: bot.id, pinned: !pinned });
       return receipt.ok ? null : receipt.error;
     },
@@ -52,7 +58,7 @@ export function rowActions(row: BotRow, unread: boolean, hidden: readonly string
           label: away ? "Show in the list" : "Hide until it needs you",
           run: () => {
             setHidden(bot, !away);
-            if (!away) onHidden(row);
+            onMove(row, !away);
             return null;
           },
         };

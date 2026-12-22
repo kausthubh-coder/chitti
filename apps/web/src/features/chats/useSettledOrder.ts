@@ -8,6 +8,7 @@ type Place = { kind: string; top: number; face: DOMRect };
 const TOP_PX = 6;
 const AFTER_TOUCH_MS = 260;
 const AFTER_SCROLL_MS = 180;
+const MY_MOVE_MS = 2000;
 
 const keyOf = ({ spot, pins, rest }: Order) => JSON.stringify([spot?.id, spot?.card.id, pins, rest]);
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -65,7 +66,7 @@ export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement 
   const [shown, setShown] = useState(wanted);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const mine = useRef(false);
+  const mineUntil = useRef(0);
   const before = useRef<Map<string, Place> | null>(null);
   const wantedKey = keyOf(wanted);
   const late = wantedKey !== keyOf(shown);
@@ -113,14 +114,14 @@ export function useSettledOrder(wanted: Order, scroll: RefObject<HTMLDivElement 
     before.current = null;
   });
   useLayoutEffect(() => {
-    if (!late || (busy && !mine.current)) return;
-    mine.current = false;
+    if (!late || (busy && Date.now() > mineUntil.current)) return;
+    mineUntil.current = 0;
     before.current = scroll.current && !still() ? placesIn(scroll.current) : null;
     setShown(wanted);
   }, [late, busy, wanted, scroll]);
 
   const moveNow = useCallback(() => {
-    mine.current = true;
+    mineUntil.current = Date.now() + MY_MOVE_MS;
   }, []);
   return { shown, scrolled, moveNow };
 }

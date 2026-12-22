@@ -175,10 +175,10 @@ function Chats() {
   const heldRow = held ? byId.get(held.id) : undefined;
   const events = {
     onHold: useCallback((id: string, rect: RowRect) => setHeld({ id, rect }), []),
-    onHidden: useCallback(
-      (row: BotRow) => {
+    onMove: useCallback(
+      (row: BotRow, hid: boolean) => {
         moveNow();
-        setUndo(row);
+        setUndo(hid ? row : null);
       },
       [moveNow],
     ),
@@ -330,8 +330,10 @@ function Chats() {
           row={undo}
           bottom={insets.bottom + 76}
           onDone={(back) => {
-            moveNow();
-            if (back) setHidden(undo.state.bot, false);
+            if (back) {
+              moveNow();
+              setHidden(undo.state.bot, false);
+            }
             setUndo(null);
           }}
         />
@@ -340,7 +342,7 @@ function Chats() {
         <RowMenu
           row={heldRow}
           rect={held.rect}
-          actions={rowActions(heldRow, hidden, events.onHidden)}
+          actions={rowActions(heldRow, hidden, events.onMove)}
           onClose={() => setHeld(null)}
         />
       ) : null}

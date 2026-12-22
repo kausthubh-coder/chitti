@@ -19,7 +19,11 @@ export function stopBot(botId: string) {
   void getClient().send({ type: "turn.stop", botId });
 }
 
-export function rowActions(row: BotRow, hidden: readonly string[], onHidden: (row: BotRow) => void): RowActions {
+export function rowActions(
+  row: BotRow,
+  hidden: readonly string[],
+  onMove: (row: BotRow, hid: boolean) => void,
+): RowActions {
   const { bot, items } = row.state;
   const pinned = isPinned(bot);
   const unread = isUnread(row.state);
@@ -30,6 +34,7 @@ export function rowActions(row: BotRow, hidden: readonly string[], onHidden: (ro
       icon: pinned ? "unpin" : "pin",
       label: pinned ? "Unpin" : "Pin",
       run: async () => {
+        onMove(row, false);
         const receipt = await getClient().send({ type: "bot.pin", botId: bot.id, pinned: !pinned });
         if (receipt.ok) feel.commit();
         else feel.warn();
@@ -58,7 +63,7 @@ export function rowActions(row: BotRow, hidden: readonly string[], onHidden: (ro
             run: async () => {
               feel.commit();
               setHidden(bot, !away);
-              if (!away) onHidden(row);
+              onMove(row, !away);
               return null;
             },
           },

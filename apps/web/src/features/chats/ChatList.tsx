@@ -190,9 +190,9 @@ export function ChatList({
     askForRequest(cardId);
   };
   const actionsFor = (b: BotRow) =>
-    rowActions(b, unread.has(b.id), hidden, (row) => {
+    rowActions(b, unread.has(b.id), hidden, (row, hid) => {
       moveNow();
-      setUndo(row);
+      setUndo(hid ? row : null);
     });
   const chatProps = (b: BotRow) => ({
     type: "button" as const,

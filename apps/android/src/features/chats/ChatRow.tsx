@@ -20,16 +20,16 @@ import { type OpenRow, SwipeRow } from "./SwipeRow";
 import { useHidden } from "./saved";
 
 export const ROW_HEIGHT = 80;
-type RowEvents = { onHold: (id: string, face: RowRect) => void; onHidden: (row: BotRow) => void };
+type RowEvents = { onHold: (id: string, face: RowRect) => void; onMove: (row: BotRow, hid: boolean) => void };
 
 const openChat = (id: string) => {
   feel.toggle();
   router.push(`/b/${id}`);
 };
 
-function useRow(b: BotRow, { onHold, onHidden }: RowEvents) {
+function useRow(b: BotRow, { onHold, onMove }: RowEvents) {
   useReadTimes();
-  const actions = rowActions(b, useHidden(), onHidden);
+  const actions = rowActions(b, useHidden(), onMove);
   const box = useRef<View>(null);
   const unread = isUnread(b.state);
   const face = avatarFace(b.state, b, unread);

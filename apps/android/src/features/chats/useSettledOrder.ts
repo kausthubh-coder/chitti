@@ -6,6 +6,7 @@ export type Order = { spot: { id: string; card: ChatItemOf<"card"> } | null; pin
 
 const TOP = 6;
 const AFTER_TOUCH_MS = 260;
+const MY_MOVE_MS = 2000;
 
 const keyOf = ({ spot, pins, rest }: Order) => JSON.stringify([spot?.id, spot?.card.id, pins, rest]);
 
@@ -13,7 +14,7 @@ export function useSettledOrder(wanted: Order, showing: boolean) {
   const [shown, setShown] = useState(wanted);
   const [pressed, setPressed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const mine = useRef(false);
+  const mineUntil = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const late = keyOf(wanted) !== keyOf(shown);
   const empty = !shown.spot && !shown.pins.length && !shown.rest.length;
@@ -22,12 +23,12 @@ export function useSettledOrder(wanted: Order, showing: boolean) {
     if (showing) setScrolled(false);
   }, [showing]);
   useEffect(() => {
-    if (!late || ((pressed || scrolled) && !mine.current && !empty)) return;
-    mine.current = false;
+    if (!late || ((pressed || scrolled) && Date.now() > mineUntil.current && !empty)) return;
+    mineUntil.current = 0;
     setShown(wanted);
   }, [late, pressed, scrolled, empty, wanted]);
   const moveNow = useCallback(() => {
-    mine.current = true;
+    mineUntil.current = Date.now() + MY_MOVE_MS;
   }, []);
   const letGo = () => {
     clearTimeout(timer.current);
