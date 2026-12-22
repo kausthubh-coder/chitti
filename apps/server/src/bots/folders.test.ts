@@ -62,7 +62,7 @@ test("every bot gets Chitti's built-in skills, kept as written and tidied when o
   const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
   const dir = ensureBotFolder(home, bot);
   const skills = join(dir, ".agents", "skills");
-  expect(builtInSkillNames()).toEqual(["calls", "cards", "memory", "messages", "phone", "workers"]);
+  expect(builtInSkillNames()).toEqual(["calls", "cards", "memory", "messages", "pages", "phone", "workers"]);
   for (const name of builtInSkillNames())
     expect(readFileSync(join(dir, ".claude", "skills", name, "SKILL.md"), "utf8")).toBe(
       readFileSync(join(BUILT_IN_SKILLS, name, "SKILL.md"), "utf8"),

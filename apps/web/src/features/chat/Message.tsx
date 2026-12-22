@@ -109,7 +109,13 @@ function ReadReply({
 }
 
 function ReplyBody({ item }: { item: Talk }) {
-  if (item.kind === "user") return <>{item.text}</>;
+  if (item.kind === "user")
+    return (
+      <>
+        {item.part ? <small className="partof">{item.part.name}</small> : null}
+        {item.text}
+      </>
+    );
   if (item.voiceNote) return <VoiceNote item={item} note={item.voiceNote} />;
   const pr = pullRequest(item.text);
   if (!pr) return <Markdown text={item.text} botId={item.botId} />;

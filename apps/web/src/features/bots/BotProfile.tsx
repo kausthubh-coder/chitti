@@ -2,6 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { brandOf } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
+import { pageStatus } from "@chitti/core/livePages.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
 import { lastRun } from "@chitti/core/routineView.logic";
 import { describeTrigger } from "@chitti/core/schedule.logic";
@@ -9,7 +10,7 @@ import { watchStopReason } from "@chitti/core/signals.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
-import { AudioLines, Bell, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
+import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -192,6 +193,7 @@ function Body({
   const { bot } = s;
   const name = botName(bot);
   const routines = Object.values(state.routines).filter((routine) => routine.botId === bot.id);
+  const pages = Object.values(state.pages ?? {}).filter((page) => page.botId === bot.id);
   const uses = [...new Set(useUses(bot).map(brandOf))];
   const rules = useBotRules(bot).count;
   const stopAsking = () => {
@@ -209,6 +211,20 @@ function Body({
         onSave={(job) => save({ type: "bot.update", botId: bot.id, patch: { job } })}
       />
       {asking ? null : <Problem>{problem}</Problem>}
+      {pages.length ? (
+        <Group label="Pages">
+          {pages.map((page) => (
+            <OpenRow
+              key={page.id}
+              icon={LayoutPanelTop}
+              title={page.title}
+              sub={page.problem ? undefined : pageStatus(page, now)}
+              bad={page.problem ? pageStatus(page, now) : undefined}
+              onOpen={inChat(() => navigate({ name: "bot", botId: bot.id, live: page.id }))}
+            />
+          ))}
+        </Group>
+      ) : null}
       <Group label="Routines">
         {routines.length ? (
           routines.map((routine) => {

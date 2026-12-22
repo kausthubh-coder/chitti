@@ -1,4 +1,4 @@
-import { Attachment, BotId, Quote } from "@chitti/core/protocol";
+import { Attachment, BotId, PagePart, Quote } from "@chitti/core/protocol";
 import { z } from "zod";
 import { forgetChatRecovery, pendingChatKey as key } from "./drafts";
 
@@ -11,6 +11,7 @@ const message = z.object({
     text: z.string(),
     files: z.array(Attachment.extend({ name: z.string(), preview: z.null(), source: z.string().optional() })).max(10),
     reply: z.object({ quote: Quote, selection: z.boolean().optional() }).nullable(),
+    part: PagePart.optional(),
   }),
 });
 const journal = z.object({ scope: z.string(), messages: z.array(message) });

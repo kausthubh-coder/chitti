@@ -75,6 +75,7 @@ const OAUTH_CALLBACKS = new Set([KRIYAN_CALLBACK, MCP_CALLBACK]);
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
+const LIVE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)$/;
 const PAST_ITEMS_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/past$/;
 const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
 const FILE_LINK_PREFIX = "/api/file-links/";
@@ -673,6 +674,8 @@ export function startHttp(opts: {
         botFile[2] as FileView,
         url.searchParams.get("download") === "1",
       );
+    const livePage = LIVE_PAGE_PATH.exec(url.pathname);
+    if (livePage && req.method === "GET") return chitti.pages.serve(livePage[1]!, url.searchParams.get("theme"));
     const mintFileLink = MINT_FILE_LINK_PATH.exec(url.pathname);
     if (mintFileLink && req.method === "POST") {
       const form = await privateForm(req, publicSession?.origin);

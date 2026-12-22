@@ -2694,7 +2694,7 @@ for (const name of ["claude", "codex"] as const) {
     expect(manager.heard[0]).toContain(text);
     expect(chitti.log.state().bots.cto!.items.find((item) => item.kind === "user")?.text).toBe(text);
     const skills = await fetch(`http://127.0.0.1:${port}/api/bots/cto/skills`).then((response) => response.json());
-    expect(skills).toEqual(["calls", "cards", "memory", "messages", "phone", "poteto-mode", "workers"]);
+    expect(skills).toEqual(["calls", "cards", "memory", "messages", "pages", "phone", "poteto-mode", "workers"]);
 
     await dispatchOverHttp(port, { type: "bot.update", botId: "cto", patch: { skills: [] } });
     await dispatchOverHttp(port, { type: "chat.send", botId: "cto", text });

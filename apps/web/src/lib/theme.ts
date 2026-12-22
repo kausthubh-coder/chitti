@@ -24,6 +24,18 @@ export function setTheme(choice: ThemeChoice) {
 
 dark.addEventListener("change", applyTheme);
 
+const shownTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+export function useShownTheme() {
+  return useSyncExternalStore((notify) => {
+    listeners.add(notify);
+    dark.addEventListener("change", notify);
+    return () => {
+      listeners.delete(notify);
+      dark.removeEventListener("change", notify);
+    };
+  }, shownTheme);
+}
+
 export function useTheme() {
   return useSyncExternalStore((notify) => {
     listeners.add(notify);
