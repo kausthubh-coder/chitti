@@ -49,6 +49,12 @@ await checkChat(
         );
         return ((await reply.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
       };
+      const logosLoaded = () =>
+        page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLImageElement>("[role=dialog] .logo img")].every(
+            (logo) => logo.complete || logo.getBoundingClientRect().top > innerHeight,
+          ),
+        );
       const signInWith = async (name: string) => {
         const popup = context.waitForEvent("page");
         await inSheet(name).click();
@@ -99,10 +105,11 @@ await checkChat(
         .getByRole("button", { name: /^Add (another )?/ })
         .nth(3)
         .waitFor();
+      await logosLoaded();
       await shot("search");
       await dialog.getByRole("searchbox", { name: "Search apps" }).fill("music");
       await inSheet("Add Spotify").waitFor();
-      await page.waitForTimeout(400);
+      await logosLoaded();
       await shot("search-music");
       await inSheet("Add Spotify").click();
       await inSheet("Sign in to Spotify").waitFor();

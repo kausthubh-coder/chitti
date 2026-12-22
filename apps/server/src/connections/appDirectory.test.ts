@@ -85,7 +85,16 @@ test("the list is kept on disk, survives a failed refresh, and says so when ther
     expect(loads).toBe(2);
     expect(await later.find("app7")).toEqual({ key: "app7", name: "App 7", about: "Does things" });
     expect(later.nameOf("huggingface")).toBe("Huggingface");
+    expect(later.nameOf("app7")).toBe("App 7");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("an app he already has keeps one name before and after the list loads", async () => {
+  const listed = Array.from({ length: 25 }, (_, i) => ({ key: `app${i}`, name: `App ${i}`, about: "" }));
+  const directory = appDirectory({ load: async () => [{ key: "cal", name: "Google Calendar", about: "" }, ...listed] });
+  expect(directory.nameOf("cal")).toBe("Calendar");
+  await directory.search("");
+  expect(directory.nameOf("cal")).toBe("Calendar");
 });

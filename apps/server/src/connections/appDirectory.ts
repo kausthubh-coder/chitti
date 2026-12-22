@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { appName } from "@chitti/core/brands";
+import { APP_NAMES, appName } from "@chitti/core/brands";
 import { z } from "zod";
 import { type DirectoryApp, directoryReader, searchApps } from "./appDirectory.logic.ts";
 
@@ -61,7 +61,7 @@ export function appDirectory(options: { file?: string; load?: () => Promise<Dire
       await ready();
       return byKey.get(key) ?? null;
     },
-    nameOf: (key: string) => byKey.get(key)?.name ?? appName(key),
+    nameOf: (key: string) => APP_NAMES[key] ?? byKey.get(key)?.name ?? appName(key),
     aboutOf: (key: string) => byKey.get(key)?.about ?? null,
   };
 }
