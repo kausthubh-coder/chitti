@@ -229,12 +229,17 @@ export function loginTools(deps: {
     };
   }
 
-  function stepBegan(key: string, page: PageFields, codeRef: string | undefined) {
+  function stepBegan(key: string, page: PageFields, openedAt: number, codeRef: string | undefined) {
     const now = Date.now();
     const earlier = (steps.get(key) ?? []).filter((step) => now - step.at < ONE_SIGN_IN_MS);
     steps.set(key, [...earlier, { at: now, refs: refsOf(page) }]);
-    return earlier.findLast((step) => !codeRef || !step.refs.split(",").includes(codeRef))?.at ?? now;
+    return (
+      earlier.findLast((step) => !codeRef || !step.refs.split(",").includes(codeRef))?.at ??
+      Math.max(openedAt, now - ONE_SIGN_IN_MS)
+    );
   }
+
+  const codeTyped = (key: string) => steps.set(key, [{ at: Date.now() + 1000, refs: "" }]);
 
   function refused(botId: string, host: string, savedCard: boolean) {
     const answer = deps.cards.refusal(
@@ -339,7 +344,7 @@ export function loginTools(deps: {
         const tab = await signInPage(cdp, permit.signal);
         const page = await readWhenLoaded(tab);
         const siteKey = `${botId}:${siteOf(host)}`;
-        const since = stepBegan(siteKey, page, fields?.code);
+        const since = stepBegan(siteKey, page, await tab.openedAt(), fields?.code);
         if (!hasFields(page) && fields)
           return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
         if (!hasFields(page))
@@ -390,6 +395,7 @@ export function loginTools(deps: {
               const found = await locate();
               if (!found || found[kind]!.host !== loginHost) return "changed";
               before = await tab.read();
+              if (kind === "code") codeTyped(siteKey);
               return tab.fill(loginHost, { [kind]: value }, found);
             },
           );
@@ -409,7 +415,7 @@ export function loginTools(deps: {
           if (!found || found.code!.host !== loginHost) return await changed();
           stage = "fill";
           const before = await tab.read();
-          steps.set(siteKey, [{ at: Date.now() + 1000, refs: "" }]);
+          codeTyped(siteKey);
           const typed = await tab.fill(loginHost, { code }, found);
           if (typed === "changed") return await changed();
           return await shown("the emailed code", typed, before);

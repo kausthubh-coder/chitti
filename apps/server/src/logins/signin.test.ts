@@ -76,6 +76,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   };
   let steps: Step[] = [{ fields: ["username"] }, { fields: ["password"] }, null];
   let loader = 1;
+  let openedAt = Date.now();
   const tabs = { all: [target], shown: target.id };
   const typed: Record<string, string>[] = [];
   const current = () => steps[0] ?? null;
@@ -88,12 +89,14 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
         objectId?: string;
         backendNodeId?: number;
         functionDeclaration?: string;
+        expression?: string;
         arguments?: { value?: unknown; objectId?: string }[];
       },
     ) {
       const step = current();
       const controls = step ? [...step.fields, "submit" as const] : [];
-      if (method === "Runtime.evaluate") return { result: { value: "complete" } };
+      if (method === "Runtime.evaluate")
+        return { result: { value: params.expression === "performance.timeOrigin" ? openedAt : "complete" } };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { loaderId: `document${loader}`.slice(-8) } } };
       if (method === "DOM.getDocument")
         return {
@@ -257,6 +260,9 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     reveals,
     setSteps: (next: Step[]) => {
       steps = next;
+    },
+    openPage: (at: number) => {
+      openedAt = at;
     },
   };
 }
@@ -887,6 +893,52 @@ test("a rejected emailed code is never typed twice; he gets the box", async () =
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await waiting;
   expect(f.typed.filter((values) => values.code)).toEqual([{ code: "482913" }]);
+});
+
+test("a code that came after the bot opened the page and pressed Continue itself is typed", async () => {
+  for (const listsFirst of [true, false]) {
+    const f = setup();
+    f.giveMail("school");
+    f.setSteps([{ fields: ["code"] }, null]);
+    f.openPage(Date.now() - 58_000);
+    f.mailTo("school", "482913", { messageTimestamp: Date.now() - 6_000 });
+    if (listsFirst) await f.run();
+    expect(await f.fill()).toBe(MAILED);
+    expect(f.typed).toEqual([{ code: "482913" }]);
+    expect(f.card()).toBeUndefined();
+  }
+});
+
+test("a code from an earlier try is never typed: before this page opened, or too old on a page left open", async () => {
+  for (const [opened, mailed] of [
+    [30_000, 40_000],
+    [60 * 60_000, 11 * 60_000],
+  ] as const) {
+    const f = setup();
+    f.giveMail("school");
+    f.setSteps([{ fields: ["code"] }, null]);
+    f.openPage(Date.now() - opened);
+    f.mailTo("school", "482913", { messageTimestamp: Date.now() - mailed });
+    const waiting = f.fill();
+    f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+    await waiting;
+    expect(f.typed).toEqual([]);
+  }
+});
+
+test("a code he typed himself and the page rejected is not typed again from the mail", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, { fields: ["code"], text: "Wrong code." }]);
+  f.openPage(Date.now() - 58_000);
+  f.mailTo("school", "482913", { messageTimestamp: Date.now() - 6_000 });
+  const asked = f.fill("school", { ask_him: { account: null } });
+  await f.service.enter((await f.waitCard()).id, "482913");
+  expect(await asked).toContain("Wrong code.");
+  const waiting = f.fill();
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(f.typed).toEqual([{ code: "482913" }]);
 });
 
 test("ask_him goes straight to the box, and taking over stops the look", async () => {
