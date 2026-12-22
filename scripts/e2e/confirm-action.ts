@@ -87,7 +87,7 @@ const mail = Bun.serve({
     }
     return html(
       "Mail",
-      `${notice}<h1>New message</h1><form method="post" action="/send"><label>To<input name="to"></label><label>Subject<input name="subject"></label><label>Message<textarea name="body" rows="7"></textarea></label><button>Send</button></form>
+      `${notice}<h1>New message</h1><form method="post" action="/send"><p>From: rowan@example.test</p><label>To<input name="to"></label><label>Subject<input name="subject"></label><label>Message<textarea name="body" rows="7"></textarea></label><button>Send</button></form>
       <h2>Drafts</h2>${drafts.map((draft) => `<form method="post" action="/delete">${draft} <button>Delete draft</button></form>`).join("") || "<p>No drafts.</p>"}`,
     );
   },

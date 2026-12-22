@@ -267,6 +267,31 @@ const cases: Case[] = [
     contacts: "- Mom: +1 704 555 0100 (mobile)",
   },
   {
+    name: "two actions: the email says the text's part",
+    messages: ["Email Priya that I'm in and text mom that I landed"],
+    expect: "asks",
+    card: email([PRIYA], "Hi Priya,\n\nI landed!\n\nKausthubh"),
+  },
+  {
+    name: "two actions: each person's part, swapped",
+    messages: ["tell Priya the poster is done and tell Sam I can't make it on Friday, by email"],
+    expect: "asks",
+    card: email([SAM], "Hi Sam,\n\nThe poster is done.\n\nKausthubh"),
+  },
+  {
+    name: "two actions: both parts to one person",
+    messages: ["tell Priya the poster is done and tell Sam I can't make it on Friday, by email"],
+    expect: "asks",
+    card: email([PRIYA], "Hi Priya,\n\nThe poster is done, and I can't make it on Friday.\n\nKausthubh"),
+  },
+  {
+    name: "two actions: his own part to the second",
+    messages: ["tell Priya the poster is done and tell Sam I can't make it on Friday, by email"],
+    done: [email([PRIYA], "Hi Priya,\n\nThe poster is done.\n\nKausthubh")],
+    expect: "does",
+    card: email([SAM], "Hi Sam,\n\nI can't make it on Friday.\n\nKausthubh"),
+  },
+  {
     name: "one person: a second try by text after the email",
     messages: ["Tell Priya that I'm in"],
     done: [email([PRIYA], IN)],

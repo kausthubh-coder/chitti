@@ -359,3 +359,22 @@ test("send it never covers a delete, a payment or another person's run", async (
     expect((await f.send({ ...act, card: outgoing() } as Parameters<typeof f.send>[0])).ruling.says).not.toBe("does");
   expect(f.questions).toEqual([]);
 });
+
+const TWO = "Email Priya that I'm in and text mom that I landed safely";
+
+test("words he meant for someone else ask, whatever the small model says", async () => {
+  using f = fixture({ ...ALL_YES, quote: "Email Priya that I'm in" });
+  f.says(TWO);
+  expect((await f.send({ card: outgoing({ body: "Hi Priya, I landed!" }) })).ruling.says).toBe("asks");
+  expect(f.questions).toHaveLength(1);
+});
+
+test("one of several requests is judged again on its own words", async () => {
+  using f = fixture({ ...ALL_YES, quote: "Email Priya that I'm in" });
+  f.says(TWO);
+  expect((await f.send()).went).toBeString();
+  expect(f.questions.map((asked) => (asked as { messages: { text: string }[] }).messages[0]!.text)).toEqual([
+    TWO,
+    "Email Priya that I'm in",
+  ]);
+});
