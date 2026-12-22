@@ -23,6 +23,7 @@
     "e2e:attachments": "node scripts/e2e/attachments.mjs",
     "e2e:call": "node scripts/e2e/call.mjs",
     "e2e:call-view": "bun apps/server/src/calls/callView.e2e.ts",
+    "e2e:voice-note": "bun apps/server/src/voiceNotes/voiceNote.e2e.ts",
     "e2e:browser": "bun scripts/e2e/browser.ts",
     "e2e:agent": "bun scripts/e2e/agent-work.ts",
     "e2e:memory": "bun scripts/e2e/memory.ts",

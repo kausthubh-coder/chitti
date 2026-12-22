@@ -4,7 +4,7 @@ const DECIDE_PX = 10;
 const TIMES_PX = 68;
 const REPLY_PX = 56;
 const REPLY_AT = 44;
-const SCROLLS_SIDEWAYS = "pre, table, .files, input, textarea, select, [data-sideways]";
+const SCROLLS_SIDEWAYS = "pre, table, .files, input, textarea, select, [data-sideways], .vwave";
 
 type Drag = { x: number; y: number; row: HTMLElement | null; kind: "times" | "reply" | null; armed: boolean };
 

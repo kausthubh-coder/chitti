@@ -1505,6 +1505,13 @@ const CallItem = z.object({
   lines: z.array(CallLine),
   done: z.array(z.string()),
 });
+export const VoiceNote = z.object({
+  path: z.string(),
+  ms: z.number().nonnegative(),
+  wave: z.array(z.number().min(0).max(1)).max(100),
+});
+export type VoiceNote = z.infer<typeof VoiceNote>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,
@@ -1523,6 +1530,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     routine: z.string().optional(),
     routines: z.array(z.string()).optional(),
     spoken: z.literal(true).optional(),
+    voiceNote: VoiceNote.optional(),
     ...Talk,
   }),
   z.object({
