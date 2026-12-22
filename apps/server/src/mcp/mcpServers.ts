@@ -27,6 +27,8 @@ const CALL_QUIET_MS = 2 * 60_000;
 const CALL_TOTAL_MS = 10 * 60_000;
 const IDLE_MS = 10 * 60_000;
 const SIGN_IN_MS = 10 * 60_000;
+const MOST_REDIRECTS = 5;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MOST_SERVERS = 40;
 const MOST_TOOLS = 400;
 const TOOL_PATHS = [
@@ -92,11 +94,26 @@ export function createMcpServers(options: {
 
   function fetchWithHeaders(url: string, values: McpSecrets["values"]): FetchLike {
     const { origin } = new URL(url);
-    return (input, init) => {
-      const headers = new Headers(init?.headers);
-      if (new URL(String(input)).origin === origin)
-        for (const [name, value] of Object.entries(values)) if (!headers.has(name)) headers.set(name, value);
-      return fetch(input, { ...init, headers });
+    return async (input, init) => {
+      let target = new URL(String(input));
+      let request: RequestInit = { ...init };
+      for (let hops = 0; hops <= MOST_REDIRECTS; hops++) {
+        const headers = new Headers(request.headers);
+        if (target.origin === origin)
+          for (const [name, value] of Object.entries(values)) if (!headers.has(name)) headers.set(name, value);
+        const response = await fetch(target, { ...request, headers, redirect: "manual" });
+        const location = response.headers.get("location");
+        if (!REDIRECTS.has(response.status) || !location) return response;
+        await response.body?.cancel();
+        const next = new URL(location, target);
+        const method = request.method ?? "GET";
+        const carries = method !== "GET" || headers.has("authorization") || target.origin === origin;
+        if (next.origin !== target.origin && carries)
+          throw new McpUnavailable("failing", `${target.host} sends Chitti on to ${next.host}. Use that link instead.`);
+        if (response.status < 307 && method !== "GET") request = { ...request, method: "GET", body: undefined };
+        target = next;
+      }
+      throw new McpUnavailable("failing", `${target.host} keeps sending Chitti in circles. Check the link.`);
     };
   }
 

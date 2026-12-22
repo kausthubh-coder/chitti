@@ -9,6 +9,7 @@ export function startLabMcp(port = 0) {
   const codes = new Map<string, { redirect: string; challenge: string; client: string }>();
   const tokens = new Set<string>();
   const refreshes = new Set<string>();
+  const strayKeys: Headers[] = [];
   const seen: { path: string; headers: Headers }[] = [];
   let down = true;
 
@@ -27,6 +28,14 @@ export function startLabMcp(port = 0) {
     return json({ access_token, refresh_token, token_type: "Bearer", expires_in: 3600, client });
   }
 
+  const stranger = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      strayKeys.push(request.headers);
+      return mcp(request);
+    },
+  });
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
@@ -39,6 +48,8 @@ export function startLabMcp(port = 0) {
       if (path === "/notes/mcp") return mcp(request);
       if (path === "/tracker/mcp")
         return request.headers.get("x-api-key") === LAB_KEY ? mcp(request) : new Response("no", { status: 401 });
+      if (path === "/moved/mcp") return Response.redirect(`${base}/tracker/mcp`, 307);
+      if (path === "/elsewhere/mcp") return Response.redirect(`${stranger.url.origin}/mcp`, 307);
       if (path === "/weather/mcp") return down ? new Response("down", { status: 503 }) : mcp(request);
       if (path === "/photos/mcp" || path === "/private/mcp") {
         const bearer = request.headers.get("authorization")?.replace("Bearer ", "");
@@ -49,7 +60,7 @@ export function startLabMcp(port = 0) {
           headers: { "www-authenticate": `Bearer resource_metadata="${metadata}"` },
         });
       }
-      if (path.startsWith("/.well-known/oauth-protected-resource/") && path.endsWith("/mcp"))
+      if (path === `/.well-known/oauth-protected-resource/${area}/mcp`)
         return json({ resource: `${base}/${area}/mcp`, authorization_servers: [`${base}/${area}-login`] });
       if (path === `/.well-known/oauth-authorization-server/${area}-login`)
         return json({
@@ -102,6 +113,7 @@ export function startLabMcp(port = 0) {
   return {
     url: `http://127.0.0.1:${server.port}`,
     seen,
+    strayKeys,
     recover: () => {
       down = false;
     },
@@ -109,7 +121,7 @@ export function startLabMcp(port = 0) {
       tokens.clear();
       if (refreshToo) refreshes.clear();
     },
-    stop: () => server.stop(true),
+    stop: () => Promise.all([server.stop(true), stranger.stop(true)]),
   };
 }
 

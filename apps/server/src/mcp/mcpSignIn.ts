@@ -12,13 +12,14 @@ export function mcpSignIn(store: McpStore, server: SavedServer, redirect: string
   let verifier = "";
   let discovery: OAuthDiscoveryState | undefined;
   let registered = false;
+  let wantsClient = false;
   const change: McpStore["setSecrets"] = async (target, next) => {
     if (store.get(target)?.revision === revision) await store.setSecrets(target, next);
   };
   return {
     authorizationUrl: null,
     offered: () => Boolean(discovery?.authorizationServerMetadata),
-    asksOwnClient: () => Boolean(discovery?.authorizationServerMetadata) && !registered && !oauthClientId,
+    asksOwnClient: () => Boolean(discovery?.authorizationServerMetadata) && wantsClient && !registered,
     redirectUrl: redirect,
     clientMetadata: {
       client_name: "Chitti",
@@ -36,6 +37,7 @@ export function mcpSignIn(store: McpStore, server: SavedServer, redirect: string
       }
       const client = saved.redirect === redirect ? saved.client : undefined;
       registered = Boolean(client);
+      wantsClient = !client;
       return client;
     },
     async saveClientInformation(client) {

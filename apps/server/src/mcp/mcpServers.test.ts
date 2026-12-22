@@ -98,6 +98,29 @@ test("a header key goes only to its own server, and never leaves the encrypted f
   );
 });
 
+test("a key never follows a redirect to another address, and does follow one on the same server", async () => {
+  const { mcp, lab, link } = setup();
+  const secrets = [
+    { name: "X-Api-Key", value: LAB_KEY },
+    { name: "Authorization", value: "Bearer lab" },
+  ];
+  const away = await mcp.save({ name: "Away", link: link("elsewhere"), secrets, oauthClient: null }, ORIGIN);
+  expect(away.server?.status).toBe("failing");
+  expect(away.server?.problem).toMatch(
+    /^127\.0\.0\.1:\d+ sends Chitti on to 127\.0\.0\.1:\d+\. Use that link instead\.$/,
+  );
+  expect(lab.strayKeys).toEqual([]);
+  const moved = await mcp.save({ name: "Moved", link: link("moved"), secrets, oauthClient: null }, ORIGIN);
+  expect(moved.server?.status).toBe("working");
+});
+
+test("a server that only takes a key asks for a key, not for a client", async () => {
+  const { mcp, link } = setup();
+  const { server } = await mcp.save({ name: "Tracker", link: link("tracker"), ...plain }, ORIGIN);
+  expect(server?.status).toBe("failing");
+  expect(server?.problem).toEndWith("said no. It may need a key, which you can add as a header.");
+});
+
 test("a server with its own sign-in opens it, connects, renews by itself and asks again when it must", async () => {
   const world = setup();
   const { mcp, link, lab, connected } = world;
