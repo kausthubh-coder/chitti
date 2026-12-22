@@ -95,6 +95,7 @@ function Shell() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
           <Stack.Screen name="index" options={{ animation: "none" }} />
+          <Stack.Screen name="b/[id]" dangerouslySingular />
           <Stack.Screen name="card/[bot]/[item]" options={OVER} />
           <Stack.Screen name="new" options={OVER} />
           <Stack.Screen name="screen/[id]" options={{ animation: "fade" }} />

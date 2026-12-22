@@ -1,7 +1,8 @@
 import { type BrowserHold, type BrowserOutcome, browserHold, reopenedHold } from "@chitti/core/browserViewer.logic";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
-import { useSyncExternalStore } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useId, useSyncExternalStore } from "react";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 
@@ -14,10 +15,18 @@ export type ScreenView = {
 } | null;
 
 let view: ScreenView = null;
+const lastSeenChat = new Map<string, string>();
 const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const notify = () => {
+  for (const listener of listeners) listener();
+};
 const set = (next: ScreenView) => {
   view = next;
-  for (const listener of listeners) listener();
+  notify();
 };
 
 export function controlLost(claimId: string) {
@@ -25,13 +34,18 @@ export function controlLost(claimId: string) {
 }
 
 export function useScreenView() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => view,
+  return useSyncExternalStore(subscribe, () => view);
+}
+
+export function useIsLastSeenChat(botId: string) {
+  const chat = useId();
+  useFocusEffect(
+    useCallback(() => {
+      lastSeenChat.set(botId, chat);
+      notify();
+    }, [botId, chat]),
   );
+  return useSyncExternalStore(subscribe, () => lastSeenChat.get(botId) === chat);
 }
 
 export const driving = (botId: string) =>

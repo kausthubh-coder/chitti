@@ -15,7 +15,7 @@ export default function Approve() {
   useEffect(() => {
     if (status !== "online" || !hasState || result) return;
     if (card?.kind !== "card" || card.answer) {
-      router.replace(`/b/${bot}`);
+      router.dismissTo(`/b/${bot}`);
       return;
     }
     const title = card.card.type === "approval" ? card.card.title : "Approve";
@@ -30,7 +30,7 @@ export default function Approve() {
         itemId: item,
         answer: { type: "approve" },
       });
-      if (receipt.ok) router.replace(`/b/${bot}`);
+      if (receipt.ok) router.dismissTo(`/b/${bot}`);
       else setResult(receipt.error);
     })();
   }, [status, hasState, card, bot, item, result]);
@@ -41,7 +41,7 @@ export default function Approve() {
       {result ? (
         <>
           <T style={{ textAlign: "center" }}>{result}</T>
-          <Button title={`Open ${bot}`} onPress={() => router.replace(`/b/${bot}`)} />
+          <Button title={`Open ${bot}`} onPress={() => router.dismissTo(`/b/${bot}`)} />
         </>
       ) : (
         <ActivityIndicator color={c.ink3} />

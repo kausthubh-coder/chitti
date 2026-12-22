@@ -26,7 +26,7 @@ export default function Share() {
           key={b.id}
           onPress={() => {
             setDraft(b.id, text ?? "");
-            router.replace(`/b/${b.id}`);
+            router.dismissTo(`/b/${b.id}`);
           }}
           style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 }}
           accessibilityRole="button"

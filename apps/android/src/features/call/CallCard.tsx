@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
+import { useOpenChat } from "../../lib/openChat";
 import { useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
@@ -134,6 +135,7 @@ function Problem({ s }: { s: BotState }) {
 
 function Second({ s, next }: { s: BotState; next: BotState }) {
   const verb = useCall().next?.callId ? "answer" : "call";
+  const openChat = useOpenChat();
   return (
     <Ask s={s} text={`You're on a call with ${botName(s.bot)}. End it and ${verb} ${botName(next.bot)}?`}>
       <Wide label="Stay" onPress={calls.keepCall} />
@@ -141,7 +143,7 @@ function Second({ s, next }: { s: BotState; next: BotState }) {
         main
         label={`End and ${verb}`}
         onPress={() => {
-          router.navigate(`/b/${next.bot.id}`);
+          openChat(next.bot.id);
           calls.takeNext();
         }}
       />

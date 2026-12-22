@@ -33,10 +33,11 @@ import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { RuleRows } from "../../features/rules/RuleRows";
 import { RuleSheet } from "../../features/rules/RuleSheet";
 import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
-import { screens, useScreenView } from "../../features/screen/screenStore";
+import { screens, useIsLastSeenChat, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
+import { useOpenChat } from "../../lib/openChat";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
 import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
@@ -63,6 +64,7 @@ function Centered({ children, strong, color }: { children: ReactNode; strong?: s
 
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { c } = useTheme();
+  const openChat = useOpenChat();
   const { state } = useChitti();
   const [open, setOpen] = useState(false);
   const other = state.bots[handoff.with]?.bot;
@@ -102,9 +104,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
           ) : (
             <Quiet small>{wait}</Quiet>
           )}
-          {other ? (
-            <SmallButton raised label={`Open ${name}`} onPress={() => router.navigate(`/b/${handoff.with}`)} />
-          ) : null}
+          {other ? <SmallButton raised label={`Open ${name}`} onPress={() => openChat(handoff.with)} /> : null}
         </View>
       ) : null}
     </>
@@ -232,6 +232,7 @@ export default function Chat() {
   const now = useNow(60_000);
   const insets = useSafeAreaInsets();
   const viewer = useScreenView();
+  const lastSeen = useIsLastSeenChat(id);
   const pill = usePill();
   const scroll = useRef<ScrollView>(null);
   const stuck = useRef(true);
@@ -582,7 +583,7 @@ export default function Chat() {
           />
         ) : null}
       </View>
-      {viewer?.botId === id ? (
+      {viewer?.botId === id && lastSeen ? (
         <ScreenViewer s={s} view={viewer} composerTop={screen.height - composerHeight - keyboard.height} />
       ) : null}
     </View>
