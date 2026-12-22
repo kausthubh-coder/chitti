@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
-export function ChatImage({ src, alt, onError }: { src: string; alt: string; onError?: () => void }) {
-  const ref = useRef<HTMLImageElement>(null);
+export function useNear(ref: RefObject<Element | null>) {
   const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
-    const image = ref.current;
-    if (!image || near) return;
+    const shown = ref.current;
+    if (!shown || near) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -14,9 +13,15 @@ export function ChatImage({ src, alt, onError }: { src: string; alt: string; onE
       },
       { rootMargin: "480px 0px" },
     );
-    observer.observe(image);
+    observer.observe(shown);
     return () => observer.disconnect();
-  }, [near]);
+  }, [ref, near]);
+  return near;
+}
+
+export function ChatImage({ src, alt, onError }: { src: string; alt: string; onError?: () => void }) {
+  const ref = useRef<HTMLImageElement>(null);
+  const near = useNear(ref);
   return (
     <img
       ref={ref}

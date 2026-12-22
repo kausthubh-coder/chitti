@@ -8,6 +8,7 @@ import {
   type CardDraft,
   type CardField,
   checklistCount,
+  drawnBlocks,
   hasFields,
   isField,
   numericColumns,
@@ -21,6 +22,7 @@ import {
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
+import { placesPath } from "@chitti/core/places.logic";
 import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -29,6 +31,7 @@ import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { ChatImage } from "../files/ChatImage";
 import { openFile } from "../files/FileCards";
+import { Places } from "../places/Places";
 import { Buttons, useAnswer } from "./Card";
 import { Rows } from "./CardFacts";
 
@@ -81,8 +84,20 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
   );
 }
 
-function Display({ block, botId }: { block: CardDisplay; botId: string }) {
+function Display({
+  block,
+  botId,
+  itemId,
+  index,
+}: {
+  block: CardDisplay;
+  botId: string;
+  itemId: string;
+  index: number;
+}) {
   switch (block.type) {
+    case "places":
+      return <Places block={block} path={placesPath(botId, itemId, index)} />;
     case "text":
       return <Markdown text={block.text} botId={botId} />;
     case "facts":
@@ -426,10 +441,10 @@ function Control({
   );
 }
 
-function Blocks({ card, botId }: { card: DynamicCard; botId: string }) {
-  return card.blocks.map((block, i) =>
+function Blocks({ card, botId, itemId }: { card: DynamicCard; botId: string; itemId: string }) {
+  return drawnBlocks(card).map((block, i) =>
     isField(block) || (block.type === "links" && asksToReconnect(card)) ? null : (
-      <Display key={i} block={block} botId={botId} />
+      <Display key={i} block={block} botId={botId} itemId={itemId} index={i} />
     ),
   );
 }
@@ -437,8 +452,8 @@ function Blocks({ card, botId }: { card: DynamicCard; botId: string }) {
 export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
   return (
     <section className="acard" id={`request-${item.id}`} aria-label={card.title}>
-      <p className="ct">{card.title}</p>
-      <Blocks card={card} botId={item.botId} />
+      {drawnBlocks(card).every((block) => block.type === "places") ? null : <p className="ct">{card.title}</p>}
+      <Blocks card={card} botId={item.botId} itemId={item.id} />
     </section>
   );
 }
@@ -477,7 +492,7 @@ export function DynamicForm({ asked, card }: { asked: CardState; card: DynamicCa
   return (
     <section className="acard" id={`request-${asked.id}`} aria-label={card.title} ref={root}>
       <p className="ct">{card.title}</p>
-      <Blocks card={card} botId={asked.botId} />
+      <Blocks card={card} botId={asked.botId} itemId={asked.id} />
       {page && (page.review || page.total > 1) ? (
         <div className="cstep">
           {page.index > 0 && !busy ? (

@@ -515,7 +515,57 @@ export const CardDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
   .describe("YYYY-MM-DD");
 
+export const Travel = z.enum(["drive", "walk", "bike", "transit"]);
+export type Travel = z.infer<typeof Travel>;
+
+export const COORDINATES = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
+
+export const PlacesBlock = z.strictObject({
+  type: z.literal("places"),
+  places: z
+    .array(z.string().regex(/^[\w-]{10,300}$/, "Use the place ids find_places gave you."))
+    .min(1)
+    .max(6)
+    .describe("Place ids from find_places, best first. Chitti fills in the names, ratings, prices, hours and photos"),
+  near: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((near) => !COORDINATES.test(near), "Leave near out when it came from his phone.")
+    .optional()
+    .describe("The same named place you gave find_places. Leave it out when you used his phone's coordinates"),
+  travel: Travel.default("drive"),
+});
+export type PlacesBlock = z.infer<typeof PlacesBlock>;
+
+const MapPoint = z.object({ x: z.number(), y: z.number() });
+
+export const PlaceView = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  address: z.string().nullable(),
+  rating: z.number().nullable(),
+  price: z.string().nullable(),
+  hours: z.object({ now: z.string(), week: z.array(z.string()) }).nullable(),
+  minutes: z.number().nullable(),
+  photos: z.array(
+    z.object({ path: z.string(), by: z.string().nullable(), byUrl: z.string().nullable(), url: z.string().nullable() }),
+  ),
+  url: z.string(),
+  directions: z.string(),
+});
+export type PlaceView = z.infer<typeof PlaceView>;
+
+export const PlacesView = z.object({
+  map: z.object({ path: z.string(), pins: z.array(MapPoint.nullable()), start: MapPoint.nullable() }).nullable(),
+  places: z.array(PlaceView),
+  note: z.string().nullable(),
+});
+export type PlacesView = z.infer<typeof PlacesView>;
+
 export const CardBlock = z.discriminatedUnion("type", [
+  PlacesBlock,
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
     type: z.literal("facts"),
@@ -697,6 +747,7 @@ export const DynamicCard = z.object({
   type: z.literal("dynamic"),
   title: z.string().min(1).max(200),
   blocks: z.array(CardBlock).min(1).max(12),
+  drawn: z.array(CardBlock).min(1).max(12).optional(),
   presentation: z.enum(["steps"]).optional(),
   submit: z.string().max(40).default("Send").describe("Button text that sends his answers"),
   dismiss: z.string().max(40).default("Not now").describe("Button text that closes the card without answering"),

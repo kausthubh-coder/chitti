@@ -1,6 +1,6 @@
 import { stripSecrets } from "@chitti/core/assist.logic";
 import { toolFor } from "@chitti/core/cards.logic";
-import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
+import { cardProblem, forEveryApp, hasFields } from "@chitti/core/dynamicCard.logic";
 import {
   type ApprovalCard,
   type Card,
@@ -66,6 +66,7 @@ export function createCards(
   waitMs = CARD_WAIT_MS,
   watch: CardWatch | null = null,
   repeatMs = CARD_REPEAT_MS,
+  unknownPlaces: (ids: string[]) => string[] = (ids) => ids,
 ) {
   const waiters = new Map<string, (answer: CardAnswer | null) => void>();
   const approvalControllers = new Map<string, AbortController>();
@@ -286,13 +287,16 @@ export function createCards(
   const showCard = defineTool({
     name: "show_card",
     description:
-      "Show concise results with text, facts, table, stats, bars, image, links, timeline, checklist, findings with sources, or changes. Collect answers with choice, ranked_choice (best first with reasons), text_input, number_input, date_input, date_range, time_input, rating, or toggle. He sees one question at a time and reviews his answers before sending when there are two or more. Answers come back in chat. For one simple pick use ask_question. Use sign_in for secrets and confirm_action for actions.",
-    input: DynamicCard.omit({ type: true, presentation: true }).extend({ decision_id }),
+      "Show concise results with text, facts, table, stats, bars, image, links, timeline, checklist, findings with sources, changes, or places from find_places on a map. Collect answers with choice, ranked_choice (best first with reasons), text_input, number_input, date_input, date_range, time_input, rating, or toggle. He sees one question at a time and reviews his answers before sending when there are two or more. Answers come back in chat. For one simple pick use ask_question. Use sign_in for secrets and confirm_action for actions.",
+    input: DynamicCard.omit({ type: true, drawn: true, presentation: true }).extend({ decision_id }),
     async run({ decision_id, ...input }, ctx) {
       const card: DynamicCard = { type: "dynamic", ...input };
       const problem = cardProblem(card);
       if (problem) throw new Error(problem);
-      show(ctx.botId, card, decision_id);
+      const madeUp = unknownPlaces(card.blocks.flatMap((block) => (block.type === "places" ? block.places : [])));
+      if (madeUp.length)
+        throw new Error(`Google Maps never gave you ${madeUp.join(", ")}. Call find_places and use its ids.`);
+      show(ctx.botId, forEveryApp(card), decision_id);
       return hasFields(card) ? CARD_ASKED : CARD_SHOWN;
     },
   });

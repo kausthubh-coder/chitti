@@ -8,6 +8,7 @@ import {
   type CardDraft,
   type CardField,
   checklistCount,
+  drawnBlocks,
   hasFields,
   isField,
   isOutside,
@@ -25,6 +26,7 @@ import {
   valuesFromDraft,
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
+import { placesPath } from "@chitti/core/places.logic";
 import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
@@ -36,6 +38,7 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
+import { Places } from "../places/Places";
 import { Rows } from "./CardFacts";
 import { ButtonRow, Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, useAnswer } from "./cardParts";
 
@@ -92,7 +95,7 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
   );
 }
 
-function Display({ block, botId }: { block: CardDisplay; botId: string }) {
+function Display({ block, botId }: { block: Exclude<CardDisplay, { type: "places" }>; botId: string }) {
   const { c } = useTheme();
   switch (block.type) {
     case "text":
@@ -498,19 +501,30 @@ function Control({
   }
 }
 
-function Blocks({ card, botId }: { card: DynamicCard; botId: string }) {
-  return card.blocks.map((block, i) =>
-    isField(block) || (block.type === "links" && asksToReconnect(card)) ? null : (
+function Blocks({ card, botId, itemId, edge }: BlocksProps) {
+  const blocks = drawnBlocks(card);
+  return blocks.map((block, i) =>
+    isField(block) || (block.type === "links" && asksToReconnect(card)) ? null : block.type === "places" ? (
+      <Places
+        key={i}
+        block={block}
+        path={placesPath(botId, itemId, i)}
+        top={edge === "both" && i === 0}
+        bottom={edge !== "none" && i === blocks.length - 1}
+      />
+    ) : (
       <Display key={i} block={block} botId={botId} />
     ),
   );
 }
+type BlocksProps = { card: DynamicCard; botId: string; itemId: string; edge: "none" | "bottom" | "both" };
 
 export function ResultCard({ item, card }: { item: ChatItemOf<"card">; card: DynamicCard }) {
+  const untitled = drawnBlocks(card).every((block) => block.type === "places");
   return (
     <Frame label={card.title}>
-      <T v="sub">{card.title}</T>
-      <Blocks card={card} botId={item.botId} />
+      {untitled ? null : <T v="sub">{card.title}</T>}
+      <Blocks card={card} botId={item.botId} itemId={item.id} edge={untitled ? "both" : "bottom"} />
     </Frame>
   );
 }
@@ -541,7 +555,7 @@ export function DynamicForm({ asked, card, wide }: { asked: CardState; card: Dyn
   return (
     <Frame label={card.title} wide={wide}>
       <T v="sub">{card.title}</T>
-      <Blocks card={card} botId={asked.botId} />
+      <Blocks card={card} botId={asked.botId} itemId={asked.id} edge="none" />
       {page && (page.review || page.total > 1) ? (
         <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 12 }}>
           {page.index > 0 && !busy ? (

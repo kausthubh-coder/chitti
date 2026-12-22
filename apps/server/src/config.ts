@@ -16,6 +16,7 @@ export type Config = {
   sharedSkills: string | null;
   secretsDir: string;
   onePasswordItem: string;
+  googleMapsItem: string;
   elevenLabsItem: string;
   mcpItem: string;
   publicUrl: string | null;
@@ -88,6 +89,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     elevenLabsItem: production ? "chitti-elevenlabs" : "chitti-elevenlabs-dev",
     mcpItem: production ? "chitti-mcp" : "chitti-mcp-dev",
     onePasswordItem: production ? "op-agent-token" : "op-agent-token-dev",
+    googleMapsItem: production ? "google-maps-key" : "google-maps-key-dev",
     secretsDir: resolve(env.CHITTI_SECRETS ?? join(home, "secrets")),
     sharedSkills:
       env.CHITTI_SHARED_SKILLS === "none"
