@@ -440,7 +440,7 @@ It has failed too. For some days in late October, errors in the checker dropped 
 | --- | --- | --- |
 | Asked for in chat | No time limit | `confirm_action`: 24 hours. Account actions, sign-in and "needs you": 25 minutes |
 | From a routine | 30 minutes | Same as above |
-| He writes something else | Open cards close | Open cards stay |
+| He writes something else | Open cards close | A waiting question closes. Approvals stay |
 | Saying "yes" in chat | Approves when one card is open | Doesn't approve, except on a call |
 
 **Better: mixed.** 24 hours for a routine's card suits him better than 30 minutes. 25 minutes for an email approval is worse than anything Grok Bot does.
