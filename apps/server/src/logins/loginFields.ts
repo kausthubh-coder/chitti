@@ -302,6 +302,15 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
   const documentsOf = await followFrames(cdp, signal);
   const typedSecrets: string[] = [];
   return {
+    async openedAt() {
+      const { result } = await cdp.send<{ result: { value: number } }>(
+        "Runtime.evaluate",
+        { expression: "performance.timeOrigin", returnByValue: true },
+        undefined,
+        signal,
+      );
+      return result.value;
+    },
     read: () => readFields(cdp, documentsOf, FIELD_TYPES, signal, typedSecrets),
     readCardForm: () => readFields(cdp, documentsOf, CARD_FIELD_TYPES, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
