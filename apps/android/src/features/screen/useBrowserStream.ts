@@ -16,6 +16,7 @@ import { getClient, getServer } from "../../lib/store";
 import { controlLost } from "./screenStore";
 
 export type LiveFrame = {
+  number: number;
   src: string;
   viewId?: string;
   failed: () => void;
@@ -38,6 +39,7 @@ export function useBrowserStream(
   viewer?: { visible?: boolean; onFrame: (jpeg: string) => void; onKeyboard: (open: boolean) => void },
 ) {
   const active = useRef<WebSocket | null>(null);
+  const pictures = useRef(0);
   const onFrame = useRef(viewer?.onFrame);
   onFrame.current = viewer?.onFrame;
   const onKeyboard = useRef(viewer?.onKeyboard);
@@ -137,6 +139,7 @@ export function useBrowserStream(
           const spot = data.focus;
           if (spot) setFocus((seen) => (seen && sameSpot(seen, spot) ? seen : spot));
           setFrame({
+            number: ++pictures.current,
             src: `data:image/jpeg;base64,${data.data}`,
             viewId: data.viewId,
             failed: () => ws.close(),

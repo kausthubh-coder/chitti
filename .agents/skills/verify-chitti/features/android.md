@@ -42,6 +42,7 @@ Reserve and open the device as in `SKILL.md` (Android device). Then, with the bo
 - Open the shade with a swipe down from the top edge (`help gestures`). Alert buttons are in the snapshot once the alert is expanded; question options are buttons named after each option.
 - Send a code text with `telephony sms 5551234 "Your Moodle code is 482913"`. It needs Text messages on in the app (Settings, Accounts and plugins, This phone) so Chitti holds READ_SMS.
 - The page in the browser view is a picture. It isn't in the snapshot, so tap it by coordinates from a screenshot.
+- A new picture is drawn over the old one, and the old one goes away once the new one has loaded (`features/screen/LivePage.tsx`). To check for flashes, open a page where something always moves and changes the whole time (two repeating pictures come from the cache and never flash), record 7 seconds of the view with `agent-device record`, and count the frames where the page is black. Expect 0.
 
 adb, with the reserved serial, stays for: `install -r` of the debug APK, `reverse tcp:$PORT tcp:$PORT` and the Metro port, the `run-as` Metro host setting (`apps/android/README.md`), `logcat -s ReactNativeJS:I`, and reading posted notifications with `dumpsys notification --noredact | rg -A30 "pkg=dev.kausthubh.chitti" | rg "android.title="`.
 
