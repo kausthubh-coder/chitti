@@ -627,6 +627,7 @@ export const DynamicCard = z.object({
   type: z.literal("dynamic"),
   title: z.string().min(1).max(200),
   blocks: z.array(CardBlock).min(1).max(12),
+  presentation: z.enum(["steps"]).optional(),
   submit: z.string().max(40).default("Send").describe("Button text that sends his answers"),
   dismiss: z.string().max(40).default("Not now").describe("Button text that closes the card without answering"),
 });
