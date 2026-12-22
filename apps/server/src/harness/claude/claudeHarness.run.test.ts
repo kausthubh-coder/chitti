@@ -175,6 +175,34 @@ test("Claude reports the reset from a rejection even when the SDK omits the usag
   }
 });
 
+test.serial("Claude reports a fresh limit when it still refuses after the reset it gave", async () => {
+  onTestFinished(() => {
+    rejectedUntil = null;
+    profileScript = undefined;
+    setSystemTime();
+  });
+  const start = Math.floor(Date.now() / 1000) * 1000;
+  setSystemTime(new Date(start));
+  const harness = new ClaudeHarness();
+  const reports: Limits[] = [];
+  const turn = () =>
+    harness.run(request(null, new AbortController().signal), (event) => {
+      if (event.type === "limits") reports.push(event.limits);
+    });
+  rejectedUntil = start / 1000 + 60;
+  await turn();
+  const later = start + 61_000;
+  setSystemTime(new Date(later));
+  profileScript = () => [
+    { type: "result", subtype: "success", session_id: "s", is_error: true, result: "You've hit your session limit" },
+  ];
+  await turn();
+  expect(reports).toEqual([
+    { harness: "claude", windows: [], blocked: true, at: start, resetsAt: start + 60_000 },
+    { harness: "claude", windows: [], blocked: true, at: later },
+  ]);
+});
+
 function profileRunner(manager: "astra" | "opus" = "opus") {
   const home = mkdtempSync(join(tmpdir(), "chitti-profile-run-"));
   const log = openEventLog(join(home, "events.sqlite"));

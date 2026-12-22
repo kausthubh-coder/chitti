@@ -41,6 +41,19 @@ export function limitEndsAt(limits: Limits | null | undefined, now: number): num
   return end > now ? end : null;
 }
 
+export function blockedAt(limits: Limits | null, harness: HarnessName, now: number): Limits {
+  const ahead = (resetsAt: number | null | undefined) => resetsAt == null || resetsAt > now;
+  const { resetsAt, ...known } = limits ?? { windows: [] };
+  return {
+    ...known,
+    harness,
+    windows: known.windows.filter((window) => ahead(window.resetsAt)),
+    blocked: true,
+    at: now,
+    ...(resetsAt != null && ahead(resetsAt) ? { resetsAt } : {}),
+  };
+}
+
 export function readyAt(access: Access | undefined, now: number): number {
   if (!access) return now;
   if (access.signedIn === false) return Infinity;

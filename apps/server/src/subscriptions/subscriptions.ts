@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HarnessName, Subscription, SubscriptionAction, SubscriptionsView } from "@chitti/core/protocol";
-import { newSubscriptionId, subscriptionsOf } from "@chitti/core/subscriptions.logic";
+import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { readyAt } from "../bots/crew.logic.ts";
 import type { Runner } from "../bots/runner.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -11,6 +11,8 @@ import type { Harness, SignIn } from "../harness/harness.ts";
 export type OpenHarness = (subscription: Subscription) => Harness;
 
 const LOGIN_FILE: Record<HarnessName, string> = { claude: ".claude.json", codex: "auth.json" };
+const OWN_LOGIN_FILE: Record<HarnessName, string> = { claude: ".claude.json", codex: ".codex/auth.json" };
+const HARNESSES = ["claude", "codex"] as const;
 const TITLE: Record<HarnessName, string> = { claude: "Claude", codex: "Codex" };
 
 export type Subscriptions = ReturnType<typeof createSubscriptions>;
@@ -35,9 +37,35 @@ export function createSubscriptions(deps: {
   const signIns = new Map<string, SignIn>();
   const created = join(deps.home, "logins");
   const list = () => subscriptionsOf(log.state());
+  const ownFolder = (harness: HarnessName) => join(userHome, `.${harness}`);
+  const everUsed = () => [
+    ...list(),
+    ...log
+      .ofTypes(["subscriptions.changed"], 0)
+      .flatMap((event) => (event.type === "subscriptions.changed" ? event.subscriptions : []))
+      .reverse(),
+    ...HARNESSES.map((harness) => ({ id: harness, harness, name: TITLE[harness], folder: null })),
+  ];
+
+  function hasLogin(harness: HarnessName, folder: string) {
+    const file = join(folder, LOGIN_FILE[harness]);
+    return existsSync(file) && !lstatSync(file).isSymbolicLink();
+  }
+
+  function freshId(harness: HarnessName) {
+    const used = new Set(everUsed().map(({ id }) => id));
+    for (let n = 2; ; n++) {
+      const id = `${harness}-${n}`;
+      if (!used.has(id) && !existsSync(join(created, id))) return id;
+    }
+  }
 
   function found(): { harness: HarnessName; folder: string }[] {
-    const used = new Set(list().flatMap(({ folder }) => folder ?? []));
+    const used = new Set(list().map(({ harness, folder }) => folder ?? ownFolder(harness)));
+    const own = HARNESSES.filter((harness) => existsSync(join(userHome, OWN_LOGIN_FILE[harness]))).map((harness) => ({
+      harness,
+      folder: ownFolder(harness),
+    }));
     const folders = [userHome, created].flatMap((parent) =>
       existsSync(parent)
         ? readdirSync(parent, { withFileTypes: true })
@@ -45,10 +73,13 @@ export function createSubscriptions(deps: {
             .map((entry) => ({ name: entry.name.replace(/^\./, ""), folder: join(parent, entry.name) }))
         : [],
     );
-    return folders.flatMap(({ name, folder }) => {
-      const harness = (["claude", "codex"] as const).find((kind) => name.startsWith(`${kind}-`));
-      return harness && !used.has(folder) && existsSync(join(folder, LOGIN_FILE[harness])) ? [{ harness, folder }] : [];
+    const others = folders.flatMap(({ name, folder }) => {
+      const harness = HARNESSES.find((kind) => name.startsWith(`${kind}-`));
+      return harness && hasLogin(harness, folder) ? [{ harness, folder }] : [];
     });
+    return [...own, ...others]
+      .filter(({ folder }) => !used.has(folder))
+      .sort((a, b) => a.folder.localeCompare(b.folder));
   }
 
   const save = (subscriptions: Subscription[]) => log.append({ type: "subscriptions.changed", subscriptions });
@@ -81,19 +112,20 @@ export function createSubscriptions(deps: {
     if (!deps.open) throw new Error("This Chitti can't add logins.");
     if (folder && !found().some((entry) => entry.harness === harness && entry.folder === folder))
       throw new Error("That folder has no login Chitti can use.");
-    const current = list();
-    const id = newSubscriptionId(current, harness);
+    const saved = folder === ownFolder(harness) ? null : folder;
+    const before =
+      saved === undefined ? undefined : everUsed().find((login) => login.harness === harness && login.folder === saved);
+    const id = before?.id ?? freshId(harness);
     const own = join(created, id);
     if (!folder) mkdirSync(own, { recursive: true, mode: 0o700 });
-    const number = id.slice(harness.length + 1);
-    const subscription = {
+    const subscription: Subscription = before ?? {
       id,
       harness,
-      name: `${TITLE[harness]}${number ? ` ${number}` : ""}`,
-      folder: folder ?? (id === harness ? null : own),
+      name: `${TITLE[harness]} ${id.slice(harness.length + 1)}`,
+      folder: saved ?? own,
     };
     harnesses[id] = deps.open(subscription);
-    save([...current, subscription]);
+    save([...list(), subscription]);
     return id;
   }
 

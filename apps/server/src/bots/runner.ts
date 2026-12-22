@@ -43,6 +43,7 @@ import { startReply } from "../usage/timings.logic.ts";
 import {
   type Access,
   BLOCKED_RETRY_MS,
+  blockedAt,
   failureFrom,
   limitEndsAt,
   readyAt,
@@ -1049,13 +1050,7 @@ export function createRunner(deps: RunnerDeps) {
     const current = accessOf(id);
     if (failure === "unconfirmed") return false;
     if (failure === "limit" || limitEndsAt(current.limits, now) !== null) {
-      current.limits = {
-        ...current.limits,
-        harness: harnesses[id]!.name,
-        windows: current.limits?.windows ?? [],
-        blocked: true,
-        at: now,
-      };
+      current.limits = blockedAt(current.limits, harnesses[id]!.name, now);
       saveAccess(id);
       return true;
     }

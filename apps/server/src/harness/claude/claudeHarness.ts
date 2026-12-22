@@ -7,7 +7,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
+import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import {
@@ -401,7 +401,7 @@ export class ClaudeHarness implements Harness {
     const unconfirmed = inbox.dispatched && failure === "failed";
     if ((started || inbox.steered || unconfirmed) && !request.answerId) emit({ type: "accepted" });
     if (failure === "login") this.status = null;
-    if (failure === "quota" && !this.lastLimits?.blocked) {
+    if (failure === "quota" && limitEndsAt(this.lastLimits, Date.now()) === null) {
       this.lastLimits = withTurnLimit(this.lastLimits, Date.now(), true, null);
       emit({ type: "limits", limits: this.lastLimits });
     }

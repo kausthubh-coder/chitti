@@ -1,11 +1,12 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subscription } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
+import { prepareCodexHome } from "../harness/codex/codexHome.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
+import { HarnessError, type HarnessEvent, type TurnRequest, type TurnResult } from "../harness/harness.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 
 const closing: (() => unknown)[] = [];
@@ -17,11 +18,14 @@ afterEach(async () => {
 class Login extends FakeHarness {
   readonly requests: TurnRequest[] = [];
   outUntil = 0;
+  refusals = 0;
   constructor(readonly subscription: Subscription) {
     super(subscription.harness, 2);
   }
   override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     this.requests.push(request);
+    if (this.refusals-- > 0)
+      return { session: "", status: "failed", error: "Claude usage limit reached.", failure: "limit" };
     if (Date.now() >= this.outUntil) return super.run(request, emit);
     const session = request.session ?? `${this.subscription.id}-cut-short`;
     emit({ type: "session", session });
@@ -215,6 +219,44 @@ test("memory notes use the next login too, and say when they will work again", a
   await expect(app.chitti.runner.ask("Read this chat")).rejects.toThrow("back around");
 });
 
+test("a login that still refuses just after its reset rests before the next try", async () => {
+  const app = twoLogins();
+  const now = Date.now();
+  setSystemTime(now);
+  for (const login of Object.values(app.logins))
+    login.limitsValue = {
+      harness: "claude",
+      windows: [{ id: "five_hour", label: "5-hour", usedPercent: 100, resetsAt: now + 1_000 }],
+      blocked: true,
+      at: now,
+      resetsAt: now + 1_000,
+    };
+  await app.chitti.runner.refreshLimits();
+  setSystemTime(now + 2_000);
+  const asked: string[] = [];
+  for (const [id, login] of Object.entries(app.logins)) {
+    login.refusals = 5;
+    login.ask = async () => {
+      asked.push(id);
+      if (asked.length > 8) return "gave in";
+      throw new HarnessError("limit", "Claude usage limit reached.");
+    };
+  }
+  await expect(app.chitti.runner.ask("Read this chat")).rejects.toThrow("back around");
+  expect(asked).toEqual(["claude", "claude-2"]);
+
+  const later = now + 20 * 60_000;
+  for (const login of Object.values(app.logins))
+    login.limitsValue = { ...login.limitsValue!, windows: [], resetsAt: later };
+  await app.chitti.runner.refreshLimits();
+  setSystemTime(later + 1_000);
+  app.send("Check the server");
+  await until(() => !!app.bot().managerNotice, "the notice");
+  await Bun.sleep(30);
+  expect(app.logins.claude!.requests).toHaveLength(1);
+  expect(app.logins["claude-2"]!.requests).toHaveLength(1);
+});
+
 function manage() {
   const root = mkdtempSync(join(tmpdir(), "chitti-manage-logins-"));
   closing.push(() => rmSync(root, { recursive: true, force: true }));
@@ -223,13 +265,22 @@ function manage() {
   mkdirSync(join(userHome, ".claude-2"), { recursive: true });
   writeFileSync(join(userHome, ".claude-2", ".claude.json"), "{}");
   mkdirSync(join(userHome, ".claude-empty"));
+  writeFileSync(join(userHome, ".claude.json"), "{}");
+  for (const name of [".codex", ".codex-2"]) {
+    mkdirSync(join(userHome, name));
+    writeFileSync(join(userHome, name, "auth.json"), "{}");
+  }
   let busy = false;
   const subscriptions = createSubscriptions({
     log: app.chitti.log,
     home: join(root, "chitti"),
     userHome,
     harnesses: app.logins,
-    open: (subscription) => new Login(subscription),
+    open: (subscription) => {
+      if (subscription.harness === "codex" && subscription.folder)
+        prepareCodexHome(join(root, "chitti", "logins", subscription.id), userHome, subscription.folder);
+      return new Login(subscription);
+    },
     runner: { ...app.chitti.runner, using: () => busy },
     changed: () => {},
   });
@@ -241,14 +292,15 @@ test("a login already on the Mac is offered, joins the end of the order and can 
   const folder = join(userHome, ".claude-2");
   const before = await subscriptions.view();
   expect(before.subscriptions.map(({ id }) => id)).toEqual(["claude", "codex"]);
-  expect(before.found).toEqual([{ harness: "claude", folder }]);
+  const codex = { harness: "codex" as const, folder: join(userHome, ".codex-2") };
+  expect(before.found).toEqual([{ harness: "claude", folder }, codex]);
   const added = await subscriptions.act({ type: "add", harness: "claude", folder });
   expect(added.subscriptions.map(({ id, name }) => [id, name])).toEqual([
     ["claude", "Claude"],
     ["codex", "Codex"],
     ["claude-2", "Claude 2"],
   ]);
-  expect(added.found).toEqual([]);
+  expect(added.found).toEqual([codex]);
   await subscriptions.act({ type: "rename", id: "claude-2", name: "Second Claude" });
   await subscriptions.act({ type: "order", ids: ["claude-2", "claude", "codex"] });
   expect(chitti.log.state().subscriptions).toEqual([
@@ -284,4 +336,59 @@ test("a folder without a login, a login in use and the last login are all refuse
   await subscriptions.act({ type: "remove", id: "codex" });
   expect(Object.keys(logins)).toEqual(["claude"]);
   await expect(subscriptions.act({ type: "remove", id: "claude" })).rejects.toThrow("at least one");
+});
+
+test("a new sign-in never lands on his own login, and his own login can be put back", async () => {
+  const { subscriptions, chitti, userHome, root } = manage();
+  const saved = () => chitti.log.state().subscriptions!;
+  for (const harness of ["claude", "codex"] as const) {
+    const own = join(userHome, `.${harness}`);
+    const removed = await subscriptions.act({ type: "remove", id: harness });
+    expect(removed.found).toContainEqual({ harness, folder: own });
+    await subscriptions.act({ type: "add", harness });
+    const fresh = saved().at(-1)!;
+    expect(fresh.id).not.toBe(harness);
+    expect(fresh.folder).toBe(join(root, "chitti", "logins", fresh.id));
+    const back = await subscriptions.act({ type: "add", harness, folder: own });
+    expect(saved().at(-1)).toMatchObject({ id: harness, folder: null });
+    expect(back.found).not.toContainEqual({ harness, folder: own });
+  }
+});
+
+test("a new sign-in never reuses the id or folder of a login he removed", async () => {
+  const { subscriptions, chitti, userHome, root } = manage();
+  const saved = () => chitti.log.state().subscriptions!;
+  const linked = join(userHome, ".codex-2");
+  await subscriptions.act({ type: "add", harness: "codex", folder: linked });
+  const first = saved().at(-1)!.id;
+  await subscriptions.act({ type: "remove", id: first });
+  await subscriptions.act({ type: "add", harness: "codex" });
+  const fresh = saved().at(-1)!;
+  expect(fresh.id).not.toBe(first);
+  expect(existsSync(join(fresh.folder!, "auth.json"))).toBe(false);
+
+  await subscriptions.act({ type: "add", harness: "claude" });
+  await subscriptions.act({ type: "add", harness: "claude" });
+  const [second, third] = saved().slice(-2);
+  writeFileSync(join(third!.folder!, ".claude.json"), "{}");
+  await subscriptions.act({ type: "remove", id: second!.id });
+  await subscriptions.act({ type: "remove", id: third!.id });
+  await subscriptions.act({ type: "add", harness: "claude", folder: third!.folder! });
+  expect(saved().at(-1)).toEqual(third!);
+  await subscriptions.act({ type: "add", harness: "claude" });
+  const ids = saved().map(({ id }) => id);
+  const folders = saved().flatMap(({ folder }) => folder ?? []);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(new Set(folders).size).toBe(folders.length);
+  expect(ids).not.toContain(second!.id);
+  expect(existsSync(join(root, "chitti", "logins", third!.id))).toBe(true);
+});
+
+test("a Codex login he added is not offered a second time", async () => {
+  const { subscriptions, chitti, userHome, root } = manage();
+  const folder = join(userHome, ".codex-2");
+  const view = await subscriptions.act({ type: "add", harness: "codex", folder });
+  const home = join(root, "chitti", "logins", chitti.log.state().subscriptions!.at(-1)!.id);
+  expect(lstatSync(join(home, "auth.json")).isSymbolicLink()).toBe(true);
+  expect(view.found.filter(({ harness }) => harness === "codex")).toEqual([]);
 });

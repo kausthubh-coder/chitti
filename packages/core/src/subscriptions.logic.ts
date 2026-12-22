@@ -7,14 +7,6 @@ const FIRST_SUBSCRIPTIONS: Subscription[] = [
 
 export const subscriptionsOf = (state: AppState): Subscription[] => state.subscriptions ?? FIRST_SUBSCRIPTIONS;
 
-export function newSubscriptionId(taken: readonly Subscription[], harness: HarnessName): string {
-  const ids = new Set(taken.map((subscription) => subscription.id));
-  for (let n = 1; ; n++) {
-    const id = n === 1 ? harness : `${harness}-${n}`;
-    if (!ids.has(id)) return id;
-  }
-}
-
 export type LoginView = SubscriptionsView["subscriptions"][number];
 
 export function loginLine({ plan, account }: Pick<LoginView, "plan" | "account">): string {

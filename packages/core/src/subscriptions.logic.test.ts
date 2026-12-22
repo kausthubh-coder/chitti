@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { loginLine, loginStatus, movedLogin, newSubscriptionId } from "./subscriptions.logic.ts";
+import { loginLine, loginStatus, movedLogin } from "./subscriptions.logic.ts";
 
 test("a login reads as its plan and account, with a status only when it can't work", () => {
   expect(loginLine({ plan: "prolite", account: "me@example.test" })).toBe("Prolite · me@example.test");
@@ -17,9 +17,4 @@ test("moving a login swaps it with its neighbor and stops at the ends", () => {
   expect(movedLogin(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
   expect(movedLogin(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
   expect(movedLogin(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
-});
-
-test("a new login takes the first free id", () => {
-  const login = (id: string) => ({ id, harness: "claude" as const, name: id, folder: null });
-  expect(newSubscriptionId([login("claude"), login("claude-3")], "claude")).toBe("claude-2");
 });
