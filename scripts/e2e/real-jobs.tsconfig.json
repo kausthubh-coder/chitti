@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["../../scripts/e2e/real-jobs.ts"],
+  "compilerOptions": { "noEmit": true, "rootDir": "../.." }
+}
