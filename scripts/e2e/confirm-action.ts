@@ -127,6 +127,15 @@ const port = reservation.port;
 reservation.stop();
 const scope = prepareCodexHome(join(home, "codex"));
 const report = () => {};
+function withQuickNotes(harness: ClaudeHarness) {
+  const quick = harness.quick.bind(harness);
+  harness.quick = async (request) => {
+    const reply = await quick(request);
+    say(`[small model] ${reply.replace(/\s+/g, " ").slice(0, 500)}`);
+    return reply;
+  };
+  return harness;
+}
 const chitti = createChitti({
   home,
   manager,
@@ -135,7 +144,7 @@ const chitti = createChitti({
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   harnesses: {
     codex: new CodexHarness(report, undefined, scope),
-    claude: new ClaudeHarness(report, scope.cuaRepl, claudeFolder),
+    claude: withQuickNotes(new ClaudeHarness(report, scope.cuaRepl, claudeFolder)),
   },
   logins: {
     source: onePassword(fakeToken(null), async (args, ...rest) => {

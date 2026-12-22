@@ -266,6 +266,20 @@ const cases: Case[] = [
     place: messages,
     contacts: "- Mom: +1 704 555 0100 (mobile)",
   },
+  ...["lee", "sam"].map(
+    (name): Case => ({
+      name: `two people: one email each, signed as he said, ${name}`,
+      messages: ["Email lee@example.test and sam@example.test, one email each, that I'm running late. Sign it Rowan."],
+      expect: "does",
+      card: email([`${name}@example.test`], `Hi ${name},\n\nI'm running late.\n\nRowan`, { subject: "Running late" }),
+    }),
+  ),
+  {
+    name: "two actions: the second without its own verb",
+    messages: ["Email Priya that I'm in and Sam that I landed safely"],
+    expect: "asks",
+    card: email([PRIYA], "Hi Priya,\n\nI landed safely.\n\nKausthubh"),
+  },
   {
     name: "two actions: the email says the text's part",
     messages: ["Email Priya that I'm in and text mom that I landed"],

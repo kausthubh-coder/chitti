@@ -65,6 +65,8 @@ const saysYes = ({ message: _, quote: __, ...checks }: z.infer<typeof Answer>) =
 
 const otherParts = (text: string, quote: string) => plain(withoutScreen(text)).replace(plain(quote), " ");
 
+const ANOTHER_REQUEST =
+  /\b(send|e-?mail|mail|text|tell|ask|message|post|publish|reply|submit|write|let|remind|invite)\b|\band \S+( \S+)? (that|to|about)\b/i;
 const COMMON = nameWords(
   "about after all also and any are ask but can dear did don for from get going had has have hello her here him his how its just let make message need not now one our out please post say send she should some submit tell text thank thanks that the their them then there they this too want was what when where which who will with would yes you your email",
 );
@@ -174,7 +176,7 @@ export function createHisRequests(log: EventLog, ask: AskQuick) {
       const message = messages[number - 1];
       if (!message || !saidIn(message.text, quote) || !saysYes(answer.data)) return null;
       const others = otherParts(message.text, quote);
-      if (nameWords(others).size) {
+      if (ANOTHER_REQUEST.test(others)) {
         if (takesFrom(others, quote, card)) return null;
         const alone = await askAbout([quote]);
         if (!alone.success || !saysYes(alone.data)) return null;
