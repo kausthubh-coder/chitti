@@ -26,6 +26,7 @@ import {
   NATIVE_DEVICE_HEADER,
   NewLogin,
   OnePasswordToken,
+  PhoneExits,
   PhoneResult,
   PhoneSignals,
   type Receipt,
@@ -864,6 +865,12 @@ export function startHttp(opts: {
       const received = chitti.signals.fromPhone(posted.data.device, posted.data.notifications);
       if (!received) return Response.json({ ok: false, error: "notifications are off on this phone" }, { status: 409 });
       return Response.json({ ok: true, received });
+    }
+    if (url.pathname === "/api/phone/exits" && req.method === "POST") {
+      const posted = PhoneExits.safeParse(await req.json().catch(() => null));
+      if (!posted.success) return Response.json({ ok: false, error: "bad phone exits" }, { status: 400 });
+      chitti.phoneClosed(posted.data.exits);
+      return Response.json({ ok: true });
     }
     if (url.pathname === "/api/phone/results" && req.method === "POST") {
       const result = PhoneResult.safeParse(await req.json().catch(() => null));

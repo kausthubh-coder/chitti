@@ -25,6 +25,7 @@ import { useScreenPip } from "../features/screen/useScreenPip";
 import { feel } from "../lib/haptics";
 import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
+import { CatchBroken } from "../ui/Broken";
 import { stirFaces } from "../ui/liveFace";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -91,6 +92,7 @@ function Shell() {
       <StatusBar style={dark ? "light" : "dark"} />
       <RoomForCall off={!!pip?.active}>
         <Stack
+          screenLayout={({ children }) => <CatchBroken>{children}</CatchBroken>}
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: "ios_from_right" }}
         >
           <Stack.Screen name="index" options={{ animation: "none" }} />
@@ -137,7 +139,9 @@ export default function Layout() {
       <KeyboardProvider>
         <SafeAreaProvider>
           <ThemeChoiceContext.Provider value={theme}>
-            <Shell />
+            <CatchBroken>
+              <Shell />
+            </CatchBroken>
           </ThemeChoiceContext.Provider>
         </SafeAreaProvider>
       </KeyboardProvider>
