@@ -15,6 +15,7 @@ import { navigate } from "../../lib/router";
 import { client, delivery, useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
+import { Group } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
 import { CallButton } from "../call/CallButton";
@@ -22,6 +23,8 @@ import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
+import { draftOf, RuleRows } from "../rules/RuleRows";
+import { RuleSheet } from "../rules/RuleSheet";
 import { seeScreen } from "../screen/screenStore";
 import { ThreadCard } from "../threads/ThreadCard";
 import { AddSelection } from "./AddSelection";
@@ -71,10 +74,18 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
 function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
   const { state } = useChitti();
   const { off, problem, save } = useSave();
+  const [open, setOpen] = useState(false);
+  const rule = line.rule && state.rules[line.rule.id];
   return (
     <>
       <p className="ev">
-        {line.text}
+        {rule ? (
+          <button type="button" className="ruleline" onClick={() => setOpen(true)}>
+            {line.text}
+          </button>
+        ) : (
+          line.text
+        )}
         {canUndo(state, line) ? (
           <button
             type="button"
@@ -87,7 +98,22 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
         ) : null}
       </p>
       {problem ? <p className="ev bad">{problem}</p> : null}
+      {open && rule ? <RuleSheet start={draftOf(rule)} rule={rule} onClose={() => setOpen(false)} /> : null}
     </>
+  );
+}
+
+function RuleList({ ids }: { ids: string[] }) {
+  const { state } = useChitti();
+  const rules = ids.flatMap((id) => state.rules[id] ?? []);
+  return rules.length ? (
+    <div className="rulelist">
+      <Group label="Rules">
+        <RuleRows rules={rules} />
+      </Group>
+    </div>
+  ) : (
+    <p className="ev">These rules are gone.</p>
   );
 }
 
@@ -96,6 +122,7 @@ function QuietItem({ item }: { item: Quiet }) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
+      if (item.rules) return <RuleList ids={item.rules} />;
       return item.rule ? <RuleNote line={item} /> : <p className="ev">{item.text}</p>;
     case "steps":
       return <p className="ev">{stepsLine(item.steps.filter((step) => step.kind === "you"))}</p>;

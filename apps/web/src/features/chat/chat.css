@@ -520,6 +520,14 @@
   &.bad {
     color: var(--bad);
   }
+  > .ruleline {
+    position: relative;
+    z-index: 1;
+
+    &:hover {
+      color: var(--ink);
+    }
+  }
   > .undo {
     position: relative;
     z-index: 1;

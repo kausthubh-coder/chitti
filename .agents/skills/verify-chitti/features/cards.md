@@ -4,10 +4,10 @@
 
 The class names are the web's. The Android app shows the same cards (`features/android.md`).
 - One card, one question, at most two buttons. Card kinds share one shell (`.acard` in `apps/web/src/features/chat/Card.tsx`): the title (`.ct`), a quiet line (`.cd`), the facts (`.ckv`), then the buttons (`.cbtns`, with the yes in `.cbtn.yes`). The yes is ink. A delete is red.
-- Settled: an answered card folds to one line where it was asked (`.cfold`), with who said what. Approvals and forms open on press and show everything he saw. "Always allow…" sits under the newest settled line after a yes, with the rule it saves, and never for a payment. The server refuses it for any other card (`card.always`).
+- Settled: an answered card folds to one line where it was asked (`.cfold`), with who said what. Approvals and forms open on press and show everything he saw. "Always allow…" sits under the newest settled line after a yes, with the rule it saves and "Change it first", which opens the rule before saving, and never for a payment. The server refuses it for any other card (`card.always`).
 - Who asked: when the request came from a routine, an email, a web page or another bot, the card starts with one quiet line that says so (`.cwho`). A request he made in this chat has no line.
 - "Send it" after a draft: the bot shows drafts in one quote block (From, To, Subject, the text). His "send it" sends exactly that without a card; any other word, recipient, attachment or From asks. `scripts/e2e/his-request.ts` has the cases.
-- Went ahead without asking: one grey line, "Sent because you asked" or the rule's sentence. Opening it shows exactly what went out. A rule the bot saved in chat shows as a grey line with Undo.
+- Went ahead without asking: one grey line, "Sent because you asked" or the rule's sentence. Opening it shows exactly what went out. A rule the bot saved in chat shows as a grey line with Undo; tapping the line opens the rule. `show_rules` puts the bot's rules in the chat as rows he can tap.
 - Question: lettered options A to E (`.cop`). Picking one answers it. The letter keys work too.
 - Website approval: `confirm_action` before a payment, send, post, delete or submit. The card shows the screenshot (press it to open the screen), the site, the values and the file. A payment shows the amount large, and "Pay $12.20". When the page's total differs, the yes becomes "Check again".
 - Email approval: To, Cc, Bcc, From, the subject and the full body. The bot's turn ends while the card is open, also after a server restart.
