@@ -596,7 +596,7 @@ export default function Chat() {
             onQuote={quote}
           />
         </View>
-      ) : item.kind === "card" ? (
+      ) : item.kind === "card" || item.kind === "call" ? (
         <View
           key={item.id}
           onLayout={({ nativeEvent: { layout } }) => {
