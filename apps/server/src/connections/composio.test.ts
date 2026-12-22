@@ -177,3 +177,55 @@ test("a call the provider rejects as bad input tells the bot why", async () => {
     providerError: { status: 400, code: undefined, conflict: false },
   });
 });
+
+function bigReply(files: (command: string) => object | null, path = "/mnt/files/mex/moon.json") {
+  const messages = Array.from({ length: 400 }, (_, i) => ({
+    messageId: `m${i}`,
+    subject: `${i} ${Bun.hash(`s${i}`)}`,
+  }));
+  const saved = JSON.stringify({ results: [{ response: providerResult({ messages }) }] });
+  const commands: string[] = [];
+  const accounts = httpComposio("https://fixture.test/mcp", "fixture-key", (async (url, init) => {
+    const req = await composioRequest(new Request(url, init));
+    if (req.params.name === "COMPOSIO_MANAGE_CONNECTIONS") return toolkitLists(req, inventory);
+    if (req.params.name === "COMPOSIO_MULTI_EXECUTE_TOOL")
+      return composioResponse(
+        req,
+        providerResult({
+          results: [{ response: { successful: true, data_preview: { messages: [messages[0], "...399 more"] } } }],
+          remote_file_info: { file_path: path },
+        }),
+      );
+    expect(req.params.name).toBe("COMPOSIO_REMOTE_BASH_TOOL");
+    const command = String(req.params.arguments.command);
+    commands.push(command);
+    return composioResponse(req, providerResult(files(command) ?? sandbox(command, saved)));
+  }) as typeof fetch);
+  return { accounts, messages, commands };
+}
+
+function sandbox(command: string, saved: string) {
+  const [, from, count] = /tail -c \+(\d+) \| head -c (\d+)$/.exec(command)!;
+  const packed = Buffer.from(Bun.gzipSync(saved)).toString("base64");
+  return { stdout: packed.slice(Number(from) - 1, Number(from) - 1 + Number(count)) };
+}
+
+test("a reply too big for Composio to send inline is read whole from its saved file", async () => {
+  const { accounts, messages, commands } = bigReply(() => null);
+  const result = await accounts.call("gmail/school/GMAIL_FETCH_EMAILS", { max_results: 400 });
+  expect(result).toEqual({ text: JSON.stringify({ messages }), isError: false, structuredResult: { messages } });
+  expect(commands.every((command) => command.includes("/mnt/files/mex/moon.json"))).toBe(true);
+});
+
+test.each([
+  ["can't be read", "/mnt/files/mex/moon.json", 1],
+  ["has a path that isn't a plain file name", "/mnt/files/x.json; echo hi", 0],
+])("when the saved file %s, the bot gets the part that arrived and hears it is a part", async (_, path, reads) => {
+  const { accounts, messages, commands } = bigReply(() => ({ stdout: "" }), path);
+  const result = await accounts.call("gmail/school/GMAIL_FETCH_EMAILS", { max_results: 400 });
+  expect(result).toEqual({
+    text: `Only part of this result arrived. Ask for fewer items to see the rest.\n${JSON.stringify({ messages: [messages[0], "...399 more"] })}`,
+    isError: false,
+  });
+  expect(commands).toHaveLength(reads);
+});
