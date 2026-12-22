@@ -165,7 +165,7 @@ export function cardTools(deps: {
         if (!card) return DECLINED;
         const found = await locate();
         if (!found || framesOf(found).join() !== frames.join()) return await changed();
-        const result = await deps.vault.fillCard(card, (values) => fillCardFields(cdp!, found, values));
+        const result = await deps.vault.fillCard(card, (values) => fillCardFields(cdp!, found, values, permit.signal));
         if (result === "changed") return await changed();
         if (result === "unfit") return `failed: the saved card doesn't fit this form. ${HE_ENTERS_IT}`;
         deps.log.append({

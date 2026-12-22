@@ -119,6 +119,10 @@ function hideSecret(this: HTMLElement) {
   this.setAttribute("autocomplete", `${this.getAttribute("autocomplete") ?? ""} one-time-code`.trim());
 }
 
+export function hideField(cdp: Cdp, { sessionId, objectId }: Omit<FoundControl, "host">, signal: AbortSignal) {
+  return readFrom(cdp, sessionId, objectId, hideSecret, [], signal);
+}
+
 async function readFields(
   cdp: Cdp,
   documentsOf: () => Promise<PageDocument[]>,
@@ -146,7 +150,7 @@ async function readFields(
         .then(async (objectId) => {
           const control = await readFrom(cdp, sessionId, objectId, describeControl, [{ value: fieldTypes }], signal);
           if (control?.value && typedSecrets.some((secret) => secret.includes(control.value)))
-            await readFrom(cdp, sessionId, objectId, hideSecret, [], signal);
+            await hideField(cdp, { sessionId, objectId }, signal);
           return control;
         })
         .catch(() => null);
@@ -271,8 +275,7 @@ async function fillFields(
 ): Promise<FillResult> {
   const first = found.username ?? found.password ?? found.code;
   if (!first) return "changed";
-  for (const field of [found.password, found.code])
-    if (field) await readFrom(cdp, field.sessionId, field.objectId, hideSecret, [], signal);
+  for (const field of [found.password, found.code]) if (field) await hideField(cdp, field, signal);
   const { result, exceptionDetails } = await cdp.send<{ result: { value?: FillResult }; exceptionDetails?: unknown }>(
     "Runtime.callFunctionOn",
     {

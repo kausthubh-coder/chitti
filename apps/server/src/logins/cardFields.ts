@@ -1,5 +1,5 @@
 import type { Cdp } from "./cdp.ts";
-import type { FoundControl } from "./loginFields.ts";
+import { type FoundControl, hideField } from "./loginFields.ts";
 
 export const CARD_FIELDS = ["number", "expiry", "month", "year", "code", "name"] as const;
 export type CardField = (typeof CARD_FIELDS)[number];
@@ -58,7 +58,6 @@ function typeCard(
       : { ...card, year }[name];
   if (input.maxLength > 0 && value.length > input.maxLength) return "unfit";
   if (!write) return "fits";
-  if (name !== "name") input.setAttribute("autocomplete", `${input.getAttribute("autocomplete") ?? ""} one-time-code`);
   put(input, value);
   return "filled";
 }
@@ -85,13 +84,16 @@ export async function fillCardFields(
   cdp: Cdp,
   found: Map<CardField, FoundControl>,
   card: CardValues,
+  signal: AbortSignal,
 ): Promise<CardFillResult> {
   for (const [name, control] of found) {
     const checked = await visitField(cdp, name, control, card, false);
     if (checked !== "fits") return checked;
   }
-  for (const [name, control] of found)
+  for (const [name, control] of found) {
+    if (name !== "name") await hideField(cdp, control, signal);
     if ((await visitField(cdp, name, control, card, true)) !== "filled")
       throw new Error("The page changed while the card was being typed.");
+  }
   return "filled";
 }
