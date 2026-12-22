@@ -78,6 +78,7 @@ function botStream(deps: StreamDeps, botId: string) {
   let pinned: string | null = null;
   let unwatch: (() => void) | null = null;
   let lastFrame = 0;
+  let paintedDuringSnapshot = false;
   const controlling = () =>
     controller !== null && viewers.has(controller) && controllerLease === deps.log.state().leases[resource];
   let trailingFrame: ReturnType<typeof setTimeout> | null = null;
@@ -159,11 +160,15 @@ function botStream(deps: StreamDeps, botId: string) {
     if (cdp !== connection || current !== revision) return;
     const { clientWidth, clientHeight, pageX, pageY } = metrics.cssVisualViewport;
     const size = { width: clientWidth, height: clientHeight };
-    const first = await connection.send<{ data: string }>("Page.captureScreenshot", {
-      format: "jpeg",
-      quality: width > 640 ? 82 : 60,
-      clip: { x: pageX, y: pageY, ...size, scale: Math.min(1, width / size.width) },
-    });
+    const capture = () =>
+      connection.send<{ data: string }>("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: width > 640 ? 82 : 60,
+        clip: { x: pageX, y: pageY, ...size, scale: Math.min(1, width / size.width) },
+      });
+    paintedDuringSnapshot = false;
+    let first = await capture();
+    if (paintedDuringSnapshot) first = await capture();
     if (cdp !== connection || current !== revision) return;
     if (!viewId) {
       viewId = crypto.randomUUID();
@@ -223,7 +228,10 @@ function botStream(deps: StreamDeps, botId: string) {
       if (cdp !== connection) return;
       const gap = controlling() ? CONTROL_FRAME_MS : width > 640 ? WATCH_FRAME_MS : PREVIEW_FRAME_MS;
       void connection.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
-      if (!viewId) return;
+      if (!viewId) {
+        paintedDuringSnapshot = true;
+        return;
+      }
       const metadata = event.metadata as { deviceWidth: number; deviceHeight: number };
       viewport = { width: metadata.deviceWidth, height: metadata.deviceHeight };
       if (!target) return;

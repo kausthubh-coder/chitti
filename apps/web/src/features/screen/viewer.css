@@ -403,11 +403,11 @@
 .cx .viewer .vneed {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--foot) - 24px);
+  top: calc(100% - var(--foot) + 8px);
   transform: translateX(-50%);
   width: max-content;
   max-width: min(560px, calc(100% - 32px));
-  max-height: 4.5em;
+  max-height: 60px;
   overflow: auto;
   font: var(--t-label);
   font-size: 14px;
@@ -419,10 +419,10 @@
   --foot: 148px;
 }
 .cx .viewer.onphone:has(.vneed) {
-  --foot: calc(env(safe-area-inset-bottom, 0px) + 156px);
+  --foot: calc(env(safe-area-inset-bottom, 0px) + 200px);
 }
 .cx .viewer.onphone .vneed {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+  max-height: 104px;
 }
 
 .cx .viewer .vaddr form {

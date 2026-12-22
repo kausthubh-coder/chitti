@@ -686,7 +686,7 @@ html {
   width: 100%;
   aspect-ratio: 16 / 10;
   object-fit: cover;
-  object-position: top;
+  object-position: top left;
 }
 .cx .macscreen {
   position: relative;

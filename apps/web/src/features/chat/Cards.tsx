@@ -277,7 +277,7 @@ export function TakeOverActions({ item, card }: { item: CardItem; card: BlockedC
       disabled={Boolean(busy)}
       onClick={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
     >
-      I approved it
+      I did it
     </Bubble>
   );
   const link = card.link ? (

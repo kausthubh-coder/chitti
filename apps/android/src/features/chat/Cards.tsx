@@ -412,7 +412,7 @@ function CardBody({ item, working, wide = false }: CardProps) {
   ) : (
     <Button
       small
-      title="I approved it"
+      title="I did it"
       disabled={Boolean(busy)}
       onPress={() => answer("ok", { type: "handled", how: "approved-elsewhere", heldMs: 0 })}
     />
