@@ -142,6 +142,14 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
       await until(() => waiting.length > 0, "the runner to ask for the browser");
       waiting.shift()!();
     },
+    pause: () => {
+      log.append({ type: "bot.updated", botId: "errands", patch: { paused: true } });
+      runner.pause("errands");
+    },
+    resume: () => {
+      log.append({ type: "bot.updated", botId: "errands", patch: { paused: false } });
+      runner.pickUp("errands");
+    },
     openBrowserUntil: async (check: () => boolean, what: string) => {
       for (let i = 0; i < 400 && !check(); i++) {
         waiting.shift()?.();
@@ -280,4 +288,51 @@ test("OneModelCallPerBot: his message while a retry waits for the browser waits 
   await t.idle();
   expect(t.signalTexts().length).toBe(2);
   expect(t.harness.mostAtOnce).toBe(1);
+});
+
+test("PausedNeverConsumes: a pause while the browser opens leaves the signals waiting, and they arrive after he resumes the bot", async () => {
+  const t = setup();
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.browserAsked();
+  t.pause();
+  await t.openBrowser();
+  await Bun.sleep(20);
+  expect(t.ran()).toBe(0);
+  expect(t.bot().signals!.pending.length).toBe(1);
+  expect(t.bot().turn).toBeNull();
+  expect(t.harness.texts).toEqual([]);
+  t.resume();
+  await t.openBrowserUntil(() => t.signalTexts().length === 1, "the signal turn after he resumes the bot");
+  expect(t.ran()).toBe(1);
+});
+
+test("InterruptedReturns: a call cut off before the model took it puts the signals back, and they arrive after he resumes the bot", async () => {
+  const t = setup({ silentOnce: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first call");
+  t.pause();
+  await t.idle();
+  expect(t.bot().signals!.pending.length).toBe(1);
+  expect(t.bot().signals!.runs.length).toBe(0);
+  t.resume();
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after he resumes the bot");
+  await t.idle();
+  expect(t.bot().signals!.pending).toEqual([]);
+});
+
+test("signals a failed first try took go back to waiting when he pauses the bot before the retry", async () => {
+  const t = setup({ failFirst: true });
+  t.signals.receive(phoneSignal("pixel-123456", ride()));
+  await t.openBrowser();
+  await until(() => t.signalTexts().length === 1, "the first try");
+  await t.browserAsked();
+  t.pause();
+  await t.openBrowser();
+  await t.idle();
+  expect(t.signalTexts().length).toBe(1);
+  expect(t.bot().signals!.pending.length).toBe(1);
+  t.resume();
+  await t.openBrowserUntil(() => t.signalTexts().length === 2, "the signal turn after he resumes the bot");
+  expect(t.ran()).toBe(2);
 });

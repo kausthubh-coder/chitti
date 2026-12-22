@@ -247,3 +247,28 @@ test("school paused with errands' question waiting, Chitti restarts: school star
   expect(heard().some((t) => t.includes("You haven't answered handoff h-asked"))).toBe(false);
   c.close();
 });
+
+test("ReminderAfterQuestion: errands asks while school is paused mid-turn, and that turn ends: school isn't reminded until a turn of its own has had the question", async () => {
+  const { port, heard } = boot(5, undefined, 1_000);
+  const c = await team(port);
+  c.send({ type: "chat.send", botId: "school", text: "browse: 30s" });
+  await c.until(
+    (s) => s.bots.school!.items.some((i) => i.kind === "card" && i.card.type === "watch" && i.answer === null),
+    "school browsing",
+  );
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true, "school paused");
+  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
+  await c.until((s) => s.bots.school!.queue?.length === 1, "question waiting for school");
+  expect(c.state().bots.school!.turn).not.toBeNull();
+  await c.until((s) => !s.bots.school!.turn, "school's paused turn ended");
+  const h = Object.values(c.state().handoffs)[0]!;
+  expect(h).toMatchObject({ answer: null, nudgedAt: null, closed: null });
+
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until((s) => s.handoffs[h.id]?.answer != null, "school answered");
+  await c.until(idle, "both done");
+  expect(c.state().handoffs[h.id]).toMatchObject({ answer: "Done: when is the quiz?", nudgedAt: null });
+  expect(heard().some((t) => t.includes(`You haven't answered handoff ${h.id}`))).toBe(false);
+  c.close();
+}, 20_000);

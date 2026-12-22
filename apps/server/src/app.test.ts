@@ -4292,3 +4292,129 @@ test("the same phone opening the app again keeps one device, and this Mac's Chit
     await again.close();
   }
 });
+
+function finishesWhenStopped(text: string): Heard {
+  return {
+    name: "codex",
+    heard: [],
+    async run(request, emit) {
+      emit({ type: "session", session: "t1" });
+      await new Promise<void>((r) => request.signal.addEventListener("abort", () => r()));
+      emit({ type: "text", itemId: "a", text, done: true });
+      return { session: "t1", status: "completed", error: null };
+    },
+    steer: async () => false,
+    ask: async () => "",
+    account: async () => null,
+    signIn: () => Promise.reject(new Error("no sign-in here")),
+    history: async () => [],
+    limits: async () => null,
+    close: async () => {},
+  };
+}
+
+async function botsWithHandoff(c: Awaited<ReturnType<typeof client>>, ...ids: string[]) {
+  for (const id of ids) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
+  await c.until((s) => ids.every((id) => s.bots[id]));
+}
+
+test("FinishedWorkReports: a worker that finishes just as he pauses the bot still reports to the manager", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const codex = finishesWhenStopped("Submitted. Receipt 123.");
+  const { port } = bootWith({ codex, claude });
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true && !s.bots.school!.works?.length);
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until(() => claude.heard.some((t) => t.includes("Submitted. Receipt 123.")));
+  const told = claude.heard.find((t) => t.includes("Submitted. Receipt 123."));
+  expect(told).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
+  expect(told).not.toContain("stopped in the middle");
+  await c.until((s) => !s.bots.school!.turn);
+  c.close();
+}, 20_000);
+
+test("FinishedWorkReports: a report that finished while the bot is paused survives a restart until he resumes it", async () => {
+  const claude = new FakeHarness("claude", 5);
+  const codex = finishesWhenStopped("Submitted. Receipt 123.");
+  const first = bootWith({ codex, claude });
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: submit it" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => Boolean(s.bots.school!.reports?.length));
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "school", patch: { paused: false } });
+  await Bun.sleep(400);
+  expect(heard().join("\n")).toContain('[Sol] On "submit it":\nSubmitted. Receipt 123.');
+  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
+}, 20_000);
+
+test("ManagerHearsAboutCutOffWork: a message he sends while the bot is paused reaches the manager with the note about the cut-off worker", async () => {
+  const { port, heard } = boot(0, 2000);
+  const c = await client(port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "chat.send", botId: "school", text: "work: list what's due" });
+  await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true && !s.bots.school!.works?.length);
+  c.send({ type: "chat.send", botId: "school", text: "also check the quiz" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "user" && i.text === "also check the quiz"));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: false } });
+  await c.until(() => heard().some((t) => t.includes("also check the quiz")));
+  expect(heard().find((t) => t.includes("also check the quiz"))).toContain(
+    'Your worker was stopped in the middle of "list what\'s due"; hand it back with work if it still needs doing.',
+  );
+  await c.until((s) => !s.bots.school!.turn);
+  c.close();
+}, 20_000);
+
+test("MessagesArrive: a message he sends while the bot is paused reaches the bot after a restart, once he resumes it", async () => {
+  const first = boot();
+  const c = await client(first.port);
+  c.send({ type: "bot.create", id: "school", about: "", apps: [] });
+  await c.until((s) => Boolean(s.bots.school));
+  c.send({ type: "bot.update", botId: "school", patch: { paused: true } });
+  await c.until((s) => s.bots.school!.bot.paused === true);
+  c.send({ type: "chat.send", botId: "school", text: "pay the fee today" });
+  await c.until((s) => Boolean(s.bots.school!.queue?.length));
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "school", patch: { paused: false } });
+  await Bun.sleep(400);
+  expect(heard().filter((t) => t.includes("pay the fee today"))).toHaveLength(1);
+  expect(again.log.state().bots.school!.queue).toBeUndefined();
+  while (again.log.state().bots.school!.turn) await Bun.sleep(20);
+}, 20_000);
+
+test("AnswerReachesAsker: another bot's answer that arrives while the bot is paused reaches the asker after a restart, once he resumes it", async () => {
+  const first = bootWith({ codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 150) });
+  const c = await client(first.port);
+  await botsWithHandoff(c, "errands", "school");
+  first.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true });
+  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
+  await c.until((s) => Object.keys(s.handoffs).length === 1);
+  c.send({ type: "bot.update", botId: "errands", patch: { paused: true } });
+  await c.until((s) => s.bots.errands!.bot.paused === true);
+  await c.until((s) => Object.values(s.handoffs)[0]!.answer !== null && !s.bots.school!.turn);
+  c.close();
+  const { again, heard } = restartWith(first.home);
+  await Bun.sleep(300);
+  expect(heard()).toEqual([]);
+  again.dispatch("resume", { type: "bot.update", botId: "errands", patch: { paused: false } });
+  await Bun.sleep(500);
+  expect(heard().filter((t) => t.includes("[school] Answer to your handoff"))).toHaveLength(1);
+  while (again.log.state().bots.errands!.turn) await Bun.sleep(20);
+}, 20_000);
