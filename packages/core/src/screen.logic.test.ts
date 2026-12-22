@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 import type { BotState, ChatItem } from "./protocol.ts";
 import {
+  boxPoint,
+  centerPointer,
   clampZoom,
   FIT,
   fitSize,
+  movePointer,
   pagePoint,
   panBy,
+  pasteParts,
   swipePage,
   toggleZoom,
   viewerLine,
@@ -96,4 +100,28 @@ test("the viewer says what the bot is doing, in its name, and never makes progre
   expect(viewerLine(school([asked, blocked]), false)).toBe("Waiting for you");
   expect(viewerNeed(school([asked, blocked]))).toBe("Moodle wants a Duo check.");
   expect(viewerLine(school([asked, blocked]), true)).toBe("school is paused while you drive");
+});
+
+test("the trackpad moves the pointer by the finger's distance and stops at the page's edges", () => {
+  const box = { width: 400, height: 250 };
+  const middle = { x: 0.5, y: 0.5 };
+  expect(movePointer(middle, { x: 40, y: -25 }, FIT, page, box)).toEqual({ pointer: { x: 0.6, y: 0.4 }, zoom: FIT });
+  expect(movePointer(middle, { x: 4000, y: -4000 }, FIT, page, box).pointer).toEqual({ x: 1, y: 0 });
+  expect(movePointer(middle, { x: 40, y: 0 }, { scale: 2, x: 0, y: 0 }, page, box).pointer.x).toBeCloseTo(0.55);
+});
+
+test("a zoomed page follows the pointer to its edge, and recentering brings the pointer back into view", () => {
+  const box = { width: 400, height: 250 };
+  const zoom = { scale: 2, x: 0, y: 0 };
+  const moved = movePointer({ x: 0.7, y: 0.5 }, { x: 60, y: 0 }, zoom, page, box);
+  expect(moved.pointer.x).toBeCloseTo(0.775);
+  expect(boxPoint(moved.pointer, moved.zoom, page, box).x).toBeCloseTo(376);
+  expect(centerPointer({ scale: 2, x: 200, y: 0 }, page, box)).toEqual({ x: 0.25, y: 0.5 });
+  expect(centerPointer(FIT, page, phone)).toEqual({ x: 0.5, y: 0.5 });
+});
+
+test("a long paste goes in parts that never split an emoji", () => {
+  const text = `${"a".repeat(1999)}🙂${"b".repeat(5)}`;
+  expect(pasteParts(text)).toEqual([`${"a".repeat(1999)}🙂`, "bbbbb"]);
+  expect(pasteParts("")).toEqual([]);
 });

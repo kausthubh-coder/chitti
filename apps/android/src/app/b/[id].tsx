@@ -29,7 +29,7 @@ import { UnsentMessage } from "../../features/chat/UnsentMessage";
 import { SmallButton, Turn, Worked, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
-import { ScreenViewer } from "../../features/screen/ScreenViewer";
+import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
 import { screens, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
@@ -420,7 +420,8 @@ export default function Chat() {
           maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
           contentContainerStyle={{
             paddingTop: insets.top + headHeight + 18,
-            paddingBottom: composerHeight + keyboard.height + FADE,
+            paddingBottom:
+              composerHeight + keyboard.height + FADE + (viewer?.botId === id && !viewer.full ? TILE_SPACE : 0),
             paddingHorizontal: 16,
             gap: 6,
           }}
