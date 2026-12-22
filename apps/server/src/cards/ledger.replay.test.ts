@@ -510,3 +510,25 @@ test("DistinctActionsStayOpen: cancelling different alarms produces two approval
   expect(receipts.map(({ ok }) => ok)).toEqual([true, true]);
   expect(requests.map(({ args }) => args.id)).toEqual(alarms);
 });
+
+test("a restart keeps the Chrome a card waits on, though stopping the server cuts the call first, and the next ask gets the same tab", async () => {
+  const { app, home } = boot();
+  const tabs = [{ id: "T1", title: "Sign in", url: "https://www.linkedin.com/login" }];
+  const chrome = { pages: async () => tabs, running: async () => true } as unknown as Awaited<
+    ReturnType<typeof app.browsers.peek>
+  >;
+  const peek = spyOn(app.browsers, "peek").mockResolvedValue(chrome);
+  const close = spyOn(app.browsers, "close");
+  const { itemId, waiting } = await openBlocked(app);
+  app.keepWaitingTabs();
+  closeCard(app.log, itemId, { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" });
+  await waiting;
+  await app.close({ restarting: true });
+  expect(close.mock.calls).toEqual([[["school"]]]);
+  peek.mockRestore();
+  const next = boot(home).app;
+  spyOn(next.browsers, "peek").mockResolvedValue(chrome);
+  const again = await openBlocked(next);
+  expect(next.log.state().cards[again.itemId]!.card).toMatchObject({ type: "blocked", tab: "T1" });
+  next.dispatch("stop", { type: "turn.stop", botId: "school" });
+});

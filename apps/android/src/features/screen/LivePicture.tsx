@@ -33,9 +33,9 @@ function useOnScreen() {
   return { ref, visible };
 }
 
-function BrowserPicture({ botId, visible }: { botId: string; visible: boolean }) {
+function BrowserPicture({ botId, itemId, visible }: { botId: string; itemId: string; visible: boolean }) {
   const { c } = useTheme();
-  const { frame, message } = useBrowserStream(botId, 640, visible);
+  const { frame, message } = useBrowserStream(botId, itemId, 640, visible);
   return frame ? (
     <Image
       source={{ uri: frame.src }}
@@ -63,11 +63,13 @@ function MacPicture({ visible }: { visible: boolean }) {
 
 export function LivePicture({
   botId,
+  itemId,
   screen,
   name,
   onPress,
 }: {
   botId: string;
+  itemId: string;
   screen: "tab" | "desktop";
   name: string;
   onPress: () => void;
@@ -96,7 +98,11 @@ export function LivePicture({
           backgroundColor: c.sunken,
         }}
       >
-        {screen === "tab" ? <BrowserPicture botId={botId} visible={live} /> : <MacPicture visible={live} />}
+        {screen === "tab" ? (
+          <BrowserPicture botId={botId} itemId={itemId} visible={live} />
+        ) : (
+          <MacPicture visible={live} />
+        )}
       </View>
     </Pressable>
   );

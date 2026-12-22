@@ -160,6 +160,7 @@ export function loginTools(deps: {
   async function askInBox(
     botId: string,
     host: string,
+    tab: string,
     box: PrivateBox,
     goal: string | undefined,
     signal: AbortSignal,
@@ -182,6 +183,7 @@ export function loginTools(deps: {
           ...(goal ? { goal } : {}),
           screen: "tab",
           target: host,
+          tab,
           box,
         },
         signal,
@@ -368,6 +370,7 @@ export function loginTools(deps: {
           const asked = await askInBox(
             botId,
             loginHost,
+            target.id,
             { kind, account: ask_him.account || null },
             reason,
             permit.signal,

@@ -99,6 +99,7 @@ type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[]; stopWatchi
 type BrowserData = {
   kind: "browser";
   botId: string;
+  cardId?: string;
   width: number;
   stream: ReturnType<Chitti["watchBrowser"]> | null;
   latest?: Extract<BrowserMessage, { type: "frame" }>;
@@ -541,6 +542,7 @@ export function startHttp(opts: {
           data: {
             kind: "browser",
             botId: browserSocket[1]!,
+            cardId: url.searchParams.get("card") ?? undefined,
             width,
             stream: null,
             inFlight: url.searchParams.get("ack") === "1" ? 0 : undefined,
@@ -1244,14 +1246,15 @@ export function startHttp(opts: {
         }
         if (ws.data.kind === "browser") {
           const viewer = ws.data;
-          viewer.stream = chitti.watchBrowser(viewer.botId, viewer.width, (message) => {
+          const show = (message: BrowserMessage) => {
             if (message.type === "status") viewer.latest = undefined;
             if (message.type === "frame") {
               viewer.latest = message;
               return flushBrowserFrame(ws);
             }
             ws.send(JSON.stringify(message));
-          });
+          };
+          viewer.stream = chitti.watchBrowser(viewer.botId, viewer.width, show, viewer.cardId);
           return;
         }
         if (ws.data.kind === "call") {

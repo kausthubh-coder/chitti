@@ -556,6 +556,7 @@ test("ask_him shows one private box, types what he enters into the named field, 
     goal: "Download the Atlas guide.",
     screen: "tab",
     target: "account.cengage.com",
+    tab: "tab",
     box: { kind: "password", account: "student@cengage.com" },
   });
   expect(f.typed).toEqual([]);

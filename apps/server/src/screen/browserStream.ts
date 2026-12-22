@@ -2,7 +2,7 @@ import { type BrowserInput, type BrowserMessage, browserResource, HUMAN, type Le
 import type { EventLog } from "../events/eventLog.ts";
 import type { Cdp } from "../logins/cdp.ts";
 import type { Target } from "../logins/chittiChrome.ts";
-import { browserPage, seenPageIds } from "./browsers.logic.ts";
+import { browserPage, openedPage, seenPageIds } from "./browsers.logic.ts";
 import type { Browsers } from "./browsers.ts";
 import { controlSpot } from "./controlSpot.ts";
 import { drivePage } from "./drivePage.ts";
@@ -24,44 +24,105 @@ const WATCH_FRAME_MS = 80;
 const PREVIEW_FRAME_MS = 150;
 
 export function createBrowserStreams(deps: StreamDeps) {
-  const streams = new Map<string, ReturnType<typeof botStream>>();
+  const screens = new Map<string, ReturnType<typeof botScreen>>();
   function forBot(botId: string) {
     const resource = browserResource(botId);
-    let stream = streams.get(resource);
-    if (!stream) {
-      stream = botStream(deps, botId);
-      streams.set(resource, stream);
+    let screen = screens.get(resource);
+    if (!screen) {
+      screen = botScreen(deps, botId);
+      screens.set(resource, screen);
     }
-    return stream;
+    return screen;
   }
   const unsubscribe = deps.log.subscribe((event) => {
     if (event.type === "takeover.started") {
       for (const id of event.botIds) if (event.resource === browserResource(id)) forBot(id).handoff();
     }
-    if (event.type === "takeover.ended") streams.get(event.resource)?.handoff();
+    if (event.type === "takeover.ended") screens.get(event.resource)?.handoff();
     if (event.type === "bot.deleted") {
       const resource = browserResource(event.botId);
-      streams.get(resource)?.close();
-      streams.delete(resource);
+      screens.get(resource)?.close();
+      screens.delete(resource);
     }
   });
   const { bots, leases } = deps.log.state();
   for (const botId of Object.keys(bots)) if (leases[browserResource(botId)]?.holder === HUMAN) forBot(botId).handoff();
-  const stopDialogs = deps.dialogs.onChange((botId) => streams.get(browserResource(botId))?.dialogChanged());
+  const stopDialogs = deps.dialogs.onChange((botId) => screens.get(browserResource(botId))?.dialogChanged());
   return {
-    watch(botId: string, width: number, send: Viewer["send"]) {
-      return forBot(botId).watch({ width, send, ready: false });
+    watch(botId: string, width: number, send: Viewer["send"], cardId?: string) {
+      const card = cardId ? deps.log.state().cards[cardId] : undefined;
+      const tab = card?.botId === botId && card.card.type === "blocked" ? card.card.tab : undefined;
+      return forBot(botId).stream(tab).watch({ width, send, ready: false });
     },
     close() {
       unsubscribe();
       stopDialogs();
-      for (const stream of streams.values()) stream.close();
-      streams.clear();
+      for (const screen of screens.values()) screen.close();
+      screens.clear();
     },
   };
 }
 
-function botStream(deps: StreamDeps, botId: string) {
+type Control = {
+  viewer: Viewer | null;
+  claimId?: string;
+  lease: Lease | null;
+  retired: Set<string>;
+  letGo: (() => void) | null;
+  await: () => void;
+  releaseTimer: ReturnType<typeof setTimeout> | null;
+};
+
+function botScreen(deps: StreamDeps, botId: string) {
+  const resource = browserResource(botId);
+  const streams = new Map<string | undefined, ReturnType<typeof tabStream>>();
+  const control: Control = {
+    viewer: null,
+    lease: null,
+    retired: new Set(),
+    letGo: null,
+    releaseTimer: null,
+    await() {
+      if (control.releaseTimer) clearTimeout(control.releaseTimer);
+      const lease = deps.log.state().leases[resource];
+      const takeover = deps.log.state().takeOvers[resource];
+      if (!takeover || lease?.holder !== HUMAN) return;
+      control.releaseTimer = setTimeout(() => {
+        if (!control.viewer && deps.log.state().leases[resource] === lease)
+          deps.giveBack(botId, Math.max(0, Date.now() - lease.since), lease.epoch, takeover.seq);
+      }, CONTROL_GRACE_MS);
+      control.releaseTimer.unref();
+    },
+  };
+  return {
+    stream(tab: string | undefined) {
+      let stream = streams.get(tab);
+      if (!stream) {
+        stream = tabStream(deps, botId, control, tab);
+        streams.set(tab, stream);
+      }
+      return stream;
+    },
+    dialogChanged() {
+      for (const stream of streams.values()) stream.dialogChanged();
+    },
+    handoff() {
+      control.viewer = null;
+      control.lease = null;
+      control.claimId = undefined;
+      control.letGo = null;
+      control.retired.clear();
+      control.await();
+      for (const stream of streams.values()) stream.handoff();
+    },
+    close() {
+      if (control.releaseTimer) clearTimeout(control.releaseTimer);
+      for (const stream of streams.values()) stream.close();
+    },
+  };
+}
+
+function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: string | undefined) {
   const resource = browserResource(botId);
   const viewers = new Set<Viewer>();
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -84,24 +145,20 @@ function botStream(deps: StreamDeps, botId: string) {
   let lastFrame = 0;
   let paintedDuringSnapshot = false;
   const controlling = () =>
-    controller !== null && viewers.has(controller) && controllerLease === deps.log.state().leases[resource];
+    control.viewer !== null && viewers.has(control.viewer) && control.lease === deps.log.state().leases[resource];
+  const actsFocused = () => !cardTab || controlling();
   let trailingFrame: ReturnType<typeof setTimeout> | null = null;
   let viewport = { width: 1, height: 1 };
   let inputs = Promise.resolve();
-  let controller: Viewer | null = null;
-  let claimId: string | undefined;
   let pointedOut: string | undefined;
   let usedClaim: string | undefined;
-  const retiredClaims = new Set<string>();
-  let controllerLease: Lease | null = null;
-  let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   const broadcast = (message: BrowserMessage, recipients: Iterable<Viewer> = viewers) => {
     for (const viewer of recipients) {
       if (!viewers.has(viewer)) continue;
       if (message.type === "frame" && !viewer.ready) continue;
       viewer.send(
-        message.type === "frame" && viewer === controller && controlling() ? { ...message, viewId } : message,
+        message.type === "frame" && viewer === control.viewer && controlling() ? { ...message, viewId } : message,
       );
     }
   };
@@ -117,16 +174,9 @@ function botStream(deps: StreamDeps, botId: string) {
     for (const viewer of viewers) viewer.ready = false;
   }
 
-  function awaitController() {
-    if (releaseTimer) clearTimeout(releaseTimer);
-    const lease = deps.log.state().leases[resource];
-    const takeover = deps.log.state().takeOvers[resource];
-    if (!takeover || lease?.holder !== HUMAN) return;
-    releaseTimer = setTimeout(() => {
-      if (!controller && deps.log.state().leases[resource] === lease)
-        deps.giveBack(botId, Math.max(0, Date.now() - lease.since), lease.epoch, takeover.seq);
-    }, CONTROL_GRACE_MS);
-    releaseTimer.unref();
+  function letGo() {
+    pinned = null;
+    invalidate();
   }
 
   const dialogOn = (targetId: string | undefined) =>
@@ -159,7 +209,12 @@ function botStream(deps: StreamDeps, botId: string) {
 
   const neededControl = () =>
     Object.values(deps.log.state().cards).flatMap(({ botId: asks, status, card }) =>
-      asks === botId && status === "open" && card.type === "blocked" && card.screen === "tab" && card.control
+      asks === botId &&
+      status === "open" &&
+      card.type === "blocked" &&
+      card.screen === "tab" &&
+      card.control &&
+      (!cardTab || card.tab === cardTab)
         ? [card.control]
         : [],
     )[0];
@@ -167,8 +222,8 @@ function botStream(deps: StreamDeps, botId: string) {
   async function snapshot(connection: Cdp, next: Target) {
     const current = revision;
     const joining = [...viewers].filter((v) => !v.ready);
-    const control = controlling() && claimId !== pointedOut ? neededControl() : undefined;
-    const before = control ? await controlSpot(connection, control).catch(() => null) : null;
+    const needed = controlling() && control.claimId !== pointedOut ? neededControl() : undefined;
+    const before = needed ? await controlSpot(connection, needed).catch(() => null) : null;
     if (cdp !== connection || current !== revision) return;
     const metrics = await connection.send<{
       cssVisualViewport: { clientWidth: number; clientHeight: number };
@@ -185,7 +240,7 @@ function botStream(deps: StreamDeps, botId: string) {
     let first = await capture();
     if (paintedDuringSnapshot) first = await capture();
     if (cdp !== connection || current !== revision) return;
-    const after = control && before ? await controlSpot(connection, control).catch(() => null) : null;
+    const after = needed && before ? await controlSpot(connection, needed).catch(() => null) : null;
     if (cdp !== connection || current !== revision) return;
     if (!viewId) {
       viewId = crypto.randomUUID();
@@ -195,8 +250,8 @@ function botStream(deps: StreamDeps, botId: string) {
     for (const viewer of joining) {
       if (!viewers.has(viewer)) continue;
       viewer.ready = true;
-      const his = viewer === controller && controlling();
-      if (his) pointedOut = claimId;
+      const his = viewer === control.viewer && controlling();
+      if (his) pointedOut = control.claimId;
       viewer.send({
         type: "frame",
         ...(his && before && Bun.deepEquals(before, after) ? { focus: before } : {}),
@@ -240,12 +295,12 @@ function botStream(deps: StreamDeps, botId: string) {
     connection.on("Page.frameResized", refresh);
     await connection.send("Page.enable");
     if (cdp !== connection) return;
-    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await connection.send("Emulation.setFocusEmulationEnabled", { enabled: actsFocused() });
     if (cdp !== connection) return;
     await snapshot(connection, next);
     if (cdp !== connection) return;
     void followTextFocus(connection, (open) => {
-      if (cdp === connection && controlling()) controller!.send({ type: "keyboard", open });
+      if (cdp === connection && controlling()) control.viewer!.send({ type: "keyboard", open });
     }).catch(() => {});
     connection.on("Page.screencastFrame", (event) => {
       if (cdp !== connection) return;
@@ -310,21 +365,27 @@ function botStream(deps: StreamDeps, botId: string) {
         tabList = nextList;
         broadcast({ type: "tabs", tabs });
       }
-      if (controllerLease !== deps.log.state().leases[resource] || !pages.some((page) => page.id === pinned))
+      if (control.lease !== deps.log.state().leases[resource] || !pages.some((page) => page.id === pinned))
         pinned = null;
+      if (cardTab && controlling()) pinned = openedPage(pages, previousIds)?.id ?? pinned;
+      const chosen = pinned ?? cardTab;
       const asking = deps.dialogs.open(botId).find(({ targetId }) => pages.some((page) => page.id === targetId));
-      const blockedPage = asking && (!pinned || pinned === asking.targetId) ? asking.targetId : null;
-      const probe = pages.length > 1 && !pinned && !asking && (!controlling() || !target);
+      const blockedPage = asking && (!chosen || chosen === asking.targetId) ? asking.targetId : null;
+      const probe = pages.length > 1 && !chosen && !asking && (!controlling() || !target);
       if (cdp && probe) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       const active = chrome && probe ? await chrome.activePage(pages) : null;
       if (!viewers.size || current !== revision) return;
-      const next = blockedPage
-        ? pages.find((page) => page.id === blockedPage)
+      const shown = blockedPage ?? (cardTab && chosen);
+      const next = shown
+        ? pages.find((page) => page.id === shown)
         : browserPage(pages, active?.id ?? null, pinned, target?.id ?? null, previousIds);
       previousIds = seenPageIds(pages);
       if (!chrome || !next) {
         await detach();
-        broadcast({ type: "status", message: "Its Chrome is closed. Take over to open it." });
+        broadcast({
+          type: "status",
+          message: cardTab ? "The tab this card is about is closed." : "Its Chrome is closed. Take over to open it.",
+        });
         return;
       }
       unwatch ??= deps.browsers.watch(botId);
@@ -337,9 +398,11 @@ function botStream(deps: StreamDeps, botId: string) {
       if (cdp && next.id === target?.id && width === wanted) {
         target = next;
         const connection = cdp;
-        await connection.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-        if (cdp === connection && current === revision && [...viewers].some((v) => !v.ready))
-          await snapshot(connection, next);
+        if (!actsFocused()) for (const viewer of viewers) viewer.ready = false;
+        const repaint = [...viewers].some((v) => !v.ready);
+        if (cardTab && repaint && controlling()) await connection.send("Page.bringToFront");
+        await connection.send("Emulation.setFocusEmulationEnabled", { enabled: actsFocused() });
+        if (cdp === connection && current === revision && repaint) await snapshot(connection, next);
         return;
       }
       await attach(chrome, next, pages.length > 1 && next.id !== active?.id);
@@ -359,7 +422,7 @@ function botStream(deps: StreamDeps, botId: string) {
     const connection = cdp;
     if (!connection) return false;
     const send = <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => {
-      if (!controlling() || controller !== viewer || cdp !== connection || !viewId || event.viewId !== viewId)
+      if (!controlling() || control.viewer !== viewer || cdp !== connection || !viewId || event.viewId !== viewId)
         throw new Error("The browser lease ended.");
       if (params?.type === "mousePressed") {
         cancelPress = () =>
@@ -402,18 +465,11 @@ function botStream(deps: StreamDeps, botId: string) {
       void poll();
     },
     handoff() {
-      controller = null;
-      controllerLease = null;
-      claimId = undefined;
-      retiredClaims.clear();
-      pinned = null;
-      invalidate();
-      awaitController();
+      letGo();
       if (!deps.log.state().takeOvers[resource]) void poll();
     },
     close() {
       closed = true;
-      if (releaseTimer) clearTimeout(releaseTimer);
       viewers.clear();
       stop();
     },
@@ -443,40 +499,45 @@ function botStream(deps: StreamDeps, botId: string) {
               !event.claimId
             )
               return;
-            if (retiredClaims.has(event.claimId)) {
+            if (control.retired.has(event.claimId)) {
               viewer.send({ type: "control.lost", claimId: event.claimId });
               return;
             }
-            if (claimId === event.claimId && controller === viewer) return;
-            if (event.resume && controller && event.claimId !== claimId) {
+            if (control.claimId === event.claimId && control.viewer === viewer) return;
+            if (event.resume && control.viewer && event.claimId !== control.claimId) {
               viewer.send({ type: "control.lost", claimId: event.claimId });
               return;
             }
-            if (claimId && event.claimId !== claimId) {
-              retiredClaims.add(claimId);
-              controller?.send({ type: "control.lost", claimId });
+            if (control.claimId && event.claimId !== control.claimId) {
+              control.retired.add(control.claimId);
+              control.viewer?.send({ type: "control.lost", claimId: control.claimId });
             }
-            claimId = event.claimId;
-            if (usedClaim !== claimId) pointedOut = undefined;
+            control.claimId = event.claimId;
+            if (usedClaim !== control.claimId) pointedOut = undefined;
+            if (control.letGo !== letGo) control.letGo?.();
+            control.letGo = letGo;
             invalidate();
-            if (controllerLease !== lease) pinned = null;
-            controller = viewer;
-            controllerLease = lease;
-            if (releaseTimer) clearTimeout(releaseTimer);
+            if (control.lease !== lease) {
+              pinned = null;
+              if (cardTab) previousIds.clear();
+            }
+            control.viewer = viewer;
+            control.lease = lease;
+            if (control.releaseTimer) clearTimeout(control.releaseTimer);
             void poll();
             return;
           }
           if (event.type === "dialog") {
-            if (controller !== viewer || !controlling()) return;
+            if (control.viewer !== viewer || !controlling()) return;
             deps.dialogs.answer(botId, event.id, event.accept, event.text).catch(() => {
               dialogShown = "";
               void poll();
             });
             return;
           }
-          if (!viewId || event.viewId !== viewId || controller !== viewer || !lease || controllerLease !== lease)
+          if (!viewId || event.viewId !== viewId || control.viewer !== viewer || !lease || control.lease !== lease)
             return;
-          usedClaim = claimId;
+          usedClaim = control.claimId;
           if (event.type === "tab") {
             invalidate();
             motion = null;
@@ -513,11 +574,17 @@ function botStream(deps: StreamDeps, botId: string) {
           inputs = inputs
             .then(async () => {
               if (motion === batch) motion = null;
-              if (!attached || controller !== viewer || cdp !== connection || event.viewId !== viewId) return;
+              if (!attached || control.viewer !== viewer || cdp !== connection || event.viewId !== viewId) return;
               if (await drive(batch?.event ?? event, viewer)) for (const id of ids) applied(id);
             })
             .catch(() => {
-              if (attached && cdp === connection && controller === viewer && controlling() && event.viewId === viewId) {
+              if (
+                attached &&
+                cdp === connection &&
+                control.viewer === viewer &&
+                controlling() &&
+                event.viewId === viewId
+              ) {
                 invalidate();
                 viewer.send({ type: "status", message: "That input didn't reach the page. Try again." });
                 void poll();
@@ -528,10 +595,10 @@ function botStream(deps: StreamDeps, botId: string) {
           if (!attached || closed) return;
           attached = false;
           viewers.delete(viewer);
-          if (controller === viewer) {
-            controller = null;
+          if (control.viewer === viewer) {
+            control.viewer = null;
             invalidate();
-            awaitController();
+            control.await();
           }
           if (viewers.size) poll();
           else stop();

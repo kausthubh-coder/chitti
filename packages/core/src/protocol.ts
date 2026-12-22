@@ -416,6 +416,7 @@ export const BlockedCard = z.object({
   reason: z.string(),
   screen: z.enum(["tab", "desktop"]),
   target: z.string().nullable(),
+  tab: z.string().optional(),
   control: z.string().max(200).optional(),
   box: PrivateBox.optional(),
   link: z.object({ label: z.string().max(40), url: z.string().url() }).optional(),
