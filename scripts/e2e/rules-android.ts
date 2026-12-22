@@ -39,6 +39,7 @@ const chitti = createChitti({
 });
 const { log } = chitti;
 seedLab(log);
+log.append({ type: "notifications.set", on: false });
 for (const id of Object.keys(log.state().rules)) log.append({ type: "rule.removed", ruleId: id });
 const server = startHttp({
   port,
@@ -56,11 +57,11 @@ const until = async (what: string, ready: () => boolean) => {
   for (const end = Date.now() + 20_000; !ready(); await Bun.sleep(300)) assert(Date.now() < end, `No ${what}`);
 };
 const shows = (text: string) => until(text, () => phone("snapshot").includes(text));
-const refOf = (label: string) =>
-  phone("snapshot", "-i")
-    .split("\n")
-    .find((line) => line.includes(`"${label}`))
-    ?.match(/@e\d+/)?.[0];
+const refOf = (label: string) => {
+  const lines = phone("snapshot", "-i").split("\n");
+  const line = lines.find((each) => each.includes(`"${label}"`)) ?? lines.find((each) => each.includes(`"${label}`));
+  return line?.match(/@e\d+/)?.[0];
+};
 const find = async (label: string) => {
   let ref: string | undefined;
   await until(label, () => {
