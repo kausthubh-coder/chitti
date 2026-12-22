@@ -93,6 +93,16 @@ export function useViewerZoom({
     gesture.current = null;
     lastTap.current = 0;
   }, [full, ready]);
+  const filled = useRef(near);
+  const refill = useRef(() => {});
+  refill.current = () => {
+    if (full && phone && zoom.scale > 1 && zoom.scale === filled.current)
+      setZoom(near > 1 ? zoomAt(zoom, near, center, page, box) : FIT);
+    filled.current = near;
+  };
+  useEffect(() => {
+    if (near) refill.current();
+  }, [near]);
   const local = (e: { clientX: number; clientY: number }): Point => {
     const rect = stageRef.current?.getBoundingClientRect();
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : { x: 0, y: 0 };

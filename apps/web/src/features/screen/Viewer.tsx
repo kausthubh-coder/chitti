@@ -229,7 +229,7 @@ function Shell({
       {driving && !pending ? address : null}
       {children}
       <footer className="vfoot">
-        <p className="live" role="status">
+        <p className="live-line" role="status">
           {face}
           <span className={driving || need || view.error ? "" : "shimmer"}>
             {view.error ?? need ?? viewerLine(s, driving).replace(/…$/, "")}

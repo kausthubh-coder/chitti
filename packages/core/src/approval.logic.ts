@@ -88,7 +88,10 @@ export function checksSummary(checks: PullRequestFacts["checks"]): { tone: Check
 
 export function paymentView(card: ApprovalCard) {
   const { amount, card: paysWith, pageTotal } = card.payment ?? {};
+  const reason =
+    amount && card.title.startsWith(`Pay ${amount} to `) ? card.title.slice(`Pay ${amount} to `.length) : "";
   return {
+    title: reason ? `${reason[0]?.toUpperCase()}${reason.slice(1)}` : card.title,
     amount: amount ?? null,
     rows: [
       ["Site", card.site ? siteLabel(card.site) : "Not given"],
