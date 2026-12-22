@@ -720,8 +720,7 @@ const CLOSED_CARD_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 function legacyWaiter(item: ChatItemOf<"card">): CardWaiter {
   if (item.card.type === "watch") return { kind: "none" };
-  if (item.waits || ["blocked", "login", "login-code", "login-phone"].includes(item.card.type))
-    return { kind: "tool", tool: toolFor(item.card), turnId: null };
+  if (item.waits || item.card.type === "blocked") return { kind: "tool", tool: toolFor(item.card), turnId: null };
   return { kind: "message" };
 }
 
@@ -1179,9 +1178,6 @@ function cardLine(card: Card): string {
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
-  if (card.type === "login") return `Sign in to ${card.site}`;
-  if (card.type === "login-code") return `Enter the code for ${card.site}`;
-  if (card.type === "login-phone") return `Approve the sign-in for ${card.site} on your phone`;
   if (card.type === "login-permission" && card.saved) return `Choose a card for ${card.site}`;
   if (card.type === "login-permission")
     return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;

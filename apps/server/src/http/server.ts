@@ -234,8 +234,6 @@ export function startHttp(opts: {
     nativeDeviceId: string | undefined,
     route: TimingRoute | undefined,
   ): Receipt | Promise<Receipt> {
-    if (command.type === "card.answer" && command.answer.type === "secret")
-      return { commandId, ok: false, error: "Secrets are never sent as a card answer." };
     if (nativeDeviceId && !devices?.has(nativeDeviceId)) return { commandId, ok: false, error: "device_removed" };
     if (command.type === "device.approve" || command.type === "device.deny") {
       if (!canEnrollDevice(route)) return { commandId, ok: false, error: "Open Devices through Tailscale to decide." };

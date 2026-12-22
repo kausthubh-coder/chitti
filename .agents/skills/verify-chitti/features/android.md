@@ -46,7 +46,9 @@ Make a card from the Mac side with the fake harness: `curl -s -XPOST 127.0.0.1:$
 - Android freezes background apps within seconds. Alerts while the app is in the background only arrive while bots are active (the foreground service), until FCM's service-account key is in place.
 - No alert posts for the bot whose chat is open; go Home first. Alerts come from cards that arrive while the app is connected, so start the app before making cards; a card older than a minute at reconnect posts none.
 - When another server replaces the one on the app's port, relaunch the app; until then it keeps the old state.
-- The Sign in needed card comes from the real-model sign-in proof (Sign-in in SKILL.md). On Android it shows Take over and Not now, and its alert says "I need you to sign in." without the site.
+- A sign-in hand-off card comes from the real-model sign-in proof (Sign-in in SKILL.md). On Android it shows Take over, I did it and Not now, and its alert says "I need your help with a browser step." without the site.
+- One tap: take over, force-stop the app, reopen the chat and press Open screen. You must be in control without pressing Take over. Then minimise: the card must keep showing the live page.
+- Keyboard: after Take over, tap a text field on the page. The keyboard must open, and typing must reach the page. Dismiss it with Back and tap the same field: it must open again. Tap plain text: it must close.
 - Phone-access alerts need that plugin turned on in the app (Settings, Phone) and the bot not yet allowed: `phone: phone_alarms {"action":"set","at":"2026-10-30T07:30","label":"Test"}`.
 - After a reinstall, the app's notifications are cleared; the server address in Settings survives `install -r`.
 - Build debug APKs with `CHITTI_SERVER=http://localhost:$PORT` (prebuild and gradle). The address is baked in at build time, not read from Metro. Without it a fresh install has no server and opens Settings; only `bun run android:release` defaults to production. On 2026-10-25 a debug build that still defaulted to production registered two emulator devices in production's event log on first launch.

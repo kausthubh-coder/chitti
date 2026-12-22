@@ -132,7 +132,7 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
       };
     case "blocked": {
       return {
-        badge: c.signIn ? "🔑" : "✋",
+        badge: "✋",
         title,
         body,
         actions: [
@@ -141,10 +141,6 @@ function cardAlert(s: BotState, item: AlertCard): CardView {
         ],
       };
     }
-    case "login":
-    case "login-code":
-    case "login-phone":
-      return { badge: "🔑", title, body, actions: [open("Open chat")] };
     case "login-permission":
       return {
         badge: "🔐",

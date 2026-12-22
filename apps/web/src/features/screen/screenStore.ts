@@ -1,4 +1,4 @@
-import type { BrowserHold, BrowserOutcome } from "@chitti/core/browserViewer.logic";
+import { type BrowserHold, type BrowserOutcome, browserHold, reopenedHold } from "@chitti/core/browserViewer.logic";
 import { randomId } from "@chitti/core/client";
 import { browserResource, DESKTOP, HUMAN } from "@chitti/core/protocol";
 import { useSyncExternalStore } from "react";
@@ -44,9 +44,17 @@ export function watch(
   itemId: string | null = null,
   openedAt = performance.now(),
 ) {
-  if (view?.botId === botId && view.screen === screen)
-    set({ ...view, itemId: itemId ?? view.itemId, full: true, error: null });
-  else set({ botId, itemId, screen, full: true, openedAt, error: null });
+  const current = view?.botId === botId && view.screen === screen ? view : null;
+  set({
+    botId,
+    itemId: itemId ?? current?.itemId ?? null,
+    screen,
+    full: true,
+    openedAt: current?.openedAt ?? openedAt,
+    error: null,
+    control:
+      screen === "tab" ? reopenedHold(client.getSnapshot().state, botId, randomId(), current?.control) : undefined,
+  });
 }
 
 export async function takeOver(
@@ -57,16 +65,16 @@ export async function takeOver(
 ) {
   watch(botId, screen, itemId, openedAt);
   const resource = screenResource(botId, screen);
-  if (client.getSnapshot().state.leases[resource]?.holder !== HUMAN) {
+  const driving = () => client.getSnapshot().state.leases[resource]?.holder === HUMAN;
+  if (!driving()) {
     const receipt = await client.send({ type: "screen.take", botId, itemId, screen });
-    if (!receipt.ok) {
+    if (!receipt.ok && !driving()) {
       if (view?.botId === botId && view.screen === screen) set({ ...view, error: receipt.error });
       return;
     }
   }
-  const takeover = client.getSnapshot().state.takeOvers[resource];
-  if (view?.botId === botId && view.screen === screen && screen === "tab" && takeover)
-    set({ ...view, control: { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId: randomId() } });
+  const control = browserHold(client.getSnapshot().state, botId, randomId());
+  if (view?.botId === botId && view.screen === screen && screen === "tab" && control) set({ ...view, control });
 }
 
 export async function giveBack(

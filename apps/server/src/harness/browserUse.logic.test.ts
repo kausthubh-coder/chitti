@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { acceptsBrowserUse, browserServer, withScreenLease } from "./browserUse.logic.ts";
+import { BrowserPrompt, browserServer, withScreenLease } from "./browserUse.logic.ts";
 
 const prompt = (tool_name: string, connector_id = "browser-use") => ({
   codex_approval_kind: "mcp_tool_call",
@@ -9,21 +9,21 @@ const prompt = (tool_name: string, connector_id = "browser-use") => ({
   tool_name,
 });
 
+const accepts = (meta: unknown) => BrowserPrompt.safeParse(meta).success;
+
 test("bots may open any site, upload and download in their own Chrome", () => {
-  expect(acceptsBrowserUse(prompt("access_browser_origin"))).toBe(true);
-  expect(acceptsBrowserUse(prompt("upload_browser_files"))).toBe(true);
-  expect(acceptsBrowserUse(prompt("download_browser_files"))).toBe(true);
+  expect(accepts(prompt("access_browser_origin"))).toBe(true);
+  expect(accepts(prompt("upload_browser_files"))).toBe(true);
+  expect(accepts(prompt("download_browser_files"))).toBe(true);
 });
 
 test("raw CDP, browsing history, WebMCP, safety checks and other servers' prompts are declined", () => {
-  expect(acceptsBrowserUse(prompt("access_browser_origin_with_raw_cdp"))).toBe(false);
-  expect(acceptsBrowserUse({ ...prompt("history"), sensitive_data: "browsing_history", tool_name: undefined })).toBe(
-    false,
-  );
-  expect(acceptsBrowserUse(prompt("automated_safety_precheck.click"))).toBe(false);
-  expect(acceptsBrowserUse(prompt("access_browser_origin", "gmail"))).toBe(false);
-  expect(acceptsBrowserUse(null)).toBe(false);
-  expect(acceptsBrowserUse("access_browser_origin")).toBe(false);
+  expect(accepts(prompt("access_browser_origin_with_raw_cdp"))).toBe(false);
+  expect(accepts({ ...prompt("history"), sensitive_data: "browsing_history", tool_name: undefined })).toBe(false);
+  expect(accepts(prompt("automated_safety_precheck.click"))).toBe(false);
+  expect(accepts(prompt("access_browser_origin", "gmail"))).toBe(false);
+  expect(accepts(null)).toBe(false);
+  expect(accepts("access_browser_origin")).toBe(false);
 });
 
 const cuaRepl = {

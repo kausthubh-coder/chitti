@@ -13,7 +13,7 @@ import { type FoundControl, type PageFields, signInPage } from "./loginFields.ts
 import { type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const DECLINED =
-  "He said no to using a saved card here. Stop here. Don't ask again unless he requests another attempt.";
+  "He said no to using a saved card here. Stop here. Don't ask again for 12 hours unless he requests another attempt.";
 const HE_ENTERS_IT = "Call need_you so he can take over and enter the card on this tab himself.";
 
 const ref = z.string().max(40).optional();
@@ -34,7 +34,7 @@ export function cardTools(deps: {
   vault: Vault;
   log: EventLog;
   cards: Cards;
-  refusal: (botId: string, host: string) => string | undefined;
+  refusal: (botId: string, host: string) => string | null;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();

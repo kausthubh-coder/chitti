@@ -30,7 +30,7 @@ export function BrowserPreview({ botId }: { botId: string }) {
       };
     }, []),
   );
-  const { frame, message } = useBrowserStream(botId, 640, visible && viewer?.botId !== botId);
+  const { frame, message } = useBrowserStream(botId, 640, visible && !viewer?.full);
   return (
     <View ref={container} style={{ width: "100%", aspectRatio: 16 / 10 }}>
       {frame ? (

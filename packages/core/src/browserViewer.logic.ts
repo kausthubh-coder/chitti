@@ -1,9 +1,31 @@
-import type { BrowserInput, BrowserMessage, Command, PageDialog } from "./protocol.ts";
+import {
+  type AppState,
+  type BrowserInput,
+  type BrowserMessage,
+  browserResource,
+  type Command,
+  HUMAN,
+  type PageDialog,
+} from "./protocol.ts";
 import type { screenTimings } from "./timings.logic.ts";
 
-export type BrowserHold = Required<Pick<Extract<BrowserInput, { type: "hold" }>, "epoch" | "takeoverSeq" | "claimId">>;
+type Hold = Extract<BrowserInput, { type: "hold" }>;
+export type BrowserHold = Required<Pick<Hold, "epoch" | "takeoverSeq" | "claimId">> & Pick<Hold, "resume">;
 export type BrowserOutcome = Extract<Command, { type: "screen.give" }>["outcome"];
 type Frame = Extract<BrowserMessage, { type: "frame" }>;
+
+export function browserHold(state: AppState, botId: string, claimId: string): BrowserHold | undefined {
+  const resource = browserResource(botId);
+  const takeover = state.takeOvers[resource];
+  if (!takeover || state.leases[resource]?.holder !== HUMAN) return undefined;
+  return { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId };
+}
+
+export function reopenedHold(state: AppState, botId: string, claimId: string, current?: BrowserHold) {
+  const held = browserHold(state, botId, claimId);
+  if (!held) return undefined;
+  return current?.takeoverSeq === held.takeoverSeq ? current : { ...held, resume: true as const };
+}
 
 export function browserViewer(
   send: (message: BrowserInput | { type: "frame.received" }) => void,
@@ -82,4 +104,11 @@ export function browserViewer(
       });
     },
   };
+}
+
+export function textChange(before: string, after: string): { deleted: number; added: string } {
+  const [old, next] = [[...before], [...after]];
+  let same = 0;
+  while (same < old.length && old[same] === next[same]) same++;
+  return { deleted: old.length - same, added: next.slice(same).join("") };
 }

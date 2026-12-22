@@ -1,5 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { textChange } from "@chitti/core/browserViewer.logic";
 import { type BotState, type BrowserInput, browserResource, HUMAN, type PageDialog } from "@chitti/core/protocol";
 import {
   addressOf,
@@ -21,9 +22,9 @@ import {
 } from "@chitti/core/screen.logic";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ArrowLeft, Check, ChevronDown, CornerDownLeft, Hand, Keyboard, MessageCircle, X } from "lucide-react-native";
+import { ArrowLeft, Check, ChevronDown, CornerDownLeft, Hand, MessageCircle, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BackHandler, Image, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, Keyboard, Modal, Pressable, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -107,11 +108,23 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const systemPip = useScreenPip();
   const inPip = systemPip?.active ?? false;
   const latestJpeg = useRef<string | null>(null);
+  const keys = useRef<TextInput>(null);
+  const typed = useRef("");
+  useEffect(() => {
+    const hidden = Keyboard.addListener("keyboardDidHide", () => keys.current?.blur());
+    return () => hidden.remove();
+  }, []);
   const stream = useBrowserStream(bot.id, 1440, true, isDriving ? view.control : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
       if (inPip) void ChittiNotifications?.drawScreenPip(jpeg);
+    },
+    onKeyboard: (open) => {
+      typed.current = "";
+      keys.current?.clear();
+      if (open) keys.current?.focus();
+      else keys.current?.blur();
     },
   });
   const ratio = stream.frame ? stream.frame.width / stream.frame.height : 16 / 10;
@@ -172,7 +185,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
         ? `You have ${name}'s browser`
         : `${name}'s browser`;
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
-  const keys = useRef<TextInput>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
   const shown = view.error ?? note;
   const frameWidth = stream.frame?.width ?? 0;
@@ -381,9 +393,6 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
               ) : null}
               {isDriving ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6 }}>
-                  <Key label="Keyboard" onPress={() => keys.current?.focus()}>
-                    <Keyboard size={18} color={c.ink} strokeWidth={1.75} />
-                  </Key>
                   <Key label="Escape" onPress={() => stream.input({ type: "key", key: "Escape" })}>
                     <T v="label" style={{ fontSize: 14 }}>
                       Esc
@@ -439,12 +448,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
               accessibilityLabel="Type in the browser"
               style={{ position: "absolute", width: 1, height: 1, opacity: 0, left: -10, top: -10 }}
               onChangeText={(text) => {
-                if (!text) return;
-                stream.input({ type: "text", text });
-                keys.current?.clear();
+                const { deleted, added } = textChange(typed.current, text);
+                typed.current = text;
+                for (let n = 0; n < deleted; n++) stream.input({ type: "key", key: "Backspace" });
+                if (added) stream.input({ type: "text", text: added });
               }}
               onKeyPress={(e) => {
-                if (e.nativeEvent.key === "Backspace") stream.input({ type: "key", key: "Backspace" });
+                if (e.nativeEvent.key === "Backspace" && !typed.current)
+                  stream.input({ type: "key", key: "Backspace" });
               }}
               onSubmitEditing={() => stream.input({ type: "key", key: "Enter" })}
             />

@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Cdp } from "./cdp.ts";
-import { hostOf, matchesHost } from "./hosts.logic.ts";
 
 export const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -47,13 +46,8 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     if (!port) throw new Error("Chitti's Chrome isn't running");
     return `http://127.0.0.1:${port}`;
   };
-  const json = async <T>(path: string, init?: RequestInit) =>
-    (await (
-      await fetch(`${base()}${path}`, {
-        ...init,
-        signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
-      })
-    ).json()) as T;
+  const json = async <T>(path: string, method = "GET") =>
+    (await (await fetch(`${base()}${path}`, { method, signal: AbortSignal.timeout(5000) })).json()) as T;
 
   async function running() {
     return port !== null && (await answers(port));
@@ -138,7 +132,7 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     launch,
     attach,
     running,
-    version: (signal?: AbortSignal) => json<{ webSocketDebuggerUrl: string }>("/json/version", { signal }),
+    version: () => json<{ webSocketDebuggerUrl: string }>("/json/version"),
     async send<T>(method: string, params: Record<string, unknown> = {}) {
       const cdp = new Cdp((await json<{ webSocketDebuggerUrl: string }>("/json/version")).webSocketDebuggerUrl);
       try {
@@ -170,10 +164,7 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
     async open(url: string, check?: () => void): Promise<Target> {
       await launch();
       check?.();
-      return json<Target>(`/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
-    },
-    async targets(signal?: AbortSignal): Promise<Target[]> {
-      return (await json<Target[]>("/json/list", { signal })).filter((t) => t.type === "page");
+      return json<Target>(`/json/new?${encodeURIComponent(url)}`, "PUT");
     },
     async pages(): Promise<Target[]> {
       if (!(await running())) return [];
@@ -206,11 +197,6 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
       } finally {
         done.abort();
       }
-    },
-    async pageFor(host: string): Promise<Target | null> {
-      if (!(await running())) return null;
-      const pages = (await json<Target[]>("/json/list")).filter((t) => t.type === "page");
-      return pages.find((t) => matchesHost(hostOf(t.url) ?? "", host)) ?? null;
     },
     async textOf(target: Target): Promise<string> {
       const cdp = new Cdp(target.webSocketDebuggerUrl);

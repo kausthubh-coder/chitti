@@ -14,12 +14,7 @@ const humanTool = (name: string) =>
 
 const SERVER_NAMES: Record<string, { kind: Step["kind"]; label: string }> = {
   cua_repl: { kind: "browse", label: "Used the Mac" },
-  computer_use: { kind: "browse", label: "Used the Mac" },
-  "computer-use": { kind: "browse", label: "Used the Mac" },
-  chrome: { kind: "browse", label: "Used Chrome" },
   chitti_chrome: { kind: "browse", label: "Used Chrome" },
-  browser: { kind: "browse", label: "Used the browser" },
-  node_repl: { kind: "command", label: "Ran code" },
 };
 
 export const CHITTI_TOOL_SERVER = "chitti";
