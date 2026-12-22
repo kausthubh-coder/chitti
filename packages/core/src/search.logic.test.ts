@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { excerpt, findNamed, namedChat } from "./search.logic.ts";
+import type { ChatHits, SearchHit } from "./protocol.ts";
+import { bestAndRest, excerpt, findNamed, kindsFound, namedChat } from "./search.logic.ts";
 
 const entries = [
   { key: "infra", label: "infra", words: "infra domains and servers. Pay $12.20 to renew kausthubh.dev?" },
@@ -75,4 +76,30 @@ test("a bot's name in a question means look in that chat, unless the question is
   expect(namedChat("school", bots)).toBeNull();
   expect(namedChat("what did school say", bots)).toBeNull();
   expect(namedChat("preschool forms", bots)).toBeNull();
+});
+
+test("the best match stands alone, the rest stays with its chat, and one kind shows without a best match", () => {
+  const hit = (kind: "message" | "card", itemId: string): SearchHit => ({
+    kind,
+    itemId,
+    at: 1,
+    mine: false,
+    parts: [],
+  });
+  const chats: ChatHits[] = [
+    { botId: "school", hits: [hit("message", "a"), hit("card", "b")] },
+    { botId: "inbox", hits: [hit("message", "c")] },
+  ];
+  expect(kindsFound(chats)).toEqual([
+    ["message", 2],
+    ["card", 1],
+  ]);
+  const all = bestAndRest(chats, null);
+  expect(all.best).toEqual({ botId: "school", hit: hit("message", "a") });
+  expect(all.groups).toEqual([{ botId: "school", hits: [hit("card", "b")] }, chats[1]!]);
+  expect(bestAndRest(chats, "card")).toEqual({
+    best: null,
+    groups: [{ botId: "school", hits: [hit("card", "b")] }],
+  });
+  expect(bestAndRest([], null)).toEqual({ best: null, groups: [] });
 });

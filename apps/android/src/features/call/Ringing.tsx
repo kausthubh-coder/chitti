@@ -103,7 +103,7 @@ export function Ringing({ s, item }: { s: BotState; item: Call }) {
             ringStyle,
           ]}
         />
-        <Avatar bot={s.bot} face="calling" size={128} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={128} />
       </View>
       <T v="head" style={{ fontSize: 30, lineHeight: 36, marginTop: 18 }}>
         {botName(s.bot)}

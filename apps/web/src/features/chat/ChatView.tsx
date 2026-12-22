@@ -66,7 +66,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
       <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
         {line.lead ? <span className={line.live ? "shimmer" : undefined}>{line.lead}</span> : null}
         {other ? (
-          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} dot={false} />
+          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} />
         ) : record?.thread ? (
           <Code2 className="i s" aria-hidden />
         ) : null}
@@ -162,7 +162,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
   const editable = !current.text && !current.files.length && !current.reply && !saved.length;
   return (
     <div className="hello first-steps">
-      <Avatar bot={s.bot} face="resting" size={68} dot={false} />
+      <Avatar bot={s.bot} face="resting" size={68} />
       <b>{botName(s.bot)}</b>
       <span>{jobLine(s.bot.job) || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
@@ -591,7 +591,7 @@ export function ChatView({
             aria-expanded={infoOpen}
             aria-label={`${name}: details`}
           >
-            <Avatar bot={s.bot} face={face} size={phone ? 46 : 40} dot={false} />
+            <Avatar bot={s.bot} face={face} size={phone ? 46 : 40} />
             <span className="whoname">
               <span className="ell">{name}</span>
               <ChevronRight className="i s" aria-hidden />

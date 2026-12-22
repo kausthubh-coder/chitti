@@ -23,7 +23,7 @@ function Unavailable({ botId, onRetry }: { botId: string; onRetry: () => void })
         </Fab>
       </View>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, gap: 14 }}>
-        {bot ? <Avatar bot={bot} face="resting" size={56} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face="resting" size={56} /> : null}
         <View style={{ gap: 6, alignItems: "center" }}>
           <T v="title" style={{ textAlign: "center" }}>
             Couldn't open the screen

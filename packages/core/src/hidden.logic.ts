@@ -6,9 +6,9 @@ type Row = { status: string; state: { bot: Identity & Pick<Bot, "pinnedAt"> } };
 
 export const botKey = (bot: Identity) => `${bot.id}@${bot.createdAt}`;
 
-export function readHidden(raw: string | null): string[] {
+export function readHidden(raw: string | null, field = "hidden"): string[] {
   try {
-    const saved: unknown = JSON.parse(raw ?? "null")?.hidden;
+    const saved: unknown = JSON.parse(raw ?? "null")?.[field];
     return Array.isArray(saved) ? [...new Set(saved.filter((v): v is string => typeof v === "string"))] : [];
   } catch {
     return [];

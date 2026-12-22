@@ -1,5 +1,5 @@
 import { type Accessory, type AccessoryMark, accessoryMarks } from "@chitti/core/accessories.logic";
-import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace, showsDot } from "@chitti/core/avatar.logic";
+import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath, shownFace } from "@chitti/core/avatar.logic";
 import { SMALL_FACE } from "@chitti/core/faceDraw.logic";
 import { poseOf } from "@chitti/core/facePoses";
 import type { Bot } from "@chitti/core/protocol";
@@ -159,14 +159,12 @@ export function Avatar({
   bot,
   face,
   size = 40,
-  dot = true,
   voice,
   playful,
 }: {
   bot: Bot;
   face: AvatarFace;
   size?: number;
-  dot?: boolean;
   voice?: () => number;
   playful?: boolean;
 }) {
@@ -180,8 +178,6 @@ export function Avatar({
       size={size}
       voice={shown === "offline" ? undefined : voice}
       playful={playful}
-    >
-      {dot && showsDot(shown) ? <i className="st need" /> : null}
-    </BlobFace>
+    />
   );
 }

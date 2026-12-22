@@ -2,7 +2,7 @@ import { firstUnread } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
 import type { Bot, BotState } from "@chitti/core/protocol";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { useHidden } from "../features/chats/hidden";
+import { useHidden } from "../features/chats/saved";
 import type { useOrderedBots } from "./bots";
 
 const prefix = "chitti-read:";

@@ -165,7 +165,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
           </Pulse>
         ) : null}
         {other ? (
-          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} dot={false} />
+          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} />
         ) : record?.thread ? (
           <Code2 size={16} color={c.ink2} />
         ) : null}
@@ -776,7 +776,7 @@ export default function Chat() {
               accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
               style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
             >
-              <Avatar bot={s.bot} face={face} size={46} dot={false} />
+              <Avatar bot={s.bot} face={face} size={46} />
               <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3, paddingLeft: 12 }}>
                 <T
                   v="label"

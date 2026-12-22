@@ -1,38 +1,78 @@
 import { botName, isPinned } from "@chitti/core/bots.logic";
 import { unreadMark } from "@chitti/core/chat.logic";
 import { botKey } from "@chitti/core/hidden.logic";
-import type { BotState } from "@chitti/core/protocol";
-import { Eye, EyeOff, Info, MessageCircle, MessageSquareDot, Pin, PinOff, Square } from "lucide-react";
+import type { BotRow } from "@chitti/core/state.logic";
+import { Eye, EyeOff, Mail, MailOpen, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { Pane } from "../../ui/bubbles";
-import { setHidden, useHidden } from "./hidden";
+import { setHidden } from "./saved";
 
 export type MenuAt = { botId: string; x: number; y: number; from: HTMLElement };
 
+const ICONS = { pin: Pin, unpin: PinOff, read: MailOpen, unread: Mail, hide: EyeOff, show: Eye, stop: Square } as const;
+
+export type RowAction = {
+  icon: Exclude<keyof typeof ICONS, "stop">;
+  label: string;
+  run: () => Promise<string | null> | null;
+};
+
+export function rowActions(row: BotRow, unread: boolean, hidden: readonly string[], onHidden: (row: BotRow) => void) {
+  const { bot, items } = row.state;
+  const pinned = isPinned(bot);
+  const mark = unreadMark(items);
+  const away = hidden.includes(botKey(bot));
+  const pin: RowAction = {
+    icon: pinned ? "unpin" : "pin",
+    label: pinned ? "Unpin" : "Pin",
+    run: async () => {
+      const receipt = await client.send({ type: "bot.pin", botId: bot.id, pinned: !pinned });
+      return receipt.ok ? null : receipt.error;
+    },
+  };
+  const read: RowAction | null =
+    unread || mark !== null
+      ? {
+          icon: unread ? "read" : "unread",
+          label: unread ? "Mark as read" : "Mark as unread",
+          run: () => {
+            if (unread) recordRead(bot, items.at(-1)?.at ?? 0);
+            else if (mark !== null) setReadAt(bot, mark);
+            return null;
+          },
+        }
+      : null;
+  const hide: RowAction | null =
+    pinned || row.status === "need"
+      ? null
+      : {
+          icon: away ? "show" : "hide",
+          label: away ? "Show in the list" : "Hide until it needs you",
+          run: () => {
+            setHidden(bot, !away);
+            if (!away) onHidden(row);
+            return null;
+          },
+        };
+  return { pin, read, hide };
+}
+
 export function RowMenu({
-  s,
+  row,
   at,
-  working,
-  unread,
-  onDetails,
+  actions,
   onClose,
 }: {
-  s: BotState;
+  row: BotRow;
   at: MenuAt;
-  working: boolean;
-  unread: boolean;
-  onDetails: () => void;
+  actions: ReturnType<typeof rowActions>;
   onClose: () => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [refusal, setRefusal] = useState("");
-  const { bot } = s;
-  const name = botName(bot);
-  const pinned = isPinned(bot);
-  const mark = unreadMark(s.items);
-  const hidden = useHidden().includes(botKey(bot));
+  const { bot } = row.state;
   const close = () => {
     at.from.focus({ preventScroll: true });
     onClose();
@@ -61,10 +101,23 @@ export function RowMenu({
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     items[(index + by + items.length) % items.length]?.focus();
   };
-  const pin = async () => {
-    const receipt = await client.send({ type: "bot.pin", botId: bot.id, pinned: !pinned });
-    if (receipt.ok) close();
-    else setRefusal(receipt.error);
+  const item = (icon: keyof typeof ICONS, label: string, run: () => Promise<string | null> | null) => {
+    const Icon = ICONS[icon];
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className="mi"
+        onClick={async () => {
+          const error = await run();
+          if (error) setRefusal(error);
+          else close();
+        }}
+      >
+        <span className="grow">{label}</span>
+        <Icon className="i s" />
+      </button>
+    );
   };
   return (
     <>
@@ -80,76 +133,26 @@ export function RowMenu({
       <Pane
         ref={menu}
         family="menu"
-        radius={18}
+        radius={20}
         className="menu rowmenu"
         role="menu"
-        aria-label={name}
+        aria-label={botName(bot)}
         onKeyDown={onKeyDown}
       >
-        <button type="button" role="menuitem" className="mi" onClick={pin}>
-          {pinned ? <PinOff className="i s" /> : <Pin className="i s" />}
-          <span className="grow">{pinned ? "Unpin" : "Pin"}</span>
-        </button>
+        {item(actions.pin.icon, actions.pin.label, actions.pin.run)}
         {refusal ? (
           <p className="refusal" role="alert">
             {refusal}
           </p>
         ) : null}
-        {unread || mark !== null ? (
-          <button
-            type="button"
-            role="menuitem"
-            className="mi"
-            onClick={() => {
-              if (unread) recordRead(bot, s.items.at(-1)?.at ?? 0);
-              else if (mark !== null) setReadAt(bot, mark);
-              close();
-            }}
-          >
-            {unread ? <MessageCircle className="i s" /> : <MessageSquareDot className="i s" />}
-            <span className="grow">{unread ? "Mark as read" : "Mark as unread"}</span>
-          </button>
-        ) : null}
-        <button
-          type="button"
-          role="menuitem"
-          className="mi"
-          onClick={() => {
-            close();
-            onDetails();
-          }}
-        >
-          <Info className="i s" />
-          <span className="grow">Details</span>
-        </button>
-        {pinned ? null : (
-          <button
-            type="button"
-            role="menuitem"
-            className="mi"
-            onClick={() => {
-              setHidden(bot, !hidden);
-              close();
-            }}
-          >
-            {hidden ? <Eye className="i s" /> : <EyeOff className="i s" />}
-            <span className="grow">{hidden ? "Show in the list" : "Hide until it needs you"}</span>
-          </button>
-        )}
-        {working ? (
-          <button
-            type="button"
-            role="menuitem"
-            className="mi"
-            onClick={() => {
+        {actions.read ? item(actions.read.icon, actions.read.label, actions.read.run) : null}
+        {actions.hide ? item(actions.hide.icon, actions.hide.label, actions.hide.run) : null}
+        {row.status === "work"
+          ? item("stop", "Stop", () => {
               client.send({ type: "turn.stop", botId: bot.id });
-              close();
-            }}
-          >
-            <Square className="i s" />
-            <span className="grow">Stop</span>
-          </button>
-        ) : null}
+              return null;
+            })
+          : null}
       </Pane>
     </>
   );

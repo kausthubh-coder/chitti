@@ -53,7 +53,7 @@ export const chatResults = (bots: Row[], query: string) =>
       label: botName(b.state.bot),
       meta: b.line,
       words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
-      icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
+      icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} />,
       open: () => openChat(b.id),
     })),
     query,
@@ -128,7 +128,7 @@ function ChatHitRows({ bot, hits, now }: { bot: Bot; hits: SearchHit[]; now: num
         return (
           <Hit
             key={hit.kind === "file" ? hit.path : hit.itemId}
-            icon={index ? <View style={{ width: 44 }} /> : <Avatar bot={bot} face="resting" size={44} dot={false} />}
+            icon={index ? <View style={{ width: 44 }} /> : <Avatar bot={bot} face="resting" size={44} />}
             label={`${botName(bot)}, ${timeLabel(hit.at, now)}: ${hitLead(hit)}${hit.parts.map(({ text }) => text).join("")}`}
             onPress={() => openHit(bot.id, hit)}
           >
@@ -225,7 +225,7 @@ export function SearchResults({ query, bots, onDone }: { query: string; bots: Ro
       ) : null}
       {named && rest ? (
         <Hit
-          icon={<Avatar bot={named.state.bot} face="resting" size={44} dot={false} />}
+          icon={<Avatar bot={named.state.bot} face="resting" size={44} />}
           label={`Send to ${botName(named.state.bot)}: ${rest}`}
           onPress={() => {
             onDone();

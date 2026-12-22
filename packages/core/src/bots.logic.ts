@@ -80,3 +80,17 @@ export function chatList<T extends ListRow>(
     ? { spot, pins: [], rest: [...line, ...parked, ...pinned(others), ...loose(others)] }
     : { spot, pins: pinned(rows), rest: loose([...parked, ...others]) };
 }
+
+export function rowWords(row: { status: BotStatus }, failed: boolean, unread: boolean, pinned: boolean): string[] {
+  return [
+    row.status === "need"
+      ? "Waiting for you"
+      : row.status === "work"
+        ? "Working"
+        : failed
+          ? "Something went wrong"
+          : "",
+    unread ? "Unread" : "",
+    pinned ? "Pinned" : "",
+  ].filter(Boolean);
+}

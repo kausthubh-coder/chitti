@@ -14,7 +14,65 @@
 .cx.phone .chats {
   background: var(--bg);
 }
+.cx .listhead {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding-right: 12px;
+}
+.cx.phone .listhead {
+  height: 60px;
+}
+.cx .listhead .large {
+  flex: none;
+  padding-block: 0;
+}
+.cx .peek {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 44px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px) scale(0.8);
+  transition:
+    transform 300ms cubic-bezier(0.3, 1.3, 0.5, 1),
+    opacity 200ms,
+    visibility 0s 300ms;
+}
+.cx .peek[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.cx .peeksay {
+  min-width: 0;
+  padding: 6px 12px 7px;
+  border-radius: 16px;
+  background: var(--bubble);
+  font: 600 14px / 18px var(--font);
+  opacity: 0;
+  transform: translateX(10px) scale(0.9);
+  transform-origin: 100% 50%;
+  transition:
+    opacity 200ms,
+    transform 250ms;
+}
+.cx .peeksay[data-on] {
+  opacity: 1;
+  transform: none;
+}
+
 .cx .chats .scroll {
+  position: relative;
+  overflow-x: hidden;
   padding: 0 8px 88px;
   scroll-padding-block: 8px 88px;
 }
@@ -22,32 +80,221 @@
   padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 88px);
 }
 
+.cx .spotwrap {
+  position: relative;
+  z-index: 2;
+}
+.cx .spot {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 26px 8px 14px;
+}
+.cx.phone .spot {
+  column-gap: 14px;
+  padding: 32px 16px 16px;
+}
+.cx .stext {
+  align-self: center;
+  min-width: 0;
+  text-align: left;
+}
+.cx .stext > * {
+  display: block;
+}
+.cx .stext .who {
+  display: flex;
+  gap: 8px;
+  padding-right: 48px;
+  font: 500 14px / 19px var(--font);
+  color: var(--ink2);
+}
+.cx .stext time {
+  flex: none;
+  font: var(--t-meta);
+  line-height: 19px;
+  color: var(--ink3);
+}
+.cx .spot :is(.q, .facts) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.cx .spot .q {
+  margin-top: 1px;
+  font: 650 16px / 21px var(--font);
+  text-wrap: pretty;
+}
+.cx.phone .spot .q {
+  font: 650 18px / 23px var(--font);
+}
+.cx .spot .facts {
+  margin-top: 3px;
+  font: 400 14px / 19px var(--font);
+  color: var(--ink2);
+  white-space: pre-line;
+}
+.cx .spot .skip {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  font: 500 14px / 20px var(--font);
+  color: var(--ink2);
+}
+.cx.phone .spot .skip {
+  top: 26px;
+  right: 6px;
+  height: 32px;
+}
+.cx .spot .skip::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.cx .spot .skip:hover {
+  background: var(--hover);
+}
+.cx .spot .answers {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  animation: cx-ready 600ms ease-out;
+}
+.cx .spot .answers.choices {
+  flex-wrap: wrap;
+}
+.cx .spot .answers button {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--bubble);
+  font: 600 14px / 20px var(--font);
+  text-align: center;
+  transition: transform 160ms ease-out;
+}
+.cx.phone .spot .answers button {
+  min-height: 44px;
+  font-size: 15px;
+}
+.cx .spot .answers.choices button {
+  flex: 1 1 auto;
+}
+.cx .spot .answers .yes {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .spot .answers button:active {
+  transform: scale(0.97);
+}
+.cx .spot .answers button[aria-busy="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.cx .spot .answers button:disabled:not([aria-busy="true"]) {
+  opacity: 0.5;
+}
+.cx .spot .err {
+  grid-column: 1 / -1;
+}
+@keyframes cx-ready {
+  from,
+  60% {
+    opacity: 0.25;
+  }
+}
+
+.cx .swipe {
+  --x: 0px;
+  position: relative;
+}
 .cx .bot {
   position: relative;
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 72px;
-  padding: 8px 12px 8px 0;
-  border-radius: 14px;
+  height: 74px;
+  padding: 0 12px 0 0;
+  border-radius: 16px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .cx.phone .bot {
-  min-height: 78px;
-  padding: 9px 16px 9px 0;
+  height: 80px;
+  padding-right: 16px;
   border-radius: 0;
+  background: var(--bg);
+  transform: translateX(var(--x));
+  transition: transform 340ms cubic-bezier(0.2, 0.9, 0.25, 1.05);
+}
+.cx .swipe[data-drag] .bot {
+  transition: none;
+}
+.cx.phone .swipe:has(.under:not([inert])) .bot,
+.cx.phone .swipe[data-drag] .bot {
+  border-radius: 20px;
+  background: var(--card);
+}
+.cx .under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+}
+.cx .under .l,
+.cx .under .r {
+  display: flex;
+  gap: 12px;
+}
+.cx .under button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background: var(--bubble);
+  transition: width 220ms cubic-bezier(0.2, 0.9, 0.25, 1.05);
+}
+.cx .under .strong,
+.cx .swipe[data-hides] .stretch {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .under .l button {
+  opacity: var(--l, 0);
+  transform: scale(calc(0.5 + 0.5 * var(--l, 0)));
+}
+.cx .under .r button {
+  opacity: var(--r, 0);
+  transform: scale(calc(0.5 + 0.5 * var(--r, 0)));
+}
+.cx .swipe[data-hides] .stretch {
+  width: 170px;
+}
+.cx .swipe[data-reads] .strong {
+  width: 150px;
 }
 .cx .bot:hover {
   background: var(--hover);
 }
-.cx .bot:active {
-  background: var(--select);
-}
+.cx .bot:active,
 .cx .bot[aria-current="true"] {
   background: var(--select);
 }
 .cx .bot:focus-visible {
   outline-offset: -2px;
-  border-radius: 14px;
+  border-radius: 16px;
 }
 .cx .bot .gutter {
   width: 20px;
@@ -58,26 +305,19 @@
 .cx.phone .bot .gutter {
   width: 24px;
 }
-.cx .signal {
+.cx .unread {
   width: 10px;
   height: 10px;
-  border-radius: 50%;
-  background: var(--me);
   flex: none;
-}
-.cx .signal.error {
-  background: var(--need);
+  border-radius: 50%;
+  background: var(--unread);
 }
 .cx .bot .lines {
   flex: 1;
   min-width: 0;
   margin-left: 12px;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
 }
-.cx .bot + .bot .lines::before {
+.cx .swipe + .swipe .bot::before {
   content: "";
   position: absolute;
   top: 0;
@@ -86,31 +326,37 @@
   height: 1px;
   background: var(--line);
 }
-.cx.phone .bot + .bot .lines::before {
+.cx.phone .swipe + .swipe .bot::before {
   left: 88px;
   right: 0;
 }
-.cx .bot:is(:hover, [aria-current="true"]) .lines::before,
-.cx .bot:is(:hover, [aria-current="true"]) + .bot .lines::before {
+.cx .bot:is(:hover, [aria-current="true"])::before,
+.cx .swipe:has(.bot:is(:hover, [aria-current="true"])) + .swipe .bot::before {
   opacity: 0;
 }
 .cx .bot .nm {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  min-width: 0;
+  gap: 6px;
 }
 .cx .bot .nm b {
-  flex: 1;
   min-width: 0;
   font: 600 15px / 20px var(--font);
 }
 .cx.phone .bot .nm b {
   font: 600 17px / 22px var(--font);
 }
+.cx .bot .pinned {
+  align-self: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink3);
+}
 .cx .bot time,
 .cx .hit time {
   flex: none;
+  margin-left: auto;
   font: var(--t-meta);
   color: var(--ink3);
   font-variant-numeric: tabular-nums;
@@ -127,66 +373,23 @@
 .cx.phone .bot .ln {
   font: 400 15px / 20px var(--font);
 }
-.cx .bot:has(.needs) .ln {
+.cx .bot[data-state="need"] .ln {
+  font-weight: 600;
   color: var(--ink);
 }
-.cx .bot .lnrow {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.cx .bot .ln {
-  flex: 1;
-  min-width: 0;
-}
-.cx .chats .needs {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  stroke-width: 2.25;
-  color: var(--ink);
-}
-.cx .bot .needs {
-  margin-top: 1px;
-}
-.cx .pin .needs {
-  width: 14px;
-  height: 14px;
-}
-.cx .waiting {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: calc(100% - 8px);
-  min-height: 44px;
-  margin: 0 4px 8px;
-  padding: 0 10px 0 14px;
-  border-radius: 14px;
-  background: var(--bubble);
-  font: 600 14px / 20px var(--font);
-  text-align: left;
-}
-.cx.phone .waiting {
-  width: calc(100% - 32px);
-  margin: 0 16px 10px;
-  font: 600 15px / 20px var(--font);
-}
-.cx .waiting:hover {
-  background: var(--select);
-}
-.cx .waiting > .i {
-  color: var(--ink3);
+.cx .bot[data-failed] .ln {
+  color: var(--need);
 }
 
 .cx .pins {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  padding: 4px 4px 16px;
+  gap: 6px;
+  padding: 22px 0 8px;
 }
 .cx.phone .pins {
   gap: 12px;
-  padding: 6px 12px 20px;
+  padding: 30px 12px 14px;
 }
 .cx .pins[data-count="2"] {
   gap: 28px;
@@ -194,38 +397,56 @@
 .cx.phone .pins[data-count="2"] {
   gap: 48px;
 }
+.cx .pins:has(.says) {
+  padding-top: 44px;
+}
+.cx .pinwrap {
+  flex: 0 1 104px;
+  min-width: 0;
+}
+.cx.phone .pinwrap {
+  flex-basis: 116px;
+}
+.cx .pins[data-count="1"] .pinwrap {
+  flex-basis: 150px;
+}
 .cx .pin {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  flex: 0 1 100px;
-  min-width: 0;
-  padding: 10px 4px 8px;
-  border-radius: 18px;
-}
-.cx.phone .pin {
-  flex-basis: 116px;
-}
-.cx .pins[data-count="1"] .pin {
-  flex-basis: 150px;
+  width: 100%;
+  padding: 10px 4px 6px;
+  border-radius: 20px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .cx .pinname {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
   max-width: 100%;
+  margin-top: 8px;
   font: 500 13px / 18px var(--font);
-  color: var(--ink2);
 }
 .cx.phone .pinname {
   font: 500 14px / 19px var(--font);
 }
-.cx .pin .signal {
-  width: 9px;
-  height: 9px;
+.cx .pinline {
+  max-width: 100%;
+  height: 16px;
+  font: 400 12px / 16px var(--font);
+  color: var(--ink3);
+}
+.cx .pin .says {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% - 6px);
+  max-width: 100%;
+  padding: 5px 10px 6px;
+  border-radius: 14px;
+  background: var(--bubble);
+  font: 600 13px / 17px var(--font);
 }
 .cx .pin:hover {
   background: var(--hover);
@@ -234,26 +455,46 @@
 .cx .pin[aria-current="true"] {
   background: var(--select);
 }
-.cx .pin[aria-current="true"] .pinname {
-  color: var(--ink);
-}
 .cx .pin:focus-visible {
   outline-offset: -2px;
-  border-radius: 18px;
 }
 
 .cx .hidden-bots {
   display: block;
   width: 100%;
-  min-height: 44px;
-  margin-top: 8px;
+  height: 52px;
   text-align: center;
-  font: var(--t-meta);
+  font: 500 14px / 20px var(--font);
   color: var(--ink3);
   border-radius: 14px;
 }
 .cx .hidden-bots:hover {
   color: var(--ink);
+}
+.cx .toast {
+  position: absolute;
+  z-index: 6;
+  left: 12px;
+  right: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 18px;
+  border-radius: 24px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 500 14px / 20px var(--font);
+  animation: cx-menu 240ms var(--out);
+}
+.cx .toast .ell {
+  flex: 1;
+}
+.cx .toast button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-weight: 600;
 }
 
 .cx .listbar {
@@ -317,82 +558,146 @@
 .cx .searchfield input::placeholder {
   color: var(--ink3);
 }
-.cx .searchfield .clear {
-  position: relative;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-}
-.cx .searchfield .clear::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
+.cx .inchat {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 45%;
+  height: 32px;
+  padding: 0 10px 0 4px;
+  border-radius: 16px;
+  background: var(--bubble-2);
+  color: var(--ink);
+  font: 600 14px / 20px var(--font);
 }
 
-.cx .results {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  padding-top: 4px;
-}
-.cx .found {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.cx .found h2 {
-  padding: 0 12px 4px;
-  font: 600 13px / 18px var(--font);
+.cx .results h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 6px;
+  font: 600 14px / 20px var(--font);
   color: var(--ink3);
 }
-.cx.phone .found h2 {
+.cx .found h2 {
+  color: var(--ink2);
+}
+.cx.phone .results h2 {
   padding-inline: 16px;
+}
+.cx .people {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 4px;
+  padding: 16px 4px 8px;
+}
+.cx .person {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 0;
+  border-radius: 14px;
+  font: 500 13px / 18px var(--font);
+}
+.cx .person .ell {
+  max-width: 100%;
+}
+.cx .chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px 4px 10px;
+}
+.cx.phone .chips {
+  padding-inline: 14px;
+}
+.cx .chips button {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--bubble);
+  font: 500 14px / 20px var(--font);
+}
+.cx .chips i {
+  font-style: normal;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .chips [aria-pressed="true"],
+.cx .chips [aria-pressed="true"] i {
+  background: var(--ink);
+  color: var(--on-ink);
 }
 .cx .hit {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 11px 12px;
   border-radius: 14px;
+  font: 400 14px / 20px var(--font);
+  color: var(--ink2);
+  text-align: left;
 }
 .cx.phone .hit {
-  padding-inline: 16px;
+  padding-inline: 19px 16px;
   border-radius: 0;
+  font-size: 15px;
 }
-.cx .hit:hover {
+.cx .hit:hover,
+.cx .person:hover {
   background: var(--hover);
 }
 .cx .hit:focus-visible {
   background: var(--select);
   outline-offset: -2px;
 }
+.cx .hit > .i {
+  margin-top: 1px;
+  color: var(--ink3);
+}
+.cx .hit:is(.chat, .best) {
+  padding: 14px 12px 10px;
+}
+.cx.phone .hit:is(.chat, .best) {
+  padding-inline: 16px;
+}
 .cx .hit b {
   display: block;
-  min-width: 0;
-  flex: 1;
-  font: 600 15px / 20px var(--font);
+  font: 600 16px / 21px var(--font);
+  color: var(--ink);
 }
-.cx .hit .same {
-  flex: none;
-  width: 40px;
+.cx .hit .grow .ell {
+  display: block;
 }
 .cx .hit .hitline {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  margin-bottom: 5px;
 }
-.cx .hit .grow > .ell,
+.cx .hit .say {
+  display: inline-block;
+  max-width: 100%;
+  padding: 8px 13px;
+  border-radius: 19px;
+  background: var(--bubble);
+  color: var(--ink);
+  font: 400 15px / 21px var(--font-text, var(--font));
+  overflow-wrap: anywhere;
+}
+.cx .hit .say.mine {
+  background: var(--me);
+  color: var(--on-me);
+}
 .cx .hit .snip {
-  font: 400 14px / 18px var(--font);
-  color: var(--ink3);
-}
-.cx .hit .grow > .ell {
-  display: block;
-}
-.cx .hit .snip {
+  flex: 1;
+  min-width: 0;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -402,21 +707,25 @@
 .cx .hit mark {
   background: none;
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 650;
 }
-.cx .hit.place {
-  min-height: 48px;
+.cx .hit .say mark {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
-.cx .hit.place > svg {
-  margin-inline: 11px;
-  color: var(--ink2);
-}
-.cx .hit.place b {
+.cx .hit.more {
+  padding-left: 49px;
   font-weight: 500;
+  color: var(--ink3);
 }
 .cx .results .none {
-  padding: 32px 16px;
-  text-align: center;
+  padding: 26px 16px 8px;
+  font: var(--t-body);
+}
+.cx .results .none b {
+  font: 600 20px / 26px var(--font);
 }
 
 .cx .menuscrim {
@@ -428,7 +737,7 @@
   position: fixed;
   z-index: 41;
   inset: auto;
-  width: 236px;
+  width: 256px;
   transform-origin: 20px 20px;
   animation: cx-menu 140ms var(--out);
 }

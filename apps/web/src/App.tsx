@@ -108,16 +108,7 @@ function Main() {
   return (
     <div className={`cx ${phone ? "phone" : `desk${botId && info ? "" : " wide"}`}`}>
       <div className="list-under" inert={phone && away}>
-        <ChatList
-          route={route}
-          phone={phone}
-          search={search}
-          onNewBot={openNew}
-          onDetails={(id) => {
-            navigate({ name: "bot", botId: id });
-            setInfo(true);
-          }}
-        />
+        <ChatList route={route} phone={phone} search={search} onNewBot={openNew} />
       </div>
       {main}
       {botId && info ? <BotDetails key={`details-${botId}`} botId={botId} phone={phone} onClose={closeInfo} /> : null}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatList, orderBots } from "./bots.logic.ts";
+import { chatList, orderBots, rowWords } from "./bots.logic.ts";
 
 test("bots needing you come first, then working, then done, newest first within each", () => {
   const bots = [
@@ -70,4 +70,11 @@ test("the chat he has open, or a bot that is calling, never takes the spot", () 
   const list = chatList(rows, { open: "infra" });
   expect(list.spot?.id).toBe("cto");
   expect(names(list.rest)).toEqual(["school", "infra"]);
+});
+
+test("a screen reader hears what a face shows", () => {
+  expect(rowWords({ status: "need" }, false, true, true)).toEqual(["Waiting for you", "Unread", "Pinned"]);
+  expect(rowWords({ status: "work" }, true, false, false)).toEqual(["Working"]);
+  expect(rowWords({ status: "done" }, true, false, false)).toEqual(["Something went wrong"]);
+  expect(rowWords({ status: "done" }, false, false, false)).toEqual([]);
 });

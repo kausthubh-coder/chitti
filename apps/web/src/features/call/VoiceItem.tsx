@@ -23,7 +23,7 @@ export function VoiceItem({ item }: { item: ChatItemOf<"call"> }) {
   return (
     <div id={`call-${item.id}`} ref={card} className={`voiceitem${open ? " open" : ""}${session.live ? " live" : ""}`}>
       <button type="button" className="h" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-        {bot ? <Avatar bot={bot} face={session.live ? "listening" : "resting"} size={30} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face={session.live ? "listening" : "resting"} size={30} /> : null}
         <span className="t">
           <b>{session.live ? `Talking to ${name}` : `Talked to ${name}`}</b>
           <small>

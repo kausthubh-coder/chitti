@@ -1,4 +1,4 @@
-import type { SearchHit } from "./protocol.ts";
+import type { ChatHits, SearchHit } from "./protocol.ts";
 
 export type Searchable = { at: number; text: string; name?: string };
 
@@ -272,6 +272,34 @@ export function findNamed<T extends Named>(entries: readonly T[], query: string,
   for (const [place, entry] of entries.entries())
     index.put(entry.key, [{ at: -place, name: entry.label, text: entry.words, entry }]);
   return index.find(query, { limit }).map(({ entry }) => entry);
+}
+
+export const HIT_KINDS: Record<SearchHit["kind"], string> = {
+  message: "Messages",
+  card: "Questions",
+  file: "Files",
+  call: "Calls",
+};
+
+export function kindsFound(chats: readonly ChatHits[]): [SearchHit["kind"], number][] {
+  const count = (kind: SearchHit["kind"]) =>
+    chats.reduce((sum, { hits }) => sum + hits.filter((hit) => hit.kind === kind).length, 0);
+  return (Object.keys(HIT_KINDS) as SearchHit["kind"][])
+    .map((kind): [SearchHit["kind"], number] => [kind, count(kind)])
+    .filter(([, found]) => found > 0);
+}
+
+export function bestAndRest(chats: readonly ChatHits[], kind: SearchHit["kind"] | null) {
+  const [first] = chats;
+  if (kind || !first?.hits[0])
+    return {
+      best: null,
+      groups: chats
+        .map(({ botId, hits }) => ({ botId, hits: hits.filter((hit) => !kind || hit.kind === kind) }))
+        .filter(({ hits }) => hits.length),
+    };
+  const rest = [{ ...first, hits: first.hits.slice(1) }, ...chats.slice(1)];
+  return { best: { botId: first.botId, hit: first.hits[0] }, groups: rest.filter(({ hits }) => hits.length) };
 }
 
 export function hitLead(hit: SearchHit): string {

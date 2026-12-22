@@ -34,7 +34,7 @@ function Entries({ selected }: { selected: Handoff }) {
     const bot = state.bots[id]?.bot;
     return (
       <header>
-        {bot ? <Avatar bot={bot} face="resting" size={22} dot={false} /> : null}
+        {bot ? <Avatar bot={bot} face="resting" size={22} /> : null}
         <strong>{bot ? botName(bot) : id}</strong>
         <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
           {timeLabel(at, now)}

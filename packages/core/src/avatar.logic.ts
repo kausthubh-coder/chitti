@@ -70,5 +70,3 @@ export const blobPath = (blob: number) => BLOBS[blob] ?? BLOBS[0];
 
 export const AVATAR_WHITE = "#fff";
 export const AVATAR_INK = "#17140f";
-
-export const showsDot = (face: AvatarFace) => face === "need" || face === "calling";

@@ -33,7 +33,7 @@ import { calls } from "../call/callSession";
 import { onCall, useCallSession } from "../call/useCall";
 import { ActivitySheet, useWorkActivity } from "../chat/Activity";
 import { findInChat } from "../chat/FindChat";
-import { setHidden, useHidden } from "../chats/hidden";
+import { setHidden, useHidden } from "../chats/saved";
 import { Routines } from "../routines/Routines";
 import { watch } from "../screen/screenStore";
 import { BotAccess, BotPermissions } from "./BotAccess";
@@ -372,7 +372,7 @@ function Hero({ s, onJob }: { s: BotState; onJob: () => void }) {
   const job = jobLine(bot.job);
   return (
     <div className="bp-hero">
-      <Avatar bot={bot} face={avatarFace(s, summary)} size={120} dot={false} playful />
+      <Avatar bot={bot} face={avatarFace(s, summary)} size={120} playful />
       {renaming ? (
         <Rename botId={bot.id} current={bot.name ?? ""} onDone={() => setRenaming(false)} />
       ) : (

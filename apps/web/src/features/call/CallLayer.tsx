@@ -42,7 +42,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
   if (!phone)
     return (
       <div className="calltoast" role="alertdialog" aria-label={`${botName(s.bot)} is calling`}>
-        <Avatar bot={s.bot} face="calling" size={40} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={40} />
         <div className="grow">
           <b>{botName(s.bot)} is calling</b>
           <span>{call.reason}</span>
@@ -71,7 +71,7 @@ function Incoming({ s, call, phone }: { s: BotState; call: Call; phone: boolean 
         <span className="ring" />
         <span className="ring r2" />
         <span className="ring r3" />
-        <Avatar bot={s.bot} face="calling" size={128} dot={false} />
+        <Avatar bot={s.bot} face="calling" size={128} />
       </div>
       <div className="ringwho">{botName(s.bot)}</div>
       {call.reason ? <p className="ringwhy">“{call.reason}”</p> : null}

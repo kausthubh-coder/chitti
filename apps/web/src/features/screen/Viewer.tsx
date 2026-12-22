@@ -216,7 +216,7 @@ function Viewer({
         <>
           <button type="button" className="vpip-open" onClick={expand} aria-label={`Open ${what} full screen`} />
           <span className="vpip-tag">
-            {driving ? <i className="rec" /> : <Avatar bot={bot} face={avatarFace(s)} size={18} dot={false} />}
+            {driving ? <i className="rec" /> : <Avatar bot={bot} face={avatarFace(s)} size={18} />}
             {driving ? "You have it" : name}
           </span>
           <button type="button" className="vpip-x press" onClick={closeScreen} aria-label={`Close ${what}`}>
@@ -280,11 +280,7 @@ function Chrome({
           {standalone ? <X className="i" /> : <ChevronDown className="i" />}
         </Bubble>
         <div className="vwho">
-          {driving ? (
-            <span className="rec" aria-hidden />
-          ) : (
-            <Avatar bot={s.bot} face={avatarFace(s)} size={28} dot={false} />
-          )}
+          {driving ? <span className="rec" aria-hidden /> : <Avatar bot={s.bot} face={avatarFace(s)} size={28} />}
           <div>
             <b>{title}</b>
             <span>{line}</span>
