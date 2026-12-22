@@ -801,3 +801,17 @@ test("Chitti's approval shows the bot's reason for the action", async () => {
   await pending;
   expect(item!.card).toMatchObject({ type: "approval", title: "Use the account" });
 });
+
+test("a result cut for length says how much is missing and how to see the rest", async () => {
+  const accounts = accountsFixture((request) =>
+    request.params.name === "COMPOSIO_MANAGE_CONNECTIONS"
+      ? toolkitLists(request, inventory)
+      : toolResult(request, { mail: "m".repeat(19_989) }),
+  );
+  const { run } = setup(["gmail"], accounts);
+  const text = await run("gmail/school/GMAIL_FETCH_EMAILS");
+  expect(text.split("\n")).toEqual([
+    `{"mail":"${"m".repeat(11_991)}`,
+    "…(cut: this is the first 12000 of 20000 characters. Ask for fewer items, or the next page, to see the rest.)",
+  ]);
+});
