@@ -87,12 +87,13 @@ Stop(c) ==
   /\ UNCHANGED <<told, answers, answeredBy, hands, restarts>>
 
 \* The harness and its calls end with the server. app.ts drops a bot's lease at start and keeps his.
-\* restartCards closes the card, and the resumed bot asks for the screen again.
+\* A bot that carries on (SafeRestart.tla) keeps a card he isn't holding, open or just answered, and asks for it again
+\* with need_you. Otherwise restartCards closes it, and the resumed bot asks anew.
 Restart ==
   /\ restarts < 1 /\ restarts' = restarts + 1
   /\ call' = [c \in Callers |-> "idle"] /\ lost' = told
   /\ holder' = IF holder = You THEN You ELSE Free
-  /\ card' = IF card \in {"open", "answered"} THEN "closed" ELSE card
+  /\ card' \in (IF card \notin {"open", "answered"} THEN {card} ELSE IF linked THEN {"closed"} ELSE {card, "closed"})
   /\ linked' = FALSE
   /\ UNCHANGED <<told, turn, answers, answeredBy, hands>>
 

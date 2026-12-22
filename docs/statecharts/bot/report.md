@@ -1,6 +1,6 @@
 # BotAtWork
 
-TLC reached 39,890 states, more than the chart budget of 500, so the command wrote no chart.mmd.
+TLC reached 43,948 states, more than the chart budget of 500, so the command wrote no chart.mmd.
 
 ## Rules that hold
 StaysStillWhilePaused, ManagerHearsAboutCutOffWork, StopMeansStop, FinishedWorkReports, MessagesArrive, WaitsOnlyForTheReset, NoDeadlock, OnlyStopDrops
