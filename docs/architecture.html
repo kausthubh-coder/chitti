@@ -590,6 +590,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A question's options are its buttons: all of them up to three, else the first two and More.</li>
 <li>For a texted code, the phone reads the code from your texts and offers "Use texted code". Nothing is typed until you tap it.</li>
 <li>Payments and submissions open the app for your fingerprint. Smaller approvals go through from the alert.</li>
+<li>On a locked phone, an answer or a reply from a notification waits until you unlock. Call and alarm buttons work while it is locked. Android 12 and later ask for the unlock, then deliver the tap. Before 12, Android ignores that setting, so <code>ChittiActionReceiver</code> refuses the tap and the notification says to unlock.</li>
 <li>One live notification covers all bots. It shows who is working and leads with any card that needs you.</li>
 <li>When a card closes, the server asks the phone to remove its alert. After a restart, the server retries any close it had yet to confirm with FCM. Connected Android clients apply the close while older clients get an event or snapshot they understand.</li>
 <li>If a question, approval or blocked card is still open an hour after its first alert, the server sends one reminder with the same actions. SQLite keeps the deadline and the device IDs that FCM accepted the first alert for, so the reminder survives a restart.</li>
