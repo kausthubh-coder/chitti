@@ -480,7 +480,7 @@ test("Claude can use only registered Chitti servers and refuses additional provi
         behavior: "allow",
         updatedInput: { value: "data" },
       });
-    for (const name of ["Bash", "mcp__chitti_personal__read", "mcp__personal__send"])
+    for (const name of ["mcp__chitti_personal__read", "mcp__personal__send"])
       expect(await permission(name, {}, context)).toMatchObject({ behavior: "deny" });
     expect(
       await permission(
@@ -735,7 +735,7 @@ test.serial("a dropped SDK stream mentioning a service error cannot replay the r
   expect(app.bot().items.at(-1)?.kind).toBe("error");
 });
 
-test("Claude scripts get his grant: the internet through the sandbox proxy and writes in the allowed folders only", async () => {
+test("Claude scripts run in the sandbox with or without his grant, which adds the internet and folders to write in", async () => {
   const jobs: Options[] = [];
   const denyRead = ["/Users/k/.chitti/secrets", "/Users/k/.ssh"];
   const harness = new ClaudeHarness(undefined, null, null, () => denyRead);
@@ -779,22 +779,31 @@ test("Claude scripts get his grant: the internet through the sandbox proxy and w
 
     const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
     const curl = { command: "curl -s https://example.com" };
-    expect(await closed!.canUseTool!("Bash", curl, context)).toMatchObject({ behavior: "deny" });
-    for (const granted of [open!, folderOnly!]) {
-      expect(await granted.canUseTool!("Bash", curl, context)).toEqual({ behavior: "allow", updatedInput: curl });
-      expect(await granted.canUseTool!("Bash", { ...curl, dangerouslyDisableSandbox: true }, context)).toMatchObject({
+    const offLimits = (path: string) => ({
+      behavior: "deny" as const,
+      message: `Not done: ${path} is off limits. Use a path in your own folder and carry on. If the job needs another folder, the manager can ask him for it with request_script_access.`,
+    });
+    for (const turn of [closed!, open!, folderOnly!]) {
+      expect(await turn.canUseTool!("Bash", curl, context)).toEqual({ behavior: "allow", updatedInput: curl });
+      expect(await turn.canUseTool!("Bash", { ...curl, dangerouslyDisableSandbox: true }, context)).toEqual({
         behavior: "deny",
+        message:
+          "Not run: scripts always run in the sandbox. Run the same command again without dangerouslyDisableSandbox.",
       });
       expect(
-        await granted.canUseTool!(
+        await turn.canUseTool!(
           "Bash",
           { command: "cat ~/.ssh/id_ed25519" },
           { ...context, blockedPath: "/Users/k/.ssh" },
         ),
-      ).toMatchObject({ behavior: "deny" });
-      expect(await granted.canUseTool!("Write", { file_path: "/etc/hosts" }, context)).toMatchObject({
+      ).toEqual(offLimits("/Users/k/.ssh"));
+      const matchedAskRule = { source: "projectSettings", toolName: "Bash" };
+      expect(await turn.canUseTool!("Bash", curl, { ...context, matchedAskRule })).toEqual({
         behavior: "deny",
+        message:
+          "Not done: Chitti doesn't allow this Bash call. Do this step with Chitti's account, browser or file tools and carry on. If none of them can do it, finish the rest of the job and say what's left.",
       });
+      expect(await turn.canUseTool!("Write", { file_path: "/etc/hosts" }, context)).toEqual(offLimits("/etc/hosts"));
     }
   } finally {
     profileScript = undefined;
