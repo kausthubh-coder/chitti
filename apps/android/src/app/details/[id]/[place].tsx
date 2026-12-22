@@ -2,11 +2,12 @@ import { botName } from "@chitti/core/bots.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
-import { DoesWithoutAsking, ModelChoice, VoiceChoice } from "../../../features/bots/BotChoices";
+import { ModelChoice, VoiceChoice } from "../../../features/bots/BotChoices";
 import { Askers, CanUse, ThingPage } from "../../../features/bots/CanUse";
 import { opener, type PlaceName } from "../../../features/bots/places";
 import { AddSkill, SkillPage } from "../../../features/bots/Skills";
 import { RoutinePage } from "../../../features/routines/RoutinePage";
+import { BotRules } from "../../../features/rules/BotRules";
 import { useChitti } from "../../../lib/store";
 import { Page } from "../../../ui/Page";
 import { Group, Note } from "../../../ui/rows";
@@ -33,8 +34,8 @@ export default function ProfilePlace() {
       return page(`What ${name} can use`, <CanUse bot={bot} open={opener(id)} />);
     case "askers":
       return page(`Who may message ${name}`, <Askers bot={bot} />);
-    case "asks":
-      return page("Does without asking", <DoesWithoutAsking bot={bot} />);
+    case "rules":
+      return page("Rules", <BotRules bot={bot} />);
     case "voice":
       return page("Voice", <VoiceChoice bot={bot} />);
     case "model":

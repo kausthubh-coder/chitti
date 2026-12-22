@@ -1,5 +1,5 @@
 import type { Rule } from "@chitti/core/protocol";
-import { lastUsed, sentenceIn } from "@chitti/core/ruleEdit.logic";
+import { draftOf, lastUsed, sentenceIn } from "@chitti/core/ruleEdit.logic";
 import { CircleHelp, CircleX, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
@@ -28,5 +28,3 @@ export function RuleRows({ rules }: { rules: Rule[] }) {
     </>
   );
 }
-
-export const draftOf = ({ id: _, savedAt: __, usedAt: ___, ...draft }: Rule) => draft;

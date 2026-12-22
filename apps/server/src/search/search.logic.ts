@@ -83,16 +83,22 @@ export function oldFacts(events: readonly Dated[]) {
 }
 
 function memoryHistory(events: readonly Dated[]) {
-  const memory = new Map<string, { scope: string; entry: MemoryEntry; note?: string }>();
+  const memory = new Map<string, { scope: string; entry: MemoryEntry; kept: boolean; note?: string }>();
   for (const event of events) {
     if (event.type === "memory.learned") {
       for (const id of event.replaces ?? []) {
         const before = memory.get(id);
-        if (before) before.note = `replaced on ${longDay(event.at)} by "${event.entry.text}"`;
+        if (!before) continue;
+        before.kept = false;
+        before.note = `replaced on ${longDay(event.at)} by "${event.entry.text}"`;
       }
-      memory.set(event.entry.id, { scope: event.scope, entry: event.entry });
-    } else if (event.type === "memory.dropped" && event.why === "forgotten")
-      for (const id of event.ids) memory.delete(id);
+      memory.set(event.entry.id, { scope: event.scope, entry: event.entry, kept: true });
+    } else if (event.type === "memory.dropped")
+      for (const id of event.ids) {
+        const dropped = memory.get(id);
+        if (event.why === "forgotten") memory.delete(id);
+        else if (dropped) dropped.kept = false;
+      }
   }
   return [...memory.values()];
 }
@@ -107,7 +113,7 @@ const oldFactPassage = (
   ...(note ? { note } : {}),
 });
 
-export function factPassages(events: readonly Dated[], botId: string): Passage[] {
+export function factPassages(events: readonly Dated[], botId: string, now = Date.now()): Passage[] {
   const mine = ({ scope }: { scope: string }) => scope === TEAM || scope === botId;
   const { current, replaced } = oldFacts(events);
   return [
@@ -117,8 +123,9 @@ export function factPassages(events: readonly Dated[], botId: string): Passage[]
       .map(({ fact, at, by }) => oldFactPassage(fact, `replaced on ${longDay(at)} by "${by}"`)),
     ...memoryHistory(events)
       .filter(mine)
-      .map(({ entry, note }) => ({
+      .map(({ entry, kept, note }) => ({
         at: entry.at,
+        ...(kept && !(entry.until !== undefined && entry.until < now) ? { id: entry.id } : {}),
         from: `your memory (${entry.source}${entry.from ? `: ${entry.from}` : ""})`,
         text: entry.text,
         ...(note ? { note } : entry.until === undefined ? {} : { note: `true until ${longDay(entry.until)}` }),

@@ -131,8 +131,8 @@ test("a replaced fact says so, a forgotten one is gone, and another bot's stays 
   );
   expect(lines(facts)).toEqual([
     '- Oct 20 at 9:00 AM (1 week ago, may be out of date, replaced on Oct 20, 2026 by "The domain renews in October") your memory (he said): The domain renews in March',
-    "- Oct 20 at 9:00 AM (1 week ago, may be out of date) your memory (he said): The domain renews in October",
-    "- Oct 20 at 9:00 AM (1 week ago, may be out of date) your memory (he said): School mail goes to kt@school.example",
+    "- Oct 20 at 9:00 AM (1 week ago, may be out of date) your memory (he said) [a2]: The domain renews in October",
+    "- Oct 20 at 9:00 AM (1 week ago, may be out of date) your memory (he said) [a5]: School mail goes to kt@school.example",
   ]);
 });
 
