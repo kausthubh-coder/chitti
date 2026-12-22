@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unreadThrough } from "@chitti/core/notices.logic";
 import type { Bot, EventBody } from "@chitti/core/protocol";
 import { sessionRecord } from "../apps/server/src/bots/record.logic.ts";
 import { openEventLog } from "../apps/server/src/events/eventLog.ts";
@@ -142,7 +143,30 @@ test("every bot starts a fresh conversation, and its old chat and sessions stay 
   expect(jobs.resetAt).toBeGreaterThan(now - 5000);
   expect(jobs.items.map((item) => item.id)).toContain("m1");
   expect(sessionRecord({ state: log.state(), botId: "jobs" })).toBe("");
+  expect(unreadThrough(log.state(), jobs)).toBeNull();
   log.close();
+});
+
+test("his rules move in with the memory, and undo takes them back", () => {
+  const dir = home();
+  const rule = {
+    says: "does",
+    botId: "jobs",
+    kinds: ["submit"],
+    where: { type: "domain", domain: "linkedin.com" },
+  } as const;
+  const picks = pick(dir, now);
+  expect(() => apply(dir, { ...picks, rules: [{ ...rule, botId: "gone" }] })).toThrow("There's no bot gone.");
+  expect(() => apply(dir, { ...picks, rules: [{ ...rule, kinds: ["pay"] }] })).toThrow();
+  apply(dir, { ...picks, rules: [rule] });
+  const log = openEventLog(join(dir, "events.sqlite"));
+  const saved = Object.values(log.state().rules);
+  expect(saved).toEqual([{ ...rule, kinds: ["submit"], id: saved[0]!.id, savedAt: saved[0]!.savedAt }]);
+  log.close();
+  undo(dir);
+  const after = openEventLog(join(dir, "events.sqlite"));
+  expect(after.state().rules).toEqual({});
+  after.close();
 });
 
 test("a corrected file takes the old one's place, and undo puts the old one back", () => {

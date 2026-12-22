@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { JOB_MAX, MemoryEntry, TEAM } from "@chitti/core/protocol";
+import { JOB_MAX, MemoryEntry, RuleDraft, TEAM } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../apps/server/src/bots/folders.ts";
 import { jobFrom, moveOldBots, type OldBot } from "../apps/server/src/bots/jobs.ts";
@@ -25,6 +25,7 @@ const Picks = z.object({
   ),
   instructions: z.record(z.string(), z.string().max(JOB_MAX)).default({}),
   files: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+  rules: z.array(RuleDraft).default([]),
 });
 export type Picks = z.infer<typeof Picks>;
 
@@ -33,6 +34,7 @@ const Undo = z.object({
   jobs: z.record(z.string(), z.string()),
   added: z.array(z.string()),
   replaced: z.record(z.string(), z.string()),
+  rules: z.array(z.string()),
 });
 type Undo = z.infer<typeof Undo>;
 
@@ -67,7 +69,7 @@ export function pick(home: string, now = Date.now()): Picks {
         ...(fact.until == null ? {} : { until: fact.until }),
         fact: fact.id,
       }));
-    return { memory, instructions: {}, files: {} };
+    return { memory, instructions: {}, files: {}, rules: [] };
   } finally {
     log.close();
   }
@@ -109,9 +111,11 @@ export function apply(home: string, given: unknown) {
         ).length;
         return over ? [`${scope} is over its memory cap by ${over} facts.`] : [];
       }),
-      ...[...Object.keys(picks.instructions), ...Object.keys(picks.files)].flatMap((id) =>
-        known(id) ? [] : [`There's no bot ${id}.`],
-      ),
+      ...[
+        ...Object.keys(picks.instructions),
+        ...Object.keys(picks.files),
+        ...picks.rules.flatMap(({ botId }) => botId ?? []),
+      ].flatMap((id) => (known(id) ? [] : [`There's no bot ${id}.`])),
       ...Object.keys(picks.instructions).flatMap((id) => {
         const bot: OldBot | undefined = state.bots[id]?.bot;
         return !bot || bot.job === undefined || bot.job === jobFrom(bot)
@@ -160,11 +164,13 @@ export function apply(home: string, given: unknown) {
         add(file, text);
       }
     }
+    const rules = picks.rules.map((draft) => ({ ...draft, id: crypto.randomUUID(), savedAt: Date.now() }));
     const undo: Undo = {
       memory: entries.map(({ scope, entry }) => ({ scope, id: entry.id })),
       jobs: Object.fromEntries(Object.keys(picks.instructions).map((id) => [id, log.state().bots[id]!.bot.job])),
       added,
       replaced,
+      rules: rules.map(({ id }) => id),
     };
     writeFileSync(join(before, "undo.json"), JSON.stringify(undo));
     log.append(
@@ -174,8 +180,11 @@ export function apply(home: string, given: unknown) {
         botId,
         patch: { job: jobFrom({ ...log.state().bots[botId]!.bot, instructions }) },
       })),
+      ...rules.map((rule) => ({ type: "rule.saved" as const, rule })),
       ...Object.keys(state.bots).map((botId) => ({ type: "chat.reset" as const, botId })),
     );
+    const readAt = Date.now();
+    log.append(...Object.keys(state.bots).map((botId) => ({ type: "chat.read" as const, botId, readAt })));
     return Object.fromEntries(
       [...new Set(entries.map(({ scope }) => scope))].map((scope) => [
         scope,
@@ -204,6 +213,7 @@ export function undo(home: string) {
         botId,
         patch: { job },
       })),
+      ...saved.rules.map((ruleId) => ({ type: "rule.removed" as const, ruleId })),
     );
   } finally {
     log.close();
