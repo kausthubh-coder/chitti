@@ -241,6 +241,7 @@ function OnePassword({
     const failed = await postPrivate("/api/one-password/disconnect", {}, "Couldn't disconnect 1Password. Try again.");
     setBusy(false);
     if (failed) setError(failed);
+    else setAsking(false);
   };
   return (
     <Row
