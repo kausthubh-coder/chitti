@@ -72,6 +72,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
   const state = useFileInfo(botId, path);
   const { busy, note, save } = useFileActions(botId, path);
   const [thumbFailed, setThumbFailed] = useState(false);
+  const [thumbShape, setThumbShape] = useState(0);
   const name = fileName(path);
   const size = state.status === "ready" ? formatBytes(state.info.size) : "";
   if (!type || state.status === "missing")
@@ -160,6 +161,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
         ) : null}
       </Pressable>
     );
+  const thumbHeight = type.kind === "slides" ? (WIDTH * 9) / 16 : WIDTH / 1.6;
   const showThumb = thumbnailed(type) && !thumbFailed;
   return (
     <Pressable
@@ -175,16 +177,25 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
       })}
     >
       {showThumb ? (
-        <ChittiImage
-          path={thumbUrl(botId, path)}
-          resizeMode="cover"
-          onError={() => setThumbFailed(true)}
+        <View
           style={{
-            width: WIDTH,
-            height: type.kind === "slides" ? (WIDTH * 9) / 16 : WIDTH / 1.6,
+            height: thumbHeight,
+            overflow: "hidden",
+            borderWidth: 1,
+            borderColor: c.line,
+            borderTopLeftRadius: 18,
+            borderTopRightRadius: 18,
             backgroundColor: c.sunken,
           }}
-        />
+        >
+          <ChittiImage
+            path={thumbUrl(botId, path)}
+            resizeMode="cover"
+            onLoad={(e) => setThumbShape(e.nativeEvent.source.height / e.nativeEvent.source.width)}
+            onError={() => setThumbFailed(true)}
+            style={{ width: WIDTH, height: Math.max(thumbHeight, WIDTH * thumbShape) }}
+          />
+        </View>
       ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, paddingRight: 4 }}>
         <Badge icon={KIND_ICON[type.kind]} color={kindColor(type.kind, c)} />

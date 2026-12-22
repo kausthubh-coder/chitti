@@ -1,5 +1,5 @@
 import { fileType } from "@chitti/core/files.logic";
-import { blocks, columnWidths, type Inline, pageOf } from "@chitti/core/markdown.logic";
+import { blocks, columnFloors, columnWidths, type Inline, pageOf } from "@chitti/core/markdown.logic";
 import { FileText } from "lucide-react-native";
 import { createContext, useContext } from "react";
 import { Linking, Pressable, ScrollView, Text, type TextStyle, View } from "react-native";
@@ -7,6 +7,7 @@ import { openFile } from "../features/files/files";
 import { getServer } from "../lib/store";
 import { FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
 
+const FITTED_COLUMNS = 4;
 const BotContext = createContext<string | null>(null);
 const TypeContext = createContext<{ body: TextStyle; bold: string }>({ body: TYPE.body, bold: FONTS.semibold });
 
@@ -153,34 +154,42 @@ function Blocks({ text, color }: { text: string; color: string }) {
           );
         if (b.t === "table") {
           const widths = columnWidths(b, { perChar: 9, padding: 12, min: 72, max: 160 });
-          return (
+          const floors = columnFloors(b, { perChar: 7, padding: 10, max: 72 });
+          const fits = b.head.length <= FITTED_COLUMNS;
+          const table = (
+            <View key={i}>
+              {[b.head, ...b.rows].map((row, r) => (
+                <View key={r} style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: c.line }}>
+                  {row.map((cell, j) => (
+                    <Text
+                      key={j}
+                      style={[
+                        body,
+                        {
+                          color: r === 0 ? c.ink3 : color,
+                          fontSize: 14,
+                          lineHeight: 20,
+                          width: widths[j],
+                          paddingVertical: 7,
+                          paddingRight: 10,
+                          textAlign: b.align[j] === "right" ? "right" : b.align[j] === "center" ? "center" : "left",
+                          fontVariant: ["tabular-nums"],
+                        },
+                        fits ? { flexShrink: 1, minWidth: floors[j] } : null,
+                      ]}
+                    >
+                      <Inlines parts={cell} color={color} />
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </View>
+          );
+          return fits ? (
+            table
+          ) : (
             <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
-              <View>
-                {[b.head, ...b.rows].map((row, r) => (
-                  <View key={r} style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: c.line }}>
-                    {row.map((cell, j) => (
-                      <Text
-                        key={j}
-                        style={[
-                          body,
-                          {
-                            color: r === 0 ? c.ink3 : color,
-                            fontSize: 14.5,
-                            lineHeight: 20,
-                            width: widths[j],
-                            paddingVertical: 7,
-                            paddingRight: 12,
-                            textAlign: b.align[j] === "right" ? "right" : b.align[j] === "center" ? "center" : "left",
-                            fontVariant: ["tabular-nums"],
-                          },
-                        ]}
-                      >
-                        <Inlines parts={cell} color={color} />
-                      </Text>
-                    ))}
-                  </View>
-                ))}
-              </View>
+              {table}
             </ScrollView>
           );
         }
