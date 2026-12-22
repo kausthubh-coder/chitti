@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BotTemplate, Command, type EventBody } from "@chitti/core/protocol";
+import { BotTemplate, Command, type EventBody, JOB_MAX } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
@@ -91,10 +91,8 @@ test("a bot made from a template starts with that template's job, which he can t
   await app.close();
 });
 
-test("he changes a bot's job by telling it, and the chat shows that it changed", async () => {
-  const { boot } = oldHome({ id: "flights", about: "Watches flights." });
-  const app = boot();
-  const { url, token } = app.gateway.endpoint("flights", "manager");
+async function manage(app: ReturnType<typeof createChitti>, botId: string, args: unknown) {
+  const { url, token } = app.gateway.endpoint(botId, "manager");
   const res = await app.gateway.handle(
     new Request(url, {
       method: "POST",
@@ -103,18 +101,64 @@ test("he changes a bot's job by telling it, and the chat shows that it changed",
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: {
-          name: "manage_chitti",
-          arguments: {
-            command: { type: "bot.update", botId: "flights", patch: { job: "Watches flights and trains." } },
-          },
-        },
+        params: { name: "manage_chitti", arguments: args },
       }),
     }),
   );
-  expect(JSON.stringify(await res.json())).toContain("Applied bot.update.");
-  const { bot, items } = app.log.state().bots.flights!;
-  expect(bot.job).toBe("Watches flights and trains.");
-  expect(items).toMatchObject([{ kind: "note", text: "Changed its job" }]);
+  const { result } = (await res.json()) as { result: { content: { text: string }[] } };
+  return result.content[0]!.text;
+}
+
+test("an old bot over the job limit keeps every word, and its next edit has to fit", async () => {
+  const instructions = `${"Ask first. ".repeat(900)}Never book row 13.`;
+  const { boot } = oldHome({ id: "flights", about: "Watches flights.", instructions });
+  const app = boot();
+  const whole = `Watches flights.\n\n${instructions}`;
+  expect(whole.length).toBeGreaterThan(JOB_MAX);
+  expect(app.log.state().bots.flights!.bot.job).toBe(whole);
+  expect(JSON.parse(await manage(app, "flights", { read: "bots" }))[0].job).toBe(whole);
+  const edit = (job: string) => Command.safeParse({ type: "bot.update", botId: "flights", patch: { job } }).success;
+  expect(edit(whole)).toBe(false);
+  expect(edit(whole.slice(-JOB_MAX))).toBe(true);
+  await app.close();
+});
+
+test("a new bot whose job and template don't fit together is refused, not cut", async () => {
+  const { boot } = oldHome();
+  const app = boot();
+  const create = (length: number) =>
+    app.dispatch(
+      crypto.randomUUID(),
+      Command.parse({ type: "bot.create", id: "class", job: "x".repeat(length), template: "school" }),
+    );
+  const room = JOB_MAX - startingJob("", "school").length - 2;
+  expect(create(room + 1)).toMatchObject({
+    ok: false,
+    error: "With the school template, that job is over 8,000 characters by 1. Shorten it.",
+  });
+  expect(app.log.state().bots).toEqual({});
+  expect(create(room).ok).toBe(true);
+  expect(app.log.state().bots.class!.bot.job).toHaveLength(JOB_MAX);
+  await app.close();
+});
+
+test("in a chat he started, a bot's new job waits for his yes on a card", async () => {
+  const { boot } = oldHome({ id: "flights", about: "Watches flights." });
+  const app = boot();
+  const bot = () => app.log.state().bots.flights!;
+  const job = "Watches flights and trains.";
+  await manage(app, "flights", { command: { type: "bot.update", botId: "flights", patch: { job } } });
+  const cards = bot().items.filter((item) => item.kind === "card");
+  expect(cards).toMatchObject([
+    { card: { type: "approval", title: "Change flights’s job?", rows: expect.arrayContaining([["job", job]]) } },
+  ]);
+  expect(bot().bot.job).toBe("Watches flights.");
+  app.dispatch(
+    crypto.randomUUID(),
+    Command.parse({ type: "card.answer", botId: "flights", itemId: cards[0]!.id, answer: { type: "approve" } }),
+  );
+  const deadline = Date.now() + 3_000;
+  while (bot().bot.job !== job && Date.now() < deadline) await Bun.sleep(10);
+  expect(bot().bot.job).toBe(job);
   await app.close();
 });

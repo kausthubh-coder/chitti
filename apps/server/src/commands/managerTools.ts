@@ -191,7 +191,7 @@ export function managerTools(deps: {
       managerOnly: true,
       available: (botId) => Boolean(log.state().bots[botId]),
       description:
-        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately, and so can your own job (bot.update patch.job) when he asks for it in this chat. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
+        "Read Chitti settings or change them with the same commands as the app. Give exactly one of read, command or connect. Read first to get bot and routine IDs and to keep existing app and skill keys when editing. Your own routines can change immediately. Webhook setup uses routine.add with schedule.kind webhook and webhook.provider generic or github. For GitHub, give the owner/repo and events (pull_request or push). Webhook setup needs approval in chat. To pause or resume another bot, set bot.update patch.paused. Other settings changes show him a card, and Chitti makes the change when he approves it. Never include passwords, codes, tokens or webhook secrets. Connect starts a sign-in that Kausthubh finishes in his browser. For coding threads, use the T3 tools.",
       input: z
         .object({ read: Read.optional(), command: Command.optional(), connect: ConnectionRequest.optional() })
         .strict()
@@ -200,7 +200,7 @@ export function managerTools(deps: {
           "Choose one of read, command or connect.",
         ),
       async run(input, ctx) {
-        const { botId, signal, origin } = ctx;
+        const { botId, signal } = ctx;
         const state = log.state();
         const { read, command, connect: connection } = input;
         if (read) {
@@ -221,7 +221,7 @@ export function managerTools(deps: {
           );
         }
 
-        const policy = command ? commandPolicy(command, state, botId, origin) : "approval";
+        const policy = command ? commandPolicy(command, state, botId) : "approval";
         if (typeof policy === "object") return policy.refuse;
         if (secretValue(input)) return "Enter secrets on the provider's sign-in page.";
         if (connection?.kind === "account" && !CATALOG.some((entry) => entry.key === connection.app))
@@ -236,11 +236,6 @@ export function managerTools(deps: {
           if (connection) return deps.connect(botId, connection);
           if (!command) return "Choose a command.";
           const receipt = deps.dispatch(command);
-          if (receipt.ok && policy === "free" && command.type === "bot.update")
-            log.append({
-              type: "item.added",
-              item: { kind: "note", id: crypto.randomUUID(), botId, at: Date.now(), text: "Changed its job" },
-            });
           return receipt.ok ? `Applied ${command.type}.` : receipt.error;
         };
         if (policy === "approval" || ctx.approval) {

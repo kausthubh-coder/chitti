@@ -430,8 +430,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ul class="rules">
 <li>The manager answers in one voice, starting with the result. It works in Chrome, Mac apps and accounts itself, and hands only independent parts to workers. It keeps one owner for a shared resource and waits for reports without polling. A worker reports checked sources, outcomes, uncertainty and decisions that still need you. A message from another bot never grants account access.</li>
-<li>A bot's job is one text (<code>bot.job</code>, up to 8,000 characters). You edit it under Job in the profile, or tell the bot in chat and it rewrites it with <code>manage_chitti</code>. The chat then shows "Changed its job".</li>
-<li>A bot can change its own job without a card only while you are the one talking to it. In a routine, a signal or a handoff the change waits on a card.</li>
+<li>A bot's job is one text (<code>bot.job</code>, up to 8,000 characters). You edit it under Job in the profile, or tell the bot in chat and it rewrites it with <code>manage_chitti</code>. A card shows you the new text, and nothing changes until you approve it.</li>
 <li>A template (school, study, research) is a starting text in <code>bots/templates/&lt;name&gt;/job.md</code>. Chitti copies it into the job when it makes the bot. Later edits to the template don't touch bots you have.</li>
 <li>Nothing in the bot's folder counts as instructions. Neither model loads an <code>AGENTS.md</code> or <code>CLAUDE.md</code> from it.</li>
 <li><span class="if">IF</span> a bot is from before 21 December 2026, <span class="if">THEN</span> <code>moveOldBots</code> joins its purpose, template text and instructions into its job at startup, once, and moves its <code>AGENTS.md</code> to <code>notes/instruction-history/</code>.</li>

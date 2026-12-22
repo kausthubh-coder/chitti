@@ -1,6 +1,5 @@
 import { asksForTypedAnswer } from "@chitti/core/cards.logic";
-import { startedByHim } from "@chitti/core/origin.logic";
-import { type AppState, CHAT_ORIGIN, type Command, type RunOrigin } from "@chitti/core/protocol";
+import type { AppState, Command } from "@chitti/core/protocol";
 
 type Policy = "free" | "approval" | { refuse: string };
 
@@ -8,21 +7,13 @@ const approval = () => "approval" as const;
 const privateDevice = () => ({ refuse: "Only Kausthubh can change which devices are registered." });
 const privateScreen = () => ({ refuse: "Only Kausthubh can take or give back his screen." });
 
-const changesOwnJob = (patch: object, botId: string, caller: string) =>
-  botId === caller && Object.keys(patch).join() === "job";
-
 function routinePolicy(owner: string | undefined, botId: string): Policy {
   if (!owner) return { refuse: "That routine is gone." };
   return owner === botId ? "free" : "approval";
 }
 
 const policies: {
-  [T in Command["type"]]: (
-    command: Extract<Command, { type: T }>,
-    state: AppState,
-    botId: string,
-    origin: RunOrigin,
-  ) => Policy;
+  [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
 } = {
   "assist.context": () => ({ refuse: "Only the Android assistant can share screen context." }),
   "plugin.set": approval,
@@ -38,7 +29,7 @@ const policies: {
           : firstRequest
             ? { refuse: "Only Kausthubh can start a new bot with a first request." }
             : "approval",
-  "bot.update": ({ botId, patch }, _, caller, origin) =>
+  "bot.update": ({ botId, patch }, _, caller) =>
     patch.screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }
       : patch.handoffFrom !== undefined
@@ -47,9 +38,7 @@ const policies: {
           ? { refuse: "Only Kausthubh can change model settings." }
           : patch.paused === true && botId === caller
             ? { refuse: "Ask another bot to pause you so it can resume you later." }
-            : changesOwnJob(patch, botId, caller) && startedByHim(origin)
-              ? "free"
-              : "approval",
+            : "approval",
   "skill.rename": () => ({ refuse: "Only Kausthubh can choose display names for skills." }),
   "bot.delete": approval,
   "chat.send": ({ botId }, state) =>
@@ -96,12 +85,7 @@ const policies: {
   "call.decline": approval,
 };
 
-export function commandPolicy<C extends Command>(
-  command: C,
-  state: AppState,
-  botId: string,
-  origin: RunOrigin = CHAT_ORIGIN,
-): Policy {
-  const policy = policies[command.type] as (command: C, state: AppState, botId: string, origin: RunOrigin) => Policy;
-  return policy(command, state, botId, origin);
+export function commandPolicy<C extends Command>(command: C, state: AppState, botId: string): Policy {
+  const policy = policies[command.type] as (command: C, state: AppState, botId: string) => Policy;
+  return policy(command, state, botId);
 }

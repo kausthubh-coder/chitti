@@ -126,7 +126,7 @@ export const Bot = z.object({
   pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
-  job: z.string().max(JOB_MAX),
+  job: z.string(),
   task: z.string(),
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
@@ -1816,7 +1816,7 @@ export const Command = z.discriminatedUnion("type", [
       blob: true,
       paused: true,
     })
-      .extend({ handoffFrom: z.array(BotId).nullable() })
+      .extend({ job: z.string().max(JOB_MAX), handoffFrom: z.array(BotId).nullable() })
       .partial(),
   }),
   z.object({

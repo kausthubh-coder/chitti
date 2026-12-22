@@ -84,6 +84,19 @@ test("nothing is written when one pick breaks a memory rule", () => {
   log.close();
 });
 
+test("a job over the limit stops the import before anything changes", () => {
+  const dir = home();
+  const instructions = { jobs: "x".repeat(8_000) };
+  expect(() => apply(dir, { ...pick(dir, now), instructions })).toThrow(
+    "The job for jobs would be 19 characters too long.",
+  );
+  expect(existsSync(join(dir, "bots/jobs/AGENTS.md"))).toBe(true);
+  const log = openEventLog(join(dir, "events.sqlite"));
+  expect(log.state().memory).toEqual({});
+  expect(log.state().bots.jobs!.bot.job).toBeUndefined();
+  log.close();
+});
+
 test("undo takes back the facts, the jobs and the files", () => {
   const dir = home();
   const files = { jobs: { "notes/extra.md": "Extra.\n" } };

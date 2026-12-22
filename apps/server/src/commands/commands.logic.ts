@@ -16,6 +16,7 @@ import {
   DESKTOP,
   type EventBody,
   HUMAN,
+  JOB_MAX,
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
@@ -106,6 +107,11 @@ export function decide(
       ]);
       if (reserved.has(command.id) || (name && reserved.has(name.toLowerCase())))
         throw new Rejected("Choose a different bot name.");
+      const job = startingJob(command.job, command.template);
+      if (job.length > JOB_MAX)
+        throw new Rejected(
+          `With the ${command.template} template, that job is over ${JOB_MAX.toLocaleString("en-US")} characters by ${job.length - JOB_MAX}. Shorten it.`,
+        );
       const appearance = newBotAppearance(state);
       const events: EventBody[] = [
         {
@@ -116,7 +122,7 @@ export function decide(
             blob: command.blob ?? appearance.blob,
             ...(name && name !== command.id ? { name } : {}),
             ...(command.primary ? { primary: true } : {}),
-            job: startingJob(command.job, command.template),
+            job,
             task: "",
             apps: command.apps,
             ...(command.screenAccess ? { screenAccess: command.screenAccess } : {}),

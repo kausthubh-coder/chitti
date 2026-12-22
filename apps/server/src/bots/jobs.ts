@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Bot, BotTemplate, JOB_MAX, ModelSettings } from "@chitti/core/protocol";
+import { type Bot, BotTemplate, ModelSettings } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import { botFolder, TEMPLATES } from "./folders.ts";
 
@@ -12,8 +12,7 @@ const joined = (...parts: (string | undefined)[]) =>
   parts
     .map((part) => part?.trim())
     .filter(Boolean)
-    .join("\n\n")
-    .slice(0, JOB_MAX);
+    .join("\n\n");
 
 export const startingJob = (job: string, template?: string) => joined(job, STARTERS[template ?? ""]);
 

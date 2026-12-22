@@ -107,6 +107,10 @@ export function apply(home: string, given: unknown) {
           ? []
           : [`He changed ${id}'s job since it moved. Take ${id} out of instructions and add the text yourself.`];
       }),
+      ...Object.entries(picks.instructions).flatMap(([id, instructions]) => {
+        const over = known(id) ? jobFrom({ ...state.bots[id]!.bot, instructions }).length - JOB_MAX : 0;
+        return over > 0 ? [`The job for ${id} would be ${over} characters too long.`] : [];
+      }),
       ...Object.entries(picks.files).flatMap(([id, files]) =>
         Object.keys(files).flatMap((path) => {
           const folder = botFolder(home, id);

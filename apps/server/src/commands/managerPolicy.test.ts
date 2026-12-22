@@ -94,16 +94,9 @@ test("another bot's routines require approval", () => {
     expect(commandPolicy(command, state, "manager")).toBe("approval");
 });
 
-test("a bot changes its own job without a card only while he is the one talking to it", () => {
+test("a bot changing its own job waits on his card, like any other bot setting", () => {
   const job = { type: "bot.update", botId: "manager", patch: { job: "Track flights." } } as const;
-  expect(commandPolicy(job, state, "manager", { type: "chat" })).toBe("free");
-  expect(commandPolicy(job, state, "manager", { type: "card", cardId: "a" })).toBe("free");
-  expect(commandPolicy(job, state, "manager", { type: "routine", routineId: "a" })).toBe("approval");
-  expect(commandPolicy(job, state, "manager", { type: "handoff", fromBotId: "other" })).toBe("approval");
-  expect(commandPolicy({ ...job, botId: "other" }, state, "manager", { type: "chat" })).toBe("approval");
-  expect(
-    commandPolicy({ ...job, patch: { ...job.patch, apps: ["gmail/school"] } }, state, "manager", { type: "chat" }),
-  ).toBe("approval");
+  expect(commandPolicy(job, state, "manager")).toBe("approval");
 });
 
 test("a manager cannot give a new bot its first request on the user's behalf", () => {
