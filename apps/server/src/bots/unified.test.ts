@@ -1,4 +1,4 @@
-import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { expect, jest, onTestFinished, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,14 @@ import { createVoices } from "../calls/voices.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 
 const botId = "jarvis";
+const STEP_MS = 10;
+async function passTime(ms: number) {
+  for (let passed = 0; passed < ms; passed += STEP_MS) {
+    jest.advanceTimersByTime(STEP_MS);
+    await new Promise(setImmediate);
+  }
+}
+
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), "chitti-unified-"));
   const voice = new FakeVoice();
@@ -30,7 +38,9 @@ function fixture() {
   const models = (models: ModelSettings) => command({ type: "bot.update", botId, patch: { models } });
   let phone: ReturnType<typeof app.joinCall> = null;
   let state = "";
+  const wait = (ms: number) => (jest.isFakeTimers() ? passTime(ms) : Bun.sleep(ms));
   const call = async () => {
+    jest.useFakeTimers();
     const reply = await app.call(botId);
     if (!reply.ok) throw new Error(reply.error);
     phone = app.joinCall(reply.callId, {
@@ -42,8 +52,8 @@ function fixture() {
     await spoken();
   };
   const spoken = async () => {
-    await Bun.sleep(900);
-    for (let i = 0; i < 500 && state !== "listening"; i++) await Bun.sleep(10);
+    await wait(900);
+    for (let i = 0; i < 500 && state !== "listening"; i++) await wait(10);
     expect(state).toBe("listening");
     return voice.said.join(" ");
   };
@@ -51,7 +61,7 @@ function fixture() {
     phone!.hear(tone(60));
     voice.hears(text);
     voice.emit({ type: "handoff", request: text });
-    return Bun.sleep(5);
+    return wait(5);
   };
   async function tool(name: string, args: unknown, role: "worker" | "manager" = "manager", worker?: string) {
     const endpoint = app.gateway.endpoint(botId, role, worker);
@@ -84,10 +94,11 @@ function fixture() {
     return event.text ?? event.type;
   }
   async function idle() {
-    for (let i = 0; i < 500 && app.runner.isRunning(botId); i++) await Bun.sleep(5);
+    for (let i = 0; i < 500 && app.runner.isRunning(botId); i++) await wait(5);
     expect(app.runner.isRunning(botId)).toBe(false);
   }
   onTestFinished(async () => {
+    jest.useRealTimers();
     await app.close();
     rmSync(home, { recursive: true, force: true });
   });
@@ -106,6 +117,7 @@ function fixture() {
     tool,
     mac,
     idle,
+    wait,
     restart: async () => {
       await app.close();
       app = boot();
@@ -406,7 +418,7 @@ test("NoStaleYes: a yes before he could hear the question cannot approve, and th
     site: "https://mail.example.test",
   });
   const card = Object.values(f.app.log.state().cards)[0]!;
-  await Bun.sleep(1_000);
+  await f.wait(1_000);
   await f.speak("Yes");
   await f.idle();
   await f.spoken();
