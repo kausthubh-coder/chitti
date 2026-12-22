@@ -31,7 +31,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { rememberAssistantBot } from "../../features/assist/lastBot";
 import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
@@ -626,215 +625,215 @@ export default function Chat() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-        <View
-          style={{ flex: 1 }}
-          importantForAccessibility={viewer?.botId === id && viewer.full ? "no-hide-descendants" : "auto"}
+      <View
+        style={{ flex: 1 }}
+        importantForAccessibility={viewer?.botId === id && viewer.full ? "no-hide-descendants" : "auto"}
+      >
+        <ScrollView
+          ref={scroll}
+          innerViewRef={content}
+          onLayout={(e) => {
+            viewport.current.height = e.nativeEvent.layout.height;
+          }}
+          onContentSizeChange={(_width, height) => {
+            if (prepending.current) prepending.current = false;
+            else if (stuck.current) {
+              scroll.current?.scrollToEnd({ animated: false });
+              requestAnimationFrame(() => {
+                if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
+              });
+            } else if (height - viewport.current.y - viewport.current.height > 80) {
+              grew.current = true;
+              setAway(true);
+            }
+          }}
+          onScroll={(e) => {
+            checkTimingVisibility();
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            viewport.current = { y: contentOffset.y, height: layoutMeasurement.height };
+            findWaiting();
+            findWaitingAtRest();
+            const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+            if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {
+              prepending.current = true;
+              setShown((n) => n + CHAT_WINDOW);
+            }
+            const grown = contentSize.height !== measuredHeight.current;
+            measuredHeight.current = contentSize.height;
+            stuck.current = fromBottom < 80 || (stuck.current && grown);
+            setFollowing(stuck.current);
+            if (stuck.current) grew.current = false;
+            setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
+          }}
+          onScrollBeginDrag={() => {
+            landUntil.current = 0;
+          }}
+          scrollEventThrottle={64}
+          maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
+          contentContainerStyle={{
+            paddingTop: insets.top + headHeight + 18 + meetSpace + (requests.length ? WAITING_ROW : 0),
+            paddingBottom: composerHeight + keyboard.height + FADE,
+            paddingHorizontal: 14,
+            gap: 6,
+          }}
+          keyboardShouldPersistTaps="handled"
         >
-            <ScrollView
-              ref={scroll}
-              innerViewRef={content}
-              onLayout={(e) => {
-                viewport.current.height = e.nativeEvent.layout.height;
-              }}
-              onContentSizeChange={(_width, height) => {
-                if (prepending.current) prepending.current = false;
-                else if (stuck.current) {
-                  scroll.current?.scrollToEnd({ animated: false });
-                  requestAnimationFrame(() => {
-                    if (stuck.current) scroll.current?.scrollToEnd({ animated: false });
-                  });
-                } else if (height - viewport.current.y - viewport.current.height > 80) {
-                  grew.current = true;
-                  setAway(true);
-                }
-              }}
-              onScroll={(e) => {
-                checkTimingVisibility();
-                const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-                viewport.current = { y: contentOffset.y, height: layoutMeasurement.height };
-                findWaiting();
-                findWaitingAtRest();
-                const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
-                if (from > 0 && !prepending.current && contentOffset.y < layoutMeasurement.height) {
-                  prepending.current = true;
-                  setShown((n) => n + CHAT_WINDOW);
-                }
-                const grown = contentSize.height !== measuredHeight.current;
-                measuredHeight.current = contentSize.height;
-                stuck.current = fromBottom < 80 || (stuck.current && grown);
-                setFollowing(stuck.current);
-                if (stuck.current) grew.current = false;
-                setAway(!stuck.current && (fromBottom > JUMP_AFTER || grew.current));
-              }}
-              onScrollBeginDrag={() => {
-                landUntil.current = 0;
-              }}
-              scrollEventThrottle={64}
-              maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
-              contentContainerStyle={{
-                paddingTop: insets.top + headHeight + 18 + meetSpace + (requests.length ? WAITING_ROW : 0),
-                paddingBottom: composerHeight + keyboard.height + FADE,
-                paddingHorizontal: 14,
-                gap: 6,
-              }}
-              keyboardShouldPersistTaps="handled"
+          <TimesPull value={timesPull}>{out}</TimesPull>
+        </ScrollView>
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: headerHeight,
+            paddingTop: insets.top + 4,
+            paddingHorizontal: 4,
+            flexDirection: "row",
+            alignItems: "flex-start",
+          }}
+        >
+          <EdgeFade edge="top" height={headerHeight} solid={headerSolid} />
+          <View style={{ flex: 1, flexDirection: "row" }}>
+            <IconButton
+              label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
+              onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
             >
-                <TimesPull value={timesPull}>{out}</TimesPull>
-            </ScrollView>
+              <ChevronLeft size={27} color={c.ink} strokeWidth={2} />
+              {others ? (
+                <View
+                  style={{
+                    minWidth: 22,
+                    minHeight: 22,
+                    marginRight: 6,
+                    paddingHorizontal: 6,
+                    borderRadius: 16,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: c.me,
+                  }}
+                >
+                  <T v="cap" color={c.onMe} style={{ fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 16 }}>
+                    {others}
+                  </T>
+                </View>
+              ) : null}
+            </IconButton>
+          </View>
+          <Pressable
+            onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
+            onLayout={(e) => setHeadHeight(Math.round(e.nativeEvent.layout.height) + 4)}
+            accessibilityRole="button"
+            accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
+            style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
+          >
+            <Avatar bot={s.bot} face={face} size={46} />
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3, paddingLeft: 12 }}>
+              <T
+                v="label"
+                lines={1}
+                style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 18, flexShrink: 1 }}
+              >
+                {botName(s.bot)}
+              </T>
+              <ChevronRight size={12} color={c.ink3} strokeWidth={2.5} />
+            </View>
+            {status ? (
+              <T v="meta" color={c.ink3} lines={1} style={{ fontSize: 12, lineHeight: 16 }}>
+                {status}
+              </T>
+            ) : null}
+            {inCall ? null : <Offline />}
+          </Pressable>
+          <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
+            {onScreen ? (
+              <IconButton label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
+                <Monitor size={22} color={c.ink} strokeWidth={1.75} />
+              </IconButton>
+            ) : null}
+            <CallButton s={s} />
+          </View>
+        </View>
+        {waitingRow ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: headerSolid - WAITING_ROW,
+              height: WAITING_ROW,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Pressable
+              onPress={() => {
+                feel.toggle();
+                if (offscreen.ids[0]) showOriginal(offscreen.ids[0]);
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                minHeight: 32,
+                paddingLeft: 14,
+                paddingRight: 10,
+                borderRadius: 16,
+                backgroundColor: pressed ? c.select : c.bubble,
+              })}
+            >
+              <T v="cap" style={{ fontFamily: FONTS.semibold }}>
+                {offscreen.ids.length} waiting for you
+              </T>
+              {offscreen.above ? (
+                <ArrowUp size={14} color={c.ink3} strokeWidth={2.25} />
+              ) : (
+                <ArrowDown size={14} color={c.ink3} strokeWidth={2.25} />
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+        {s.meeting ? <MeetingStrip s={s} top={insets.top + headHeight + 4} /> : null}
+        <EdgeFade edge="bottom" height={footerSolid + FADE} solid={footerSolid} />
+        {away ? (
           <View
             style={{
               position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: headerHeight,
-              paddingTop: insets.top + 4,
-              paddingHorizontal: 4,
-              flexDirection: "row",
-              alignItems: "flex-start",
+              alignSelf: "center",
+              bottom: composerHeight + keyboard.height - 8,
             }}
           >
-            <EdgeFade edge="top" height={headerHeight} solid={headerSolid} />
-            <View style={{ flex: 1, flexDirection: "row" }}>
-              <IconButton
-                label={others ? `Back to chats, ${others} waiting for you` : "Back to chats"}
-                onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-              >
-                <ChevronLeft size={27} color={c.ink} strokeWidth={2} />
-                {others ? (
-                  <View
-                    style={{
-                      minWidth: 22,
-                      minHeight: 22,
-                      marginRight: 6,
-                      paddingHorizontal: 6,
-                      borderRadius: 16,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: c.me,
-                    }}
-                  >
-                    <T v="cap" color={c.onMe} style={{ fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 16 }}>
-                      {others}
-                    </T>
-                  </View>
-                ) : null}
-              </IconButton>
-            </View>
-            <Pressable
-              onPress={() => router.push({ pathname: "/details/[id]", params: { id } })}
-              onLayout={(e) => setHeadHeight(Math.round(e.nativeEvent.layout.height) + 4)}
-              accessibilityRole="button"
-              accessibilityLabel={`${botName(s.bot)}${status ? `, ${status}` : ""}: details`}
-              style={({ pressed }) => ({ alignItems: "center", maxWidth: "56%", opacity: pressed ? 0.6 : 1 })}
+            <Fab
+              label="Jump to latest"
+              onPress={() => {
+                stuck.current = true;
+                scroll.current?.scrollToEnd({ animated: true });
+              }}
             >
-              <Avatar bot={s.bot} face={face} size={46} />
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3, paddingLeft: 12 }}>
-                <T
-                  v="label"
-                  lines={1}
-                  style={{ fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 18, flexShrink: 1 }}
-                >
-                  {botName(s.bot)}
-                </T>
-                <ChevronRight size={12} color={c.ink3} strokeWidth={2.5} />
-              </View>
-              {status ? (
-                <T v="meta" color={c.ink3} lines={1} style={{ fontSize: 12, lineHeight: 16 }}>
-                  {status}
-                </T>
-              ) : null}
-              {inCall ? null : <Offline />}
-            </Pressable>
-            <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end" }}>
-              {onScreen ? (
-                <IconButton label={`See ${botName(s.bot)}'s screen`} onPress={() => screens.watch(id)}>
-                  <Monitor size={22} color={c.ink} strokeWidth={1.75} />
-                </IconButton>
-              ) : null}
-              <CallButton s={s} />
-            </View>
+              <ArrowDown size={20} color={c.ink} strokeWidth={1.75} />
+            </Fab>
           </View>
-          {waitingRow ? (
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: headerSolid - WAITING_ROW,
-                height: WAITING_ROW,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Pressable
-                onPress={() => {
-                  feel.toggle();
-                  if (offscreen.ids[0]) showOriginal(offscreen.ids[0]);
-                }}
-                hitSlop={6}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 5,
-                  minHeight: 32,
-                  paddingLeft: 14,
-                  paddingRight: 10,
-                  borderRadius: 16,
-                  backgroundColor: pressed ? c.select : c.bubble,
-                })}
-              >
-                <T v="cap" style={{ fontFamily: FONTS.semibold }}>
-                  {offscreen.ids.length} waiting for you
-                </T>
-                {offscreen.above ? (
-                  <ArrowUp size={14} color={c.ink3} strokeWidth={2.25} />
-                ) : (
-                  <ArrowDown size={14} color={c.ink3} strokeWidth={2.25} />
-                )}
-              </Pressable>
-            </View>
-          ) : null}
-          {s.meeting ? <MeetingStrip s={s} top={insets.top + headHeight + 4} /> : null}
-          <EdgeFade edge="bottom" height={footerSolid + FADE} solid={footerSolid} />
-          {away ? (
-            <View
-              style={{
-                position: "absolute",
-                alignSelf: "center",
-                bottom: composerHeight + keyboard.height - 8,
-              }}
-            >
-              <Fab
-                label="Jump to latest"
-                onPress={() => {
-                  stuck.current = true;
-                  scroll.current?.scrollToEnd({ animated: true });
-                }}
-              >
-                <ArrowDown size={20} color={c.ink} strokeWidth={1.75} />
-              </Fab>
-            </View>
-          ) : null}
-          <Composer
-            botId={id}
-            name={botName(s.bot)}
-            working={Boolean(s.turn || s.queue?.length || s.meeting)}
-            onHeight={setComposerHeight}
-            replying={replying}
-            onCancelReply={() => setReplyTo(null)}
+        ) : null}
+        <Composer
+          botId={id}
+          name={botName(s.bot)}
+          working={Boolean(s.turn || s.queue?.length || s.meeting)}
+          onHeight={setComposerHeight}
+          replying={replying}
+          onCancelReply={() => setReplyTo(null)}
+        />
+        {held && heldItem ? (
+          <Tapback
+            item={heldItem}
+            rect={held.rect}
+            onReply={() => setReplyTo(heldItem.id)}
+            onClose={() => setHeld(null)}
           />
-          {held && heldItem ? (
-            <Tapback
-              item={heldItem}
-              rect={held.rect}
-              onReply={() => setReplyTo(heldItem.id)}
-              onClose={() => setHeld(null)}
-            />
-          ) : null}
-        </View>
+        ) : null}
+      </View>
       {viewer?.botId === id ? (
         <ScreenViewer s={s} view={viewer} composerTop={screen.height - composerHeight - keyboard.height} />
       ) : null}

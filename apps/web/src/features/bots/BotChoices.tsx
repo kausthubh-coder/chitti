@@ -84,9 +84,8 @@ export function VoiceChoice({ bot }: { bot: Bot }) {
 }
 
 export function ModelChoice({ bot }: { bot: Bot }) {
-  const { state } = useChitti();
   const { off, problem, save } = useSave();
-  const { choices, custom } = modelOptions(state, bot);
+  const { choices, custom } = modelOptions(bot);
   return (
     <>
       <Group help="Automatic picks by what's available and how much of your plans is left. A change starts with its next message.">

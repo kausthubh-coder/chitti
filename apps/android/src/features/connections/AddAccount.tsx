@@ -114,7 +114,9 @@ export function AddAccount({ view, onClose }: { view: ConnectionsView; onClose: 
                 <Small
                   title="Add"
                   label={`Add ${one.name}`}
-                  onPress={() => (one.accounts.length ? setTarget({ app: one, account: null }) : void start(one, "main"))}
+                  onPress={() =>
+                    one.accounts.length ? setTarget({ app: one, account: null }) : void start(one, "main")
+                  }
                 />
               }
             />

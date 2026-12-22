@@ -1,11 +1,4 @@
-import {
-  type AccessRow,
-  accessCommand,
-  botAccess,
-  brandOf,
-  hasAccess,
-  siteLetter,
-} from "@chitti/core/botAccess.logic";
+import { type AccessRow, accessCommand, botAccess, brandOf, hasAccess, siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { accountRows } from "@chitti/core/connections.logic";
 import { inboxCommand } from "@chitti/core/handoffs.logic";
@@ -23,18 +16,7 @@ import { useSave } from "../../lib/useSave";
 import { Alert } from "../../ui/Alert";
 import { Brand } from "../../ui/Brand";
 import { T } from "../../ui/kit";
-import {
-  ActRow,
-  DoneChip,
-  Group,
-  OpenRow,
-  PickRow,
-  Problem,
-  Row,
-  type RowLook,
-  Small,
-  SwitchRow,
-} from "../../ui/rows";
+import { ActRow, DoneChip, Group, OpenRow, PickRow, Problem, Row, type RowLook, Small, SwitchRow } from "../../ui/rows";
 import { ModalSheet } from "../../ui/Sheet";
 import { useConnectionsView } from "../connections/connectionsApi";
 import { SharedRules } from "../connections/Rules";

@@ -110,7 +110,9 @@ export function AddSkill({ bot }: { bot: Bot }) {
             />
           ))
         ) : (
-          <Note>{!data ? "Loading…" : q ? `No skill matches "${query.trim()}".` : "It has every skill on this Mac."}</Note>
+          <Note>
+            {!data ? "Loading…" : q ? `No skill matches "${query.trim()}".` : "It has every skill on this Mac."}
+          </Note>
         )}
       </Group>
       {picked ? <ReviewSkill bot={bot} skill={picked} onClose={() => setPicked(null)} /> : null}

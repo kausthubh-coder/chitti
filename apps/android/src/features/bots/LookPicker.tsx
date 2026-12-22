@@ -39,7 +39,9 @@ export function LookPicker({ look, onPick }: { look: Look; onPick: (look: Look) 
   );
   return (
     <Group>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 10 }}>
+      <View
+        style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 10 }}
+      >
         {BotColor.options.map((color) => (
           <Pressable
             key={color}

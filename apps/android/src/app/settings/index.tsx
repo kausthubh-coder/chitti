@@ -49,13 +49,7 @@ export default function Settings() {
   const row = (name: PageName, value?: ReactNode, title?: string, sub?: string) => {
     const page = PAGES.find((p) => p.name === name)!;
     return (
-      <OpenRow
-        icon={page.icon}
-        title={title ?? page.label}
-        sub={sub}
-        value={value}
-        onOpen={() => openSettings(name)}
-      />
+      <OpenRow icon={page.icon} title={title ?? page.label} sub={sub} value={value} onOpen={() => openSettings(name)} />
     );
   };
   return (
@@ -86,9 +80,7 @@ export default function Settings() {
         {row("usage", out ? <Bad>Signed out</Bad> : week === null ? null : `${week}% this week`)}
         {row("history")}
       </Group>
-      <Group
-        help="Off means no sound and no banner. Calls from your bots still ring."
-      >
+      <Group help="Off means no sound and no banner. Calls from your bots still ring.">
         <SwitchRow
           icon={Bell}
           title="Notifications"

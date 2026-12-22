@@ -2,8 +2,9 @@ import { quoteOf, type Talk } from "@chitti/core/chat.logic";
 import type { Attachment } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { launchImageLibraryAsync } from "expo-image-picker";
+import { useFocusEffect } from "expo-router";
 import { ArrowUp, Plus, Square, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
@@ -23,6 +24,13 @@ const pendingDrafts = new Map<string, Pending[]>();
 
 export function setDraft(botId: string, text: string) {
   drafts.set(botId, text);
+}
+
+const toWrite = new Set<string>();
+
+export function startWriting(botId: string, text: string) {
+  setDraft(botId, text);
+  toWrite.add(botId);
 }
 
 export function Composer({
@@ -53,6 +61,13 @@ export function Composer({
   useEffect(() => {
     if (replying) input.current?.focus();
   }, [replying]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!toWrite.delete(botId)) return;
+      setText(drafts.get(botId) ?? "");
+      input.current?.focus();
+    }, [botId]),
+  );
   const update = (v: string) => {
     setText(v);
     drafts.set(botId, v);
@@ -217,7 +232,7 @@ export function Composer({
           </ScrollView>
         ) : null}
         <View style={{ paddingBottom: 2 }}>
-          <Fab label="Attach images" size={40} flat={!bubbles} onPress={attach}>
+          <Fab label="Attach images" size={40} flat onPress={attach}>
             <Plus size={20} color={c.ink2} strokeWidth={2} />
           </Fab>
         </View>

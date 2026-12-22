@@ -54,7 +54,16 @@ export function Alert({
           }}
         >
           {art}
-          <T style={{ marginTop: 14, marginBottom: 6, fontFamily: FONTS.bold, fontSize: 20, lineHeight: 26, textAlign: "center" }}>
+          <T
+            style={{
+              marginTop: 14,
+              marginBottom: 6,
+              fontFamily: FONTS.bold,
+              fontSize: 20,
+              lineHeight: 26,
+              textAlign: "center",
+            }}
+          >
             {title}
           </T>
           <T color={c.ink2} style={{ marginBottom: 18, fontSize: 15, lineHeight: 21, textAlign: "center" }}>

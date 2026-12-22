@@ -24,11 +24,7 @@ export function BotEdit({ bot, onClose }: { bot: Bot; onClose: () => void }) {
     if (await save({ type: "bot.update", botId: bot.id, patch })) onClose();
   };
   return (
-    <ModalSheet
-      title="Face and name"
-      action={{ label: "Save", ready: changed && !off, run: submit }}
-      onClose={onClose}
-    >
+    <ModalSheet title="Face and name" action={{ label: "Save", ready: changed && !off, run: submit }} onClose={onClose}>
       <View style={{ alignItems: "center", paddingTop: 26, paddingBottom: 4 }}>
         <BlobFace {...look} face={changed ? "hello" : "resting"} size={150} playful />
         <NameField

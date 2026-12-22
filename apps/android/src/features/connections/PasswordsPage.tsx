@@ -199,7 +199,9 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
   return (
     <Page
       title={host}
-      hero={<ItemHead art={<Brand name={siteLetter(host)} size={60} />} title={host} sub={login?.account ?? undefined} />}
+      hero={
+        <ItemHead art={<Brand name={siteLetter(host)} size={60} />} title={host} sub={login?.account ?? undefined} />
+      }
     >
       {login ? (
         <Group label="Who may sign in with it" help="Asks you means a card the first time: No, Once or Always.">
@@ -241,9 +243,7 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
                     title="Sign out"
                     label={`Sign ${name} out of ${site}`}
                     disabled={busy}
-                    onPress={() =>
-                      post("/api/sign-ins/sign-out", { botId, site }, "Couldn't sign out. Try again.")
-                    }
+                    onPress={() => post("/api/sign-ins/sign-out", { botId, site }, "Couldn't sign out. Try again.")}
                   />
                 }
               />

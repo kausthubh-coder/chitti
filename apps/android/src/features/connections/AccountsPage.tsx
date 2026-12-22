@@ -116,7 +116,7 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
       <Group label="Your phone">
         <OpenRow
           brand="phone.device"
-          title={phone?.name ?? "This phone"}
+          title="This phone"
           sub="Notifications, calendar, alarms and location"
           value={phone ? `${phone.plugins?.length ?? 0} of ${PHONE_PLUGINS.length}` : null}
           onOpen={() => router.push("/phone")}

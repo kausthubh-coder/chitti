@@ -21,19 +21,13 @@ export function OnePassword({ status, onClose }: { status: OnePasswordStatus; on
         field="Service account token"
         placeholder="ops_…"
         max={3500}
-        save={(token) =>
-          postPrivate("/api/one-password/connect", { token }, "Couldn't connect 1Password. Try again.")
-        }
+        save={(token) => postPrivate("/api/one-password/connect", { token }, "Couldn't connect 1Password. Try again.")}
         onClose={onClose}
       />
     );
   const disconnect = async () => {
     setBusy(true);
-    const failed = await postPrivate(
-      "/api/one-password/disconnect",
-      {},
-      "Couldn't disconnect 1Password. Try again.",
-    );
+    const failed = await postPrivate("/api/one-password/disconnect", {}, "Couldn't disconnect 1Password. Try again.");
     setBusy(false);
     setProblem(failed);
     if (!failed) onClose();
