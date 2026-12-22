@@ -1,6 +1,6 @@
 import { activity, stampLabel } from "./chat.logic.ts";
 import { plainMarkdown } from "./markdown.logic.ts";
-import type { AppState, BotState, LivePageState, RoutineRunStatus } from "./protocol.ts";
+import type { AppState, BotState, LivePage, LivePageState, PageShare, RoutineRunStatus } from "./protocol.ts";
 
 type Pages = Pick<AppState, "pages">;
 
@@ -19,6 +19,18 @@ function changed(
     ),
   };
 }
+
+export const saved = ({ pages }: Pages, page: LivePage): Pages => {
+  const share = pages?.[page.id]?.share;
+  return { pages: { ...pages, [page.id]: share ? { ...page, share } : page } };
+};
+
+export const shared = (state: Pages, pageId: string, share: PageShare | null): Pages =>
+  changed(
+    state,
+    (page) => page.id === pageId,
+    ({ share: _, ...page }) => (share ? { ...page, share } : page),
+  );
 
 export const refreshStarted = (state: Pages, routineId: string, runId: string): Pages =>
   changed(

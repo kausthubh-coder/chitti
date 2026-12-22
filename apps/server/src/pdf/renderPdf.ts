@@ -160,6 +160,8 @@ export type ConfinedPage = {
   open(url: string): Promise<void>;
   evaluate<T>(expression: string): Promise<T>;
   print(): Promise<Uint8Array>;
+  size(width: number): Promise<void>;
+  picture(width: number, maxHeight: number): Promise<Uint8Array>;
 };
 
 async function confinedPage(cdp: ReturnType<typeof pipeCdp>): Promise<ConfinedPage> {
@@ -187,6 +189,33 @@ async function confinedPage(cdp: ReturnType<typeof pipeCdp>): Promise<ConfinedPa
       await evaluate("document.fonts.ready.then(() => true)");
     },
     evaluate,
+    async size(width) {
+      await cdp.send(
+        "Emulation.setDeviceMetricsOverride",
+        { width, height: 900, deviceScaleFactor: 1, mobile: false },
+        sessionId,
+      );
+    },
+    async picture(width, maxHeight) {
+      const { cssContentSize } = await cdp.send<{ cssContentSize: { height: number } }>(
+        "Page.getLayoutMetrics",
+        {},
+        sessionId,
+      );
+      if (cssContentSize.height > maxHeight)
+        throw new Error("This page is too long to show him whole on a card. Make a shorter page to share.");
+      const { data } = await cdp.send<{ data: string }>(
+        "Page.captureScreenshot",
+        {
+          format: "jpeg",
+          quality: 80,
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 },
+        },
+        sessionId,
+      );
+      return new Uint8Array(Buffer.from(data, "base64"));
+    },
     async print() {
       const { data } = await cdp.send<{ data: string }>(
         "Page.printToPDF",

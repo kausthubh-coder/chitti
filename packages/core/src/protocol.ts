@@ -1388,7 +1388,10 @@ export const LivePage = z.object({
   routineId: z.string().optional(),
 });
 export type LivePage = z.infer<typeof LivePage>;
+export const PageShare = z.object({ url: z.url(), copy: z.string(), at: z.number() });
+export type PageShare = z.infer<typeof PageShare>;
 export type LivePageState = LivePage & {
+  share?: PageShare;
   updating?: string;
   problem?: { at: number; reason: string };
 };
@@ -1773,6 +1776,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("page.saved"), page: LivePage }),
   z.object({ type: z.literal("page.removed"), pageId: z.string() }),
+  z.object({ type: z.literal("page.shared"), pageId: z.string(), share: PageShare.nullable() }),
   z.object({
     type: z.literal("signal.matched"),
     signal: Signal,
@@ -2084,6 +2088,7 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("routine.remove"), routineId: z.string() }),
   z.object({ type: z.literal("routine.run"), routineId: z.string() }),
   z.object({ type: z.literal("page.remove"), pageId: z.string() }),
+  z.object({ type: z.literal("page.unshare"), pageId: z.string() }),
   z.object({ type: z.literal("rule.save"), draft: RuleDraft, id: z.string().optional() }),
   z.object({ type: z.literal("rule.remove"), ruleId: z.string() }),
   z.object({ type: z.literal("rule.undo"), botId: BotId, itemId: z.string() }),

@@ -197,7 +197,9 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return r ? withWatchablePending(removed) : removed;
     }
     case "page.saved":
-      return { ...next, pages: { ...state.pages, [event.page.id]: event.page } };
+      return { ...next, ...saved(state, event.page) };
+    case "page.shared":
+      return { ...next, ...shared(state, event.pageId, event.share) };
     case "page.removed":
       return { ...next, pages: without(state.pages ?? {}, event.pageId) };
     case "signal.matched": {
