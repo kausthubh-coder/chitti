@@ -362,8 +362,8 @@ async function run(theme: "light" | "dark", width: number) {
     console.log(`done ${engine}-${theme}-${width}`);
   } finally {
     await ctx.close();
-    server.stop();
-    await chitti.close?.();
+    server.stop(true);
+    await chitti.close();
     rmSync(home, { recursive: true, force: true });
   }
 }
