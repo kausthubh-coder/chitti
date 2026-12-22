@@ -1,11 +1,11 @@
-import { approvalOrigin, approvalScreen, siteLabel } from "./approval.logic.ts";
+import { approvalOrigin, approvalScreen, paymentView, siteLabel } from "./approval.logic.ts";
 import { needsFingerprint } from "./chat.logic.ts";
 import type { ApprovalCard, AppState, Card, CardAnswer } from "./protocol.ts";
 import { cardLine } from "./state.logic.ts";
 import { screenHolder } from "./today.logic.ts";
 
 export type AskAnswer = { key: string; label: string; yes: boolean; answer: CardAnswer; fingerprint: boolean };
-export type Ask = { title: string; facts: string; answers: AskAnswer[] };
+export type Ask = { title: string; facts: string; detail: string; answers: AskAnswer[] };
 
 const PLAIN_ROWS = new Set(["Card", "Change", "Checks", "Site", "When", "Where"]);
 
@@ -13,6 +13,30 @@ export function declineLabel(card: ApprovalCard): string {
   if (card.action === "pay") return "Don't pay";
   if (card.action === "send") return "Don't send";
   return card.decline;
+}
+
+export function acceptLabel(card: ApprovalCard): string {
+  if (card.payment?.pageTotal) return "Check again";
+  return card.payment ? `Pay ${card.payment.amount}` : card.confirm;
+}
+
+const rowText = ([name, value]: [string, string]) => (PLAIN_ROWS.has(name) ? value : `${name} ${value}`);
+const lines = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join("\n");
+
+function paymentText(card: ApprovalCard, state: AppState): Pick<Ask, "facts" | "detail"> {
+  const paysWith = card.payment?.card ?? card.rows.find(([name]) => name === "Card")?.[1] ?? "";
+  const shortCard = paysWith.replace(/ ending (?:in )?(?=\d{4}$)/, " ");
+  return {
+    facts: lines(
+      paymentView(card).warning,
+      [card.payment?.amount, shortCard].filter(Boolean).join(" · "),
+      card.site && siteLabel(card.site),
+      approvalOrigin(card.origin, state),
+    ),
+    detail: [...card.rows.filter(([, value]) => value !== paysWith).map(rowText), card.goal, card.preview]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
 
 function approvalFacts(card: ApprovalCard, state: AppState): string {
@@ -23,17 +47,15 @@ function approvalFacts(card: ApprovalCard, state: AppState): string {
     email?.cc.length ? `Cc ${email.cc.join(", ")}` : "",
     email?.bcc?.length ? `Bcc ${email.bcc.join(", ")}` : "",
     email?.subject ?? "",
-    ...card.rows.map(([name, value]) => (PLAIN_ROWS.has(name) ? value : `${name} ${value}`)),
+    ...card.rows.map(rowText),
   ];
-  return [
+  return lines(
     short.filter(Boolean).join(" · "),
-    approvalOrigin(card.origin, state) ?? "",
-    card.goal ?? "",
-    email?.body ?? "",
-    card.preview ?? "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+    approvalOrigin(card.origin, state),
+    card.goal,
+    email?.body,
+    card.preview,
+  );
 }
 
 function onlyInChat(card: ApprovalCard, botId: string, state: AppState, now: number): boolean {
@@ -43,6 +65,7 @@ function onlyInChat(card: ApprovalCard, botId: string, state: AppState, now: num
       card.reviewInChat ||
       card.file ||
       card.about?.kind === "pr" ||
+      card.payment?.pageTotal ||
       (card.execution && card.execution.expiresAt <= now) ||
       (screen && screenHolder(state, botId, screen)?.kind === "you"),
   );
@@ -56,6 +79,7 @@ export function askOf(card: Card, botId: string, state: AppState, now: number): 
     return {
       title,
       facts: "",
+      detail: "",
       answers: card.options.map(({ key, label }) => ({
         key,
         label,
@@ -64,17 +88,17 @@ export function askOf(card: Card, botId: string, state: AppState, now: number): 
         fingerprint: false,
       })),
     };
-  if (card.type !== "approval") return { title, facts: "", answers: [] };
+  if (card.type !== "approval") return { title, facts: "", detail: "", answers: [] };
   return {
-    title,
-    facts: approvalFacts(card, state),
+    title: card.action === "pay" ? paymentView(card).title : title,
+    ...(card.action === "pay" ? paymentText(card, state) : { facts: approvalFacts(card, state), detail: "" }),
     answers: onlyInChat(card, botId, state, now)
       ? []
       : [
           { key: "no", label: declineLabel(card), yes: false, answer: { type: "decline" }, fingerprint: false },
           {
             key: "yes",
-            label: card.confirm,
+            label: acceptLabel(card),
             yes: true,
             answer: { type: "approve" },
             fingerprint: needsFingerprint(card),

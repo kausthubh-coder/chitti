@@ -83,11 +83,26 @@ AnswerAlways ==
   /\ saved' = TRUE
   /\ UNCHANGED <<origin, action, rule, cardOrigin, bySaved, screen>>
 
+\* card.always in commands/commands.logic.ts, the line under a card he already
+\* said yes to. alwaysOffer in packages/core/src/settled.logic.ts offers it only
+\* after his own yes, on a card grantOffered covers. A card a saved approval let
+\* through has no offer.
+AlwaysAfter ==
+  /\ phase = "ran"
+  /\ approved
+  /\ ~saved
+  /\ screen
+  /\ action \in Grantable
+  /\ origin \notin Unattended
+  /\ grants' = grants \cup {action}
+  /\ saved' = TRUE
+  /\ UNCHANGED <<phase, origin, action, rule, cardOrigin, approved, auditOrigin, bySaved, screen>>
+
 Done ==
   /\ phase \in {"refused", "ran"}
   /\ UNCHANGED vars
 
-Spec == Init /\ [][Start \/ Decide \/ Confirm \/ Answer \/ AnswerAlways \/ Done]_vars
+Spec == Init /\ [][Start \/ Decide \/ Confirm \/ Answer \/ AnswerAlways \/ AlwaysAfter \/ Done]_vars
 
 UnattendedRestrictedActionsNeedApproval ==
   phase = "ran" /\ origin \in Unattended /\ action \in Restricted => approved

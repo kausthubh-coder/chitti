@@ -433,6 +433,14 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
       return withCardClose(next, card, event, close);
     }
+    case "card.login": {
+      const card = state.cards[event.itemId];
+      if (card?.botId !== event.botId || card.card.type !== "login-permission") return next;
+      return {
+        ...next,
+        cards: { ...state.cards, [card.id]: { ...card, card: { ...card.card, itemId: event.login } } },
+      };
+    }
     case "card.reminded": {
       const card = state.cards[event.itemId];
       if (!card || card.botId !== event.botId || card.remindedAt !== undefined) return next;
@@ -738,11 +746,15 @@ function withCardDisplay(state: AppState, card: CardState, close: CardClose): Ap
   const bot = state.bots[card.botId];
   if (!bot) return state;
   const answer = displayedAnswer(close);
+  const { status, why, by, commandId } = close;
+  const closed = card.closedAt === null ? undefined : { at: card.closedAt, status, why, by, commandId };
   return {
     ...state,
     bots: {
       ...state.bots,
-      [card.botId]: mapItem(bot, card.id, (item) => (item.kind === "card" ? { ...item, answer } : item)),
+      [card.botId]: mapItem(bot, card.id, (item) =>
+        item.kind === "card" ? { ...item, answer, ...(closed ? { closed } : {}) } : item,
+      ),
     },
   };
 }
@@ -789,7 +801,7 @@ function withCardClose(state: AppState, card: CardState, event: ChittiEvent, clo
   for (const saved of Object.values(cards)) {
     if (saved.closedAt !== null && saved.closedAt <= cutoff) delete cards[saved.id];
   }
-  const closed = withCardDisplay({ ...state, cards }, card, close);
+  const closed = withCardDisplay({ ...state, cards }, { ...card, closedAt: event.at }, close);
   const bot = closed.bots[card.botId];
   if (!bot || close.by !== "you") return closed;
   return { ...closed, bots: { ...closed.bots, [card.botId]: readTo(bot, card.postedAt ?? 0) } };
@@ -1216,10 +1228,10 @@ export function cardLine(card: Card): string {
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
-  if (card.type === "login-permission" && card.saved) return `Choose a card for ${card.site}`;
+  if (card.type === "login-permission" && card.saved) return `Which card for ${card.host}?`;
   if (card.type === "login-permission")
-    return card.choices ? `Choose a login for ${card.site}` : `Allow your ${card.site} login?`;
-  if (card.type === "phone-access") return `Allow ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
+    return card.choices ? `Which login for ${card.host}?` : `Use your ${card.site} login?`;
+  if (card.type === "phone-access") return `Use ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`;
   if (card.type === "webhook-secret") return "Webhook setup";
   return card.note;
 }

@@ -73,18 +73,18 @@ for (const glass of ["bubble", "solid"]) {
   await page.keyboard.press("ArrowLeft");
 
   await page.goto(`${base}/b/cto`);
-  const pri = page.locator(".btn.pri").first();
+  const pri = page.locator(".acard .cbtn.yes").first();
   await pri.waitFor();
   await pri.focus();
   check(Boolean(await ringOf(page)), `${glass}: a button shows a focus ring (${await ringOf(page)})`);
   await page.getByRole("button", { name: "Add", exact: true }).focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  const item = page.locator(".mpanel").getByRole("button").first();
+  const item = page.locator(".cmenu").getByRole("button").first();
   check((await item.count()) > 0, `${glass}: Enter opens the plus menu`);
   await page.keyboard.press("Escape");
   await page.waitForTimeout(700);
-  check((await page.locator(".mpanel").count()) === 0, `${glass}: Escape closes the plus menu`);
+  check((await page.locator(".cmenu").count()) === 0, `${glass}: Escape closes the plus menu`);
   check(
     (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Add",
     `${glass}: focus goes back to the plus button`,
@@ -93,7 +93,7 @@ for (const glass of ["bubble", "solid"]) {
   await page.waitForTimeout(500);
   await page.mouse.click(700, 300);
   await page.waitForTimeout(700);
-  check((await page.locator(".mpanel").count()) === 0, `${glass}: a click outside closes the plus menu`);
+  check((await page.locator(".cmenu").count()) === 0, `${glass}: a click outside closes the plus menu`);
   await ctx.close();
 }
 
@@ -117,7 +117,7 @@ for (const glass of ["bubble", "solid"]) {
 {
   const { ctx, page } = await open({ reducedMotion: "reduce" });
   await page.goto(`${base}/b/cto`);
-  const pri = page.locator(".btn.pri").first();
+  const pri = page.locator(".acard .cbtn.yes").first();
   await pri.waitFor();
   await page.waitForTimeout(500);
   const box = await pri.boundingBox();
@@ -178,11 +178,11 @@ for (const glass of ["bubble", "solid"]) {
       check(value >= need, `${glass} ${theme} ${name}: contrast ${value.toFixed(1)}:1 (need ${need})`);
     };
     await page.goto(`${base}/b/cto`);
-    await page.locator(".btn.pri").first().waitFor();
+    await page.locator(".acard .cbtn.yes").first().waitFor();
     await page.waitForTimeout(600);
-    await measure("name text", ".who .whoname", 4.5);
-    await measure("primary button", ".btn.pri", 4.5);
-    await measure("secondary button", ".btn:not(.pri, .ico, .ghost)", 4.5);
+    await measure("name text", ".hd .nm", 4.5);
+    await measure("primary button", ".acard .cbtn.yes", 4.5);
+    await measure("secondary button", ".acard .cbtn:not(.yes)", 4.5);
     await ctx.close();
   }
 }

@@ -311,6 +311,13 @@ const PhoneStep = z.object({
   forText: z.literal(true).optional(),
 });
 
+export const PaymentFacts = z.object({
+  amount: z.string().trim().min(1).max(80),
+  card: z.string().trim().min(1).max(120),
+  pageTotal: z.string().max(80).optional(),
+});
+export type PaymentFacts = z.infer<typeof PaymentFacts>;
+
 export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
@@ -320,6 +327,7 @@ export const ApprovalCard = z.object({
   title: z.string(),
   site: z.string().max(300).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
+  payment: PaymentFacts.optional(),
   preview: z.string().max(12000).optional(),
   file: z.object({ name: z.string().max(300), size: z.number().int().nonnegative() }).optional(),
   shot: z
@@ -1390,6 +1398,9 @@ export const ChatItem = z.discriminatedUnion("kind", [
     waits: z.boolean().optional(),
     waiter: CardWaiter.optional(),
     supersedes: z.array(z.string()).optional(),
+    closed: CardClose.pick({ status: true, why: true, by: true, commandId: true })
+      .extend({ at: z.number() })
+      .optional(),
   }),
   z.object({ ...ItemBase, kind: z.literal("error"), text: z.string() }),
   z.object({
@@ -1471,6 +1482,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("card.login"), botId: z.string(), itemId: z.string(), login: z.string() }),
   z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number() }),
   z.object({ type: z.literal("card.reminded"), botId: z.string(), itemId: z.string(), remindedAt: z.number() }),
@@ -1854,6 +1866,7 @@ export const Command = z.discriminatedUnion("type", [
     answer: z.enum(["approve", "decline"]),
     via: CloseSurface.optional(),
   }),
+  z.object({ type: z.literal("card.always"), botId: z.string(), itemId: z.string() }),
   z.object({
     type: z.literal("work.stop"),
     botId: z.string(),

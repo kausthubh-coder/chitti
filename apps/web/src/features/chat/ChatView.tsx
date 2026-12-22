@@ -1,26 +1,12 @@
-import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approvalGroupView.logic";
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName, jobLine } from "@chitti/core/bots.logic";
-import { callOver } from "@chitti/core/call.logic";
-import {
-  activity,
-  firstUnread,
-  handoffLine,
-  isTalk,
-  placeItems,
-  quoteOf,
-  receipt,
-  stepsLine,
-  type Talk,
-  watchTileShows,
-} from "@chitti/core/chat.logic";
+import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
+import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
-import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
-import { threadAskLabel } from "@chitti/core/t3Card.logic";
-import { screenHolder } from "@chitti/core/today.logic";
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { BotState, Live, NoteHandoff } from "@chitti/core/protocol";
+import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useVisibleTiming } from "../../lib/paint";
 import { atScreen, onReturn } from "../../lib/read";
@@ -28,7 +14,6 @@ import { useReveal } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
 import { client, delivery, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Bubble } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
 import { CallButton } from "../call/CallButton";
@@ -36,22 +21,20 @@ import { CallItem } from "../call/CallItem";
 import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
-import { watch } from "../screen/screenStore";
+import { seeScreen } from "../screen/screenStore";
 import { ThreadCard } from "../threads/ThreadCard";
 import { AddSelection } from "./AddSelection";
-import { ApprovalGroupCard, useGroupOutcome } from "./ApprovalGroup";
-import { activityFor, restoreRequest } from "./activity.logic";
-import { Card } from "./Cards";
+import { ListCard, OpenCard, SettledCard, WebhookCard } from "./Card";
 import { Composer } from "./Composer";
+import { ResultCard } from "./DynamicCard";
 import type { Delivery } from "./delivery";
 import { type DraftStore, draftFor } from "./drafts";
-import { Exchange } from "./Exchange";
 import { FIND_IN_CHAT, FindChat } from "./FindChat";
-import { Message, type Opened, showOriginal } from "./Message";
-import { UnsentMessage } from "./UnsentMessage";
+import { Message, type Opened, showOriginal, UnsentMessage } from "./Message";
 import { useChatSwipe } from "./useChatSwipe";
 import { useReplySpeech } from "./useReplySpeech";
-import { WaitingJump } from "./WaitingJump";
+import { Worked, WorkLine } from "./Work";
+import "./chat.css";
 
 function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { state } = useChitti();
@@ -60,81 +43,44 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const other = record && sameBotPair(state, record) ? state.bots[handoff.with]?.bot : undefined;
   const name = other ? botName(other) : handoff.name;
   const line = handoffLine(handoff, name);
-  const asker = handoff.role === "asked" ? null : name;
   return (
-    <div className={`handoff${open ? " open" : ""}`}>
-      <button type="button" className="note hand" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {line.lead ? <span className={line.live ? "shimmer" : undefined}>{line.lead}</span> : null}
-        {other ? (
-          <Avatar bot={other} face={line.live ? "working" : "resting"} size={18} />
-        ) : record?.thread ? (
-          <Code2 className="i s" aria-hidden />
-        ) : null}
-        <b>{name}</b>
-        {line.tail ? <span>{line.tail}</span> : null}
-        <ChevronDown className="i s chev" />
+    <>
+      <button type="button" className="ev" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          {line.lead} <b>{name}</b> {line.tail}
+        </span>
+        <ChevronRight className="i s" aria-hidden />
       </button>
       {open && record ? (
-        <div className="handbody">
-          <p>
-            <span>
-              {record.messageOnly ? (asker ? `Note from ${asker}` : "Note") : asker ? `${asker} asked` : "Asked"}
-            </span>
-            {record.task}
-          </p>
-          {record.answer ? (
-            <p>
-              <span>{asker ? "Answer" : `${name} answered`}</span>
-              {record.answer}
-            </p>
-          ) : (
-            <p className="wait">{line.wait}</p>
-          )}
-          <div className="bot-exchange-actions">
-            <Exchange record={record} />
-            {other ? (
-              <button type="button" className="go" onClick={() => navigate({ name: "bot", botId: handoff.with })}>
-                Open {name}
-                <ChevronRight className="i s" />
-              </button>
-            ) : null}
-          </div>
+        <div className="evbody">
+          <Markdown text={record.task} botId={record.from} />
+          <hr />
+          {record.answer ? <Markdown text={record.answer} botId={record.to} /> : <p>{line.wait}</p>}
+          {other ? (
+            <button type="button" className="sb" onClick={() => navigate({ name: "bot", botId: handoff.with })}>
+              Open {name}
+            </button>
+          ) : null}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
-function ThreadAsk({ botId, title }: { botId: string; title: string }) {
-  const { state } = useChitti();
-  const bot = state.bots[botId]?.bot;
-  return (
-    <p className="thread-ask">
-      <i aria-hidden />
-      <span>{threadAskLabel(title, bot ? botName(bot) : botId)}</span>
-    </p>
-  );
-}
-
-function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boolean }) {
+function QuietItem({ item }: { item: Quiet }) {
   switch (item.kind) {
     case "note":
       if (item.handoff) return <HandoffNote handoff={item.handoff} />;
       if (item.t3Thread) return <ThreadCard threadId={item.t3Thread} fallback={item.text} />;
-      return <div className="note">{item.text}</div>;
-    case "steps": {
-      const yours = item.steps.filter((step) => step.kind === "you");
-      return yours.length ? <div className="note">{stepsLine(yours)}</div> : null;
-    }
+      return <p className="ev">{item.text}</p>;
+    case "steps":
+      return <p className="ev">{stepsLine(item.steps.filter((step) => step.kind === "you"))}</p>;
     case "error":
-      return <div className="msg err">{item.text}</div>;
+      return <p className="ev bad">{item.text}</p>;
     case "card":
-      return (
-        <div id={`request-${item.id}`} className="request-wrap">
-          {item.fromThread && !item.answer ? <ThreadAsk botId={item.botId} title={item.fromThread.title} /> : null}
-          <Card item={item} working={working} />
-        </div>
-      );
+      if (item.card.type === "webhook-secret")
+        return <WebhookCard id={item.id} url={item.card.url} claimed={Boolean(item.answer)} />;
+      return item.card.type === "dynamic" ? <ResultCard item={item} card={item.card} /> : null;
     case "call":
       return item.assistant ? <VoiceItem item={item} /> : <CallItem item={item} />;
   }
@@ -143,8 +89,12 @@ function Item({ item, working }: { item: Exclude<ChatItem, Talk>; working: boole
 function StreamedReply({ live }: { live: Live }) {
   const ref = useVisibleTiming(Boolean(live.timing), () => client.replyDrawn(live));
   return (
-    <div className="msg live" ref={ref}>
-      <Markdown text={live.text} botId={live.botId} />
+    <div className="mrow first last" ref={ref}>
+      <div className="mline">
+        <div className="msg live-reply">
+          <Markdown text={live.text} botId={live.botId} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -178,7 +128,7 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
                   if (draft.read().current.text || !example) return;
                   const area = e.currentTarget
                     .closest(".pscreen, .col")
-                    ?.querySelector<HTMLTextAreaElement>(".field textarea");
+                    ?.querySelector<HTMLTextAreaElement>(".fld textarea");
                   flushSync(() => draft.edit({ text: example }));
                   area?.focus();
                   area?.setSelectionRange(example.length, example.length);
@@ -192,6 +142,8 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
     </div>
   );
 }
+
+const atOf = (row: ChatRow) => (row.type === "settled" ? row.items[0]!.at : "item" in row ? row.item.at : 0);
 
 function ChatItems({
   s,
@@ -211,128 +163,83 @@ function ChatItems({
   const now = useNow(60_000);
   const speech = useReplySpeech(onCall);
   const { state } = useChitti();
-  const outcome = useGroupOutcome(s.bot.id);
-  const [view, setView] = useState(() => ({
-    cards: state.cards,
-    botId: s.bot.id,
-    groups: chatApprovalGroups(state, s.bot.id, []),
-  }));
-  if (view.cards !== state.cards || view.botId !== s.bot.id)
-    setView({ cards: state.cards, botId: s.bot.id, groups: chatApprovalGroups(state, s.bot.id, view.groups) });
-  const grouped = new Map<string, { group: ChatApprovalGroup; anchor: boolean }>();
-  for (const group of view.groups)
-    for (const card of group.cards) grouped.set(card.id, { group, anchor: card === group.cards.at(-1) });
   const [opened, setOpened] = useState<Opened>(null);
   const close = useCallback(() => setOpened(null), []);
   const chat = useRef<HTMLDivElement>(null);
-  useChatSwipe(chat, (itemId) => {
-    const item = s.items.find((candidate) => candidate.id === itemId);
-    if (item && isTalk(item)) draft.edit({ reply: { quote: quoteOf(item) } });
-  });
-  const ids = new Set(s.items.map((i) => i.id));
-  const present = (id: string) => ids.has(id);
-  const out: ReactNode[] = [];
-  const missing = activityFor(state.cards, s.bot.id)
-    .open.filter((c) => !ids.has(c.id))
-    .reverse()
-    .map(restoreRequest);
-  const transcript = missing.length ? [...missing, ...s.items] : s.items;
-  const placed = placeItems(transcript, now);
+  const reply = (itemId: string) => {
+    const item = s.items.find(({ id }) => id === itemId);
+    if (isTalk(item)) draft.edit({ reply: { quote: quoteOf(item) } });
+  };
+  useChatSwipe(chat, reply);
+  const { rows, working } = chatRows(s, now);
+  const present = (id: string) => rows.some((row) => row.id === id);
+  const unreadAt = s.items.find(({ id }) => id === unread)?.at;
+  const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const sent = receipt(s);
-  let above: string | null = null;
-  for (const [index, item] of transcript.entries()) {
-    if ((isTalk(item) && item.spoken) || (item.kind === "call" && !item.assistant && !callOver(item))) continue;
-    const place = placed[index]!;
-    if (place.stamp) {
-      above = null;
-      out.push(
-        <div key={`day-${item.id}`} className="day">
-          <b>{place.stamp.day}</b> {place.stamp.time}
-        </div>,
-      );
-    }
-    if (item.id === unread) {
-      above = null;
-      out.push(
-        <div key="new" className="newline">
-          <span>New</span>
-        </div>,
-      );
-    }
-    const inGroup = grouped.get(item.id);
-    if (inGroup) {
-      if (inGroup.anchor)
-        out.push(
-          <ApprovalGroupCard
-            key={`group:${inGroup.group.key}:${inGroup.group.part}`}
-            group={inGroup.group}
-            botName={botName(s.bot)}
-            onReview={() =>
-              setView((current) => ({
-                ...current,
-                groups: current.groups.map((group) =>
-                  group === inGroup.group ? { ...group, shown: group.cards.map(({ id }) => id) } : group,
-                ),
-              }))
-            }
-          />,
-        );
-      above = item.id;
-      continue;
-    }
-    out.push(
-      isTalk(item) ? (
-        <Message
-          key={item.id}
-          item={item}
-          opened={opened}
-          speech={speech}
-          present={present}
-          follows={item.replyTo?.id === above && !item.replyTo?.excerpt}
-          first={place.first}
-          last={place.last}
-          receipt={sent?.id === item.id ? sent.label : null}
-          onOpen={(menu) => setOpened({ id: item.id, menu })}
-          onClose={close}
-          onReply={() => draft.edit({ reply: { quote: quoteOf(item) } })}
-        />
-      ) : (
-        <Item key={item.id} item={item} working={watchTileShows(s, item)} />
-      ),
-    );
-    above = item.id;
-  }
-  if (outcome?.ids.some((id) => state.cards[id]?.status === "open"))
-    out.push(
-      <div key="group-outcome" className="note" role="status">
-        {outcome.text}
-      </div>,
-    );
-  if (opened) out.push(<div key="scrim" className="tbscrim" onClick={close} aria-hidden="true" />);
+  const newest = rows.findLast((row) => row.type === "settled");
   const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
-  for (const l of streaming) out.push(<StreamedReply key={l.itemId} live={l} />);
-  for (const row of unsent)
-    out.push(<UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />);
-  const firstReply = !streaming.length && firstReplyState(s);
-  if (firstReply)
-    out.push(
-      <div key="first-reply" className="note" role="status">
-        {firstReply}
-      </div>,
-    );
-  if (!firstReply && !streaming.length && s.turn && activity(s, false))
-    out.push(
-      <div key="typing" className="typing" role="status" aria-label={`${botName(s.bot)} is typing`}>
-        <i />
-        <i />
-        <i />
-      </div>,
-    );
-  if (!s.items.length && !s.turn && !s.partial && !streaming.length && !unsent.length)
-    out.push(<FirstConversation key="hello" s={s} draft={draft} />);
+  const first = s.turn || streaming.length ? null : firstReplyState(s);
+  const empty = !s.items.length && !s.turn && !s.partial && !streaming.length && !unsent.length;
+  const show = (row: ChatRow, index: number) => {
+    switch (row.type) {
+      case "stamp":
+        return (
+          <p key={row.id} className="tl">
+            <b>{row.stamp.day}</b> {row.stamp.time}
+          </p>
+        );
+      case "worked":
+        return <Worked key={row.id} steps={row.steps} ms={row.ms} />;
+      case "settled":
+        return <SettledCard key={row.id} items={row.items} newest={row === newest} />;
+      case "item":
+        return <QuietItem key={row.id} item={row.item} />;
+      case "talk":
+        return (
+          <Message
+            key={row.id}
+            item={row.item}
+            opened={opened}
+            speech={speech}
+            present={present}
+            follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
+            first={row.first}
+            last={row.last}
+            receipt={sent?.id === row.id ? sent.label : null}
+            onOpen={(menu) => setOpened({ id: row.id, menu })}
+            onClose={close}
+            onReply={() => reply(row.id)}
+          />
+        );
+    }
+  };
   return (
-    <div className="chat" ref={chat}>
-      {out}
+    <div className={opened ? "chat dimmed" : "chat"} ref={chat}>
+      {rows.flatMap((row, index) => [
+        row === newRow ? (
+          <p key="new" className="tl">
+            New
+          </p>
+        ) : null,
+        show(row, index),
+      ])}
+      {streaming.map((l) => (
+        <StreamedReply key={l.itemId} live={l} />
+      ))}
+      {unsent.map((row) => (
+        <UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />
+      ))}
+      {openAsks(state, s.bot.id).map(({ id, key, cards }) =>
+        key ? <ListCard key={id} ask={{ id, key, cards }} /> : <OpenCard key={id} card={cards[0]!} />,
+      )}
+      {first ? (
+        <p className="ev" role="status">
+          {first}
+        </p>
+      ) : null}
+      {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming.length > 0} />}
+      {empty ? <FirstConversation s={s} draft={draft} /> : null}
+      {opened ? <div className="tbscrim" onClick={close} aria-hidden="true" /> : null}
       <AddSelection s={s} draft={draft} />
     </div>
   );
@@ -410,7 +317,13 @@ function useStickToBottom(bot: BotState | undefined, unsent: string | undefined)
   });
   const jump = () => {
     const el = ref.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (!el) return;
+    const target = el.scrollHeight - el.clientHeight;
+    const settle = () => {
+      if (Math.abs(el.scrollTop - target) < 2) el.scrollTop = el.scrollHeight;
+    };
+    el.addEventListener("scrollend", settle, { once: true });
+    el.scrollTo({ top: target, behavior: "smooth" });
   };
   const composer = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -422,6 +335,7 @@ function useStickToBottom(bot: BotState | undefined, unsent: string | undefined)
       if (stuck.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(node);
+    if (ref.current?.firstElementChild) observer.observe(ref.current.firstElementChild);
     return () => observer.disconnect();
   }, []);
   return { ref, onScroll, away, stuck, jump, composer };
@@ -468,8 +382,6 @@ function useUnsent(s: BotState | undefined) {
   return mine.filter((row) => !arrived.includes(row));
 }
 
-const emptySubscription = () => () => {};
-
 export function ChatView({
   botId,
   phone,
@@ -490,14 +402,8 @@ export function ChatView({
   const unread = useUnread(s, via);
   useOnChat(botId);
   const draft = s ? draftFor(s.bot) : null;
-  const replyTo = useSyncExternalStore(
-    draft?.subscribe ?? emptySubscription,
-    () => draft?.read().current.reply ?? null,
-  );
   const call = useCallSession();
-  const inCall = onCall(call) && call.botId === botId;
   const [finding, setFinding] = useState(false);
-  const focusReply = replyTo && !replyTo.selection && !finding;
   const whoRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const open = () => setFinding(true);
@@ -529,119 +435,78 @@ export function ChatView({
       <div className="col">
         <div className="hello">
           <b>No bot named {botId}</b>
-          <Bubble type="button" className="btn" onClick={() => navigate({ name: "home" })}>
+          <button type="button" className="btn" onClick={() => navigate({ name: "home" })}>
             Back to your bots
-          </Bubble>
+          </button>
         </div>
       </div>
     );
-  const face = avatarFace(s);
   const name = botName(s.bot);
-  const doing = activity(
-    s,
-    Object.values(live).some((l) => l.botId === botId),
-  );
-  const status = doing ?? s.bot.task;
-  const onScreen = (["tab", "desktop"] as const).some((screen) => {
-    const holder = screenHolder(state, botId, screen);
-    return holder?.kind === "bot" || holder?.kind === "you";
-  });
-  const head = (
-    <header className="chatbar">
-      {finding ? (
-        <FindChat
-          items={s.items}
-          container={scroller.ref}
-          onClose={() => {
-            setFinding(false);
-            requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
-          }}
-        />
-      ) : (
-        <>
-          <span className="barside">
+  return (
+    <div className={phone ? "pscreen" : "col"}>
+      <header className="hd">
+        {finding ? (
+          <FindChat
+            items={s.items}
+            container={scroller.ref}
+            onClose={() => {
+              setFinding(false);
+              requestAnimationFrame(() => whoRef.current?.focus({ preventScroll: true }));
+            }}
+          />
+        ) : (
+          <>
             {phone ? (
               <button
                 type="button"
-                className="tap back"
+                className="rb"
                 onClick={() => navigate({ name: "home" })}
                 aria-label={waiting ? `Back to chats, ${waiting} waiting for you` : "Back to chats"}
               >
                 <ChevronLeft className="i" />
-                {waiting ? <span className="count">{waiting}</span> : null}
+                {waiting || null}
               </button>
-            ) : null}
-          </span>
-          <button
-            ref={whoRef}
-            type="button"
-            className="who"
-            onClick={onInfo}
-            aria-expanded={infoOpen}
-            aria-label={`${name}: details`}
-          >
-            <Avatar bot={s.bot} face={face} size={phone ? 46 : 40} />
-            <span className="whoname">
-              <span className="ell">{name}</span>
-              <ChevronRight className="i s" aria-hidden />
-            </span>
-            {status ? <small>{status}</small> : null}
-          </button>
-          <span className="barside end">
-            {onScreen ? (
+            ) : (
+              <span />
+            )}
+            <button
+              ref={whoRef}
+              type="button"
+              className="who"
+              onClick={onInfo}
+              aria-expanded={infoOpen}
+              aria-label={`${name}: details`}
+            >
+              <Avatar bot={s.bot} face={avatarFace(s)} size={40} />
+              <span className="nm">
+                <span className="ell">{name}</span>
+                <ChevronRight className="i s" aria-hidden />
+              </span>
+            </button>
+            <span className="pair">
+              <CallButton botId={botId} name={name} />
               <button
                 type="button"
-                className="tap"
                 aria-label={`See ${name}'s screen`}
                 title={`See ${name}'s screen`}
-                onClick={() => watch(botId)}
+                onClick={() => seeScreen(botId)}
               >
                 <Monitor className="i" />
               </button>
-            ) : null}
-            <CallButton botId={botId} name={name} />
-          </span>
-        </>
-      )}
-      {phone ? <Offline /> : null}
-      {!inCall && s.meeting ? (
-        <div className="callline">
-          <MeetingStrip s={s} />
-        </div>
-      ) : null}
-      {inCall || finding || focusReply ? null : <WaitingJump botId={botId} scroller={scroller.ref} />}
-    </header>
-  );
-  return (
-    <div
-      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${focusReply ? " replying" : ""}${!inCall && s.meeting ? " inmeeting" : ""}`}
-    >
-      {phone ? <div className="sbar-space" /> : null}
-      {head}
+            </span>
+          </>
+        )}
+        {phone ? <Offline /> : null}
+      </header>
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
         <ChatItems s={s} live={live} unread={unread} unsent={unsent} draft={draft} onCall={onCall(call)} />
       </div>
       {scroller.away ? (
-        <Bubble type="button" className="fab jump" onClick={scroller.jump} aria-label="Jump to latest">
+        <button type="button" className="rb jump" onClick={scroller.jump} aria-label="Jump to latest">
           <ArrowDown className="i" />
-        </Bubble>
+        </button>
       ) : null}
-      {focusReply ? (
-        <button
-          type="button"
-          className="replyscrim"
-          onClick={() => draft.edit({ reply: null })}
-          aria-label="Cancel reply"
-        />
-      ) : null}
-      <Composer
-        ref={scroller.composer}
-        skillTitles={s.bot.skillTitles}
-        botId={botId}
-        name={name}
-        working={Boolean(s.turn || s.works?.length || s.queue?.length || s.meeting)}
-        draft={draft}
-      />
+      <Composer ref={scroller.composer} skillTitles={s.bot.skillTitles} botId={botId} name={name} draft={draft} />
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { confirmWithFingerprint, useAnswer } from "../chat/Cards";
 
 const TAP_GUARD_MS = 600;
 const TITLE_LINES = 2;
-const FACTS_LINES = 3;
+const FACTS_LINES = 5;
 const CHOICES_HEIGHT = 100;
 
 function Clipped({ text, lines, size, line, color, bold, onSpill }: ClippedProps) {
@@ -92,7 +92,7 @@ export function Spot({
         <Pressable
           onPress={onOpen}
           accessibilityRole="button"
-          accessibilityLabel={`${name} is waiting for you. ${ask.title}. ${ask.facts}`}
+          accessibilityLabel={`${name} is waiting for you. ${[ask.title, ask.facts, ask.detail].filter(Boolean).join(". ")}`}
           style={{ flex: 1, paddingTop: 8 }}
         >
           <View style={{ flexDirection: "row", gap: 8, paddingRight: 60, paddingBottom: 1 }}>
@@ -108,6 +108,11 @@ export function Spot({
             <View style={{ paddingTop: 3 }}>
               <Clipped text={ask.facts} lines={FACTS_LINES} size={14} line={19} color={c.ink2} onSpill={spill} />
             </View>
+          ) : null}
+          {ask.detail ? (
+            <T lines={1} color={c.ink2} style={{ fontSize: 14, lineHeight: 19 }}>
+              {ask.detail}
+            </T>
           ) : null}
         </Pressable>
         <Pressable

@@ -230,7 +230,7 @@ export class FakeHarness implements Harness {
         action: "pay",
         title: approve[1],
         site: "https://dash.cloudflare.com",
-        details: [{ label: "Card", value: "Visa ending 4242" }],
+        payment: { amount: /[$€£]\d[\d.,]*/.exec(approve[1]!)?.[0] ?? "$12.20", card: "Visa ending 4242" },
       });
     }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };

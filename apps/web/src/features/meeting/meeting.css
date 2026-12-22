@@ -1,164 +1,42 @@
-.cx .inmeeting .chat {
-  padding-top: 148px;
-}
-.cx.phone .inmeeting .chat {
-  padding-top: calc(env(safe-area-inset-top, 0px) + 176px);
-}
-.cx .meetstrip.bot-blue {
-  --c: var(--blue);
-}
-.cx .meetstrip.bot-teal {
-  --c: var(--teal);
-}
-.cx .meetstrip.bot-orange {
-  --c: var(--orange);
-}
-.cx .meetstrip.bot-purple {
-  --c: var(--purple);
-}
-.cx .meetstrip.bot-green {
-  --c: var(--green);
-}
-.cx .meetstrip.bot-pink {
-  --c: var(--pink);
-}
-.cx .meetstrip.bot-olive {
-  --c: var(--olive);
-}
-.cx .meetstrip {
-  position: relative;
-  container-type: inline-size;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 8px 8px 8px 10px;
-  border-radius: 26px;
-  background: color-mix(in oklab, var(--c, var(--blue)) 12%, var(--bg));
-  box-shadow: var(--float);
-  pointer-events: auto;
-  animation: cx-meet-in 220ms var(--out);
-}
-.cx .meetstrip .mtile {
-  flex: none;
+.cx .meet {
   display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--c, var(--blue));
-  color: #fff;
+  grid-template-columns: 20px 1fr;
+  gap: 0 12px;
+
+  > svg {
+    margin-top: 1px;
+    color: var(--ink2);
+  }
+  b {
+    font-weight: 600;
+  }
+  small {
+    display: block;
+    font: 400 13px / 18px var(--font);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink3);
+  }
+  .cbtns {
+    grid-column: 1 / -1;
+  }
 }
-.cx .meetstrip .grow {
-  flex: 1;
-  min-width: 0;
-}
-.cx .meetstrip .grow > b {
-  display: block;
-  font: var(--t-label);
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cx .meetstrip .grow > span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--t-meta);
+.cx .meeting-feedback {
+  order: 1;
+  grid-column: 1 / -1;
+  font: 400 13px / 18px var(--font);
   color: var(--ink2);
-  font-variant-numeric: tabular-nums;
-}
-.cx .meetstrip .rec {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--decline);
-  animation: cx-meet-rec 2.4s ease-in-out infinite;
-}
-.cx .meetstrip:has(.copy-meeting) {
-  gap: 8px;
-}
-.cx .meetstrip .copy-meeting {
-  flex: none;
-  height: 38px;
-  border-radius: 19px;
-}
-.cx .meetstrip .meeting-feedback {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  color: var(--ink);
-  font: var(--t-meta);
-}
-.cx .meetstrip .meeting-feedback:not(:empty) {
-  padding: 8px 14px;
-  background: var(--field);
-  border-radius: 16px;
-  box-shadow: var(--float);
-}
-.cx .meetstrip .meeting-feedback input {
-  font-family: var(--font-mono);
-  width: 13ch;
-  margin-left: 8px;
-  text-align: center;
-  background: var(--bubble);
-  border-radius: 4px;
-}
-@container (max-width: 470px) {
-  .cx .meetstrip .copy-meeting {
-    width: 38px;
-    padding: 0;
-  }
-  .cx .meetstrip .copy-meeting > span {
+
+  &:empty {
     display: none;
   }
-  .cx .meetstrip .copy-meeting ~ .ctl {
-    padding: 0 10px;
-  }
-}
-@container (max-width: 338px) {
-  .cx .meetstrip:has(.copy-meeting) .mtile {
-    display: none;
-  }
-  .cx .meetstrip .grow > b {
-    font-size: clamp(12px, 4.3cqi, 14px);
-  }
-}
-.cx .meetstrip .ctl {
-  position: relative;
-  flex: none;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 19px;
-  font: var(--t-label);
-  font-size: 14px;
-  color: #fff;
-  background: var(--decline);
-}
-.cx .meetstrip .ctl:hover {
-  background: color-mix(in oklab, var(--decline) 88%, black);
-}
-.cx .meetstrip .ctl[data-bubli-state="bubble"] {
-  background: none;
-}
-@keyframes cx-meet-rec {
-  50% {
-    opacity: 0.35;
-  }
-}
-@keyframes cx-meet-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cx .meetstrip,
-  .cx .meetstrip .rec {
-    animation: none;
+  input {
+    width: 13ch;
+    margin-left: 8px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--bubble-2);
+    font-family: var(--mono);
+    text-align: center;
+    color: var(--ink);
   }
 }

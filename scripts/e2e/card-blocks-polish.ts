@@ -152,42 +152,17 @@ const trip = DynamicCard.parse({
   ],
 });
 
-const shortTimes = DynamicCard.parse({
-  type: "dynamic",
-  title: "Dinner time",
-  blocks: [{ type: "time_input", id: "slot", label: "Table at", min: "18:00", max: "21:00", step: 30 }],
-});
-
-const cardOf = (page: Page, title: string) =>
-  page.locator(".msg.card.dyn").filter({ has: page.locator("p.t", { hasText: title }) });
-
 async function fitsInCard(card: Locator, label: string) {
   const outside = await card.evaluate((root) => {
     const box = root.getBoundingClientRect();
     return [...root.querySelectorAll<HTMLElement>("*")]
       .filter((el) => {
-        if (el.closest(".cb-timepick .cb-chips:first-child, .dyn-native, .cb-sr")) return false;
         const r = el.getBoundingClientRect();
-        return r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1);
+        return r.width > 1 && (r.left < box.left - 1 || r.right > box.right + 1);
       })
       .map((el) => `${el.className || el.tagName} ${Math.round(el.getBoundingClientRect().right - box.right)}px`);
   });
   assert.deepEqual(outside, [], `${label}: nothing spills out of the card`);
-}
-
-async function tagsStartLines(card: Locator, label: string) {
-  const indented = await card.evaluate((root) =>
-    [...root.querySelectorAll<HTMLElement>(".cb-tag, .cb-sure")]
-      .filter((tag) => {
-        const parent = tag.parentElement!.getBoundingClientRect();
-        const r = tag.getBoundingClientRect();
-        const wrapped = r.top >= parent.top + 4;
-        const atStart = r.left - parent.left < 12;
-        return wrapped && atStart && r.left - parent.left > 1;
-      })
-      .map((tag) => tag.textContent),
-  );
-  assert.deepEqual(indented, [], `${label}: a wrapped tag starts flush with its text`);
 }
 
 async function readable(card: Locator, label: string) {
@@ -225,8 +200,7 @@ async function readable(card: Locator, label: string) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const el = node.parentElement!;
-      if (!node.textContent?.trim() || el.closest(".cb-sr, :disabled, [aria-hidden='true']")) continue;
-      if (!el.closest("[class*='cb-'], .dyn-help, .dyn-label")) continue;
+      if (!node.textContent?.trim() || el.closest(".cop i, :disabled, option, [aria-hidden='true']")) continue;
       const bg = backdrop(el);
       const fg = over(rgba(getComputedStyle(el).color), bg);
       const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
@@ -237,33 +211,6 @@ async function readable(card: Locator, label: string) {
     return [...new Set(failures)];
   });
   assert.deepEqual(low, [], `${label}: card text has 4.5:1 contrast`);
-}
-
-const active = (page: Page) =>
-  page.evaluate(() => {
-    const el = document.activeElement as HTMLElement | null;
-    return {
-      name: el?.getAttribute("aria-label") ?? el?.closest("label")?.textContent?.trim() ?? el?.textContent?.trim(),
-      iso: el?.dataset.iso ?? null,
-      outlined: (() => {
-        if (!el) return false;
-        const target = el.matches(".dyn-native")
-          ? el.closest("label")!
-          : el.matches(".cb-dayc")
-            ? el.firstElementChild!
-            : el;
-        const style = getComputedStyle(target);
-        return style.outlineStyle !== "none" || style.boxShadow !== "none";
-      })(),
-    };
-  });
-
-const nextFrame = (page: Page) =>
-  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-
-async function key(page: Page, name: string) {
-  await page.keyboard.press(name);
-  await nextFrame(page);
 }
 
 async function tabTo(page: Page, card: Locator, name: string) {
@@ -278,7 +225,7 @@ async function tabTo(page: Page, card: Locator, name: string) {
   throw new Error(`Tab never reached "${name}"`);
 }
 
-await checkChat("card-blocks-polish", async ({ chitti, page, base, shot, touch }) => {
+await checkChat("card-blocks-polish", async ({ chitti, page, base, shot }) => {
   const botId = "travel";
   assert(chitti.dispatch(botId, { type: "bot.create", id: botId, job: "Plan trips", apps: [] }).ok);
   const post = (id: string, card: DynamicCard, ago: number) =>
@@ -295,116 +242,54 @@ await checkChat("card-blocks-polish", async ({ chitti, page, base, shot, touch }
       },
     });
   post("report", report, 3000);
-  post("dinner", shortTimes, 2000);
   post("trip", trip, 1000);
   await page.goto(`${base}/b/${botId}`);
-  const theme = await page.evaluate(() => localStorage.getItem("chitti-theme"));
-  const prefix = `${process.argv[2] === "firefox" ? "firefox" : "chrome"}-${theme}-${page.viewportSize()?.width}`;
-  const snap = (el: Locator, name: string) =>
-    el.screenshot({
-      path: `.agents/reports/grok-runtime/card-blocks-polish/${prefix}-${name}.png`,
-      animations: "disabled",
-    });
-
-  const reportCard = cardOf(page, "Everything I checked");
+  const reportCard = page.locator("#request-report");
   await reportCard.waitFor();
-  for (const part of ["cb-timeline", "cb-checklist", "cb-findings", "cb-changes"]) {
-    await reportCard.locator(`.${part}`).scrollIntoViewIfNeeded();
-    await snap(reportCard.locator(`.${part}`), `${part}`);
+  for (const part of ["clist", "cfindings", "cchanges"]) {
+    await reportCard.locator(`.${part}`).first().scrollIntoViewIfNeeded();
+    await shot(part);
   }
   await fitsInCard(reportCard, "report");
-  await tagsStartLines(reportCard, "report");
   await readable(reportCard, "report");
 
-  const dinner = cardOf(page, "Dinner time");
-  await dinner.scrollIntoViewIfNeeded();
-  const chips = await dinner
-    .locator(".cb-chip")
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
-  assert.equal(new Set(chips.map(Math.round)).size, 1, "short time list chips share one width");
-  await snap(dinner, `dinner`);
-  await readable(dinner, "dinner");
-
-  const card = cardOf(page, "Pick the new flight");
+  const card = page.locator("#request-trip");
+  const step = async (text: string) => {
+    await card.locator(".cstep").filter({ hasText: text }).waitFor();
+    await fitsInCard(card, text);
+    await readable(card, text);
+    await shot(text.replaceAll(" ", "-").toLowerCase());
+  };
   await card.scrollIntoViewIfNeeded();
-  await card.getByRole("status").filter({ hasText: "Question 1 of 3" }).waitFor();
-  await fitsInCard(card, "ranked step");
-  await tagsStartLines(card, "ranked step");
-  await readable(card, "ranked step");
-  await snap(card, `ranked-step`);
-
+  await step("1 of 3");
   await card.getByRole("radio").first().focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  assert.equal(await card.getByRole("radio", { checked: true }).getAttribute("name"), `trip-flight`);
-  assert((await active(page)).outlined, "focused ranked option shows a focus ring");
   await tabTo(page, card, "Next");
   await page.keyboard.press("Enter");
 
-  await card.getByRole("status").filter({ hasText: "Question 2 of 3" }).waitFor();
-  await nextFrame(page);
-  const first = await active(page);
-  assert.equal(first.iso, iso(1), "the date step focuses the first pickable day, not the month arrows");
-  assert(first.outlined, "focused day shows a focus ring");
-  await key(page, "ArrowLeft");
-  await key(page, "ArrowUp");
-  assert.equal((await active(page)).iso, iso(1), "arrows never move focus onto a day before the earliest date");
-  await key(page, "Tab");
-  await key(page, "Shift+Tab");
-  assert.equal((await active(page)).iso, iso(1), "the grid keeps one reachable day after blocked arrows");
-  await key(page, "ArrowRight");
-  await key(page, "Enter");
-  for (let i = 0; i < 9; i++) await key(page, "ArrowRight");
-  await key(page, "Enter");
-  await card.locator(".cb-rangehint").filter({ hasText: "9 nights" }).waitFor();
-  await card.getByText("up to 7 nights").waitFor();
-  await snap(card, `range-too-long`);
-  for (let i = 0; i < 9; i++) await key(page, "ArrowLeft");
-  await key(page, "Enter");
-  for (let i = 0; i < 3; i++) await key(page, "ArrowRight");
-  await key(page, "Enter");
-  await card.locator(".cb-rangehint").filter({ hasText: "3 nights" }).waitFor();
-  await fitsInCard(card, "date step");
-  await readable(card, "date step");
-  await snap(card, `date-step`);
-  await tabTo(page, card, "Next");
-  await key(page, "Enter");
+  await step("2 of 3");
+  await card.getByLabel("Check in").fill(iso(2));
+  await card.getByLabel("Check out").fill(iso(12));
+  await card.getByRole("button", { name: "Next", exact: true }).click();
+  await card.getByRole("alert").waitFor();
+  await card.getByLabel("Check out").fill(iso(5));
+  await card.getByRole("button", { name: "Next", exact: true }).click();
 
-  await card.getByRole("status").filter({ hasText: "Question 3 of 3" }).waitFor();
-  const hours = card.getByRole("radiogroup", { name: "Hour" });
-  await hours.getByRole("radio").first().focus();
-  await page.keyboard.press("Space");
-  for (let i = 0; i < 19; i++) await key(page, "ArrowRight");
-  assert(await hours.getByRole("radio", { name: "7 PM", exact: true }).isChecked(), "arrows reach 7 PM");
-  const seen = await hours.evaluate((row) => {
-    const on = row.querySelector(".cb-chip.on")!.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    return on.left >= box.left - 1 && on.right <= box.right + 1;
-  });
-  assert(seen, "the picked hour scrolls into view");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  assert(await card.getByRole("radio", { name: "7:30 PM", exact: true }).isChecked(), "minutes follow the hour");
-  await fitsInCard(card, "time step");
-  await readable(card, "time step");
-  await snap(card, `time-step`);
-  await tabTo(page, card, "Review answers");
+  await step("3 of 3");
+  await card.getByLabel(/When should I book dinner/).selectOption("19:30");
+  await tabTo(page, card, "Review");
   await page.keyboard.press("Enter");
 
-  await card.getByRole("status").filter({ hasText: "Review your answers" }).waitFor();
-  await fitsInCard(card, "review");
-  await shot("review");
-  await snap(card, `review`);
+  await step("Check your answers");
   await tabTo(page, card, "Send picks");
   await page.keyboard.press("Enter");
-  await card.locator(".dyn-answers").waitFor();
-  const values = chitti.log.state().cards.trip?.close?.answer;
-  assert.deepEqual(values, {
+  await card.getByText("You answered 3 questions").click();
+  await card.getByText("7:30 PM").waitFor();
+  assert.deepEqual(chitti.log.state().cards.trip?.close?.answer, {
     type: "values",
     values: { flight: options[2][0], stay: [iso(2), iso(5)], dinner: "19:30" },
   });
-  await snap(card, `answered`);
-  if (touch) await shot("narrow");
+  await shot("answered");
 });

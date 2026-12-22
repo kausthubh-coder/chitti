@@ -3,7 +3,6 @@ import type { BotState } from "@chitti/core/protocol";
 import { Check, Copy, Video } from "lucide-react";
 import { useEffect, useState } from "react";
 import { client, useChitti, useNow } from "../../lib/store";
-import { Bubble, Film } from "../../ui/bubbles";
 import { liveMeetingCode } from "./meeting.logic";
 import "./meeting.css";
 
@@ -31,17 +30,17 @@ function CopyMeetingId({ code }: { code: string }) {
   const Icon = status === "copied" ? Check : Copy;
   return (
     <>
-      <Bubble
+      <button
         type="button"
-        className="btn copy-meeting"
+        className="cbtn"
         aria-label="Copy meeting ID"
         title="Copy meeting ID"
         disabled={status === "copying"}
         onClick={copy}
       >
         <Icon className="i s" aria-hidden="true" />
-        <span>Copy meeting ID</span>
-      </Bubble>
+        Copy ID
+      </button>
       <span className="meeting-feedback" role="status">
         {status === "copied" ? "Meeting ID copied" : null}
         {status === "failed" ? (
@@ -70,33 +69,25 @@ export function MeetingStrip({ s }: { s: BotState }) {
   const live = meeting.status === "live";
   const code = liveMeetingCode(s, state.cards);
   return (
-    <section className={`meetstrip bot-${s.bot.color}`} aria-label={`${name} in Google Meet`}>
-      <span className="mtile" aria-hidden="true">
-        <Video className="i s" />
-      </span>
-      <span className="grow">
+    <section className="acard meet" aria-label={`${name} in Google Meet`}>
+      <Video className="i" aria-hidden="true" />
+      <p>
         <b>{live ? "Taking notes in Google Meet" : "Asking to join Google Meet"}</b>
-        <span role="status">
-          {live ? (
-            <>
-              <i className="rec" aria-hidden="true" />
-              Captions on · {minutes(now - meeting.at)}
-            </>
-          ) : (
-            "Waiting for the host to let it in"
-          )}
-        </span>
-      </span>
-      {code ? <CopyMeetingId key={meeting.id} code={code} /> : null}
-      <button
-        type="button"
-        className="ctl end"
-        onClick={() => client.send({ type: "turn.stop", botId: s.bot.id })}
-        aria-label={live ? `${name}: leave the meeting` : `${name}: stop joining`}
-      >
-        <Film tone="decline" />
-        {live ? "Leave" : "Cancel"}
-      </button>
+        <small role="status">
+          {live ? `Captions on, ${minutes(now - meeting.at)}` : "Waiting for the host to let it in"}
+        </small>
+      </p>
+      <div className={code ? "cbtns" : "cbtns one"}>
+        {code ? <CopyMeetingId key={meeting.id} code={code} /> : null}
+        <button
+          type="button"
+          className="cbtn yes del"
+          onClick={() => client.send({ type: "turn.stop", botId: s.bot.id })}
+          aria-label={live ? `${name}: leave the meeting` : `${name}: stop joining`}
+        >
+          {live ? "Leave" : "Cancel"}
+        </button>
+      </div>
     </section>
   );
 }

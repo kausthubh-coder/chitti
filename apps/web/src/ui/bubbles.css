@@ -20,22 +20,17 @@ html .bubli-root {
   --bubli-scrim: var(--scrim);
 }
 
-.cx :is(.fab, .mic, .btn, .searchfield, .field) {
+.cx :is(.fab, .btn, .searchfield, .field) {
   position: relative;
 }
-.cx :is(.fab, .mic, .btn, .searchfield, .field)[data-bubli-state="bubble"],
-.cx :is(.fab, .mic, .btn, .searchfield):hover:not(:disabled)[data-bubli-state="bubble"] {
+.cx :is(.fab, .btn, .searchfield, .field)[data-bubli-state="bubble"],
+.cx :is(.fab, .btn, .searchfield):hover:not(:disabled)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--bubble-drop);
 }
 .cx .btn:not(.pri)[data-bubli-state="bubble"],
-.cx .mic[data-bubli-state="bubble"],
-.cx .comp .field[data-bubli-state="bubble"],
 .cx .searchfield[data-bubli-state="bubble"] {
   box-shadow: none;
-}
-.cx .comp .field[data-bubli-state="bubble"]:focus-within {
-  box-shadow: 0 0 0 1px var(--line2);
 }
 html[data-surfaces="bubble"] .cx {
   --bubble-drop: 0 8px 26px -6px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.04);
@@ -43,38 +38,11 @@ html[data-surfaces="bubble"] .cx {
 html[data-surfaces="bubble"][data-theme="dark"] .cx {
   --bubble-drop: 0 8px 26px -6px rgb(0 0 0 / 0.6);
 }
-.cx :is(.sheet, .pal, .calltoast, .menu, .tapback, .tbmenu, .mpanel)[data-bubli-state="bubble"] {
+
+.cx :is(.sheet, .pal, .calltoast, .menu)[data-bubli-state="bubble"] {
   background: none;
   box-shadow: var(--pop);
 }
-
-.cx .mpanel {
-  border-radius: 22px;
-  padding: 6px;
-  display: grid;
-  gap: 2px;
-  min-width: 260px;
-}
-.cx .mpanel .mi {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 0 12px;
-  border-radius: 14px;
-  font-size: 14px;
-  width: 100%;
-  text-align: left;
-}
-.cx .mpanel .mi:hover {
-  background: var(--select);
-}
-.cx .mpanel .mi .grow > span {
-  display: block;
-  font: var(--t-meta);
-  color: var(--ink3);
-}
-
 #root > .bubli-root {
   height: 100%;
 }
@@ -105,26 +73,6 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
 .cx .ask {
   color: var(--need);
 }
-
-.cx .chatbar::before,
-.cx .comp::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-}
-.cx .chatbar::before {
-  inset: 0 0 -10px;
-  background: var(--bg);
-  -webkit-mask-image: linear-gradient(black calc(100% - 26px), transparent);
-  mask-image: linear-gradient(black calc(100% - 26px), transparent);
-}
-.cx .comp::before {
-  inset: -24px 0 0;
-  background: var(--bg);
-  -webkit-mask-image: linear-gradient(transparent, black 40%);
-  mask-image: linear-gradient(transparent, black 40%);
-}
 .cx.phone .bubli-toggle,
 .cx.phone .bubli-segmented .bubli-lens-item {
   position: relative;
@@ -146,56 +94,6 @@ html[data-surfaces="bubble"][data-theme="dark"] .cx {
   padding-left: 12px;
   text-align: right;
 }
-.cx .chatbar,
-.cx .comp,
-.cx .fab.jump {
-  z-index: 5;
-}
-
-.cx .mpanel[popover] {
-  border: 0;
-  outline: 0;
-  color: inherit;
-}
-html[data-surfaces="bubble"] .cx {
-  --msg-body: var(--bubble-2);
-  --msg-sunk: var(--bubble);
-  --msg-rim:
-    inset 0 0 0 0.5px rgb(0 0 0 / 0.07), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.95),
-    inset 0 -3px 8px -4px rgb(0 0 0 / 0.08);
-  --msg-me-rim:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.06), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.22),
-    inset 0 -3px 8px -4px rgb(0 0 0 / 0.5);
-  --msg-drop: 0 6px 18px -8px rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.05);
-}
-html[data-surfaces="bubble"][data-theme="dark"] .cx {
-  --msg-rim:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.1), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.14),
-    inset 0 -3px 8px -4px rgb(0 0 0 / 0.35);
-  --msg-me-rim:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 0 1.5px 1px -0.5px rgb(255 255 255 / 0.2),
-    inset 0 -3px 8px -4px rgb(0 0 0 / 0.4);
-  --msg-drop: 0 6px 18px -8px rgb(0 0 0 / 0.7);
-}
-html[data-surfaces="bubble"] .cx .msg:not(.me, .media, .err) {
-  background: var(--msg-body);
-  box-shadow: var(--msg-rim), var(--msg-drop);
-}
-html[data-surfaces="bubble"] .cx .msg.me:not(.media) {
-  box-shadow: var(--msg-me-rim), var(--msg-drop);
-}
-html[data-surfaces="bubble"] .cx .msg.card {
-  --bubble: var(--msg-body);
-  --bubble-2: var(--msg-sunk);
-}
-html .cx .mline > .msg[data-bubli-state="bubble"] {
-  background: none;
-  box-shadow: none;
-}
-html .cx .mrow.last > .mline > .msg[data-bubli-state="bubble"]::after {
-  content: none;
-}
-
 .cx .count {
   min-width: 22px;
   height: 22px;

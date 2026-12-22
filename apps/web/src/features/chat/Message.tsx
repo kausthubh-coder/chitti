@@ -1,4 +1,5 @@
 import {
+  LATE_AFTER_MS,
   MORE_EMOJI,
   myReaction,
   type Receipt,
@@ -7,20 +8,21 @@ import {
   routineLabel,
   TAPBACKS,
   type Talk,
+  unsentLine,
 } from "@chitti/core/chat.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
-import { GitPullRequest, Plus, Repeat, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { client } from "../../lib/store";
-import { Film, Pane } from "../../ui/bubbles";
+import { GitPullRequest, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
+import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import type { Delivery } from "./delivery";
+import type { DraftStore } from "./drafts";
 import { pullRequest } from "./reply.logic";
 import type { ReplySpeech } from "./useReplySpeech";
-import "./reply.css";
 
 const LONG_PRESS_MS = 420;
 
@@ -36,7 +38,7 @@ function Reactions({ groups, onOpen }: { groups: ReturnType<typeof reactionGroup
       aria-label={`Reactions: ${groups.map((g) => `${g.emoji}${g.count > 1 ? ` ${g.count}` : ""}`).join(", ")}`}
     >
       {groups.map((g) => (
-        <span key={g.emoji} className={g.mine ? "mine" : undefined}>
+        <span key={g.emoji}>
           {g.emoji}
           {g.count > 1 ? <small>{g.count}</small> : null}
         </span>
@@ -55,19 +57,18 @@ export function showOriginal(id: string) {
   setTimeout(() => row.classList.remove("flash"), 1700);
 }
 
-export function QuoteLine({ quote, by, present }: { quote: Quote; by: string; present: boolean }) {
+function QuoteLine({ quote, by, present }: { quote: Quote; by: string; present: boolean }) {
   return (
     <button
       type="button"
-      className="quote"
+      className="qt"
       disabled={!present}
       onClick={() => showOriginal(quote.id)}
       aria-label={`${replyLabel(by, quote.from)}: ${quote.text}`}
       title={present ? "Show the original" : "No longer in this chat"}
     >
-      <span className="qt">
-        <span>{quote.text}</span>
-      </span>
+      <Reply className="i s" aria-hidden />
+      <span className="ell">{quote.text}</span>
     </button>
   );
 }
@@ -98,7 +99,7 @@ function ReadReply({
       }}
     >
       {active ? <Square className="i s" fill="currentColor" /> : <Volume2 className="i s" />}
-      {menu ? <span className="grow">{action}</span> : null}
+      {menu ? action : null}
     </button>
   );
 }
@@ -112,13 +113,13 @@ function ReplyBody({ item }: { item: Talk }) {
       <GitPullRequest className="i" aria-hidden="true" />
       <span>
         <strong>{pr.repository}</strong>
-        <span>Pull request #{pr.number} · GitHub</span>
+        <small>Pull request {pr.number} on GitHub</small>
       </span>
     </a>
   );
 }
 
-function Tapback({
+function MessageMenu({
   item,
   menu,
   speech,
@@ -136,6 +137,17 @@ function Tapback({
   const [more, setMore] = useState(false);
   const current = myReaction(item);
   const bar = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = actions.current;
+    const row = list?.closest<HTMLElement>(".mrow");
+    if (!list || !row) return;
+    const hidden = list.getBoundingClientRect().top + list.offsetHeight + 16 - innerHeight;
+    if (hidden > 0) row.style.translate = `0 ${-hidden}px`;
+    return () => {
+      row.style.translate = "";
+    };
+  }, []);
   useEffect(() => {
     if (matchMedia("(pointer: fine)").matches)
       bar.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
@@ -143,16 +155,20 @@ function Tapback({
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
-  const pick = (emoji: string) => {
-    client.send({ type: "chat.react", botId: item.botId, itemId: item.id, emoji: emoji === current ? null : emoji });
-    onClose();
-  };
   const emojiButton = (emoji: string) => (
     <button
       key={emoji}
       type="button"
-      className={`tb${emoji === current ? " on" : ""}`}
-      onClick={() => pick(emoji)}
+      className={emoji === current ? "on" : undefined}
+      onClick={() => {
+        client.send({
+          type: "chat.react",
+          botId: item.botId,
+          itemId: item.id,
+          emoji: emoji === current ? null : emoji,
+        });
+        onClose();
+      }}
       aria-label={emoji === current ? `Remove ${emoji}` : `React ${emoji}`}
       aria-pressed={emoji === current}
     >
@@ -161,30 +177,15 @@ function Tapback({
   );
   return (
     <>
-      <Pane
-        ref={bar}
-        family="menu"
-        radius={26}
-        className={`tapback${below ? " below" : ""}${more ? " more" : ""}`}
-        role="toolbar"
-        aria-label="React"
-      >
-        <div className="tbrow">
-          {TAPBACKS.map(emojiButton)}
-          <button
-            type="button"
-            className="tb add"
-            onClick={() => setMore((m) => !m)}
-            aria-label="More emoji"
-            aria-expanded={more}
-          >
-            <Plus className="i s" />
-          </button>
-        </div>
-        {more ? <div className="tbgrid">{MORE_EMOJI.map(emojiButton)}</div> : null}
-      </Pane>
+      <div ref={bar} className={`rbar${below ? " below" : ""}`} role="toolbar" aria-label="React">
+        {TAPBACKS.map(emojiButton)}
+        <button type="button" onClick={() => setMore((m) => !m)} aria-label="More emoji" aria-expanded={more}>
+          <Plus className="i" />
+        </button>
+        {more ? MORE_EMOJI.map(emojiButton) : null}
+      </div>
       {menu ? (
-        <Pane family="menu" radius={20} className={`menu tbmenu${below ? " below" : ""}`}>
+        <div ref={actions} className={`cmenu mm${below ? " below" : ""}`}>
           <button
             type="button"
             className="mi"
@@ -194,11 +195,11 @@ function Tapback({
             }}
           >
             <Reply className="i s" />
-            <span className="grow">Reply</span>
+            Reply
           </button>
           <ReadReply item={item} speech={speech} menu close={onClose} />
           <CopyText kind="message" value={item.text} menu />
-        </Pane>
+        </div>
       ) : null}
     </>
   );
@@ -244,7 +245,7 @@ export function Message({
   const open = opened?.id === item.id;
 
   const openHere = (menu: boolean) => {
-    setBelow((line.current?.getBoundingClientRect().top ?? 999) < 115);
+    setBelow((line.current?.getBoundingClientRect().top ?? 999) < 150);
     onOpen(menu);
   };
   const cancelPress = () => {
@@ -273,8 +274,7 @@ export function Message({
       className={`mrow${mine ? " me" : ""}${first ? " first" : ""}${last ? " last" : ""}${groups.length ? " reacted" : ""}${open ? " lifted" : ""}`}
     >
       {item.kind === "bot" && item.routine ? (
-        <p className="routine" title={item.routines?.join(", ")}>
-          <Repeat className="i s" aria-hidden="true" />
+        <p className="rc" title={item.routines?.join(", ")}>
           {routineLabel(item)}
         </p>
       ) : null}
@@ -303,9 +303,7 @@ export function Message({
             openHere(true);
           }}
         >
-          {mediaOnly ? null : <Film tone={mine ? "me" : "them"} />}
-          {mediaOnly ? media : null}
-          {mediaOnly ? null : <ReplyBody item={item} />}
+          {mediaOnly ? media : <ReplyBody item={item} />}
           {groups.length ? <Reactions groups={groups} onOpen={() => openHere(false)} /> : null}
         </article>
         <div className={speech.playing === item.id ? "macts reading" : "macts"}>
@@ -320,19 +318,70 @@ export function Message({
         </div>
         <Reply className="i s swipereply" aria-hidden="true" />
         {open ? (
-          <Tapback item={item} speech={speech} menu={opened.menu} below={below} onReply={onReply} onClose={onClose} />
+          <MessageMenu
+            item={item}
+            speech={speech}
+            menu={opened.menu}
+            below={below}
+            onReply={onReply}
+            onClose={onClose}
+          />
         ) : null}
       </div>
       <time className="mtime" aria-hidden="true">
         {clock(item.at)}
       </time>
       {speech.failed === item.id ? (
-        <p className="receipt" role="status">
-          Unable to read aloud. Check your device’s speech voices.
+        <p className="rc" role="status">
+          Can't read this aloud. Check your device's speech voices.
         </p>
       ) : null}
       {files.length ? <FileCards botId={item.botId} paths={files} /> : null}
-      {receipt ? <p className="receipt">{receipt}</p> : null}
+      {receipt ? <p className="rc">{receipt}</p> : null}
+    </div>
+  );
+}
+
+export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: DraftStore; last: boolean }) {
+  const { status } = useChitti();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), LATE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const { botId, id, draft: sent } = row.message;
+  const online = status === "online";
+  const line = unsentLine(row, slow || !online);
+  const settled = row.status !== "sending" && row.status !== "checking";
+  return (
+    <div className={`mrow me first unsent${last ? " last" : ""}`} data-unsent={id}>
+      {sent.reply ? <QuoteLine quote={sent.reply.quote} by={HUMAN} present={false} /> : null}
+      {sent.files.length ? <FileCards botId={botId} paths={sent.files.map((file) => file.path)} mine /> : null}
+      {sent.text.trim() ? (
+        <div className="mline">
+          <article className="msg me">{sent.text.trim()}</article>
+        </div>
+      ) : null}
+      {line ? (
+        <p className="rc" role="status">
+          {line}
+          {row.status === "missing" || row.status === "unknown" ? (
+            <button type="button" disabled={!online} onClick={() => void delivery.check(id)}>
+              {row.status === "missing" ? "Resend" : "Check"}
+            </button>
+          ) : null}
+          {row.status === "rejected" ? (
+            <button type="button" onClick={() => delivery.review(id, draft)}>
+              Edit
+            </button>
+          ) : null}
+          {settled || !online ? (
+            <button type="button" onClick={() => delivery.discard(id)}>
+              Delete
+            </button>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }

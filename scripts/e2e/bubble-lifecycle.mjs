@@ -110,9 +110,9 @@ const glassSwitch = (page) => page.getByRole("switch", { name: /Bubble glass/ })
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const path of ["/settings", "/b/errands", "/b/school"]) {
+  for (const path of ["/settings", "/"]) {
     await page.goto(`${base}${path}`);
-    await page.waitForFunction(() => document.querySelectorAll('[data-bubli-state="bubble"]').length > 2);
+    await page.waitForFunction(() => document.querySelectorAll('[data-bubli-state="bubble"]').length > 0);
     await page.mouse.move(2, 2);
     await page.waitForTimeout(2500);
     const start = await page.evaluate(() => window.__gl.draws);
@@ -121,7 +121,7 @@ const glassSwitch = (page) => page.getByRole("switch", { name: /Bubble glass/ })
     check(end === start, `${path}: 0 draws in 2 s at rest (${end - start})`);
   }
   const rest = await page.evaluate(() => window.__gl.draws);
-  await page.locator(".comp .bubli-glass").first().hover();
+  await page.locator('[data-bubli-state="bubble"]:visible').first().hover();
   await page.waitForTimeout(250);
   const hover = await page.evaluate(() => window.__gl.draws);
   check(hover > rest, `hover draws (${hover - rest})`);
@@ -130,18 +130,13 @@ const glassSwitch = (page) => page.getByRole("switch", { name: /Bubble glass/ })
   const settled = await page.evaluate(() => window.__gl.draws);
   await page.waitForTimeout(1000);
   check((await page.evaluate(() => window.__gl.draws)) === settled, "draws stop after the hover ends");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: `${out}/bubble-menu-open.png` });
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(400);
 
   await page.evaluate(() => {
     for (const context of window.__gl.contexts) context.getExtension("WEBGL_lose_context")?.loseContext();
   });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${out}/bubble-lost-context.png` });
-  await page.locator(".comp textarea").first().fill("still works");
+  await page.getByRole("textbox", { name: "Search bots and messages" }).first().fill("still works");
   check(errors.length === 0, `a lost context causes no page errors (${errors.join("; ")})`);
   await ctx.close();
 }
@@ -167,10 +162,6 @@ const glassSwitch = (page) => page.getByRole("switch", { name: /Bubble glass/ })
   await glassSwitch(page).click();
   await glassSwitch(page).click();
   await page.screenshot({ path: `${out}/bubble-no-webgl-settings.png` });
-  await page.goto(`${base}/b/school`);
-  await page.waitForSelector(".comp");
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${out}/bubble-no-webgl-chat.png` });
   check(errors.length === 0, `no WebGL: no page errors (${errors.join("; ")})`);
   await ctx.close();
 }

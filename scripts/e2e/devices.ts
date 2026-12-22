@@ -352,7 +352,7 @@ async function drive(useAccess: boolean) {
       const message = `Checking in from my ${width === 390 ? "phone" : "laptop"} (${theme}).`;
       await composer.fill(message);
       await composer.press("Enter");
-      await page.locator(".msg:not(.me)", { hasText: `Got it: ${message}` }).waitFor();
+      await page.locator(".mrow:not(.me) .msg", { hasText: `Got it: ${message}` }).waitFor();
       await shot(page, "chat");
 
       await settings.reload();

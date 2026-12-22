@@ -232,8 +232,15 @@ test("each card says what will happen in its own words and offers only the butto
   });
   expect(shown(pay)).toMatchObject({
     text: "Pay $12.20 to renew kausthubh.dev?\nCard: Visa ending 4242",
-    actions: [{ label: "Review payment", path: "/approve/school/c" }, decline],
+    actions: [{ label: "Review payment", path: "/card/school/c" }, decline],
   });
+  const facts = { amount: "$12.20", card: "Visa ending 4242" };
+  const payWith = (payment: typeof facts & { pageTotal?: string }) =>
+    shown(approval({ action: "pay", title: "Renew kausthubh.dev?", rows: [], payment })).text;
+  expect(payWith(facts)).toBe("Renew kausthubh.dev?\n$12.20 with Visa ending 4242");
+  expect(payWith({ ...facts, pageTotal: "$48.20" })).toBe(
+    "Renew kausthubh.dev?\n$12.20 with Visa ending 4242\nThe page says $48.20, not $12.20. Check it before you pay.",
+  );
   expect(shown(approval({ action: "submit" })).actions).toEqual([
     { label: "Review submission", path: "/approve/school/c" },
     decline,

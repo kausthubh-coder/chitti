@@ -62,7 +62,6 @@ try {
   assert.ok(red < 240 && green > 225 && blue > 245, "first frame must show the scrolled blue section");
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.locator(".viewer.driving").waitFor();
-  await page.getByRole("button", { name: "2×" }).click();
   await page.waitForFunction(() => document.querySelector(".vpage").classList.contains("zoomed"));
   const at = async (selector) => {
     const point = await site.locator(selector).evaluate((el) => {
@@ -100,10 +99,10 @@ try {
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await site.waitForFunction(() => scrollY > 1070, null, { timeout: 4000 });
   assert.equal(sockets.length, 1);
-  await page.getByRole("button", { name: /I'm done, give it back/ }).click();
+  await page.getByRole("button", { name: "Hand back", exact: true }).click();
   await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   assert.equal(sockets.length, 1);
-  console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and I'm done");
+  console.log("ok one stream through Take over, zoom, hover, select all, typing, tap, swipe and Hand back");
   await site.evaluate(() => {
     document.body.replaceChildren();
     scrollTo(0, 0);
@@ -138,7 +137,7 @@ try {
     document.body.onclick = () => (document.title = "Reconnected");
   });
   await waitForColor(2);
-  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await page.getByRole("button", { name: "Show all of it", exact: true }).click();
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.locator(".viewer.driving").waitFor();
   const monitor = await viewer.newPage();
@@ -173,7 +172,7 @@ try {
   await page.getByRole("button", { name: "Take over", exact: true }).click();
   await page.locator(".viewer.driving").waitFor();
   await monitor.getByRole("button", { name: "Take over", exact: true }).waitFor({ timeout: 4000 });
-  await page.getByRole("button", { name: /I'm done, give it back/ }).click();
+  await page.getByRole("button", { name: "Hand back", exact: true }).click();
   await page.getByRole("button", { name: "Take over", exact: true }).waitFor();
   await monitor.close();
   console.log("ok sustained wheel input, intermediate and final pixels, a second monitor and one reconnect");
@@ -187,7 +186,7 @@ try {
   assert.ok(returns.every((c) => c.botId === "school" && c.epoch > 0 && c.takeoverSeq > 0 && !c.cancel));
   assert.equal(new Set(returns.map((c) => c.takeoverSeq)).size, 3);
   assert.equal(sockets.length, 2);
-  console.log("ok I'm done and I'm stuck include the current epoch and takeover number");
+  console.log("ok Hand back and I'm stuck include the current epoch and takeover number");
 } finally {
   await site.close();
   await viewer.close();

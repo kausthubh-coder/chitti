@@ -36,16 +36,15 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
     });
   post("first");
   await page.goto(`${base}/b/${botId}`);
-  const card = page.locator("#request-first .dyn");
+  const card = page.locator("#request-first");
   const button = (name: string) => card.getByRole("button", { name, exact: true });
-  const status = card.getByRole("status");
-  await status.filter({ hasText: "Question 1 of 4" }).waitFor();
+  await card.getByText("1 of 4", { exact: true }).waitFor();
   await button("Next").click();
   await card.getByRole("alert").filter({ hasText: "needs an answer" }).waitFor();
-  await card.locator("label.opt").filter({ hasText: "Morning" }).click();
+  await card.locator("label.cop").filter({ hasText: "Morning" }).click();
   await button("Next").click();
-  await card.getByRole("checkbox", { name: /Direct train/ }).click();
-  await card.getByRole("checkbox", { name: /Quiet car/ }).click();
+  await card.locator("label.cop").filter({ hasText: "Direct train" }).click();
+  await card.locator("label.cop").filter({ hasText: "Quiet car" }).click();
   await shot("multiple");
   await button("Next").click();
   const fare = card.getByLabel("Maximum fare");
@@ -58,7 +57,7 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await button("Next").click();
   assert.equal(await fare.inputValue(), "85");
   const switchBot = async (id: string) => {
-    if (touch) await page.locator(".tap.back").click();
+    if (touch) await page.getByRole("button", { name: /^Back to chats/ }).click();
     await page.getByText(id, { exact: true }).first().click();
     await page.waitForURL(`${base}/b/${id}`);
   };
@@ -68,31 +67,32 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await fare.waitFor();
   assert.equal(await fare.inputValue(), "85");
   await button("Next").click();
-  await button("Review answers").click();
-  await status.filter({ hasText: "Review your answers" }).waitFor();
-  const review = card.locator(".dyn-review");
+  await button("Review").click();
+  await card.getByText("Check your answers").waitFor();
+  const review = card.locator(".ckv");
   assert.match((await review.textContent()) ?? "", /Quiet car, Direct train/);
   assert.match((await review.textContent()) ?? "", /Skipped/);
   assert.equal(chitti.log.state().cards.first?.status, "open");
-  await button("Edit Maximum fare").click();
+  await button("Change Maximum fare").click();
   await fare.fill("95");
   await button("Next").click();
-  await button("Review answers").click();
+  await button("Review").click();
   await review.getByText("95 USD").waitFor();
   await shot("review");
   await button("Send preferences").click();
-  await review.waitFor({ state: "detached" });
-  await card.locator(".dyn-answers").getByText("95 USD").waitFor();
+  await card.getByText("You answered 3 questions").click();
+  await card.getByText("95 USD").waitFor();
   assert.deepEqual(chitti.log.state().cards.first?.close?.answer, {
     type: "values",
     values: { when: "Morning", priority: ["Quiet car", "Direct train"], limit: 95 },
   });
   post("second");
-  const second = page.locator("#request-second .dyn");
+  const second = page.locator("#request-second");
   await second.getByRole("button", { name: "Not now" }).click();
-  await second.waitFor({ state: "detached" });
+  await second.getByText("You skipped it").waitFor();
   assert.equal(chitti.log.state().cards.second?.close?.answer?.type, "dismissed");
   await page.reload();
+  await card.getByText("You answered 3 questions").click();
   await card.getByText("95 USD").waitFor();
   assert.equal(await button("Send preferences").count(), 0);
 });

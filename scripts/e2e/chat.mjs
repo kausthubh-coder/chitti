@@ -8,6 +8,7 @@ const out = join(root, ".verify", "e2e");
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+page.setDefaultTimeout(8000);
 await page.addInitScript(() => {
   delete Window.prototype.devicePixelRatio;
   delete window.devicePixelRatio;
@@ -23,10 +24,10 @@ const shot = async (name) => {
 const step = (msg) => console.log(`ok     ${msg}`);
 
 await page.goto(`${base}/b/inbox`);
-await page.locator(".opt", { hasText: "LinkedIn Job Alerts" }).click();
-await page.locator(".msg.me", { hasText: "B. LinkedIn Job Alerts" }).waitFor();
+await page.locator(".cop", { hasText: "LinkedIn Job Alerts" }).click();
+await page.locator(".cfold", { hasText: "Unsubscribe from which?" }).getByText("LinkedIn Job Alerts").waitFor();
 await page.locator(".msg", { hasText: "Kausthubh picked B: LinkedIn Job Alerts." }).waitFor({ timeout: 15000 });
-step("inbox: answered the question, saw the echo and the bot's follow-up");
+step("inbox: answered the question, saw the settled line and the bot's follow-up");
 await shot("1-inbox-answered");
 
 const saved = await (
@@ -42,15 +43,14 @@ await botPage.goto(`${base}/api/bots/school/page/${saved.path}`);
 await page.goto(`${base}/b/school`);
 await page.getByLabel("Message school").fill("blocked: The portal wants a code.");
 await page.keyboard.press("Enter");
-const need = page.locator(".msg.card").filter({ hasText: "The portal wants a code." });
-await need.locator(".screen img.shot").waitFor({ timeout: 10000 });
+const need = page.locator(".acard").filter({ hasText: "The portal wants a code." });
+await need.locator(".cshot img").waitFor({ timeout: 10000 });
 await need.getByRole("button", { name: "Take over", exact: true }).click();
-const takeOver = page.getByRole("dialog", { name: "You have school's browser" });
+const takeOver = page.getByRole("dialog", { name: "You have the screen" });
 await takeOver.waitFor();
-const held = page.locator(".msg.card.tko").last();
-await page.getByRole("button", { name: "Minimize to chat" }).first().click();
-await held.locator(".screen img.shot").waitFor({ timeout: 5000 });
-step("school: the card keeps showing the live page while the viewer is small");
+const held = need.filter({ hasText: "You have the screen." });
+await held.locator(".cshot img").waitFor({ timeout: 5000 });
+step("school: the card keeps showing the live page while the screen is open beside the chat");
 await page.reload();
 await held.getByRole("button", { name: "Open screen" }).click();
 await takeOver.waitFor({ timeout: 5000 });
@@ -75,9 +75,12 @@ await page.mouse.click(
 );
 await botPage.getByRole("button", { name: "Click reached the browser", exact: true }).waitFor();
 await shot("1b-school-take-over");
-await takeOver.getByRole("button", { name: "I'm done, give it back to school" }).click();
+await takeOver.getByRole("button", { name: "Hand back", exact: true }).click();
 await takeOver.waitFor({ state: "hidden" });
-await page.getByRole("dialog", { name: "school's browser" }).getByRole("button", { name: "Close" }).click();
+await page
+  .getByRole("dialog", { name: "school's browser" })
+  .getByRole("button", { name: "Close", exact: true })
+  .click();
 await need.waitFor({ state: "hidden" });
 await page.waitForFunction(
   async () => {
@@ -89,18 +92,20 @@ await page.waitForFunction(
   undefined,
   { polling: 100, timeout: 10000 },
 );
-await page.locator(".msg:not(.me)", { hasText: /Kausthubh took over for \d+ seconds/ }).waitFor({ timeout: 15000 });
+await page
+  .locator(".mrow:not(.me) .msg", { hasText: /Kausthubh took over for \d+ seconds/ })
+  .waitFor({ timeout: 15000 });
 step(
-  "school: take-over click reached Chrome, I'm done released the browser, closed the card and reached the same turn",
+  "school: take-over click reached Chrome, Hand back released the browser, closed the card and reached the same turn",
 );
 await botPage.close();
 await botBrowser.close();
 
 await page.goto(`${base}/b/infra`);
 await page.getByRole("button", { name: "Pay $12.20", exact: true }).click();
-await page.locator(".note", { hasText: "You approved $12.20" }).waitFor();
+await page.locator(".cfold", { hasText: "You said yes to $12.20" }).waitFor();
 await page
-  .locator(".msg", { hasText: 'Kausthubh approved "Pay $12.20 to renew kausthubh.dev?". Go ahead.' })
+  .locator(".msg", { hasText: 'Kausthubh allowed "Pay $12.20 to renew kausthubh.dev?" once.' })
   .waitFor({ timeout: 15000 });
 step("infra: approved the payment card");
 await shot("2-infra-approved");
@@ -118,10 +123,10 @@ await page.getByRole("button", { name: "Create money" }).click();
 await page.waitForURL(`${base}/b/money`);
 await page.getByLabel("Message money").fill("Find my Netflix receipts and plan what to cancel");
 await page.keyboard.press("Enter");
-await page.locator(".msg.me", { hasText: "Find my Netflix receipts" }).waitFor();
-await page.locator(".typing, .msg:not(.me)").first().waitFor();
+await page.locator(".mrow.me .msg", { hasText: "Find my Netflix receipts" }).waitFor();
+await page.locator(".live-line, .mrow:not(.me) .msg").first().waitFor();
 await shot("4-money-working");
-await page.locator(".msg:not(.me)", { hasText: "Got it: Find my Netflix receipts" }).waitFor({ timeout: 15000 });
+await page.locator(".mrow:not(.me) .msg", { hasText: "Got it: Find my Netflix receipts" }).waitFor({ timeout: 15000 });
 step("money: created from the sheet, answered a message");
 await shot("5-money-answered");
 

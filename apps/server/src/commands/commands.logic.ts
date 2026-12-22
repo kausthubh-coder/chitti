@@ -7,6 +7,7 @@ import { NEW_CODING_ACCESS } from "@chitti/core/coding.logic";
 import { sameRegistration } from "@chitti/core/devices.logic";
 import { answerProblem, hasFields, typedAnswers } from "@chitti/core/dynamicCard.logic";
 import { inboxGuard, pendingHandoff } from "@chitti/core/handoffs.logic";
+import { phoneApp } from "@chitti/core/phone.logic";
 import { botMayUsePlugin } from "@chitti/core/plugins.logic";
 import {
   APPS,
@@ -21,6 +22,7 @@ import {
   type Trigger,
 } from "@chitti/core/protocol";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
+import { alwaysOffer } from "@chitti/core/settled.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
 import { startingJob } from "../bots/jobs.ts";
 import { scrubSpeech } from "../calls/calls.logic.ts";
@@ -433,6 +435,24 @@ export function decide(
           return item ? [{ type: "item.added", item }] : [];
         }),
       ];
+    }
+    case "card.always": {
+      const s = bot(command.botId);
+      const card = state.cards[command.itemId];
+      const offer = card?.botId === command.botId ? alwaysOffer(state, card) : null;
+      if (!offer) throw new Rejected("Always allow doesn't cover this card.");
+      const { botId, itemId } = command;
+      if (offer.kind === "grant")
+        return [
+          {
+            type: "grant.added",
+            botId,
+            grant: { id: newId(), site: offer.site, action: offer.action, grantedAt: now, cardId: itemId },
+          },
+        ];
+      if (offer.kind === "login")
+        return [{ type: "rule.set", app: `login:${offer.login}`, group: "read", botId, action: "allow" }];
+      return [{ type: "bot.updated", botId, patch: { apps: [...s.bot.apps, phoneApp(offer.plugin)] } }];
     }
     case "work.stop": {
       const { botId, workId, revision } = command;

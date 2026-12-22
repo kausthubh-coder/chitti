@@ -1,5 +1,5 @@
 import { ACCESSORIES, type AccessoryMark, accessoryMarks } from "./accessories.logic.ts";
-import { approvalSummary } from "./approval.logic.ts";
+import { approvalSummary, paymentView } from "./approval.logic.ts";
 import { attentionOf } from "./attention.logic.ts";
 import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath } from "./avatar.logic.ts";
 import { botName } from "./bots.logic.ts";
@@ -71,6 +71,7 @@ function approvalText(card: ApprovalCard) {
   if (card.about?.kind === "pr") return [card.title, approvalSummary(card) ?? ""];
   return [
     card.title,
+    ...(card.payment ? [approvalSummary(card), paymentView(card).warning] : []),
     ...card.rows.map(([label, value]) => `${label}: ${value}`),
     card.preview ?? "",
     card.file ? `File: ${card.file.name}` : "",
@@ -89,7 +90,7 @@ function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
   });
   const isPrivate = card.about?.kind === "email" ? looksSecret(text) : card.about?.kind !== "pr" && mayHoldCode(text);
   if (isPrivate) return { ...open("Read it"), text: PRIVATE_MESSAGE };
-  if (card.action === "pay") return open("Review payment", `/approve/${botId}/${itemId}`);
+  if (card.action === "pay") return open("Review payment", `/card/${botId}/${itemId}`);
   if (card.action === "submit") return open("Review submission", `/approve/${botId}/${itemId}`);
   if (card.reviewInChat || card.answerOnCard || card.scriptAccess) return open("Review in chat");
   if (!fits(text)) return open("Read it");

@@ -20,7 +20,16 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
   const title = cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase();
   if (card.type === "approval")
-    return JSON.stringify([card.type, card.action, card.site, title, card.rows, card.preview, card.about]);
+    return JSON.stringify([
+      card.type,
+      card.action,
+      card.site,
+      title,
+      card.rows,
+      card.payment,
+      card.preview,
+      card.about,
+    ]);
   return JSON.stringify([
     card.type,
     waiter.workId,
