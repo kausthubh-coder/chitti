@@ -24,10 +24,10 @@ const policies: {
     screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }
       : handoffFrom !== undefined
-          ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
-          : firstRequest || greet
-            ? { refuse: "Only Kausthubh can start a new bot with a first request." }
-            : "approval",
+        ? { refuse: "Only Kausthubh can choose which bots can contact a new bot." }
+        : firstRequest || greet
+          ? { refuse: "Only Kausthubh can start a new bot with a first request." }
+          : "approval",
   "bot.update": ({ botId, patch }, _, caller) =>
     patch.screenAccess
       ? { refuse: "Only Kausthubh can set screen access." }

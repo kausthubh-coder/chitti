@@ -1,5 +1,4 @@
-import { botName } from "./bots.logic.ts";
-import type { AppState, Bot, OnePasswordStatus } from "./protocol.ts";
+import type { AppState, Bot, ConnectionsView, OnePasswordStatus, VaultLogin } from "./protocol.ts";
 import { loginRuleFor } from "./rules.logic.ts";
 
 export const SERVICE_ACCOUNT_SETUP = {
@@ -35,14 +34,6 @@ export function botsAllowedLogin(state: Pick<AppState, "bots" | "rules">, itemId
     .filter((b) => loginRuleFor(state, b.id, itemId) === "allow");
 }
 
-export function loginAccessLine(bots: Pick<Bot, "id" | "name">[]): string {
-  const names = bots.map(botName);
-  if (!names.length) return "Bots ask you first";
-  if (names.length === 1) return `${names[0]} can use it`;
-  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} can use it`;
-  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more can use it`;
-}
-
 export function matchesLogin(login: { host: string; title: string; account: string | null }, query: string): boolean {
   const q = query.trim().toLowerCase();
   return !q || [login.host, login.title, login.account ?? ""].some((text) => text.toLowerCase().includes(q));
@@ -70,4 +61,22 @@ export function expiryLine(expiresAt: number | null, now: number): string {
   const days = Math.floor((expiresAt - now) / DAY);
   if (days < 1) return "less than a day left";
   return days === 1 ? "1 day left" : `${days} days left`;
+}
+
+export type SignInsView = {
+  sessions: { site: string; bots: { botId: string; expiresAt: number | null }[] }[];
+  passkeys: { site: string; rpId: string; credentialId: string }[];
+};
+
+export type Site = { key: string; host: string; site: string; login: VaultLogin | null };
+
+export function sitesOf(view: ConnectionsView | null, signIns: SignInsView | null, off: string[]): Site[] {
+  const logins = view?.logins ?? [];
+  const known = new Set(logins.map(({ site }) => site));
+  const seen = [...(signIns?.sessions ?? []), ...(signIns?.passkeys ?? [])].map(({ site }) => site);
+  const others = [...new Set([...seen, ...off])].filter((site) => !known.has(site)).sort();
+  return [
+    ...logins.map((login) => ({ key: login.id, host: login.host, site: login.site, login })),
+    ...others.map((site) => ({ key: siteApp(site), host: site, site, login: null })),
+  ];
 }

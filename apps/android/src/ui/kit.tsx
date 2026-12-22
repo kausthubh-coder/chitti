@@ -106,6 +106,54 @@ export function IconButton({
   );
 }
 
+export function Round({
+  onPress,
+  label,
+  children,
+  done = false,
+  disabled = false,
+  size = 44,
+}: {
+  onPress: () => void;
+  label: string;
+  children: ReactNode;
+  done?: boolean;
+  disabled?: boolean;
+  size?: number;
+}) {
+  const { c } = useTheme();
+  const float = useFloat();
+  const squish = usePress(0.95);
+  return (
+    <SquishPressable
+      onPress={() => {
+        feel.toggle();
+        onPress();
+      }}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      style={[
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: done ? (disabled ? c.bubble : c.me) : c.field,
+        },
+        done ? null : float,
+        squish.style,
+      ]}
+    >
+      {children}
+    </SquishPressable>
+  );
+}
+
 type FabProps = { onPress?: () => void; label: string; children: ReactNode; size?: number; flat?: boolean };
 
 export function Fab({ onPress, label, children, size = 44, flat = false }: FabProps) {

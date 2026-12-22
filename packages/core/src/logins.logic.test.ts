@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   botsAllowedLogin,
   expiryLine,
-  loginAccessLine,
   matchesLogin,
   offSites,
   onePasswordLine,
@@ -41,17 +40,7 @@ test("only bots set to Allow for that 1Password item can use it; Ask and Never c
     { type: "rule.set", app: "login:item-2", group: "read", botId: "infra", action: "allow" },
   ]);
   expect(botsAllowedLogin(state, "item-1").map((b) => b.id)).toEqual(["school"]);
-  expect(loginAccessLine(botsAllowedLogin(state, "item-1"))).toBe("Scholar can use it");
   expect(botsAllowedLogin(state, "item-3")).toEqual([]);
-});
-
-test("the access line names up to three bots, then counts the rest", () => {
-  expect(loginAccessLine([])).toBe("Bots ask you first");
-  expect(loginAccessLine([bot("school"), bot("inbox")])).toBe("school and inbox can use it");
-  expect(loginAccessLine([bot("school"), bot("inbox"), bot("infra")])).toBe("school, inbox and infra can use it");
-  expect(loginAccessLine([bot("school"), bot("inbox"), bot("infra"), bot("errands")])).toBe(
-    "school, inbox and 2 more can use it",
-  );
 });
 
 test("search matches the host, the 1Password title or the account, ignoring case and spaces around it", () => {

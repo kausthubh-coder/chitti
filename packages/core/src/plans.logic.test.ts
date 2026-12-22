@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { movedTo, resetLabel, weeklyUse, windowWords } from "./usage.logic.ts";
+import { movedTo, resetLabel, weeklyUse, windowWords } from "./plans.logic.ts";
 
 test("a dragged plan lands where it was dropped, and never outside the list", () => {
   expect(movedTo(["a", "b", "c"], "a", 1)).toEqual(["b", "a", "c"]);

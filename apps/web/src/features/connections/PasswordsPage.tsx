@@ -1,6 +1,17 @@
+import { siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { botsAllowedLogin, expiryLine, offSites, onePasswordLine, siteApp, siteOff } from "@chitti/core/logins.logic";
-import type { ConnectionsView, RuleAction, VaultLogin } from "@chitti/core/protocol";
+import {
+  botsAllowedLogin,
+  expiryLine,
+  offSites,
+  onePasswordLine,
+  type SignInsView,
+  type Site,
+  siteApp,
+  siteOff,
+  sitesOf,
+} from "@chitti/core/logins.logic";
+import type { RuleAction } from "@chitti/core/protocol";
 import { loginRuleFor, RULE_CHOICES } from "@chitti/core/rules.logic";
 import { Ban, KeyRound, Plus, Search } from "lucide-react";
 import { useState } from "react";
@@ -12,22 +23,7 @@ import { ActRow, Faces, Field, Group, OpenRow, PickRow, Problem, Row, Sheet, Swi
 import { Frame } from "../settings/Frame";
 import { ItemHead } from "./AccountsPage";
 import { OnePassword } from "./OnePassword";
-import { addLogin, forgetPasskey, type SignInsView, signOutBot, useConnections, useSignIns } from "./useConnections";
-
-const brandOf = (host: string) => host.split(".").at(-2) ?? host;
-
-type Site = { key: string; host: string; site: string; login: VaultLogin | null };
-
-function sitesOf(view: ConnectionsView | null, signIns: SignInsView | null, off: string[]): Site[] {
-  const logins = view?.logins ?? [];
-  const known = new Set(logins.map(({ site }) => site));
-  const seen = [...(signIns?.sessions ?? []), ...(signIns?.passkeys ?? [])].map(({ site }) => site);
-  const others = [...new Set([...seen, ...off])].filter((site) => !known.has(site)).sort();
-  return [
-    ...logins.map((login) => ({ key: login.id, host: login.host, site: login.site, login })),
-    ...others.map((site) => ({ key: siteApp(site), host: site, site, login: null })),
-  ];
-}
+import { addLogin, forgetPasskey, signOutBot, useConnections, useSignIns } from "./useConnections";
 
 export function PasswordsPage({ item }: { item?: string }) {
   const view = useConnections();
@@ -75,7 +71,7 @@ export function PasswordsPage({ item }: { item?: string }) {
         {shown.map((site) => (
           <OpenRow
             key={site.key}
-            brand={brandOf(site.host)}
+            brand={siteLetter(site.host)}
             title={site.host}
             sub={[
               site.login?.account,
@@ -187,7 +183,7 @@ function SitePage({ site: { host, site, login }, signIns }: { site: Site; signIn
       title={host}
       parent={{ name: "passwords" }}
       hero={
-        <ItemHead art={<Brand name={brandOf(host)} />} title={host}>
+        <ItemHead art={<Brand name={siteLetter(host)} />} title={host}>
           {login?.account ? <p>{login.account}</p> : null}
         </ItemHead>
       }

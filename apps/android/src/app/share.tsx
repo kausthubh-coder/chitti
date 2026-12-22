@@ -3,7 +3,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable } from "react-native";
 import { setDraft } from "../features/chat/Composer";
-import { Sheet } from "../features/sheet/Sheet";
+import { Sheet } from "../ui/Sheet";
 import { useOrderedBots } from "../lib/bots";
 import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";

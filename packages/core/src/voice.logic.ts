@@ -13,6 +13,8 @@ export function voiceLabel(voice: VoiceChoice): string {
   return voice === "auto" ? "Automatic" : voice[0]!.toUpperCase() + voice.slice(1);
 }
 
+export const voiceWord = (voice: VoiceChoice) => (voice === "auto" ? "Pick for me" : voiceLabel(voice));
+
 export const VOICE_CHOICES: { value: VoiceChoice; label: string }[] = (["auto", ...CALL_VOICES] as const).map(
   (value) => ({ value, label: voiceLabel(value) }),
 );

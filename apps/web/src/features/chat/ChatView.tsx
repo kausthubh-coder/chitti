@@ -1,5 +1,5 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, jobLine } from "@chitti/core/bots.logic";
+import { botName, firstReplyState, jobLine } from "@chitti/core/bots.logic";
 import { firstUnread, handoffLine, isTalk, quoteOf, receipt, stepsLine } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
@@ -112,25 +112,24 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
       <span>{jobLine(s.bot.job) || "Tell me what to do, what to use and when to ask you first."}</span>
       {editable ? (
         <fieldset className="first-actions" aria-label="Start a message">
-          {firstTasks
-            .map(([label, example]) => (
-              <button
-                type="button"
-                className="btn ghost"
-                key={label}
-                onClick={(e) => {
-                  if (draft.read().current.text || !example) return;
-                  const area = e.currentTarget
-                    .closest(".pscreen, .col")
-                    ?.querySelector<HTMLTextAreaElement>(".fld textarea");
-                  flushSync(() => draft.edit({ text: example }));
-                  area?.focus();
-                  area?.setSelectionRange(example.length, example.length);
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          {firstTasks.map(([label, example]) => (
+            <button
+              type="button"
+              className="btn ghost"
+              key={label}
+              onClick={(e) => {
+                if (draft.read().current.text || !example) return;
+                const area = e.currentTarget
+                  .closest(".pscreen, .col")
+                  ?.querySelector<HTMLTextAreaElement>(".fld textarea");
+                flushSync(() => draft.edit({ text: example }));
+                area?.focus();
+                area?.setSelectionRange(example.length, example.length);
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </fieldset>
       ) : null}
     </div>

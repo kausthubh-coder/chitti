@@ -1,38 +1,10 @@
-import { PHONE_GROUP_LABELS, phoneRuleFor, pluginGroups, pluginOfApp } from "@chitti/core/phone.logic";
-import { chittiPluginOfApp, pluginRuleFor, pluginRuleGroups } from "@chitti/core/plugins.logic";
-import type { AppState, RuleAction, ToolGroup } from "@chitti/core/protocol";
-import { GROUP_LABELS, RULE_CHOICES, ruleFor } from "@chitti/core/rules.logic";
+import type { RuleAction } from "@chitti/core/protocol";
+import { RULE_CHOICES } from "@chitti/core/rules.logic";
+import { sharedRules } from "@chitti/core/sharing.logic";
 import { watchesStoppedBy } from "@chitti/core/signals.logic";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Group, PickRow, Problem } from "../../ui/kit";
-
-type SharedRule = { group: ToolGroup; label: string; current: RuleAction; fixed: boolean };
-
-function sharedRules(state: AppState, app: string): SharedRule[] {
-  const phone = pluginOfApp(app);
-  const plugin = chittiPluginOfApp(app);
-  if (phone)
-    return pluginGroups(phone).map((group) => ({
-      group,
-      label: PHONE_GROUP_LABELS[group],
-      current: phoneRuleFor(state, phone.id, group),
-      fixed: false,
-    }));
-  if (plugin)
-    return pluginRuleGroups(plugin).map((group) => ({
-      group,
-      label: plugin.groups[group]!,
-      current: pluginRuleFor(state, plugin.id, group),
-      fixed: false,
-    }));
-  return (["read", "write", "send", "delete"] as const).map((group) => ({
-    group,
-    label: GROUP_LABELS[group],
-    current: ruleFor(state, app, group),
-    fixed: group === "send",
-  }));
-}
 
 export function SharedRules({ app, name }: { app: string; name: string }) {
   const { state } = useChitti();

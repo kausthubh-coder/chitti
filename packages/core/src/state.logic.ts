@@ -1098,11 +1098,6 @@ function mapItem(s: BotState, id: string, f: (i: ChatItem) => ChatItem): BotStat
   return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) };
 }
 
-export function replayCall(bot: BotState, events: ChittiEvent[]) {
-  const state = events.reduce<BotState>(reduceBot, { ...bot, items: [], call: null });
-  return state.items.find((item): item is ChatItemOf<"call"> => item.kind === "call" && item.endedSeq !== null);
-}
-
 function mapCall(s: BotState, id: string, f: (c: ChatItemOf<"call">) => ChatItemOf<"call">): BotState {
   const opening = s.call?.opening;
   if (opening?.id === id && !s.items.some((i) => i.id === id))

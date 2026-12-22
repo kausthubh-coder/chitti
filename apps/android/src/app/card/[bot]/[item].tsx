@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect } from "react";
 import { Card } from "../../../features/chat/Cards";
-import { Sheet } from "../../../features/sheet/Sheet";
+import { Sheet } from "../../../ui/Sheet";
 import { useChitti } from "../../../lib/store";
 import { T } from "../../../ui/kit";
 

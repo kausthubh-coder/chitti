@@ -4,7 +4,15 @@ import { codingAccessOf } from "./coding.logic.ts";
 import { accountRows, accountTitle, HEALTH_LABEL } from "./connections.logic.ts";
 import { matchesLogin, siteOff } from "./logins.logic.ts";
 import { PHONE_GROUP_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneRuleFor, pluginGroups } from "./phone.logic.ts";
-import { PLUGINS, pluginApp, pluginOn, pluginRuleFor, pluginRuleGroups } from "./plugins.logic.ts";
+import {
+  botCanUsePlugin,
+  chittiPluginOfApp,
+  PLUGINS,
+  pluginApp,
+  pluginOn,
+  pluginRuleFor,
+  pluginRuleGroups,
+} from "./plugins.logic.ts";
 import {
   type AppState,
   type Bot,
@@ -343,3 +351,12 @@ export function accessCommand(botId: string, row: AccessRow, action?: RuleAction
   if (!action || action === change.current) return null;
   return { type: "rule.set", botId, app: `login:${change.id}`, group: "read", action };
 }
+
+export function hasAccess(state: AppState, bot: Bot, row: AccessRow): boolean {
+  const plugin = chittiPluginOfApp(row.key);
+  if (plugin) return botCanUsePlugin(state, bot, plugin.id);
+  return row.change?.kind === "app" ? row.change.assigned : row.grant === "Connected";
+}
+
+export const brandOf = (key: string) => (key.startsWith("planner:") ? key.slice(8) : key.split("/")[0]!);
+export const siteLetter = (host: string) => host.split(".").at(-2) ?? host;

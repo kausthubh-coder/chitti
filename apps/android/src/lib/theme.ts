@@ -27,7 +27,7 @@ export const TYPE = {
   sub: { fontFamily: FONTS.semibold, fontSize: 17, lineHeight: 22 },
   title: { fontFamily: FONTS.semibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
   head: { fontFamily: FONTS.semibold, fontSize: 28, lineHeight: 34, letterSpacing: -0.5 },
-  large: { fontFamily: FONTS.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.66 },
+  large: { fontFamily: FONTS.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.6 },
 } satisfies Record<string, TextStyle>;
 
 export type Theme = { c: Tokens; dark: boolean };

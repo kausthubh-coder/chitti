@@ -1,5 +1,5 @@
-import type { Device, DevicePairingRequest, DeviceRoute, WebDevice } from "@chitti/core/protocol";
 import type { z } from "zod";
+import type { Device, DevicePairingRequest, DeviceRoute, WebDevice } from "./protocol.ts";
 
 export type DeviceRow = {
   id: string;

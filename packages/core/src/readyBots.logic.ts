@@ -1,6 +1,6 @@
 import type { Accessory } from "./accessories.logic.ts";
 import { botName, newBotAppearance } from "./bots.logic.ts";
-import { type AppState, BotColor, type Command, TEAM } from "./protocol.ts";
+import { type AppState, type BotColor, type Command, TEAM } from "./protocol.ts";
 import { NEW_BOT_SCREEN_ACCESS } from "./screenAccess.logic.ts";
 
 export type Look = { color: BotColor; blob: number; accessory: Accessory | null };

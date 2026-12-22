@@ -10,7 +10,7 @@ import type {
   ToolUse,
 } from "@chitti/core/protocol";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
-import { applyEvent, emptyState, replayCall, withTurnOutcome } from "@chitti/core/state.logic";
+import { applyEvent, emptyState, withTurnOutcome } from "@chitti/core/state.logic";
 import type { ToolCall } from "../tools/gateway.ts";
 import { toolOrigin } from "../tools/runContext.ts";
 import { currentEvent } from "./oldEvents.logic.ts";
@@ -37,14 +37,6 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
   db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
-  db.run(`CREATE INDEX IF NOT EXISTS call_events ON events(bot_id, json_extract(payload,'$.callId'), seq)
-    WHERE type IN ('call.started','call.answered','call.said','call.did','call.ended')`);
-  const callEnds = db.prepare<{ seq: number; id: string }, [string, number, number]>(`
-    SELECT seq,json_extract(payload,'$.callId') AS id FROM events
-    WHERE bot_id=? AND type='call.ended' AND seq>? AND seq<? ORDER BY seq DESC LIMIT 21`);
-  const callEvents = db.prepare<Row, [string, string, number, number]>(`
-    SELECT seq,at,payload FROM events WHERE bot_id=? AND json_extract(payload,'$.callId')=? AND seq>? AND seq<=?
-    AND type IN ('call.started','call.answered','call.said','call.did','call.ended') ORDER BY seq`);
   db.run(`CREATE INDEX IF NOT EXISTS approval_posts
     ON events(bot_id, json_extract(payload, '$.item.id'))
     WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'`);

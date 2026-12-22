@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { deviceLine, deviceRows, endedRequests, usedLabel } from "./devices.logic";
+import { deviceLine, deviceRows, endedRequests, usedLabel } from "./deviceList.logic.ts";
 
 test("one device list joins passkey devices and Tailscale devices, newest first", () => {
   const enrolled = [

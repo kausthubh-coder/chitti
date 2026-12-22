@@ -1,7 +1,7 @@
 import { botGrants } from "@chitti/core/botAccess.logic";
 import { modelOptions } from "@chitti/core/modelSettings.logic";
-import type { Bot, VoiceSettings } from "@chitti/core/protocol";
-import { VOICE_CHOICES, voiceSettingsOf } from "@chitti/core/voice.logic";
+import type { Bot } from "@chitti/core/protocol";
+import { VOICE_CHOICES, voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { CreditCard, FileCheck, Send, ShieldCheck, Trash } from "lucide-react";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
@@ -59,9 +59,6 @@ export function DoesWithoutAsking({ bot }: { bot: Bot }) {
     </>
   );
 }
-
-export const voiceWord = (voice: VoiceSettings["voice"]) =>
-  voice === "auto" ? "Pick for me" : VOICE_CHOICES.find((choice) => choice.value === voice)!.label;
 
 export function VoiceChoice({ bot }: { bot: Bot }) {
   const { off, problem, save } = useSave();
