@@ -19,6 +19,7 @@ import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { VoiceNote } from "../voiceNote/VoiceNote";
 import type { Delivery } from "./delivery";
 import type { DraftStore } from "./drafts";
 import { pullRequest } from "./reply.logic";
@@ -84,7 +85,8 @@ function ReadReply({
   menu?: boolean;
   close?: () => void;
 }) {
-  if (!speech.available || item.kind !== "bot" || item.privateToChat || !item.text.trim()) return null;
+  if (!speech.available || item.kind !== "bot" || item.privateToChat || item.voiceNote || !item.text.trim())
+    return null;
   const active = speech.playing === item.id;
   const action = active ? "Stop reading" : "Read aloud";
   return (
@@ -106,6 +108,7 @@ function ReadReply({
 
 function ReplyBody({ item }: { item: Talk }) {
   if (item.kind === "user") return <>{item.text}</>;
+  if (item.voiceNote) return <VoiceNote item={item} note={item.voiceNote} />;
   const pr = pullRequest(item.text);
   if (!pr) return <Markdown text={item.text} botId={item.botId} />;
   return (
@@ -253,7 +256,8 @@ export function Message({
     press.current = null;
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (e.pointerType === "mouse" || (e.target instanceof Element && e.target.closest("button,textarea,a"))) return;
+    if (e.pointerType === "mouse" || (e.target instanceof Element && e.target.closest("button,textarea,a,input")))
+      return;
     pressed.current = false;
     const timer = setTimeout(() => {
       pressed.current = true;

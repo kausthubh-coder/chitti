@@ -21,6 +21,12 @@
 - Call transcripts stay out of automatic shared memory. A restart recovers interrupted calls from the event log.
 - Proof: `bun scripts/e2e/profile.ts [firefox]` (see `SKILL.md`), `bun test packages/core/src/voice.logic.test.ts packages/core/src/call.logic.test.ts apps/server/src/calls/`. Then on Android open a lab bot's details and check Voice, Calls and assistant and Call <bot>, which closes details and opens the chat with the call.
 
+## Voice notes
+
+- A bot sends one with `send_voice_note` (English, up to about 4 minutes), also from a routine. It appears as a player: play or pause, a wave to scrub, the length, "Show the words". Only one plays at a time, and a call pauses it.
+- The sound is made on the Mac by Kokoro in its own process. The first note downloads the model (about 97 MB) to `~/.cache/chitti/kokoro`. A minute of sound takes about 25 seconds.
+- Proof: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:voice-note` (makes a real note, plays it in Chromium and Firefox at 390 and 1440, light and dark; about 25 seconds). `bun test apps/server/src/voiceNotes` covers the tool. Screenshots land in `.agents/reports/voice-note/`.
+
 ## Phone assistant (opt-in)
 
 Android Settings → Digital assistant ("Swipe from a corner to open the assistant") opens Android's Default apps. Chitti answers the corner swipe only after he picks it as the Digital assistant app. The sheet shares the current screen through Android Assist. "Stop sharing this screen" drops it for that session. "Keep talking in the background" hands the session to the call service, and Hang up ends it. Leaving the sheet with Home ends its call. When the screen turns off, the call moves to the call service and goes on, if Android allows its notification. Pick Chitti on the emulator before checking the sheet, and set the default back when done.
