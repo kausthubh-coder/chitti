@@ -1,5 +1,6 @@
 import { handoffOpen } from "./chat.logic.ts";
 import type { AppState, BotState, ChatItem, ChittiEvent, RestView } from "./protocol.ts";
+import { ITEMS_KEPT } from "./state.logic.ts";
 
 const LATEST_KINDS = ["bot", "user", "steps", "error", "card", "note", "call"] as const;
 
@@ -36,11 +37,18 @@ export const PAST_GAP = "past-gap";
 
 export type Past = { botId: string; itemId: string; items: ChatItem[] };
 
+export function isLoaded(s: BotState, itemId: string): boolean {
+  const at = s.items.findIndex(({ id }) => id === itemId);
+  if (at < 0) return false;
+  const strandedCall = s.items.length >= ITEMS_KEPT && s.items.slice(0, at + 1).every(({ kind }) => kind === "call");
+  return !strandedCall;
+}
+
 export function withPast(state: AppState, past: Past | null): AppState {
   const s = past && state.bots[past.botId];
   if (!s || s.partial) return state;
   const loaded = new Map(s.items.map((item) => [item.id, item]));
-  if (loaded.has(past.itemId)) return state;
+  if (isLoaded(s, past.itemId)) return state;
   const found = new Set(past.items.map(({ id }) => id));
   const first = past.items[0]?.at ?? 0;
   const rest = s.items.filter(({ id }) => !found.has(id));

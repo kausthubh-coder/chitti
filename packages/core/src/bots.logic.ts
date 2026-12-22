@@ -55,25 +55,28 @@ export const pinnedBots = (state: AppState) =>
     .filter(({ bot }) => isPinned(bot))
     .sort((a, b) => a.bot.pinnedAt! - b.bot.pinnedAt!);
 
-export function chatList<T extends { statusAt: number; state: { bot: Pick<Bot, "pinnedAt"> } }>(rows: readonly T[]) {
-  return {
-    pins: rows.filter((row) => isPinned(row.state.bot)).sort((a, b) => a.state.bot.pinnedAt! - b.state.bot.pinnedAt!),
-    rest: rows.filter((row) => !isPinned(row.state.bot)).sort((a, b) => b.statusAt - a.statusAt),
-  };
-}
-
-export type ChatSignal = "error" | "unread";
-
-export const SIGNAL_LABEL: Record<ChatSignal, string> = {
-  error: "Something went wrong",
-  unread: "Unread",
+type ListRow = {
+  id: string;
+  statusAt: number;
+  status?: BotStatus;
+  card?: { id: string } | null;
+  state: { bot: Pick<Bot, "pinnedAt"> };
 };
 
-export function chatSignal(
-  row: { status: BotStatus; state: { items: readonly { kind: string }[] } },
-  unread: boolean,
-): ChatSignal | null {
-  if (row.status === "done" && row.state.items.findLast((item) => item.kind !== "note")?.kind === "error")
-    return "error";
-  return unread ? "unread" : null;
+export function chatList<T extends ListRow>(
+  rows: readonly T[],
+  { skipped = [], open = null }: { skipped?: readonly string[]; open?: string | null } = {},
+) {
+  const oldest = (a: T, b: T) => a.statusAt - b.statusAt;
+  const asks = rows.filter((row) => row.status === "need").sort(oldest);
+  const free = asks.filter((row) => row.card && row.id !== open && !skipped.includes(row.card.id));
+  const parked = asks.filter((row) => !free.includes(row));
+  const others = rows.filter((row) => row.status !== "need").sort((a, b) => b.statusAt - a.statusAt);
+  const pinned = (list: readonly T[]) =>
+    list.filter((row) => isPinned(row.state.bot)).sort((a, b) => a.state.bot.pinnedAt! - b.state.bot.pinnedAt!);
+  const loose = (list: readonly T[]) => list.filter((row) => !isPinned(row.state.bot));
+  const [spot = null, ...line] = free;
+  return spot
+    ? { spot, pins: [], rest: [...line, ...parked, ...pinned(others), ...loose(others)] }
+    : { spot, pins: pinned(rows), rest: loose([...parked, ...others]) };
 }

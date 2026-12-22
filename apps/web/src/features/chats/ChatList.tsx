@@ -1,6 +1,7 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, chatSignal, SIGNAL_LABEL } from "@chitti/core/bots.logic";
 import { openRequests, timeLabel } from "@chitti/core/chat.logic";
+import { withoutHidden } from "@chitti/core/hidden.logic";
 import { ChevronRight, Hand, Search, Settings, SquarePen, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
@@ -13,7 +14,6 @@ import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
 import { askForRequest } from "../chat/request";
 import { useHidden } from "./hidden";
-import { withoutHidden } from "./hidden.logic";
 import { type MenuAt, RowMenu } from "./RowMenu";
 import { SearchResults } from "./SearchResults";
 import "./chats.css";

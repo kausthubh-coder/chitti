@@ -1,5 +1,6 @@
 import { botName, isPinned } from "@chitti/core/bots.logic";
 import { unreadMark } from "@chitti/core/chat.logic";
+import { botKey } from "@chitti/core/hidden.logic";
 import type { BotState } from "@chitti/core/protocol";
 import { Eye, EyeOff, Info, MessageCircle, MessageSquareDot, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -7,7 +8,6 @@ import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { Pane } from "../../ui/bubbles";
 import { setHidden, useHidden } from "./hidden";
-import { botKey } from "./hidden.logic";
 
 export type MenuAt = { botId: string; x: number; y: number; from: HTMLElement };
 

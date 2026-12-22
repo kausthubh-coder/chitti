@@ -1,4 +1,4 @@
-import { type BotStatus, botName, jobLine, nameOf } from "./bots.logic.ts";
+import { type BotStatus, botName, jobLine, nameOf, orderBots } from "./bots.logic.ts";
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
@@ -1182,6 +1182,17 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
     statusAt: said?.at ?? s.bot.createdAt,
   };
 }
+
+export function botRows(state: AppState) {
+  return orderBots(
+    Object.values(state.bots).map((s) => {
+      const card = openCard(s);
+      return { ...summarize(s, card), state: s, card: s.call?.status === "ringing" ? null : card };
+    }),
+  );
+}
+
+export type BotRow = ReturnType<typeof botRows>[number];
 
 function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { excerpt, findNamed } from "./search.logic.ts";
+import { excerpt, findNamed, namedChat } from "./search.logic.ts";
 
 const entries = [
   { key: "infra", label: "infra", words: "infra domains and servers. Pay $12.20 to renew kausthubh.dev?" },
@@ -50,4 +50,29 @@ test("a search made only of common words looks for them as a phrase", () => {
       .map((part) => (part.hit ? `[${part.text}]` : part.text))
       .join(""),
   ).toBe("…The rent is due in [a week].");
+});
+
+test("one word about time finds that word, and other small words alone find nothing", () => {
+  const said = [
+    { key: "rent", label: "rent", words: "The rent is due in a week" },
+    { key: "trip", label: "trip", words: "A weekend trip" },
+  ];
+  expect(findNamed(said, "week").map(({ key }) => key)).toEqual(["rent"]);
+  expect(findNamed(said, "due")).toHaveLength(1);
+  expect(findNamed(said, "is")).toEqual([]);
+});
+
+test("a bot's name in a question means look in that chat, unless the question is only its name", () => {
+  const bots = [
+    { id: "school", name: "school" },
+    { id: "b2", name: "Travel desk" },
+  ];
+  expect(namedChat("what did School say about the essay", bots)).toEqual({
+    botId: "school",
+    query: "what did about the essay",
+  });
+  expect(namedChat("travel desk boston flight", bots)).toEqual({ botId: "b2", query: "boston flight" });
+  expect(namedChat("school", bots)).toBeNull();
+  expect(namedChat("what did school say", bots)).toBeNull();
+  expect(namedChat("preschool forms", bots)).toBeNull();
 });

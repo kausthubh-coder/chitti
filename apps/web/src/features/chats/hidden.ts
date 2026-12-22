@@ -1,6 +1,6 @@
+import { hideBot, readHidden } from "@chitti/core/hidden.logic";
 import type { Bot } from "@chitti/core/protocol";
 import { useMemo, useSyncExternalStore } from "react";
-import { hideBot, readHidden } from "./hidden.logic";
 
 const KEY = "chitti-sidebar-v1";
 let local: string | null | undefined;

@@ -15,7 +15,7 @@ import type {
 } from "./protocol.ts";
 import { ApprovalHistory, ChatItems, RestView as RestViews } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
-import { type Past, withChat, withPast } from "./sync.logic.ts";
+import { isLoaded, type Past, withChat, withPast } from "./sync.logic.ts";
 import { interactionTimings, type SyncWait, syncTimings } from "./timings.logic.ts";
 
 export type ConnectionStatus = "connecting" | "online" | "offline";
@@ -346,7 +346,7 @@ export function createClient(options: ClientOptions) {
     },
     async openAt(botId: string, itemId: string, request: (path: string) => Promise<Response> = fetch) {
       const s = snapshot.state.bots[botId];
-      if (s && !s.partial && s.items.some(({ id }) => id === itemId)) return;
+      if (s && !s.partial && isLoaded(s, itemId)) return;
       const path = `/api/bots/${botId}/past?item=${encodeURIComponent(itemId)}`;
       opened = path;
       const response = await request(path).catch(() => null);
