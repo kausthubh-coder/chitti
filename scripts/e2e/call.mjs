@@ -126,15 +126,15 @@ const botLinesAfter = async (count, test, ms) => {
   }
   return null;
 };
-const waitState = (voice, ms) => page.locator(`.callbars.${voice}`).waitFor({ timeout: ms });
+const waitState = (voice, ms) => page.locator(`.callwave.${voice}`).waitFor({ timeout: ms });
 
 await page.goto(`${web}/b/${bot}`);
 await page.getByRole("button", { name: `Call ${bot}`, exact: true }).click();
 log(`clicked Call ${bot}`);
-const card = page.locator(".callcard");
+const card = page.locator(".capsule");
 await card.waitFor();
-await page.getByRole("button", { name: new RegExp(`^On a call with ${bot}`) }).waitFor({ timeout: 30_000 });
-if (width >= 600) await card.getByRole("button", { name: "Transcript", exact: true }).click();
+await card.getByRole("timer").waitFor({ timeout: 30_000 });
+await card.getByRole("button", { name: "Transcript", exact: true }).click();
 await waitState("speaking", 30_000);
 log("call is live, the bot greets:", await card.locator(".theirs").last().textContent());
 await shot("opener");
@@ -148,7 +148,7 @@ await shot("speaking");
 await waitState("listening", 60_000);
 log("hello:", transcript(await call()));
 
-const settings = card.getByRole("button", { name: "Call settings" });
+const settings = card.getByRole("button", { name: "Sound and voice" });
 await settings.click();
 if (await card.locator(".callrunning").count()) fail("How it's running was open before he opened it");
 await card.getByRole("button", { name: "How it's running" }).click();
@@ -157,7 +157,7 @@ const voice = running[0].split(" speaks")[0];
 log("how it's running:", running.join(" | "));
 await shot("running");
 await settings.click();
-if (width >= 600) await card.getByRole("button", { name: "Transcript", exact: true }).click();
+await card.getByRole("button", { name: "Transcript", exact: true }).click();
 
 const taskSaidAt = Date.now();
 const heardTask = await firstSound(await speak("task"), 30_000);
