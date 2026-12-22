@@ -3,16 +3,19 @@
 ## What to check
 
 - Settings on the web has eight rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Usage, History, Calls and Look. On desktop the list stays on the left and the page opens beside it. An account that stopped working is a card above the rows with one button.
-- Accounts and plugins (`/accounts`) lists accounts, what runs on this Mac (T3 Code, handoffs and the rest) and his phone. Accounts needing a sign-in come first. Its view comes from `GET /api/connections`. Composio reports account status and `use_account` records call outcomes in `account.health`.
-- Open an account to choose which bots can use it, set what each kind of action does (Does it, Asks you, Never) and remove it. Removing the last account takes the app away from bots with an app-wide grant. The catalog still offers the app.
-- Add an app opens the app picker. Pick an app, name the account, and open the Composio sign-in link. Composio collects any provider token. Chitti polls until the connection is active and then offers to assign bots.
+- Accounts and plugins (`/accounts`) lists accounts, his own servers, what runs on this Mac (T3 Code, handoffs and the rest) and his phone. Accounts and servers that need him come first. Its view comes from `GET /api/connections`. Composio reports account status and `use_account` records call outcomes in `account.health`.
+- Open an account to choose which bots can use it, set what each kind of action does (Does it, Asks you, Never) and remove it. Removing the last account takes the app away from bots with an app-wide grant. Name changes what he and the bots call the account.
+- Add an app searches every Composio app (`GET /api/connections/apps?q=`). Pick one and sign in on Composio's page. Chitti polls until the account is active, then offers a name and the bots that may use it. "Add another Gmail" under an account opens the same sheet.
+- Add your own server takes a link or a command. Check a server with OAuth, one with a key in a header, one that needs a client ID, a command, and one that is down and says why with Try again. A saved key never comes back in `GET /api/connections`.
+- In a chat, a bot's `connect_app` card opens the same sheets. When the account or server connects, the card folds to "Todoist is connected", that bot gets access and it carries on. Closing the sheet early leaves "didn't finish connecting" and Try again.
+- A bot with two accounts of one app has "Gmail it uses first" in What it can use.
 - Sign in on a broken account opens a new sign-in for the same account name. Chitti removes the old connection after the replacement is active.
 - History shows every answer he gave and every account call, newest first, split by who decided. Open an answer to see what he approved, with the email text. Kriyan has its own sign-in row outside lab mode. Passwords uses the 1Password vault.
-- On Android, the same list is in Settings. The Add a connection row opens the app picker and hands the sign-in link to the browser.
+- On Android, the same list is in Settings. A command server can only be added on the computer.
 
 ## Drive with Playwright
 
-`bun run build`, then `bun scripts/e2e/settings.ts [firefox]`. It starts its own lab server with fake accounts, a made-up 1Password and saved sign-ins, and drives every page at 390 and 1440 in light and dark. Screenshots land in `.agents/reports/grok-runtime/settings/`. `bun run e2e:devices` covers Mac and devices.
+`bun run build`, then `bun scripts/e2e/connections.ts` for apps, accounts, servers and the chat cards (it reads the real public app list), and `bun scripts/e2e/settings.ts [firefox]` for the rest. Each starts its own lab server with fake accounts, a made-up 1Password and saved sign-ins, and drives its pages at 390 and 1440 in light and dark. Screenshots land in `.agents/reports/grok-runtime/<name>/`. `bun run e2e:devices` covers Mac and devices.
 
 ## Read-only live proof
 
