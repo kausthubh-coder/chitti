@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { TYPE, useTheme } from "../lib/theme";
 import { T } from "./kit";
-import { Help, Problem, TextButton } from "./rows";
+import { Help, TextButton } from "./rows";
 
 const NEAR = 500;
 
@@ -91,7 +91,7 @@ export function WriteCard({
         </View>
       )}
       {over > 0 ? (
-        <Problem>{`${over.toLocaleString("en-US")} over. Shorten it to save.`}</Problem>
+        <Help bad>{`${over.toLocaleString("en-US")} over. Shorten it to save.`}</Help>
       ) : draft !== null && max !== undefined && -over < NEAR ? (
         <Help>{`${-over} left`}</Help>
       ) : draft !== null && help ? (

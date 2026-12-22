@@ -3,7 +3,7 @@ import { Modal, Pressable, View } from "react-native";
 import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { FONTS, useTheme } from "../lib/theme";
 import { T } from "./kit";
-import { Big, Problem } from "./rows";
+import { Big, Help } from "./rows";
 
 export function Alert({
   art,
@@ -61,8 +61,8 @@ export function Alert({
             {children}
           </T>
           {problem ? (
-            <View style={{ marginTop: -10, marginBottom: 16 }}>
-              <Problem>{problem}</Problem>
+            <View accessibilityLiveRegion="assertive" style={{ marginTop: -18, marginBottom: 16 }}>
+              <Help bad>{problem}</Help>
             </View>
           ) : null}
           <View style={{ flexDirection: "row", gap: 10, alignSelf: "stretch" }}>

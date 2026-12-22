@@ -59,7 +59,7 @@ export function Help({ children, bad = false }: { children: ReactNode; bad?: boo
 
 export const Problem = ({ children }: { children: ReactNode }) =>
   children ? (
-    <View accessibilityLiveRegion="assertive">
+    <View accessibilityLiveRegion="assertive" style={{ marginTop: -18 }}>
       <Help bad>{children}</Help>
     </View>
   ) : null;
@@ -399,6 +399,39 @@ export function Faces({ bots }: { bots: Bot[] }) {
         </T>
       ) : null}
     </View>
+  );
+}
+
+export function ItemHead({ art, title, sub, done }: { art: ReactNode; title: string; sub?: string; done?: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ alignItems: "center", gap: 4, paddingTop: 2, paddingHorizontal: 12 }}>
+      <View style={{ marginBottom: 8 }}>{art}</View>
+      <View accessibilityRole="header">
+        <T style={{ fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, textAlign: "center" }}>
+          {title}
+        </T>
+      </View>
+      {sub ? (
+        <T color={c.ink3} style={{ fontSize: 15, lineHeight: 21, textAlign: "center" }}>
+          {sub}
+        </T>
+      ) : null}
+      {done ? (
+        <View style={{ marginTop: 8 }}>
+          <DoneChip>{done}</DoneChip>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function Lead({ children }: { children: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <T color={c.ink2} style={{ marginTop: -8, paddingHorizontal: 4 }}>
+      {children}
+    </T>
   );
 }
 

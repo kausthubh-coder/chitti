@@ -122,7 +122,7 @@ function Problem({ s }: { s: BotState }) {
   const { error, noVoice } = useCall();
   const fix = () => {
     calls.dismiss();
-    if (noVoice) router.navigate("/settings");
+    if (noVoice) router.navigate("/settings/calls");
     else void calls.start(s.bot);
   };
   return (

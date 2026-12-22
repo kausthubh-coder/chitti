@@ -14,7 +14,7 @@ import type { Bot } from "@chitti/core/protocol";
 import { loginRuleFor } from "@chitti/core/rules.logic";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
-import { router } from "expo-router";
+
 import { AppWindow, Download, Folder, Globe, type LucideIcon, Plus, Sparkles, Terminal } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -39,6 +39,7 @@ import { ModalSheet } from "../../ui/Sheet";
 import { useConnectionsView } from "../connections/connectionsApi";
 import { SharedRules } from "../connections/Rules";
 import { BrokenAccount } from "../connections/SignIn";
+import { openSettings } from "../settings/pages";
 import { CodeRows } from "./CodeRows";
 import type { OpenPlace } from "./places";
 
@@ -101,7 +102,7 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
               brand={siteLetter(login.host)}
               title={login.host}
               sub="Signs in with your saved login"
-              onOpen={() => router.push("/settings/passwords")}
+              onOpen={() => openSettings("passwords")}
             />
           ))}
           {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
@@ -199,7 +200,7 @@ function GiveSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
           title="Connect another account"
           onOpen={() => {
             onClose();
-            router.push("/settings/accounts");
+            openSettings("accounts");
           }}
         />
       </Group>
