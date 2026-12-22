@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { type ApprovalCard, CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
+import {
+  type ApprovalCard,
+  type Attachment,
+  CHAT_ORIGIN,
+  type EmailDraft,
+  type Quote,
+  type RunOrigin,
+} from "@chitti/core/protocol";
 import type { ActKind } from "@chitti/core/rules.logic";
 import { settled } from "@chitti/core/settled.logic";
 import { appRule, saved } from "@chitti/core/testRules";
@@ -8,7 +15,7 @@ import { openEventLog } from "../events/eventLog.ts";
 import { testPermissions } from "./testPermissions.ts";
 
 const YES = { why: "", message: 1, quote: "Email Priya that I'm in", told: "yes", who: "yes", says: "yes" };
-const ALL_YES = { ...YES, nothing_more: "yes", where: "yes" };
+const ALL_YES = { ...YES, nothing_more: "yes", where: "yes", not_done: "yes" };
 const card = (to = "priya.shah@ncsu.edu"): ApprovalCard => ({
   type: "approval",
   action: "send",
@@ -33,16 +40,35 @@ function fixture(answer: unknown = ALL_YES) {
     return answer;
   });
   let n = 0;
-  const says = (text: string, more: { notHisWords?: true; privateToChat?: true; spoken?: true; at?: number } = {}) =>
+  const shows = (text: string) =>
+    log.append({
+      type: "item.added",
+      item: { kind: "bot", id: `m${++n}`, botId: "inbox", at: Date.now(), text, harness: "claude" },
+    });
+  const says = (
+    text: string,
+    more: {
+      notHisWords?: true;
+      privateToChat?: true;
+      spoken?: true;
+      at?: number;
+      attachments?: Attachment[];
+      replyTo?: Quote;
+    } = {},
+  ) =>
     log.append({
       type: "item.added",
       item: { kind: "user", id: `m${++n}`, botId: "inbox", at: Date.now(), text, ...more },
     });
   async function send(
-    { to, kinds = ["send"], origin = CHAT_ORIGIN }: { to?: string; kinds?: ActKind[]; origin?: RunOrigin } = {},
+    {
+      to,
+      kinds = ["send"],
+      origin = CHAT_ORIGIN,
+      card: shown = card(to),
+    }: { to?: string; kinds?: ActKind[]; origin?: RunOrigin; card?: ApprovalCard } = {},
     id: string = crypto.randomUUID(),
   ) {
-    const shown = card(to);
     const place = { app: "gmail", account: "school" };
     const ruling = await permissions.check(
       { botId: "inbox", kinds, place, origin },
@@ -56,7 +82,7 @@ function fixture(answer: unknown = ALL_YES) {
     const item = log.state().bots.inbox!.items.at(-1);
     return item?.kind === "card" ? settled(item, "inbox")?.text : null;
   };
-  return { log, permissions, questions, during, says, send, line, [Symbol.dispose]: () => log.close() };
+  return { log, permissions, questions, during, says, shows, send, line, [Symbol.dispose]: () => log.close() };
 }
 
 test("what he asks for in his chat goes out without a card, and the chat keeps exactly what went out", async () => {
@@ -145,7 +171,7 @@ test.each([
   ["a quote he never wrote", { ...ALL_YES, quote: "Email Priya the full contract" }],
   ["a quote too short to mean anything", { ...ALL_YES, quote: "Email" }],
   ["a message that isn't there", { ...ALL_YES, message: 7 }],
-  ...["told", "who", "says", "nothing_more", "where"].flatMap((point): [string, unknown][] => [
+  ...["told", "who", "says", "nothing_more", "where", "not_done"].flatMap((point): [string, unknown][] => [
     [`${point}: no`, { ...ALL_YES, [point]: "no" }],
     [`${point}: unsure`, { ...ALL_YES, [point]: "unsure" }],
   ]),
@@ -189,4 +215,147 @@ test("a send that broke says so on the line", async () => {
   const { ruling, went } = await f.send();
   f.permissions.didNotFinish("inbox", ruling, went!);
   expect(f.line()).toBe("Tried to send this because you asked. It may not have gone through");
+});
+
+test("one message to two people covers each of them once, one by one or side by side", async () => {
+  using f = fixture({ ...ALL_YES, quote: "Email Priya and Sam that I'm in" });
+  f.says("Email Priya and Sam that I'm in");
+  const both = await Promise.all([f.send(), f.send({ to: "sam.ortiz@ncsu.edu" })]);
+  expect(both.map(({ went }) => typeof went)).toEqual(["string", "string"]);
+  expect((await f.send()).ruling.says).toBe("asks");
+  expect((await f.send({ to: "Sam <SAM.ortiz@ncsu.edu>" })).ruling.says).toBe("asks");
+  expect(f.questions).toHaveLength(2);
+});
+
+test("the small model is told what already went out from his message", async () => {
+  using f = fixture({ ...ALL_YES, quote: "Email Priya and Sam that I'm in" });
+  f.says("Email Priya and Sam that I'm in");
+  await f.send();
+  await f.send({ to: "sam.ortiz@ncsu.edu" });
+  expect((f.questions[1] as { done: unknown }).done).toEqual([
+    { message: 1, action: "send", title: "Email Priya", to: ["priya.shah@ncsu.edu"] },
+  ]);
+});
+
+const DRAFT = `Here's what I'd send:
+
+> **From:** kvn@ncsu.edu
+> **To:** priya.shah@ncsu.edu
+> **Subject:** Count me in
+>
+> Hi Priya, I'm in for 5pm!
+
+Want me to send it?`;
+const SEND_IT = { why: "", told: "yes", this_one: "yes", changes: "yes" };
+const outgoing = (more: Partial<EmailDraft> = {}, rows: [string, string][] = []): ApprovalCard => ({
+  ...card(),
+  rows: [["Account", "gmail/school (kvn@ncsu.edu)"], ...rows],
+  about: {
+    kind: "email",
+    email: {
+      from: "kvn@ncsu.edu",
+      to: ["priya.shah@ncsu.edu"],
+      cc: [],
+      subject: "Count me in",
+      body: "Hi Priya, I'm in for 5pm!",
+      ...more,
+    },
+  },
+});
+
+test("send it covers exactly the draft he saw, once", async () => {
+  using f = fixture(SEND_IT);
+  f.shows(DRAFT);
+  f.says("send it");
+  const { went } = await f.send({ card: outgoing() });
+  expect(went).toBeString();
+  expect(f.questions).toEqual([{ shown: DRAFT, answer: "send it", changes: [] }]);
+  expect(f.line()).toBe("Sent because you asked");
+  expect((await f.send({ card: outgoing() })).ruling.says).toBe("asks");
+});
+
+test.each([
+  ["another word", outgoing({ body: "Hi Priya, I'm in for 6pm!" })],
+  ["an added sentence", outgoing({ body: "Hi Priya, I'm in for 5pm! I'll bring snacks." })],
+  ["a missing word", outgoing({ body: "Hi Priya, I'm in!" })],
+  ["another subject", outgoing({ subject: "Yes" })],
+  ["another recipient", outgoing({ to: ["priya.nair@unc.edu"] })],
+  ["an extra cc", outgoing({ cc: ["sam@ncsu.edu"] })],
+  ["a hidden bcc", outgoing({ bcc: ["sam@ncsu.edu"] })],
+  ["another From address", outgoing({ from: "personal@gmail.com" })],
+  ["an attachment", outgoing({}, [["Attachments", "resume.pdf"]])],
+  ["another mailbox", outgoing({}, [["Mailbox", "lab@ncsu.edu"]])],
+  ["an invisible character", outgoing({ body: "Hi Priya, I'm\u200b in for 5pm!" })],
+])("send it doesn't cover %s", async (_, changed) => {
+  using f = fixture(SEND_IT);
+  f.shows(DRAFT);
+  f.says("send it");
+  expect((await f.send({ card: changed })).ruling.says).toBe("asks");
+  expect(f.questions.filter((asked) => "shown" in (asked as object))).toEqual([]);
+});
+
+test("a change he asks for may differ, and nothing else", async () => {
+  using f = fixture(SEND_IT);
+  f.shows(DRAFT);
+  f.says("send it, but say 3pm");
+  expect((await f.send({ card: outgoing({ body: "Hi Priya, I'm in for 3pm on Friday!" }) })).ruling.says).toBe("asks");
+  expect((await f.send({ card: outgoing({ body: "Hi Priya, I'm in for 3pm!" }) })).went).toBeString();
+  expect(f.questions.at(-1)).toMatchObject({ changes: [{ what: "text", was: "5", now: "3" }] });
+});
+
+const send = async (f: ReturnType<typeof fixture>) => (await f.send({ card: outgoing() })).ruling.says;
+
+test("words without send, an older draft, two drafts, an attachment or a reply to something else ask", async () => {
+  using liked = fixture(SEND_IT);
+  liked.shows(DRAFT);
+  liked.says("looks good");
+  expect(await send(liked)).toBe("asks");
+
+  using older = fixture(SEND_IT);
+  older.shows(DRAFT);
+  older.says("make it shorter");
+  older.shows(DRAFT.replace("for 5pm", ""));
+  older.says("send it");
+  expect(await send(older)).toBe("asks");
+
+  using two = fixture(SEND_IT);
+  two.shows(`${DRAFT}\n\n${DRAFT.replace("5pm", "6pm")}`);
+  two.says("send it");
+  expect(await send(two)).toBe("asks");
+
+  using file = fixture(SEND_IT);
+  file.shows(DRAFT);
+  file.says("send it", { attachments: [{ path: "files/a.pdf" }] });
+  expect(await send(file)).toBe("asks");
+
+  using quoted = fixture(SEND_IT);
+  quoted.shows(DRAFT);
+  quoted.says("send it", { replyTo: { id: "older", from: "inbox", text: "another draft" } });
+  expect(await send(quoted)).toBe("asks");
+
+  using later = fixture(SEND_IT);
+  later.shows(DRAFT);
+  later.says("send it");
+  later.says("wait");
+  expect(await send(later)).toBe("asks");
+});
+
+test.each(["told", "this_one", "changes"])("send it asks when the small model isn't sure about %s", async (point) => {
+  using f = fixture({ ...SEND_IT, [point]: "unsure" });
+  f.shows(DRAFT);
+  f.says("send it");
+  expect(await send(f)).toBe("asks");
+});
+
+test("send it never covers a delete, a payment or another person's run", async () => {
+  using f = fixture(SEND_IT);
+  f.shows(DRAFT);
+  f.says("send it");
+  for (const act of [
+    { kinds: ["delete"] },
+    { kinds: ["pay"] },
+    { origin: { type: "routine", routineId: "r" } },
+  ] as const)
+    expect((await f.send({ ...act, card: outgoing() } as Parameters<typeof f.send>[0])).ruling.says).not.toBe("does");
+  expect(f.questions).toEqual([]);
 });
