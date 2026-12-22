@@ -41,7 +41,7 @@
 .cx .fc.vid .blank {
   aspect-ratio: 16 / 9;
   height: auto;
-  background: oklch(18% 0.005 70);
+  background: oklch(18% 0 0);
 }
 .cx .fc.vid .play {
   position: absolute;
@@ -261,7 +261,7 @@
   background: white;
 }
 .cx .fileview .pvbody.dark {
-  background: oklch(12% 0.004 70);
+  background: oklch(12% 0 0);
 }
 .cx .fileview .stage {
   flex: 1;

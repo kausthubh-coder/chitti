@@ -117,7 +117,7 @@
 .cx .md code {
   padding: 1px 5px;
   border-radius: 6px;
-  background: var(--bubble-2);
+  background: var(--select);
 }
 .cx .md pre {
   font: 400 12.5px / 18px var(--mono);
@@ -454,7 +454,7 @@ html {
   right: 20px;
   width: 320px;
   border-radius: 20px;
-  background: var(--bubble-2);
+  background: var(--field);
   box-shadow: var(--pop);
   padding: 12px;
   display: flex;
@@ -593,7 +593,7 @@ html {
   margin: 4px 10px 10px;
   padding: 8px;
   border-radius: 14px;
-  background: var(--bubble-2);
+  background: var(--card);
 }
 .cx .voiceitem .lines li {
   align-self: flex-start;

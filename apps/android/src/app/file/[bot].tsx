@@ -127,7 +127,7 @@ function Web({
     };
   }, [bot, path, view]);
   if (failed) return <Solo path={path} note={UNREADABLE} />;
-  const background = dark ? "#0d0c0b" : view === "preview" ? c.sunken : "#fff";
+  const background = dark ? "#0e0e0e" : view === "preview" ? c.sunken : "#fff";
   return (
     <View style={{ flex: 1, paddingBottom: bottom, backgroundColor: background }}>
       {url ? (

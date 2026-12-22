@@ -259,7 +259,16 @@ export function Button({
 
 export function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
-  return <View style={[{ borderRadius: 16, backgroundColor: c.card, overflow: "hidden" }, style]}>{children}</View>;
+  return (
+    <View
+      style={[
+        { borderRadius: 16, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, overflow: "hidden" },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 export function Divider() {

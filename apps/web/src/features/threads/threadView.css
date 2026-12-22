@@ -231,6 +231,7 @@
   padding: 16px;
   border-radius: 18px;
   background: var(--card);
+  box-shadow: var(--edge);
   overflow-wrap: anywhere;
 }
 .cx .tv-plan > h3,
@@ -275,6 +276,7 @@
 .cx .tv-files {
   border-radius: 18px;
   background: var(--card);
+  box-shadow: var(--edge);
   overflow: hidden;
 }
 .cx .tv-files > h3 {

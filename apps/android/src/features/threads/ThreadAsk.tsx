@@ -29,6 +29,8 @@ export function ThreadAsk(props: Props) {
         maxHeight: height * 0.5,
         borderRadius: 24,
         backgroundColor: c.card,
+        borderWidth: 1,
+        borderColor: c.line,
       }}
       contentContainerStyle={{ padding: 16, gap: 14 }}
     >

@@ -80,7 +80,7 @@
   height: 52px;
 }
 .cx .roundacts button:hover:not(:disabled) .kround {
-  background: var(--card);
+  background: var(--bubble);
 }
 .cx .roundacts button:active:not(:disabled) .kround {
   transform: scale(0.95);
