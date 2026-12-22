@@ -11,6 +11,7 @@ import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
 import { CallsPage, useCallKey } from "../call/CallsPage";
 import { AccountsPage } from "../connections/AccountsPage";
+import { BrokenServer, needsHim } from "../connections/OwnServer";
 import { PasswordsPage } from "../connections/PasswordsPage";
 import { BrokenAccount } from "../connections/SignIn";
 import { useConnections } from "../connections/useConnections";
@@ -85,6 +86,8 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   const { rows: devices, data } = useDevices();
   const key = useCallKey();
   const broken = accountRows(view?.apps ?? []).filter(({ account }) => account.health !== "working");
+  const brokenServers = (view?.mcps ?? []).filter(needsHim);
+  const needing = broken.length + brokenServers.length;
   const out = plans.some(({ signedIn }) => signedIn === false);
   const week = weeklyUse(plans[0]?.windows ?? []);
   const row = (name: (typeof PAGES)[number]["name"], value?: ReactNode, title?: string, sub?: string) => {
@@ -102,10 +105,13 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   };
   return (
     <div className="kbody">
-      {broken.length && current !== "accounts" ? (
+      {needing && current !== "accounts" ? (
         <Group>
           {broken.map((account) => (
             <BrokenAccount key={`${account.app.key}/${account.account.name}`} row={account} main />
+          ))}
+          {brokenServers.map((server) => (
+            <BrokenServer key={server.id} server={server} main />
           ))}
         </Group>
       ) : null}
@@ -120,9 +126,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
       <Group>
         {row(
           "accounts",
-          broken.length ? (
-            <span className="bad">{broken.length === 1 ? "1 needs you" : `${broken.length} need you`}</span>
-          ) : null,
+          needing ? <span className="bad">{needing === 1 ? "1 needs you" : `${needing} need you`}</span> : null,
         )}
         {row("passwords", view?.logins.length || null)}
       </Group>

@@ -1,5 +1,14 @@
 import type { SignInsView } from "@chitti/core/logins.logic";
-import type { ConnectionAccount, ConnectionsView, ConnectResult, VaultLogin } from "@chitti/core/protocol";
+import type {
+  AddAccountRequest,
+  AppSearch,
+  ConnectionAccount,
+  ConnectionsView,
+  ConnectResult,
+  McpResult,
+  SaveMcpRequest,
+  VaultLogin,
+} from "@chitti/core/protocol";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useRestView } from "../../lib/useRestView";
 
@@ -16,8 +25,8 @@ async function post(path: string, body: unknown, signal: AbortSignal): Promise<C
   return res.json().catch(() => ({ error: `Chitti answered ${res.status}` }));
 }
 
-export const addAccount = (app: string, name: string, signal: AbortSignal) =>
-  post("/api/connections/accounts", { app, name }, signal);
+export const addAccount = (request: AddAccountRequest, signal: AbortSignal) =>
+  post("/api/connections/accounts", request, signal);
 
 export const connectKriyan = (signal: AbortSignal) => post("/api/kriyan/connect", {}, signal);
 
@@ -111,8 +120,28 @@ export const useSignIns = () => useRestView<SignInsView>("signIns", "/api/sign-i
 
 export const useConnections = () => useRestView<ConnectionsView>("connections", "/api/connections").data;
 
-export const reconnectAccount = (app: string, name: string, signal: AbortSignal) =>
-  post("/api/connections/accounts", { app, name, reconnect: true }, signal);
+export const useAppSearch = (query: string) =>
+  useRestView<AppSearch>(null, `/api/connections/apps?q=${encodeURIComponent(query)}`);
+
+async function askServer(path: string, method: "POST" | "DELETE", body: unknown): Promise<McpResult> {
+  try {
+    const response = await fetch(`/api/connections/mcps${path}`, {
+      method,
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    return (await response.json()) as McpResult;
+  } catch {
+    return { error: "Couldn't reach Chitti. Try again." };
+  }
+}
+
+export const saveMcp = (request: SaveMcpRequest) => askServer("", "POST", request);
+
+export const checkMcp = (id: string) => askServer(`/${id}/check`, "POST", {});
+
+export const removeMcp = async (id: string) => (await askServer(`/${id}`, "DELETE", {})).error ?? null;
 
 const accountPath = (app: string, name: string) =>
   `/api/connections/accounts/${encodeURIComponent(app)}/${encodeURIComponent(name)}`;

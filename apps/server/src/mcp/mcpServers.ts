@@ -279,7 +279,8 @@ export function createMcpServers(options: {
     },
 
     async save(request: SaveMcpRequest, origin: string): Promise<McpResult> {
-      const { id: editing, name, link, secrets, oauthClient, card } = request;
+      const { name, link, secrets, oauthClient, card } = request;
+      const editing = request.id ?? store.all().find((server) => card && server.card === card)?.id;
       const before = editing ? store.get(editing) : undefined;
       if (editing && !before) return { error: "That server is no longer here." };
       if (!editing && store.all().length >= MOST_SERVERS) return { error: "Remove a server you don't use first." };

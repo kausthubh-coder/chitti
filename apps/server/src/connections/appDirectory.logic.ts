@@ -46,6 +46,7 @@ const DOES: Record<string, string> = {
   cal: "Look up bookings and share your times",
 };
 
+const WELL_KNOWN = new Set(Object.keys(DOES).map(appKeyOf));
 const LONGEST = 80;
 
 export function plainAbout(name: string, description: string): string {
@@ -65,10 +66,9 @@ export function plainAbout(name: string, description: string): string {
   if (text.length > LONGEST) {
     const cut = text.slice(0, LONGEST);
     const comma = cut.lastIndexOf(",");
-    text = (comma > 30 ? cut.slice(0, comma) : cut.slice(0, cut.lastIndexOf(" "))).replace(
-      /[,\s]+(?:and|or|with|for|to|of|the|a|an|in|on)?$/i,
-      "",
-    );
+    text = comma > 30 ? cut.slice(0, comma) : cut.slice(0, cut.lastIndexOf(" "));
+    const whole = text.replace(/[,\s]+(?:and|or|with|for|to|of|in|on|by|from)(?:\s+\S+)?$/i, "");
+    text = (whole.length > 30 ? whole : text).replace(/[,\s]+(?:the|an?)?$/i, "");
   }
   return text ? text[0]!.toUpperCase() + text.slice(1) : "";
 }
@@ -120,7 +120,8 @@ export function searchApps(apps: readonly DirectoryApp[], query: string, limit: 
     if (tight.startsWith(joined)) return 1;
     if (name.split(" ").some((word) => word.startsWith(joined))) return 2;
     const about = plain(app.about).split(" ");
-    if (words.every((word) => about.some((part) => part.startsWith(word)) || name.includes(word))) return 3;
+    if (words.every((word) => about.some((part) => part.startsWith(word)) || name.includes(word)))
+      return WELL_KNOWN.has(app.key) ? 2 : 3;
     return joined.length > 2 && tight.includes(joined) ? 4 : null;
   };
   return apps

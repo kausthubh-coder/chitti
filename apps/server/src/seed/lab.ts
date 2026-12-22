@@ -321,19 +321,6 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       },
       answer: null,
     },
-    user("errands", ago(52), "Remind me about the dry cleaning. My to-dos are in Todoist."),
-    {
-      kind: "card",
-      id: id(),
-      botId: "errands",
-      at: ago(51),
-      card: {
-        type: "connect",
-        why: "To add the dry cleaning to your list",
-        target: { kind: "app", app: "todoist", name: "Todoist", about: "Read, add and finish tasks" },
-      },
-      answer: null,
-    },
     user("research", ago(100), 'Find me a laptop stand under $40 that fits a 14" MacBook.'),
     {
       kind: "steps",
@@ -411,6 +398,19 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
     solSteps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
     appointment,
+    user("errands", ago(52), "Remind me about the dry cleaning. My to-dos are in Todoist."),
+    {
+      kind: "card",
+      id: id(),
+      botId: "errands",
+      at: ago(51),
+      card: {
+        type: "connect",
+        why: "To add the dry cleaning to your list",
+        target: { kind: "app", app: "todoist", name: "Todoist", about: "Read, add and finish tasks" },
+      },
+      answer: null,
+    },
   ];
 
   const days = (d: number) => now - d * 86_400_000;

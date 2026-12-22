@@ -114,6 +114,16 @@ test("a key never follows a redirect to another address, and does follow one on 
   expect(moved.server?.status).toBe("working");
 });
 
+test("trying a card again changes the server it already saved instead of adding another", async () => {
+  const { mcp, link, connected } = setup();
+  const request = { name: "Tracker", link: link("tracker"), oauthClient: null, card: "c1" };
+  expect((await mcp.save({ ...request, secrets: [] }, ORIGIN)).server?.status).toBe("failing");
+  const again = await mcp.save({ ...request, secrets: [{ name: "X-Api-Key", value: LAB_KEY }] }, ORIGIN);
+  expect(again.server).toMatchObject({ id: "tracker", status: "working" });
+  expect(mcp.list().map(({ id }) => id)).toEqual(["tracker"]);
+  expect(connected).toEqual(["tracker c1"]);
+});
+
 test("a server that only takes a key asks for a key, not for a client", async () => {
   const { mcp, link } = setup();
   const { server } = await mcp.save({ name: "Tracker", link: link("tracker"), ...plain }, ORIGIN);

@@ -674,3 +674,101 @@
 .cx .searchbox + .kgroup {
   margin-top: 16px;
 }
+.cx .logo img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.cx .logo.sm img {
+  width: 14px;
+  height: 14px;
+}
+.cx .gr.another {
+  --inset: 62px;
+  min-height: 44px;
+  padding-left: var(--inset);
+  font: 500 15px / 20px var(--font);
+  color: var(--ink2);
+}
+.cx .mono {
+  font: 400 13px / 19px var(--mono);
+  overflow-wrap: anywhere;
+}
+.cx .waitline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cx .ksheet .segs {
+  margin-bottom: 16px;
+}
+.cx .connecthead {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 4px 12px 22px;
+  text-align: center;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.cx .connecthead .logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 17px;
+}
+.cx .connecthead .logo :is(svg, img),
+.cx .itemhead .logo img {
+  width: 32px;
+  height: 32px;
+}
+.cx .connecthead p {
+  text-wrap: balance;
+}
+.cx .connectwait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 4px 16px;
+  font: 500 15px / 21px var(--font);
+}
+.cx .connectnote {
+  padding: 14px 12px 0;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+  text-align: center;
+  text-wrap: pretty;
+}
+.cx .connectgo {
+  margin-top: 20px;
+}
+.cx .quietbtn.wide {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.cx .namepicks {
+  display: flex;
+  gap: 8px;
+  padding: 10px 0 0;
+}
+.cx .namepicks [aria-pressed="true"] {
+  background: var(--me);
+  color: var(--on-me);
+}
+.cx .keyrow .quietbtn {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 16px 6px;
+  text-align: left;
+  font-size: 14px;
+}
+.cx .copyline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.cx .searchbox input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}

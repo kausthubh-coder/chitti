@@ -38,6 +38,9 @@ test("an app's line is its first clause, cut at a word", () => {
   expect(plainAbout("FRED", "FRED provides data from the Federal Reserve Bank of St. Louis. More.")).toBe(
     "Provides data from the Federal Reserve Bank of St. Louis",
   );
+  expect(
+    plainAbout("Tunes", "Tunes turns ideas or lyrics into generated songs for anyone to share and provides stems"),
+  ).toBe("Turns ideas or lyrics into generated songs for anyone to share");
   expect(plainAbout("Acme", `Acme is a ${"very ".repeat(30)}long tool`).length).toBeLessThanOrEqual(80);
 });
 
@@ -48,6 +51,10 @@ test("search finds an app by name or by what it does, well-known ones first", ()
   ];
   expect(searchApps(apps, "g mail", 5).map(({ key }) => key)).toEqual(["gmail"]);
   expect(searchApps(apps, "email", 5).map(({ key }) => key)).toEqual(["emailable", "gmail"]);
+  const music = [...["a", "b"].map((key) => ({ key, name: key, about: "Make music" }))];
+  expect(
+    searchApps([...music, { key: "spotify", name: "Spotify", about: "Find music" }], "music", 1).map(({ key }) => key),
+  ).toEqual(["spotify"]);
   expect(searchApps(apps, "", 2).map(({ key }) => key)).toEqual(["gmail", "cal"]);
   expect(searchApps(apps, "nothing like it", 5)).toEqual([]);
 });
