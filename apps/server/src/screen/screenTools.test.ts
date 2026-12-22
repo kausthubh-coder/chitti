@@ -61,7 +61,7 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
     fetch(`http://127.0.0.1:${http.port}/mcp`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${app.gateway.endpoint(botId, "worker", worker).token}`,
+        authorization: `Bearer ${app.gateway.endpoint(botId, worker ? "worker" : "manager", worker).token}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({ method: "screen/guard", params }),
@@ -384,4 +384,26 @@ test("KeepsTabsWhileWorking: a resting bot keeps its tabs until he, Chitti or th
   endTurn("school");
   await finished.heard("let-go");
   await finished.finish();
+});
+
+test("OwnTabs: a finished helper lets go of its tabs while the manager and another helper keep theirs", async () => {
+  const { app, call, waitingCall, startTurn, endTurn } = boot();
+  startTurn("school");
+  for (const worker of ["ana", "rowan"])
+    app.log.append({ type: "work.started", botId: "school", workId: worker, worker, task: "Fill the form" });
+  const manager = await waitingCall("school", "browser", { resting: true });
+  const ana = await waitingCall("school", "browser", { resting: true, worker: "ana" });
+  const driving = call("school", "browser", { worker: "rowan" });
+  await driving.heard("held");
+  app.log.append({ type: "work.ended", botId: "school", workId: "ana", status: "completed" });
+  await ana.heard("let-go");
+  await ana.finish();
+  await driving.finish();
+  const rowan = await waitingCall("school", "browser", { resting: true, worker: "rowan" });
+  expect(manager.types()).toEqual([]);
+  endTurn("school");
+  await manager.heard("let-go");
+  expect(rowan.types()).toEqual([]);
+  await manager.finish();
+  await rowan.finish();
 });

@@ -78,7 +78,7 @@ const request = (session: string | null, signal: AbortSignal): TurnRequest => ({
   instructions: "",
   text: "Draft the email",
   images: [],
-  tools: { url: "http://127.0.0.1:1/mcp", token: "t" },
+  tools: { url: "http://127.0.0.1:1/mcp", token: "t", agent: "manager" },
   browser: null,
   signal,
 });
@@ -201,7 +201,7 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     harnesses: { claude: claude!, "claude-2": second!, codex },
     home,
     sharedSkills: null,
-    tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "fixture" }),
+    tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "fixture", agent: "manager" }),
     newId: () => crypto.randomUUID(),
     live: () => {},
   });
