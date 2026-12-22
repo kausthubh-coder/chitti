@@ -181,7 +181,7 @@ function scan(db: Database, replay?: (row: EventRow) => void) {
   return { events, receipts, chatUploads, workspaceUploads, approvalRuns, digest: digest.digest("hex") };
 }
 
-function withoutCloseRecord(bot: AppState["bots"][string], cards: AppState["cards"]) {
+function withoutNewFields({ readAt: _, ...bot }: AppState["bots"][string], cards: AppState["cards"]) {
   return {
     ...bot,
     items: bot.items.map((item) => {
@@ -206,7 +206,7 @@ function compareState(before: AppState, old: AppState, prior: AppState, next: Ap
     for (const [id, bot] of Object.entries(old.bots)) {
       if (before.bots[id] !== bot || prior.bots[id] !== next.bots[id])
         check(
-          isDeepStrictEqual(withoutCloseRecord(bot, old.cards), withoutCloseRecord(next.bots[id]!, next.cards)),
+          isDeepStrictEqual(withoutNewFields(bot, old.cards), withoutNewFields(next.bots[id]!, next.cards)),
           "timeline",
         );
     }

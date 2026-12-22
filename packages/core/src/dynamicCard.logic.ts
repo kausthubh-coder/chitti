@@ -53,7 +53,6 @@ export function cardProblem(card: DynamicCard): string | null {
   const fields = fieldsOf(card);
   const ids = fields.map((f) => f.id);
   if (new Set(ids).size !== ids.length) return "Each answer block needs its own id.";
-  if (card.presentation === "steps" && fields.length < 2) return "Use steps for at least two answer blocks.";
   if (fields.length > 8) return "A card can ask at most 8 things.";
   for (const field of fields) {
     if (!PICKED_FIELDS.has(field.type) && SECRET_LABEL.test(field.label))
@@ -159,7 +158,7 @@ function fieldProblem(field: CardField, value: CardValues[string]): string | nul
 
 export function promptStep(card: DynamicCard, step: number) {
   const fields = fieldsOf(card);
-  if (card.presentation !== "steps" || fields.length < 2) return null;
+  if (!fields.length) return null;
   const index = Math.max(0, Math.min(step, fields.length));
   return { index, total: fields.length, field: fields[index] ?? null, review: index === fields.length };
 }
@@ -193,17 +192,6 @@ export function timeChoices(field: Extract<CardField, { type: "time_input" }>): 
   return times;
 }
 
-export function timeGroups(times: readonly string[]): { hour: string; times: string[] }[] {
-  const groups: { hour: string; times: string[] }[] = [];
-  for (const time of times) {
-    const hour = timeText(time).replace(/:\d\d /, " ");
-    const last = groups.at(-1);
-    if (last?.hour === hour) last.times.push(time);
-    else groups.push({ hour, times: [time] });
-  }
-  return groups;
-}
-
 const dayNumber = (iso: string) => {
   const [year, month, day] = iso.split("-").map(Number);
   return Math.round(Date.UTC(year!, month! - 1, day!) / 86_400_000);
@@ -223,15 +211,6 @@ export function pickRangeDay(range: readonly string[], iso: string): string[] {
   const [start, end] = range;
   if (!start || end) return [iso];
   return iso < start ? [iso] : [start, iso];
-}
-
-export type RangeMark = "start" | "end" | "between" | null;
-
-export function rangeMark(range: readonly string[], iso: string): RangeMark {
-  const [start, end] = range;
-  if (iso === start) return "start";
-  if (iso === end) return "end";
-  return start && end && iso > start && iso < end ? "between" : null;
 }
 
 export const isOutside = (iso: string, min?: string, max?: string) =>

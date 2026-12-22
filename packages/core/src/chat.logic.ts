@@ -84,35 +84,6 @@ export function stampLabel(at: number, now: number): Stamp {
   };
 }
 
-export type Placement = { stamp: Stamp | null; first: boolean; last: boolean };
-
-function shows(item: ChatItem): boolean {
-  if (item.kind === "call") return item.assistant ? voiceSession(item) !== null : callOver(item);
-  if (isTalk(item)) return !item.spoken;
-  if (item.kind === "steps") return item.steps.some((step) => step.kind === "you");
-  if (item.kind === "card") return item.answer === null || item.answer.type === "values";
-  return true;
-}
-
-export function placeItems(items: readonly ChatItem[], now: number): Placement[] {
-  const placed: Placement[] = items.map(() => ({ stamp: null, first: false, last: false }));
-  let previous: ChatItem | null = null;
-  let previousIndex = -1;
-  for (const [index, item] of items.entries()) {
-    if (!shows(item)) continue;
-    const place = placed[index]!;
-    const newDay = !previous || new Date(previous.at).toDateString() !== new Date(item.at).toDateString();
-    if (newDay || item.at - previous!.at >= STAMP_GAP_MS) place.stamp = stampLabel(item.at, now);
-    const sameRun = Boolean(previous && !place.stamp && isTalk(item) && previous.kind === item.kind);
-    place.first = isTalk(item) && !sameRun;
-    if (isTalk(item)) place.last = true;
-    if (sameRun) placed[previousIndex]!.last = false;
-    previous = item;
-    previousIndex = index;
-  }
-  return placed;
-}
-
 export type Receipt = { id: string; label: "Delivered" | "Read" };
 
 export function receipt(s: BotState): Receipt | null {
@@ -309,21 +280,6 @@ export function handoffLine(h: NoteHandoff, name: string): { lead: string; tail:
 
 export const andList = (list: readonly string[]) =>
   list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
-
-export function watchTileShows(s: BotState, item: ChatItem): boolean {
-  if (!s.turn || item.at < s.turn.startedAt) return false;
-  if (item.kind !== "card" || item.card.type !== "watch") return true;
-  const screen = item.card.screen;
-  const since = s.turn.startedAt;
-  return !s.items.some(
-    (other) =>
-      other.kind === "card" &&
-      other.card.type === "blocked" &&
-      other.card.screen === screen &&
-      !other.answer &&
-      other.at >= since,
-  );
-}
 
 export function activity(s: BotState, typing: boolean): string | null {
   if (s.meeting?.status === "live") return "In meeting";

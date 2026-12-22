@@ -60,6 +60,38 @@ test("ten minutes of steps become one line above the answer, counted from his me
   ]);
 });
 
+test("messages group into runs by sender; a time starts each new day and each hour's quiet", () => {
+  const items = [
+    me("u1", min(-13 * 60)),
+    me("u2", min(0)),
+    said("b1", min(2)),
+    did("s", min(2.5), "Opened a page"),
+    said("b2", min(3)),
+    { ...base, kind: "note", id: "n", at: min(4), text: "New routine" } as ChatItem,
+    said("b3", min(5)),
+    said("b4", min(70)),
+  ];
+  const rows = chatRows(bot(items), min(80)).rows.map((row) =>
+    row.type === "stamp"
+      ? `${row.stamp.day} ${row.stamp.time}`
+      : row.type === "talk"
+        ? [row.id, row.first && "first", row.last && "last"].filter(Boolean).join(" ")
+        : row.id,
+  );
+  expect(rows).toEqual([
+    "Yesterday 8:28 PM",
+    "u1 first last",
+    "Today 9:28 AM",
+    "u2 first last",
+    "b1 first",
+    "b2 last",
+    "n",
+    "b3 first last",
+    "Today 10:38 AM",
+    "b4 first last",
+  ]);
+});
+
 test("quick answers get no worked line", () => {
   expect(shape([me("ask", min(0)), did("s", min(0), "Read a file"), said("a", T0 + 20_000)])).toEqual([
     "stamp stamp-ask",

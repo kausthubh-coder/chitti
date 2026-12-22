@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { asksForTypedAnswer } from "./cards.logic.ts";
-import { cardAsked, cardOutcome, needsHim, placeItems } from "./chat.logic.ts";
+import { cardAsked, cardOutcome, needsHim } from "./chat.logic.ts";
+import { chatRows } from "./chatRows.logic.ts";
 import {
   answerLines,
   answerProblem,
@@ -246,8 +247,8 @@ test("only a dynamic card with answer blocks can be answered by typing", () => {
 test("an answered card keeps its place in the chat, a dismissed one leaves", () => {
   const answered: ChatItem = { ...cardItem("f", form), answer: { type: "values", values: good } } as ChatItem;
   const dismissed: ChatItem = { ...cardItem("f", form), answer: { type: "dismissed" } } as ChatItem;
-  expect(placeItems([answered], 10)[0]!.stamp).not.toBeNull();
-  expect(placeItems([dismissed], 10)[0]!.stamp).toBeNull();
+  expect(chatRows(botState([answered]), 10).rows.map((row) => row.type)).toEqual(["stamp", "settled"]);
+  expect(chatRows(botState([dismissed]), 10).rows).toEqual([]);
 });
 
 test("history lines carry his answers", () => {
@@ -258,18 +259,17 @@ test("history lines carry his answers", () => {
   expect(cardOutcome(form, { type: "values", values: good })).toContain("Pick one: Nulaxy C1; Extras: (left blank)");
 });
 
-test("a guided card shows one question at a time and ends on review before final validation", () => {
-  const guided = DynamicCard.parse({ ...form, presentation: "steps" });
-  expect(cardProblem(guided)).toBeNull();
-  expect(promptStep(form, 0)).toBeNull();
-  const first = promptStep(guided, 0)!;
+test("a card shows one question at a time and ends on review before final validation", () => {
+  const first = promptStep(form, 0)!;
   expect(first).toMatchObject({ index: 0, total: 7, field: { id: "stand" }, review: false });
   expect(stepProblem(first.field!, {})).toBe('"Pick one" needs an answer.');
   expect(stepProblem(first.field!, { stand: "Nulaxy C1" })).toBeNull();
-  expect(answerProblem(guided, { stand: "Nulaxy C1" })).toBe('"Budget" needs an answer.');
-  expect(stepProblem(promptStep(guided, 1)!.field!, {})).toBeNull();
-  expect(promptStep(guided, 7)).toEqual({ index: 7, total: 7, field: null, review: true });
-  expect(cardProblem({ ...showOnly, presentation: "steps" })).toBe("Use steps for at least two answer blocks.");
+  expect(answerProblem(form, { stand: "Nulaxy C1" })).toBe('"Budget" needs an answer.');
+  expect(stepProblem(promptStep(form, 1)!.field!, {})).toBeNull();
+  expect(promptStep(form, 7)).toEqual({ index: 7, total: 7, field: null, review: true });
+  expect(promptStep(showOnly, 0)).toBeNull();
+  const single = DynamicCard.parse({ ...form, blocks: form.blocks.filter((b) => "id" in b && b.id === "stand") });
+  expect(promptStep(single, 0)).toMatchObject({ index: 0, total: 1, field: { id: "stand" }, review: false });
 });
 test("answers follow the visible order and changing a draft never mutates the selected options", () => {
   const picked = ["Sleeve", "Dock"];
