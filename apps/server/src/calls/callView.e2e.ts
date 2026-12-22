@@ -16,6 +16,7 @@ const port = Number(process.env.PORT);
 if (!port || port === 4870) throw new Error("Use the worktree PORT from setup.");
 if (!process.env.CHITTI_HOME || process.env.CHITTI_HOME.includes("/.chitti/"))
   throw new Error("Use the worktree CHITTI_HOME from setup.");
+const [onlyEngine, onlyWidth] = process.argv.slice(2);
 const evidence = resolve(".agents/reports/call-view");
 mkdirSync(evidence, { recursive: true });
 
@@ -47,7 +48,7 @@ const voice = new ScriptedVoice("elevenlabs", "ElevenLabs");
 voice.soundMs = 2_000;
 const spare = new ScriptedVoice("spare", "Spare voice");
 const app = createChitti({
-  home: resolve(process.env.CHITTI_HOME, `call-view-proof-${Date.now()}`),
+  home: resolve(process.env.CHITTI_HOME, `call-view-proof-${Date.now()}-${port}`),
   toolsBaseUrl: `http://127.0.0.1:${port}`,
   harnesses: { codex: new FakeHarness("codex", 10), claude: new FakeHarness("claude", 10) },
   voices: createVoices(() => [codex, voice, spare]),
@@ -112,12 +113,13 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   const timer = card.getByRole("timer");
   const loud = (over: number) =>
     page.waitForFunction(
-      (least) => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) > least,
+      (least) =>
+        Number(document.querySelector<HTMLElement>(".callface > span")?.style.getPropertyValue("--level")) > least,
       over,
     );
   const quiet = () =>
     page.waitForFunction(
-      () => Number(document.querySelector<HTMLElement>(".callface")?.style.getPropertyValue("--level")) < 0.01,
+      () => Number(document.querySelector<HTMLElement>(".callface > span")?.style.getPropertyValue("--level")) < 0.01,
     );
   const go = (path: string) =>
     page.evaluate((to) => {
@@ -195,6 +197,7 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
 
   voice.speaks("Here is something long.");
   await loud(0.2);
+  await button("Stop talking").click({ trial: true });
   const cutAt = Date.now();
   await button("Stop talking").click();
   await quiet();
@@ -241,8 +244,10 @@ async function drive(browser: Browser, engine: string, width: number, dark: bool
   check(callsWith("school").at(-1)?.status === "ended", `${tag}: End and call hangs up the first one`);
   await button("End call").click();
   await timer.waitFor({ state: "detached" });
-  await page.waitForTimeout(700);
-  check((await card.boundingBox())!.height === resting.height, `${tag}: the card shrinks back to the capsule`);
+  await page.waitForFunction((h) => document.querySelector(".capsule")!.clientHeight === h, resting.height, {
+    timeout: 3000,
+  });
+  check(true, `${tag}: the card shrinks back to the capsule`);
   check(callsWith("inbox").at(-1)?.status === "ended", `${tag}: the red X ends the call on the server`);
 
   await go("/b/school");
@@ -283,8 +288,10 @@ try {
     ["chromium", () => chromium.launch({ channel: "chrome", headless: true })],
     ["firefox", () => firefox.launch({ headless: true, firefoxUserPrefs: { "media.autoplay.default": 0 } })],
   ] as const) {
+    if (onlyEngine && engine !== onlyEngine) continue;
     const browser = await launch();
-    for (const width of [390, 1440]) for (const dark of [false, true]) await drive(browser, engine, width, dark);
+    for (const width of onlyWidth ? [Number(onlyWidth)] : [390, 1440])
+      for (const dark of [false, true]) await drive(browser, engine, width, dark);
     await browser.close();
   }
   console.log(`evidence in ${evidence}`);

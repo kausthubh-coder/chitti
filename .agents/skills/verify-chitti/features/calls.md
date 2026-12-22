@@ -2,10 +2,12 @@
 
 ## Sub-features
 
-- Call a bot: the phone button in the chat header (`Call <bot>`). On the web and on Android the call is one card (`.callcard` on the web): the bot's face, sound bars, Call settings, Mute and a red X (`End call`). At 390 it drops under the header and dims the chat, the transcript grows below it, and a handle resizes or folds it. At 1440 it floats, can be dragged, and has a Transcript button. The header button turns green with the timer. `M` mutes while focus is in the card. Escape folds the transcript.
-- Before anyone has said anything the card shows "Calling…" where the bars go and no transcript area. A dropped connection shows "Reconnecting…".
-- Another chat: on a phone a green pill under the header ("Return to call"), on desktop the card stays. Calling a second bot asks "End it and call <bot>?" with Stay.
-- Call settings: Voice, Speed, Language, then "How it's running" folded last (two lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
+- Call a bot: the voice button at the end of the message box (`Call <bot>`), which is Send once there is text. On Android it is still the phone button in the chat header.
+- Web: the header's name capsule (`.capsule`) grows into the call card in place, in 0.5 s: the face, a wave that follows the real sound (the bot's colour for the bot, green for him), the time, Sound and voice, Transcript, Mute and a red X (`End call`). It shrinks back when the call ends. Back and Screen stay beside it at 390. The transcript is closed until he opens it. `M` mutes while focus is in the card. Escape folds what is open.
+- Android: the call is one card with the bot's face, sound bars, Call settings, Mute and a red X. The header button turns green with the timer.
+- While it connects the card shows "Calling…" where the wave goes. A dropped connection shows "Reconnecting…".
+- Another chat, Settings, or a page over the chat: a green pill at the top ("Return to call"). Calling a second bot asks "End it and call <bot>?" with Stay, in that bot's own capsule.
+- Sound and voice (Call settings on Android): on the web, Sound first when the browser can pick a speaker (Chrome) and there is more than one; then Voice, Speed, Language, then "How it's running" folded last (two lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
 - No voice ready: "No voice is available right now." with Open Settings.
 - A bot calls you: its manager uses `call_me`; an open web app shows a full-screen ring (phone) or a toast (desktop) with the reason, Decline, Answer and "Text me instead". Android rings through FCM (`chitti_kind: call`).
 - Chat items appear when a call is over: "Voice call" with its length, what was done and a folded Transcript; "Missed call", "Declined call", "Call didn't connect".
@@ -45,11 +47,11 @@ Android Settings → Digital assistant ("Swipe from a corner to open the assista
 
 ## How to get to it (user POV)
 
-Open a bot's chat and press `Call <bot>` in the header, or Call <bot> in its details. To be called, tell a bot "call me about …". On Android, swipe from a corner for the assistant once Chitti is the Digital assistant app.
+Open a bot's chat and press the voice button in the message box (`Call <bot>`; on Android the phone button in the header), or Call <bot> in its details. To be called, tell a bot "call me about …". On Android, swipe from a corner for the assistant once Chitti is the Digital assistant app.
 
 ## Driving it
 
-Without model usage: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:call-view`. It starts Chitti on your dev port with the lab seed and scripted voices, fakes the microphone in the page, and drives Chromium and Firefox at 390 and 1440 in light and dark: the card and the header timer, his words live and in the transcript, the reply playing, settings and How it's running, stopping the bot, a voice that dies and its replacement, the handle and Escape or dragging, `M`, another chat, the second-call question, the red X, and the Voice call card afterwards. Screenshots and a film per browser land in `.agents/reports/call-view/`.
+Without model usage: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:call-view`. It starts Chitti on your dev port with the lab seed and scripted voices, fakes the microphone in the page, and drives Chromium and Firefox at 390 and 1440 in light and dark: Send and the voice button swapping, the capsule growing and shrinking back, the green wave, his words live and in the transcript, the reply playing, settings and How it's running, stopping the bot, a voice that dies and its replacement, Escape, `M`, another chat, the second-call question, the red X, and the Voice call card afterwards. To finish in 30 seconds, run the four parts side by side, each on its own free `PORT`: `bun apps/server/src/calls/callView.e2e.ts <chromium|firefox> <390|1440>`. Screenshots and a film per browser land in `.agents/reports/call-view/`.
 
 With a real voice and a real bot: save an ElevenLabs key in the dev server's Settings → Calls (or sign Codex in), start dev with `CHITTI_HARNESS=real`, make a new bot, then `BOT=<id> VIDEO=1 bun run e2e:call <webUrl> [1440|390] [dark]`. Use a new bot each time. Real calls cost his ElevenLabs credits, so keep them few and short. The script plays `say` recordings into the page as the microphone: it says hello, asks for a reminder and waits to hear the result, asks for a long count and talks over it, then hangs up and checks that the request reached the bot once. It prints the time to first sound, the time from result to hearing it, how fast talking over the bot stopped it, and gaps in the sound. `--pin` records the installed Codex version after a pass on the Codex voice. Screenshots land in `.verify/call/`. Don't edit server files during a run, because dev restarts the server and drops the call.
 

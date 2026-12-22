@@ -444,6 +444,9 @@ html {
   font-variant-numeric: tabular-nums;
   animation: cx-fade 160ms var(--out);
 }
+.cx.desk .callbar {
+  left: calc(50% + var(--list) / 2);
+}
 .cx .calltoast {
   position: absolute;
   z-index: 26;

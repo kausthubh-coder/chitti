@@ -36,13 +36,14 @@ function Transcript({ s }: { s: BotState }) {
   const call = callOf(s, session.callId);
   const lines = call ? transcript(call.lines, session.captions) : [];
   const doing = session.voice === "thinking" ? session.activity : null;
-  const end = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const newest = `${lines.length}:${lines.at(-1)?.text.length}:${doing}`;
   useLayoutEffect(() => {
-    if (newest) end.current?.scrollIntoView({ block: "end" });
+    const scroller = ref.current?.parentElement;
+    if (newest && scroller) scroller.scrollTop = scroller.scrollHeight;
   }, [newest]);
   return (
-    <section className="calllines" aria-label="Transcript">
+    <section ref={ref} className="calllines" aria-label="Transcript">
       {lines.map((line, i) => (
         <p key={line.live ? line.role : i} className={line.role === "you" ? "mine" : "theirs"}>
           <span className="sr-only">{line.role === "you" ? "You: " : `${nameOf(state, s.bot.id)}: `}</span>
@@ -51,7 +52,6 @@ function Transcript({ s }: { s: BotState }) {
       ))}
       {doing ? <p className="calldoing">{doing}</p> : null}
       {lines.length || doing ? null : <p className="calldoing">Nothing said yet.</p>}
-      <div ref={end} />
     </section>
   );
 }
@@ -231,7 +231,7 @@ export function CallCapsule({
   const problem = mine && session.phase === "error";
   const second = session.next?.botId === s.bot.id;
   const wide = talking && session.panel !== "none";
-  const shape = second || problem ? " ask" : talking ? ` call${wide ? " open" : ""}` : "";
+  const shape = second || problem ? " asking" : talking ? ` call${wide ? " open" : ""}` : "";
   useEffect(() => {
     if (talking && document.activeElement === document.body) shell.current?.focus({ preventScroll: true });
   }, [talking, shell]);

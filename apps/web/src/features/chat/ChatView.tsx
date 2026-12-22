@@ -506,7 +506,7 @@ export function ChatView({
             <CallCapsule s={s} infoOpen={infoOpen} onInfo={onInfo} detailsRef={whoRef} />
             <button
               type="button"
-              className="rb screen"
+              className="rb see"
               aria-label={`See ${name}'s screen`}
               title={`See ${name}'s screen`}
               onClick={() => seeScreen(botId)}

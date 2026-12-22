@@ -37,7 +37,7 @@
   > .rb {
     justify-self: start;
   }
-  > .screen {
+  > .rb.see {
     justify-self: end;
   }
   > .rb:not(:has(> svg:only-child)) {
@@ -78,7 +78,7 @@
     mask-image: linear-gradient(var(--cover));
   }
 }
-.cx.phone :is(.hd :is(.rb, .capsule, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
+.cx.phone :is(.hd :is(.rb, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
   background: color-mix(in oklch, var(--field) 92%, transparent);
 }
 .cx .chat {
