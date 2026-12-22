@@ -6,7 +6,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { codeFrom, type Mail, MailPage } from "./emailedCode.logic.ts";
 import { siteOf } from "./hosts.logic.ts";
 
-const WAIT_MS = 60_000;
+const WAIT_MS = 30_000;
 const EVERY_MS = 5_000;
 const LISTED = 3;
 
