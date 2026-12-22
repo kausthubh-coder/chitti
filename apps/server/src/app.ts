@@ -74,6 +74,9 @@ import { loginTools } from "./logins/loginTools.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { localWebhookKey, type Vault } from "./logins/vault.ts";
+import { findPlacesTool } from "./maps/findPlaces.ts";
+import { createMaps, type MapsOptions } from "./maps/maps.ts";
+import { mapsRoutes } from "./maps/mapsRoutes.ts";
 import { createMcpServers } from "./mcp/mcpServers.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
@@ -153,6 +156,7 @@ export type AppOptions = {
   t3Db?: string;
   t3?: T3Options | null;
   sampleThreads?: Record<string, ThreadDetail>;
+  maps?: MapsOptions;
   watchGmail?: boolean;
   signalBatchMs?: number;
   webhookKey?: KeySource;
@@ -270,27 +274,35 @@ export function createChitti(options: AppOptions) {
     ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
     : null;
   const leases = createLeases(log);
-  const cards = createCards(log, newId, CARD_WAIT_MS, {
-    tabs: async (botId) => (await (await browsers.peek(botId))?.pages()) ?? [],
-    leaving: async (host, botId) => {
-      const chrome = await browsers.peek(botId);
-      if (!chrome) return null;
-      const pages = await chrome.pages().catch(() => []);
-      const watched = new Set(pages.filter((p) => matchesHost(hostOf(p.url) ?? "", host)).map((p) => p.id));
-      if (!watched.size) return null;
-      return async () =>
-        leftHost(
-          watched,
-          host,
-          (await chrome.pages()).map((p) => ({
-            id: p.id,
-            host: hostOf(p.url),
-            path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
-            text: () => chrome.textOf(p),
-          })),
-        );
+  const maps = createMaps({ key: async () => null, ...options.maps, home: options.home, report: options.report });
+  const cards = createCards(
+    log,
+    newId,
+    CARD_WAIT_MS,
+    {
+      tabs: async (botId) => (await (await browsers.peek(botId))?.pages()) ?? [],
+      leaving: async (host, botId) => {
+        const chrome = await browsers.peek(botId);
+        if (!chrome) return null;
+        const pages = await chrome.pages().catch(() => []);
+        const watched = new Set(pages.filter((p) => matchesHost(hostOf(p.url) ?? "", host)).map((p) => p.id));
+        if (!watched.size) return null;
+        return async () =>
+          leftHost(
+            watched,
+            host,
+            (await chrome.pages()).map((p) => ({
+              id: p.id,
+              host: hostOf(p.url),
+              path: URL.canParse(p.url) ? new URL(p.url).pathname : "",
+              text: () => chrome.textOf(p),
+            })),
+          );
+      },
     },
-  });
+    undefined,
+    maps.unknown,
+  );
   const quick = createQuick(log, options.harnesses);
   const permissions = createPermissions(log, quick, newId);
   const approvals = createApprovals({
@@ -557,6 +569,7 @@ export function createChitti(options: AppOptions) {
         newId,
       }),
       ...cards.tools,
+      findPlacesTool(maps),
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
       ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
@@ -918,6 +931,8 @@ export function createChitti(options: AppOptions) {
     routineWebhooks,
     routineHistory,
     checkGmail: () => gmail.check(),
+    maps,
+    mapsRoutes: mapsRoutes({ log, maps }),
     t3Routes: t3Routes({ log, gate, t3, sample: options.sampleThreads }),
     signIns,
     siteSessions,
@@ -1030,6 +1045,7 @@ export function createChitti(options: AppOptions) {
       stopT3Usage?.();
       t3?.close();
       clearTimeout(usageTimer);
+      maps.close();
       ledger.close();
       sessions.close();
       log.close();

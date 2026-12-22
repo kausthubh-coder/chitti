@@ -1,4 +1,5 @@
 import { pageOf } from "./markdown.logic.ts";
+import { placeUrl } from "./places.logic.ts";
 import { type CardBlock, type CardValues, ConnectionLinkPath, type DynamicCard } from "./protocol.ts";
 
 export type CardField = Extract<
@@ -41,6 +42,21 @@ export const fieldsOf = (card: DynamicCard): CardField[] => card.blocks.filter(i
 
 export const hasFields = (card: DynamicCard): boolean => card.blocks.some(isField);
 
+const NEW_BLOCKS: ReadonlySet<CardBlock["type"]> = new Set(["places"]);
+
+export const drawnBlocks = (card: DynamicCard): CardBlock[] => card.drawn ?? card.blocks;
+
+export const forEveryApp = (card: DynamicCard): DynamicCard =>
+  card.blocks.some((block) => NEW_BLOCKS.has(block.type))
+    ? {
+        ...card,
+        blocks: card.blocks.map((block) =>
+          isField(block) || !NEW_BLOCKS.has(block.type) ? block : { type: "text", text: blockText(block) },
+        ),
+        drawn: card.blocks,
+      }
+    : card;
+
 export const asksToReconnect = (card: DynamicCard): boolean =>
   card.blocks.some(
     (block) => block.type === "links" && block.links.some((link) => link.url.startsWith("/api/connections/reconnect/")),
@@ -75,6 +91,8 @@ export function cardProblem(card: DynamicCard): string | null {
       return `"${field.label}" has no time between its min and max.`;
   }
   for (const block of card.blocks) {
+    if (block.type === "places" && new Set(block.places).size !== block.places.length)
+      return "The same place is on the card twice.";
     if (block.type === "table" && block.rows.some((row) => row.length !== block.columns.length))
       return "Each table row needs one cell per column.";
     if (block.type === "changes")
@@ -247,6 +265,8 @@ export function blockText(block: CardDisplay): string {
   switch (block.type) {
     case "text":
       return block.text;
+    case "places":
+      return block.places.map((id, i) => `[Place ${i + 1} in Google Maps](${placeUrl(id)})`).join("\n\n");
     case "facts":
       return block.rows.map((r) => `${r.label}: ${r.value}`).join("\n");
     case "table":

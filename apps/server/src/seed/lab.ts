@@ -1,3 +1,4 @@
+import { forEveryApp } from "@chitti/core/dynamicCard.logic";
 import { REMIND_AFTER_MS, wantsReminder } from "@chitti/core/notices.logic";
 import type {
   ApprovalCard,
@@ -11,6 +12,7 @@ import type {
 } from "@chitti/core/protocol";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Ledger } from "../usage/ledger.ts";
+import { LAB_PLACES } from "./labMaps.ts";
 import { LAB_THREAD_IDS } from "./labThreads.ts";
 
 function labEvents(now: number): { at: number; body: EventBody }[] {
@@ -398,6 +400,22 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
     solSteps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
     appointment,
+    user("errands", ago(64), "Thai near campus for 4 tonight?"),
+    bot("errands", ago(63), "Three are open. The first is the closest."),
+    {
+      kind: "card",
+      id: id(),
+      botId: "errands",
+      at: ago(63),
+      card: forEveryApp({
+        type: "dynamic",
+        title: "Thai near campus",
+        blocks: [{ type: "places", places: LAB_PLACES.map((place) => place.id), near: "campus", travel: "walk" }],
+        submit: "Send",
+        dismiss: "Not now",
+      }),
+      answer: null,
+    },
     user("errands", ago(52), "Remind me about the dry cleaning. My to-dos are in Todoist."),
     {
       kind: "card",

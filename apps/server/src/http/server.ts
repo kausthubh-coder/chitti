@@ -63,6 +63,7 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
+import { MAPS_ROUTES } from "../maps/mapsRoutes.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";
@@ -558,6 +559,7 @@ export function startHttp(opts: {
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
+    if (MAPS_ROUTES.test(url.pathname) && req.method === "GET") return chitti.mapsRoutes(url);
     const cardShot = /^\/api\/cards\/([\w-]{1,100})\/shot$/.exec(url.pathname);
     if (cardShot && req.method === "GET") {
       const bytes = await chitti.approvalShot(cardShot[1]!);
