@@ -4,10 +4,18 @@ import type { EventLog } from "../events/eventLog.ts";
 import type { Leases } from "../leases/leases.ts";
 import { Cdp } from "../logins/cdp.ts";
 import type { ChittiChrome } from "../logins/chittiChrome.ts";
+import { hostOf, siteOf } from "../logins/hosts.logic.ts";
 import { defineTool } from "../tools/gateway.ts";
 
 type Open = PageDialog & { sessionId: string };
-type Watch = { cdp: Cdp; pages: Map<string, string>; open: Map<string, Open>; loading: Set<string> };
+type Opened = { at: number; site: string; scriptPageAt: number | null };
+type Watch = {
+  cdp: Cdp;
+  pages: Map<string, string>;
+  open: Map<string, Open>;
+  loading: Set<string>;
+  opened: Map<string, Opened>;
+};
 
 export type PageDialogs = ReturnType<typeof createPageDialogs>;
 
@@ -25,26 +33,55 @@ export function createPageDialogs() {
       pages: new Map(),
       open: new Map(),
       loading: new Set(),
+      opened: new Map(),
     };
-    const { cdp, pages, open, loading } = watch;
+    const { cdp, pages, open, loading, opened } = watch;
+    const askedByScript = new Set<string>();
+    const openingByScript = new Set<string>();
     cdp.on("Target.attachedToTarget", (event) => {
       const { sessionId, targetInfo } = event as { sessionId: string; targetInfo: { targetId: string } };
       pages.set(sessionId, targetInfo.targetId);
       for (const method of ["Runtime.runIfWaitingForDebugger", "Page.enable"])
         void cdp.send(method, {}, sessionId).catch(() => {});
+      void cdp
+        .send<{ result: { value: [number, string] } }>(
+          "Runtime.evaluate",
+          { expression: "[performance.timeOrigin, location.href]", returnByValue: true },
+          sessionId,
+        )
+        .then(({ result: { value } }) => {
+          const [at, url] = value;
+          if (pages.has(sessionId) && !opened.has(targetInfo.targetId))
+            opened.set(targetInfo.targetId, { at, site: siteOf(hostOf(url) ?? ""), scriptPageAt: null });
+        })
+        .catch(() => {});
     });
     cdp.on("Target.detachedFromTarget", ({ sessionId }) => {
+      opened.delete(pages.get(String(sessionId)) ?? "");
       pages.delete(String(sessionId));
       loading.delete(String(sessionId));
+      askedByScript.delete(String(sessionId));
+      openingByScript.delete(String(sessionId));
       if (open.delete(String(sessionId))) changed(botId);
+    });
+    cdp.on("Page.frameRequestedNavigation", ({ frameId, reason }, sessionId = "") => {
+      if (frameId === pages.get(sessionId) && reason === "scriptInitiated") askedByScript.add(sessionId);
     });
     cdp.on("Page.frameStartedNavigating", ({ frameId, navigationType }, sessionId = "") => {
       if (frameId !== pages.get(sessionId) || navigationType === "sameDocument") return;
+      if (askedByScript.delete(sessionId)) openingByScript.add(sessionId);
+      else openingByScript.delete(sessionId);
       loading.add(sessionId);
       changed(botId);
     });
     cdp.on("Page.frameNavigated", ({ frame }, sessionId = "") => {
-      if ((frame as { id: string }).id === pages.get(sessionId)) loading.delete(sessionId);
+      const { id, url } = frame as { id: string; url: string };
+      if (id !== pages.get(sessionId)) return;
+      loading.delete(sessionId);
+      const site = siteOf(hostOf(url) ?? "");
+      const before = opened.get(id);
+      const byScript = openingByScript.delete(sessionId) && before?.site === site;
+      opened.set(id, { at: Date.now(), site, scriptPageAt: byScript ? before.at : null });
     });
     cdp.on("Page.frameStoppedLoading", ({ frameId }, sessionId = "") => {
       if (frameId === pages.get(sessionId)) loading.delete(sessionId);
@@ -100,6 +137,7 @@ export function createPageDialogs() {
       settled.set(botId, await starting);
     },
     open,
+    scriptPageAt: (botId: string, targetId: string) => settled.get(botId)?.opened.get(targetId)?.scriptPageAt ?? null,
     loading: (botId: string) => (settled.get(botId)?.loading.size ?? 0) > 0,
     async answer(botId: string, id: string, accept: boolean, text?: string) {
       const watch = settled.get(botId);
