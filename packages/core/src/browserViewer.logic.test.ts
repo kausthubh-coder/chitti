@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserHold, browserViewer, reopenedHold } from "./browserViewer.logic.ts";
+import { browserHold, browserViewer, reopenedHold, textChange } from "./browserViewer.logic.ts";
 import { type BrowserInput, HUMAN } from "./protocol.ts";
 import { emptyState } from "./state.logic.ts";
 import { screenTimings } from "./timings.logic.ts";
@@ -104,4 +104,15 @@ test("reopening a screen he holds resumes his takeover, and keeps the claim it a
   expect(reopenedHold(held, "school", "phone")).toEqual({ epoch: 2, takeoverSeq: 9, claimId: "phone", resume: true });
   expect(reopenedHold(held, "school", "phone", taken)).toEqual(taken);
   expect(reopenedHold(held, "school", "phone", { ...taken!, takeoverSeq: 4 })).toMatchObject({ claimId: "phone" });
+});
+
+test("typing on the phone sends only what changed since the last keystroke, whatever the keyboard rewrites", () => {
+  const page = { text: "", before: "" };
+  for (const after of ["M", "Ma", "May", "Maya", "Maya sad", "Maya said 🙂", "Maya said ", ""]) {
+    const { deleted, added } = textChange(page.before, after);
+    page.text = [...page.text].slice(0, [...page.text].length - deleted).join("") + added;
+    page.before = after;
+    expect(page.text).toBe(after);
+  }
+  expect(textChange("Maya", "Maya!")).toEqual({ deleted: 0, added: "!" });
 });

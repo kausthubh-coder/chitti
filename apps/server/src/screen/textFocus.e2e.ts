@@ -6,20 +6,22 @@ import { chittiChrome } from "../logins/chittiChrome.ts";
 import { followTextFocus } from "./textFocus.ts";
 
 const FRAME = "<style>*{margin:0}</style><input style='width:200px;height:40px'><p>blank</p>";
-const site = Bun.serve({
-  port: 0,
-  fetch(request) {
-    const framed = new URL(request.url).pathname === "/frame";
-    return new Response(`<!doctype html>${framed ? FRAME : page()}`, { headers: { "content-type": "text/html" } });
-  },
-});
-const page = () => `<style>*{margin:0}body>*{position:absolute;width:200px;height:40px;border:0}</style>
+const page = (port: string) => `<style>*{margin:0}body>*{position:absolute;width:200px;height:40px;border:0}</style>
   <input style="top:0"><textarea style="top:50px"></textarea><div contenteditable style="top:100px">Edit</div>
   <button style="top:150px">Button</button><input readonly style="top:200px"><input type=checkbox style="top:250px">
   <p style="top:300px">Words</p><pay-card style="top:350px"></pay-card>
   <button style="top:400px" onclick="setTimeout(() => document.querySelector('input').focus(), 200)">Search</button>
-  <iframe src="http://localhost:${site.port}/frame" style="top:450px"></iframe><iframe src="/frame" style="top:500px"></iframe>
+  <iframe src="http://localhost:${port}/frame" style="top:450px"></iframe><iframe src="/frame" style="top:500px"></iframe>
   <script>document.querySelector("pay-card").attachShadow({ mode: "closed" }).innerHTML = "<input style='width:200px;height:40px'>"</script>`;
+const site = Bun.serve({
+  port: 0,
+  fetch(request) {
+    const { pathname, port } = new URL(request.url);
+    return new Response(`<!doctype html>${pathname === "/frame" ? FRAME : page(port)}`, {
+      headers: { "content-type": "text/html" },
+    });
+  },
+});
 const CASES: [what: string, y: number, opens: boolean][] = [
   ["a field", 20, true],
   ["a button", 170, false],

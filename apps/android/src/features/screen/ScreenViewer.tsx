@@ -1,5 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { textChange } from "@chitti/core/browserViewer.logic";
 import { type BotState, type BrowserInput, browserResource, HUMAN, type PageDialog } from "@chitti/core/protocol";
 import {
   addressOf,
@@ -108,6 +109,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const inPip = systemPip?.active ?? false;
   const latestJpeg = useRef<string | null>(null);
   const keys = useRef<TextInput>(null);
+  const typed = useRef("");
   useEffect(() => {
     const hidden = Keyboard.addListener("keyboardDidHide", () => keys.current?.blur());
     return () => hidden.remove();
@@ -119,6 +121,8 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
       if (inPip) void ChittiNotifications?.drawScreenPip(jpeg);
     },
     onKeyboard: (open) => {
+      typed.current = "";
+      keys.current?.clear();
       if (open) keys.current?.focus();
       else keys.current?.blur();
     },
@@ -444,12 +448,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
               accessibilityLabel="Type in the browser"
               style={{ position: "absolute", width: 1, height: 1, opacity: 0, left: -10, top: -10 }}
               onChangeText={(text) => {
-                if (!text) return;
-                stream.input({ type: "text", text });
-                keys.current?.clear();
+                const { deleted, added } = textChange(typed.current, text);
+                typed.current = text;
+                for (let n = 0; n < deleted; n++) stream.input({ type: "key", key: "Backspace" });
+                if (added) stream.input({ type: "text", text: added });
               }}
               onKeyPress={(e) => {
-                if (e.nativeEvent.key === "Backspace") stream.input({ type: "key", key: "Backspace" });
+                if (e.nativeEvent.key === "Backspace" && !typed.current)
+                  stream.input({ type: "key", key: "Backspace" });
               }}
               onSubmitEditing={() => stream.input({ type: "key", key: "Enter" })}
             />

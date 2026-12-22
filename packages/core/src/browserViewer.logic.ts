@@ -105,3 +105,10 @@ export function browserViewer(
     },
   };
 }
+
+export function textChange(before: string, after: string): { deleted: number; added: string } {
+  const [old, next] = [[...before], [...after]];
+  let same = 0;
+  while (same < old.length && old[same] === next[same]) same++;
+  return { deleted: old.length - same, added: next.slice(same).join("") };
+}
