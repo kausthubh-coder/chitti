@@ -181,8 +181,13 @@ try {
   await tab.locator(".cshot").getByText(closed).waitFor();
   await tab.locator(".viewer").getByText(closed).waitFor();
   await Bun.sleep(1500);
-  assert.equal(await tab.locator(".vpage:not(.off)").count(), 0, "no other page comes up");
+  assert.equal(await tab.locator(".vpage, .viewer .vwait i").count(), 0, "no old picture and no spinner");
+  assert.equal(await tab.locator(".viewer").getByText("Connecting", { exact: true }).count(), 0);
   await tab.screenshot({ path: join(out, `${engine}-closed.png`) });
+  await tab.locator(".vtitle button").click();
+  await tab.getByRole("menuitemradio", { name: "Application form" }).first().click();
+  await until(async () => (await colorOf(stage)) === "form", "the tab he picks comes up");
+  console.log(`ok ${engine}: with the card's page closed he picks another tab himself`);
   await tab.locator(".viewer").getByRole("button", { name: "Hand back", exact: true }).click();
   assert.match(await waiting, /Kausthubh/);
   console.log(`ok ${engine}: a closed page is said, not replaced, and Hand back still answers the bot`);

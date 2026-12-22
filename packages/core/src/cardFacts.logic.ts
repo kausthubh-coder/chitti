@@ -22,7 +22,7 @@ const MUST_KNOW =
 
 export function plainLabel(raw: string): string {
   const label = raw.trim();
-  if (/\s/.test(label) || !/_|^[a-z]|[a-z]{2}[A-Z]/.test(label)) return label;
+  if (/\s/.test(label) || !/_|^[a-z]/.test(label)) return label;
   const words = label
     .replace(/([a-z\d]{2})([A-Z])/g, "$1 $2")
     .split(/[_\s]+/)

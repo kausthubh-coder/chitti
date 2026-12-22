@@ -55,6 +55,7 @@ export function useBrowserStream(
   const [tabs, setTabs] = useState<Tabs>([]);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [message, setMessage] = useState("Connecting to the browser…");
+  const [tabClosed, setTabClosed] = useState(false);
   useLayoutEffect(() => {
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
@@ -72,6 +73,7 @@ export function useBrowserStream(
       setTabs([]);
       setDialog(null);
       setMessage("Connecting to the browser…");
+      setTabClosed(false);
       old?.close();
     };
     const update = async () => {
@@ -131,6 +133,7 @@ export function useBrowserStream(
           onFrame.current?.(data.data);
 
           setMessage("");
+          setTabClosed(false);
           const spot = data.focus;
           if (spot) setFocus((seen) => (seen && sameSpot(seen, spot) ? seen : spot));
           setFrame({
@@ -155,7 +158,8 @@ export function useBrowserStream(
         } else if (data.type === "input.applied") measured.inputApplied(data.timingId);
         else {
           setMessage(data.message);
-          stream.reset();
+          setTabClosed(Boolean(data.tabClosed));
+          stream.reset(data.tabClosed);
           setFrame(null);
         }
       };
@@ -186,5 +190,5 @@ export function useBrowserStream(
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) session.current?.input(event);
   }, []);
-  return { frame, focus, tabs, dialog, message, input, ready: !!hold && hold.claimId === readyClaim };
+  return { frame, focus, tabs, dialog, message, tabClosed, input, ready: !!hold && hold.claimId === readyClaim };
 }
