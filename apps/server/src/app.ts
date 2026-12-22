@@ -212,7 +212,8 @@ export function createChitti(options: AppOptions) {
     for (const w of s.works ?? [])
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
     const call = s.items.find((i) => i.id === s.call?.id);
-    if (s.call && (call?.kind !== "call" || call.status !== "live" || call.assistant)) {
+    const goesOn = !!options.voices && call?.kind === "call" && call.status === "live" && !call.assistant;
+    if (s.call && !goesOn) {
       const incoming = call?.kind === "call" && call.from === "bot" && call.status === "ringing";
       log.append({
         type: "call.ended",

@@ -7,7 +7,7 @@
 - Android: the same capsule grows in the chat header (`CallCapsule.tsx`), with Call settings, Speaker, Transcript, Mute and End call under the wave. The chat moves down to make room. An open panel covers Back and Screen, and Back on the phone folds it.
 - While it connects the card shows "Calling…" where the wave goes. A dropped connection shows "Reconnecting…".
 - Another chat, Settings, or a page over the chat: a green pill at the top ("Return to call"). On Android the pill turns red and says "The call stopped" when a call fails while he is elsewhere; it opens the chat, which says why. Calling a second bot asks "End it and call <bot>?" with Stay, in that bot's own capsule.
-- Sound and voice (Call settings on Android): on the web, Sound first when the browser can pick a speaker (Chrome) and there is more than one; then Voice, Speed, Language, then "How it's running" folded last (two lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
+- Sound and voice (Call settings on Android): on the web, Sound first when the browser can pick a speaker (Chrome) and there is more than one; then Voice, Speed, Language, then "How it's running" folded last (three lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
 - No voice ready: "No voice is available right now." with Open Settings.
 - A bot calls you: its manager uses `call_me`; an open web app shows a full-screen ring (phone) or a toast (desktop) with the reason, Decline, Answer and "Text me instead". Android rings through FCM (`chitti_kind: call`).
 - Chat items appear when a call is over: "Voice call" with its length, what was done and a folded Transcript; "Missed call", "Declined call", "Call didn't connect".
@@ -20,7 +20,7 @@
 
 - Voice: profile → Voice has Pick for me or one of nine voices (Cove, Juniper, Maple, Spruce, Ember, Vale, Breeze, Arbor, Sol). Speed and language are in the call. A tap saves `bot.voiceSettings`; the next call uses it and other bots keep their own.
 - An ended call is an item in the chat with its transcript.
-- Call transcripts stay out of automatic shared memory. A restart recovers interrupted calls from the event log.
+- Call transcripts stay out of automatic shared memory. A restart keeps a live call open for 45 seconds and the app rejoins it. `bun scripts/calls.ts [count]` prints the last calls without words (`CHITTI_HOME` picks the data folder).
 - Proof: `bun scripts/e2e/profile.ts [firefox]` (see `SKILL.md`), `bun test packages/core/src/voice.logic.test.ts packages/core/src/call.logic.test.ts apps/server/src/calls/`. Then on Android open a lab bot's details and check Voice, Calls and assistant and Call <bot>, which closes details and opens the chat with the call.
 
 ## Voice notes
