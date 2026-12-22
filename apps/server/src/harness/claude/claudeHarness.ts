@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import {
+  type HookInput,
   type McpSdkServerConfigWithInstance,
   query,
   type SDKAssistantMessageError,
@@ -10,6 +11,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { FULL_SHARE, WORKING_WINDOW_TOKENS } from "../../bots/session.logic.ts";
+import { NOT_RUN } from "../../restart/safePoint.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import {
@@ -109,6 +111,19 @@ function afterCompaction({ openWork, browser }: TurnRequest) {
   ];
   if (!notes.length) return {};
   return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: notes.join("\n\n") } };
+}
+
+async function beforeCall(calls: TurnRequest["calls"], input: HookInput, id: string | undefined) {
+  if (!calls || !id || input.hook_event_name !== "PreToolUse" || (await calls.start(id, input.tool_name))) return {};
+  return {
+    continue: false,
+    stopReason: NOT_RUN,
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse" as const,
+      permissionDecision: "deny" as const,
+      permissionDecisionReason: NOT_RUN,
+    },
+  };
 }
 
 class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -276,7 +291,12 @@ export class ClaudeHarness implements Harness {
             ],
           },
           skills: botSkills(request.cwd),
-          hooks: { SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }] },
+          hooks: {
+            SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }],
+            PreToolUse: [
+              { timeout: TOOL_WAIT_MS / 1000, hooks: [(input, id) => beforeCall(request.calls, input, id)] },
+            ],
+          },
           strictMcpConfig: true,
           systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
@@ -343,7 +363,10 @@ export class ClaudeHarness implements Harness {
         else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
         else if (m.type === "user" && Array.isArray(m.message.content)) {
           for (const block of m.message.content) {
-            if (block.type === "tool_result") markStarted();
+            if (block.type === "tool_result") {
+              markStarted();
+              request.calls?.ended(block.tool_use_id);
+            }
             if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
               emit({ type: "browser.step.finished", itemId: block.tool_use_id });
           }

@@ -10,7 +10,7 @@ export function routineRunSummary(text: string) {
   return flat.length > 200 ? `${flat.slice(0, 199)}…` : flat;
 }
 
-export function openRoutineHistory(log: EventLog) {
+export function openRoutineHistory(log: EventLog, goesOn: ReadonlySet<string> = new Set()) {
   const runs = new Map<string, RoutineRun>();
   const byRoutine = new Map<string, string[]>();
 
@@ -56,7 +56,7 @@ export function openRoutineHistory(log: EventLog) {
   const interruptedBots = new Set<string>();
   const interruptedRuns = new Set<string>();
   for (const run of runs.values())
-    if (!run.outcome) {
+    if (!run.outcome && !goesOn.has(run.botId)) {
       interruptedBots.add(run.botId);
       interruptedRuns.add(run.id);
       log.append({

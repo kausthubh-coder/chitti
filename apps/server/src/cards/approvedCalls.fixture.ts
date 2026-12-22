@@ -36,6 +36,7 @@ export function runsApprovedCalls(log: EventLog, cards: Cards, tools: Tool[]) {
     gateway,
     newId: () => crypto.randomUUID(),
     pickUp: () => {},
+    begin: () => () => {},
     toThread: async (threadId, text) => void threads.push({ threadId, text }),
   });
   approved.start();

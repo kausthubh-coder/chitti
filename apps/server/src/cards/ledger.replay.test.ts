@@ -520,10 +520,10 @@ test("a restart keeps the Chrome a card waits on, though stopping the server cut
   const peek = spyOn(app.browsers, "peek").mockResolvedValue(chrome);
   const close = spyOn(app.browsers, "close");
   const { itemId, waiting } = await openBlocked(app);
-  app.keepWaitingTabs();
+  await app.park();
   closeCard(app.log, itemId, { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" });
   await waiting;
-  await app.close({ restarting: true });
+  await app.close();
   expect(close.mock.calls).toEqual([[["school"]]]);
   peek.mockRestore();
   const next = boot(home).app;

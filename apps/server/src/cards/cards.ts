@@ -57,6 +57,9 @@ export const STILL_UNANSWERED =
 export const STILL_CLOSED =
   "He closed your last card for this page less than 12 hours ago and hasn't written since, so Chitti didn't show another. Stop here and tell him in one short line what you needed. A later run may ask once more.";
 
+export const ASK_AGAIN =
+  "Chitti is restarting for an update. Your card is still open in his chat. To keep waiting for him, call need_you again with the same arguments.";
+
 export const WENT_BACK =
   "The page went back to the sign-in screen without finishing; it probably timed out before he got to it. Look at the page again. Try once more only if you can pick an option that just asks him to tap Yes on his phone; otherwise stop and say what happened.";
 
@@ -72,6 +75,12 @@ export function createCards(
   const approvalControllers = new Map<string, AbortController>();
   const blockedWaits = new Map<string, Promise<string>>();
   const tookOver = new Map<string, number>();
+  const stillAsking = new Set(
+    Object.values(log.state().cards)
+      .filter(({ status, waiter }) => status === "open" && waiter.kind === "tool")
+      .map(({ id }) => id),
+  );
+  let restarting = false;
 
   function stopApprovals(botId: string) {
     const controller = approvalControllers.get(botId);
@@ -83,6 +92,12 @@ export function createCards(
     if (event.type === "card.closed")
       waiters.get(event.itemId)?.(event.close.status === "answered" ? (event.close.answer ?? null) : null);
     if (event.type === "takeover.started") for (const botId of event.botIds) tookOver.set(botId, event.seq);
+    if (event.type === "turn.ended")
+      for (const id of [...stillAsking]) {
+        if (log.state().cards[id]?.botId !== event.botId) continue;
+        stillAsking.delete(id);
+        closeCard(log, id, { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" });
+      }
     if (
       event.type === "turn.stopped" ||
       (event.type === "turn.ended" && event.status === "interrupted") ||
@@ -114,7 +129,7 @@ export function createCards(
     return answered || (tookOver.get(botId) ?? 0) > closedSeq ? null : "unanswered";
   }
 
-  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null) {
+  async function post(botId: string, card: Card, signal: AbortSignal, until: Until | null, id?: string) {
     let wentBack = false;
     const watched: Until | null = until
       ? async () => {
@@ -123,8 +138,9 @@ export function createCards(
           return now;
         }
       : null;
-    const answer = await ask(botId, card, signal, watched);
+    const answer = await ask(botId, card, signal, watched, id);
     if (wentBack) return WENT_BACK;
+    if (!answer && restarting) return ASK_AGAIN;
     if (!answer) return UNANSWERED;
     return answerForModel(card, answer);
   }
@@ -216,6 +232,7 @@ export function createCards(
       }
       waiters.set(id, finish);
       signal.addEventListener("abort", onAbort, { once: true });
+      if (log.state().cards[id]) return;
       postCard(
         log,
         botId,
@@ -349,15 +366,18 @@ export function createCards(
     }),
     async run({ why, reason, where, site, tab, control, link, until_left }, ctx) {
       const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || null;
-      const refused = refusal(
-        ctx.botId,
-        ({ card }) =>
-          card.type === "blocked" &&
-          card.screen === where &&
-          card.target === target &&
-          card.link?.url === link?.url &&
-          (target !== null || card.reason === reason),
-      );
+      const asksTheSame = ({ card }: CardState) =>
+        card.type === "blocked" &&
+        card.screen === where &&
+        card.target === target &&
+        card.link?.url === link?.url &&
+        (target !== null || card.reason === reason);
+      const before = [...stillAsking]
+        .flatMap((id) => log.state().cards[id] ?? [])
+        .find((card) => card.botId === ctx.botId && asksTheSame(card));
+      if (before) stillAsking.delete(before.id);
+      if (before?.close?.answer) return answerForModel(before.card, before.close.answer);
+      const refused = refusal(ctx.botId, asksTheSame);
       if (refused) return refused === "closed" ? STILL_CLOSED : STILL_UNANSWERED;
       const tabs = where === "tab" && watch?.tabs ? await watch.tabs(ctx.botId).catch(() => []) : [];
       const page = cardTab(tabs, target, tab);
@@ -389,6 +409,7 @@ export function createCards(
           },
           ctx.signal,
           until,
+          before?.status === "open" ? before.id : undefined,
         );
       })();
       blockedWaits.set(key, waiting);
@@ -444,6 +465,10 @@ export function createCards(
       return requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal;
     },
     stopApprovals,
+    leaveForRestart() {
+      restarting = true;
+      for (const [id, finish] of [...waiters]) if (log.state().cards[id]?.type === "blocked") finish(null);
+    },
     tools: [askQuestion, showCard, closeOwnCard, needYou],
   };
 }
