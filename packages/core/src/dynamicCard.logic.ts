@@ -53,7 +53,6 @@ export function cardProblem(card: DynamicCard): string | null {
   const fields = fieldsOf(card);
   const ids = fields.map((f) => f.id);
   if (new Set(ids).size !== ids.length) return "Each answer block needs its own id.";
-  if (card.presentation === "steps" && fields.length < 2) return "Use steps for at least two answer blocks.";
   if (fields.length > 8) return "A card can ask at most 8 things.";
   for (const field of fields) {
     if (!PICKED_FIELDS.has(field.type) && SECRET_LABEL.test(field.label))
@@ -159,7 +158,7 @@ function fieldProblem(field: CardField, value: CardValues[string]): string | nul
 
 export function promptStep(card: DynamicCard, step: number) {
   const fields = fieldsOf(card);
-  if (card.presentation !== "steps" || fields.length < 2) return null;
+  if (!fields.length) return null;
   const index = Math.max(0, Math.min(step, fields.length));
   return { index, total: fields.length, field: fields[index] ?? null, review: index === fields.length };
 }

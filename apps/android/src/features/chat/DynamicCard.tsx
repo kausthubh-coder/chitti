@@ -36,7 +36,7 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
-import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, Rows, useAnswer } from "./Card";
+import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, Rows, useAnswer } from "./cardParts";
 
 const STATE_WORD: Record<string, string> = {
   doing: "In progress",
@@ -333,6 +333,7 @@ function Calendar({
               style={DAY_CELL}
             >
               <View
+                key={on ? "on" : between ? "between" : "off"}
                 style={{
                   width: between ? "100%" : 36,
                   height: 36,

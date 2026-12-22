@@ -40,7 +40,7 @@ import { useChitti } from "../../lib/store";
 import { FONTS, ThemeChoiceContext, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Fab, T } from "../../ui/kit";
-import { Buttons, CardButton, Frame, Quiet } from "../chat/Card";
+import { Buttons, CardButton, Frame, Quiet } from "../chat/cardParts";
 import { type ScreenView, screens } from "./screenStore";
 import { type LiveFrame, useBrowserStream } from "./useBrowserStream";
 import { useScreenPip } from "./useScreenPip";

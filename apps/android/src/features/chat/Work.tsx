@@ -13,7 +13,7 @@ import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
 import { screens } from "../screen/screenStore";
-import { Problem, Quiet } from "./Card";
+import { Problem, Quiet } from "./cardParts";
 
 const SHOWN = 20;
 const STEPS = { gap: 9, marginLeft: 33, marginBottom: 4 };

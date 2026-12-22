@@ -16,8 +16,9 @@ import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
 import { onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
-import { ListCard, OpenCard, Quiet, SettledCard, WebhookCard } from "../../features/chat/Card";
+import { ListCard, OpenCard, SettledCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
+import { Quiet } from "../../features/chat/cardParts";
 import { ResultCard } from "../../features/chat/DynamicCard";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { useUnsent } from "../../features/chat/outbox";
@@ -33,7 +34,7 @@ import { ThreadCard } from "../../features/threads/ThreadCard";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, setChatOnScreen, useChitti, useNow } from "../../lib/store";
+import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { EdgeFade } from "../../ui/EdgeFade";
@@ -156,11 +157,19 @@ function StreamedReply({ live, width }: { live: Live; width: number }) {
   );
 }
 
+function StreamedReplies({ botId, width }: { botId: string; width: number }) {
+  const live = useLive();
+  return Object.values(live)
+    .filter((l) => l.botId === botId)
+    .map((l) => <StreamedReply key={l.itemId} live={l} width={width} />);
+}
+
 export default function Chat() {
   const { id, item: noticeItem } = useLocalSearchParams<{ id: string; item?: string }>();
   const { c } = useTheme();
   const screen = useWindowDimensions();
-  const { state, live } = useChitti();
+  const { state } = useChitti();
+  const streaming = useStreaming(id);
   const outgoing = useUnsent(id);
   const call = useCall();
   const inCall = onCall(call) && call.botId === id;
@@ -299,7 +308,7 @@ export default function Chat() {
       {child}
     </View>
   );
-  const show = (row: ChatRow) => {
+  const show = (row: ChatRow, index: number) => {
     switch (row.type) {
       case "stamp":
         return (
@@ -320,6 +329,7 @@ export default function Chat() {
           <Message
             item={row.item}
             quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
+            follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
             flash={flash === row.id}
             hidden={held?.id === row.id}
             first={row.first}
@@ -331,8 +341,7 @@ export default function Chat() {
         );
     }
   };
-  const streaming = Object.values(live).filter((l) => l.botId === id);
-  const firstReply = s.turn || streaming.length ? null : firstReplyState(s);
+  const firstReply = s.turn || streaming ? null : firstReplyState(s);
   const headerSolid = insets.top + headHeight;
   const headerHeight = headerSolid + FADE;
   const footerSolid = composerHeight + keyboard.height;
@@ -393,11 +402,9 @@ export default function Chat() {
             {rows.flatMap((row, index) =>
               index < from || (gapRow >= 0 && index > gapRow && index < latestPage)
                 ? []
-                : [row === newRow ? <Centered key="new">New</Centered> : null, show(row)],
+                : [row === newRow ? <Centered key="new">New</Centered> : null, show(row, index)],
             )}
-            {streaming.map((l) => (
-              <StreamedReply key={l.itemId} live={l} width={screen.width} />
-            ))}
+            <StreamedReplies botId={id} width={screen.width} />
             {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
             {asks.map(({ id: askId, key, cards }) =>
               place(
@@ -411,7 +418,7 @@ export default function Chat() {
                 <Centered>{firstReply}</Centered>
               </View>
             ) : null}
-            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming.length > 0} />}
+            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} steps={working} streaming={streaming} />}
           </TimesPull>
         </ScrollView>
         <View

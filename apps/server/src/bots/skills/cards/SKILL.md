@@ -94,7 +94,7 @@ On a call, a spoken yes settles a send or other small reversible approval. Payme
 
 - Answer blocks need an `id` (lowercase, like `budget`) and a `label`, and are required unless `required: false`. Up to 8 per card.
 - With answer blocks he gets a notification, and his answers arrive later as one message. Without them the card sits in chat with no notification; use it instead of a long message.
-- `presentation: "steps"` shows two or more related questions one at a time, with a review before sending.
+- He sees one question at a time. With two or more, he reviews his answers before sending.
 - Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form or moved flight `changes`, flights, jobs or apartments to pick from a `ranked_choice`.
 - Every finding needs a source you read. Mark shaky ones `low` instead of dropping them.
 - One pick with nothing to read first is `ask_question`. A sentence or two is a message.
@@ -120,7 +120,6 @@ A trip in steps: ranked flights, hotel nights and a dinner time:
 ```json
 {
   "title": "Lisbon after Christmas",
-  "presentation": "steps",
   "blocks": [
     { "type": "ranked_choice", "id": "flight", "label": "Flight out", "options": [
       { "label": "TAP 218 · 9:05 AM", "why": "Nonstop, cheapest", "facts": ["$412", "Nonstop", "7h 10m"] },

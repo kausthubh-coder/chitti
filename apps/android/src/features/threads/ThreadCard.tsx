@@ -7,7 +7,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { useChitti, useNow } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
-import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet } from "../chat/Card";
+import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet } from "../chat/cardParts";
 import { ThreadFacts, ThreadStatus } from "./ThreadFacts";
 import { useThreadAct } from "./threadApi";
 
