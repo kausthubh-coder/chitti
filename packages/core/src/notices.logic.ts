@@ -129,6 +129,7 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
       };
     }
     case "blocked":
+      if (card.box) return plain(card.reason, card.goal, open(`Enter ${card.box.kind}`), notNow);
       return plain(
         mayHoldCode(card.reason) ? cardCue(card) : card.reason,
         undefined,

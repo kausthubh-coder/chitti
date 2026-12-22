@@ -1287,7 +1287,7 @@ export function cardLine(card: Card): string {
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
   if (card.type === "connect") return connectTitle(card);
-  if (card.type === "blocked") return `${card.reason} Tap to take over.`;
+  if (card.type === "blocked") return card.box ? card.reason : `${card.reason} Tap to take over.`;
   if (card.type === "login-permission" && card.saved) return `Which card for ${card.host}?`;
   if (card.type === "login-permission")
     return card.choices ? `Which login for ${card.host}?` : `Use your ${card.site} login?`;

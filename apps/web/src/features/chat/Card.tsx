@@ -22,6 +22,7 @@ import {
   type ChatItemOf,
   type ConnectCard,
   type LoginChoices,
+  type PrivateBox,
   WebhookSecret,
 } from "@chitti/core/protocol";
 import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
@@ -37,6 +38,7 @@ import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
 import { ConnectApp } from "../connections/ConnectApp";
 import { OwnServer } from "../connections/OwnServer";
+import { postPrivate } from "../connections/useConnections";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
@@ -234,6 +236,61 @@ function TurnButtons({ asked, card }: { asked: CardState; card: BlockedCard }) {
   );
 }
 
+function BoxButtons({ asked, card }: { asked: CardState; card: BlockedCard & { box: PrivateBox } }) {
+  const { busy, error, answer } = useAnswer(asked);
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const label = card.box.kind === "password" ? "Password" : "Code";
+  const enter = async () => {
+    const value = String(new FormData(form.current!).get("value") ?? "");
+    if (!value) return;
+    form.current!.reset();
+    setSending(true);
+    setProblem(null);
+    setProblem(await postPrivate("/api/sign-in/enter", { card: asked.id, value }, "Couldn't type it. Try again."));
+    setSending(false);
+  };
+  return (
+    <form
+      ref={form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enter();
+      }}
+    >
+      <div className="cfield">
+        <label htmlFor={`box-${asked.id}`}>{label}</label>
+        <input
+          id={`box-${asked.id}`}
+          className="in"
+          name="value"
+          type="password"
+          autoComplete={card.box.kind === "code" ? "one-time-code" : "off"}
+          maxLength={4096}
+          required
+          disabled={sending}
+        />
+      </div>
+      {problem ? (
+        <p className="cwarn" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <Buttons
+        no="Not now"
+        yes="Enter"
+        busy={busy || sending}
+        onNo={() => answer({ type: "dismissed" })}
+        onYes={() => form.current?.requestSubmit()}
+      />
+      <Problem error={error} />
+    </form>
+  );
+}
+
+const hasBox = (card: BlockedCard): card is BlockedCard & { box: PrivateBox } => Boolean(card.box);
+
 function AccessButtons({ asked, choice }: { asked: CardState; choice?: string }) {
   const { busy, error, answer } = useAnswer(asked);
   const { card } = asked;
@@ -294,7 +351,7 @@ export function CardButtons({ card: asked }: { card: CardState }) {
     case "approval":
       return <ApprovalButtons asked={asked} card={card} />;
     case "blocked":
-      return <TurnButtons asked={asked} card={card} />;
+      return hasBox(card) ? <BoxButtons asked={asked} card={card} /> : <TurnButtons asked={asked} card={card} />;
     case "connect":
       return <ConnectButtons asked={asked} card={card} />;
     case "phone-access":
@@ -417,6 +474,13 @@ function CardBody({ asked }: { asked: CardState }) {
         </>
       );
     case "blocked":
+      if (card.box)
+        return (
+          <IconHead icon={(card.target ?? "").slice(0, 1).toUpperCase()} title={askTitle(card)}>
+            {card.goal ? <p className="cd">{card.goal}</p> : null}
+            <p className="cd">It goes straight to the page. {name} never sees it.</p>
+          </IconHead>
+        );
       return (
         <>
           <LivePicture botId={botId} screen={card.screen} itemId={id} name={name} />

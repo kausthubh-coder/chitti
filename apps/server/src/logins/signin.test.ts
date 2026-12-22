@@ -1,5 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
@@ -26,6 +26,7 @@ type Input = {
   tabId?: string;
   reason?: string;
   fields?: Partial<Record<Field | "submit", string>>;
+  ask_him?: { account: string | null };
 };
 const TYPES = { username: "text", password: "password", code: "text" };
 const SAVED: FakeLogin = {
@@ -40,7 +41,10 @@ const DONE = "Chitti filled the saved login for student and the sign-in form is 
 const NEXT = "Chitti filled the saved login for student. This is on the page now.";
 const SIGNED_IN = "No sign-in fields on account.cengage.com, so this tab looks signed in.";
 const DECLINED = "Login permission declined.";
-const HE_SIGNS_IN = "Call need_you so he can take over and sign in on this tab himself.";
+const ASK_HIM =
+  "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
+const BOX_CLOSED = "He closed the card without typing it. Stop here. Don't ask again unless he brings it up.";
+const NOT_WAITING = { ok: false as const, error: "This card is no longer waiting." };
 
 function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token") {
   const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
@@ -170,8 +174,26 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   const reveals = () => op.calls.filter((c) => c.includes("--reveal")).length;
   const say = (botId: string, text: string) =>
     log.append({ type: "item.added", item: { kind: "user", id: crypto.randomUUID(), botId, at: 3, text } });
+  const take = (itemId: string | null = null) =>
+    log.commit(crypto.randomUUID(), (state) =>
+      decide(state, { type: "screen.take", botId: "school", screen: "tab", itemId }, 2, () => crypto.randomUUID()),
+    );
+  const give = () =>
+    log.commit(crypto.randomUUID(), (state) =>
+      decide(state, { type: "screen.give", botId: "school", heldMs: 5000, cancel: false }, 3, () =>
+        crypto.randomUUID(),
+      ),
+    );
+  const written = () =>
+    readdirSync(dir)
+      .filter((name) => name.startsWith("events"))
+      .map((name) => readFileSync(join(dir, name), "latin1"))
+      .join();
   return {
     log,
+    take,
+    give,
+    written,
     service,
     run,
     card,
@@ -223,7 +245,7 @@ test("a login is never typed into a field on a site it isn't saved for", async (
   const f = setup([SAVED]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["username", "password"], host: "account-cengage.com" }]);
-  expect(await f.fill()).toBe(`No saved login for account-cengage.com. ${HE_SIGNS_IN}`);
+  expect(await f.fill()).toBe(`No saved login for account-cengage.com. ${ASK_HIM}`);
   expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
   expect(f.reveals()).toBe(0);
@@ -287,9 +309,9 @@ test("an authenticator step types the saved item's current code without a card",
   expect([before, totpNow(SAVED.totp!)]).toContain(f.typed[1]!.code!);
 });
 
-test("no saved login for the site sends the bot to need_you", async () => {
+test("no saved login for the site sends the bot to the private box", async () => {
   const f = setup([{ ...SAVED, url: "https://cengage.example.com" }]);
-  expect(await f.fill()).toBe(`No saved login for account.cengage.com. ${HE_SIGNS_IN}`);
+  expect(await f.fill()).toBe(`No saved login for account.cengage.com. ${ASK_HIM}`);
   expect(f.card()).toBeUndefined();
   expect(f.reveals()).toBe(0);
 });
@@ -307,7 +329,7 @@ test("an authenticator page with no saved TOTP is his to finish", async () => {
   const f = setup([{ ...SAVED, totp: undefined }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["code"] }]);
-  expect(await f.fill()).toBe(`The saved login has no authenticator code. ${HE_SIGNS_IN}`);
+  expect(await f.fill()).toBe(`The saved login has no authenticator code. ${ASK_HIM}`);
   expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
 });
@@ -450,7 +472,7 @@ test("two logins he always allows still need his pick", async () => {
 test("without 1Password the bot hears why and that he has to sign in, and no login is asked for", async () => {
   const f = setup([SAVED], null);
   f.allow("school", "allow");
-  expect(await f.fill()).toBe(`1Password isn't connected. ${HE_SIGNS_IN}`);
+  expect(await f.fill()).toBe(`1Password isn't connected. ${ASK_HIM}`);
   expect(f.card()).toBeUndefined();
   expect(f.op.calls).toEqual([]);
 });
@@ -505,7 +527,7 @@ test("a saved login with no password is his to finish", async () => {
   const f = setup([{ ...SAVED, password: "" }]);
   f.allow("school", "allow");
   f.setSteps([{ fields: ["password"] }]);
-  expect(await f.fill()).toBe(`The saved login has no password. ${HE_SIGNS_IN}`);
+  expect(await f.fill()).toBe(`The saved login has no password. ${ASK_HIM}`);
   expect(f.card()).toBeUndefined();
   expect(f.typed).toEqual([]);
 });
@@ -517,5 +539,147 @@ test("a vault account change after approval cancels the fill", async () => {
   f.op.logins[0]!.username = "someone-else";
   f.answer("inbox", card.id, { type: "login-permission", decision: "once" });
   expect(await waiting).toBe("The details changed after approval.");
+  expect(f.typed).toEqual([]);
+});
+
+const HIS = "his-own-secret-value";
+const FOR_HIM = { ask_him: { account: "student@cengage.com" }, reason: "Download the Atlas guide." };
+
+test("ask_him shows one private box, types what he enters into the named field, and the bot never hears it", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["password"] }, null]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  expect(card.card).toEqual({
+    type: "blocked",
+    reason: "account.cengage.com wants the password for student@cengage.com.",
+    goal: "Download the Atlas guide.",
+    screen: "tab",
+    target: "account.cengage.com",
+    box: { kind: "password", account: "student@cengage.com" },
+  });
+  expect(f.typed).toEqual([]);
+  expect(await f.service.enter(card.id, HIS)).toEqual({ ok: true });
+  const result = await waiting;
+  expect(result).toBe(
+    "Chitti filled what he typed and the sign-in form is gone. Look at the page before you continue.",
+  );
+  expect(f.typed).toEqual([{ password: HIS }]);
+  expect(f.log.state().cards[card.id]).toMatchObject({ status: "answered", close: { by: "you" } });
+  expect(f.written()).toContain("student@cengage.com");
+  expect(result + f.written()).not.toContain(HIS);
+  expect(await f.service.enter(card.id, "again")).toEqual(NOT_WAITING);
+  expect(f.typed).toHaveLength(1);
+});
+
+test("a code box works without 1Password, and a rejected code comes back as what the page says", async () => {
+  const f = setup([], null);
+  f.setSteps([{ fields: ["code"] }, { fields: ["code"], text: "Wrong code." }]);
+  const waiting = f.fill("school", { ask_him: { account: null } });
+  const card = await f.waitCard();
+  expect(card.card).toMatchObject({
+    reason: "account.cengage.com wants a code.",
+    box: { kind: "code", account: null },
+  });
+  expect(await f.service.enter(card.id, "551902")).toEqual({ ok: true });
+  expect(await waiting).toContain("Wrong code.");
+  expect(f.typed).toEqual([{ code: "551902" }]);
+  expect(f.op.calls).toEqual([]);
+  expect(f.written()).not.toContain("551902");
+});
+
+test("the box names the host the field is really on, not the page around it", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["password"], host: "login.other-site.com" }, null]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  expect(card.card).toMatchObject({
+    target: "login.other-site.com",
+    reason: "login.other-site.com wants the password for student@cengage.com.",
+  });
+  await f.service.enter(card.id, HIS);
+  await waiting;
+});
+
+for (const [what, step] of [
+  ["its host changed", { fields: ["password"], host: "account-cengage.com" }],
+  ["the field is gone", null],
+] as [string, Step][])
+  test(`nothing he typed goes in when ${what} while the card was open`, async () => {
+    const f = setup();
+    f.setSteps([{ fields: ["password"] }]);
+    const waiting = f.fill("school", FOR_HIM);
+    const card = await f.waitCard();
+    f.setSteps([step]);
+    expect(await f.service.enter(card.id, HIS)).toEqual({
+      ok: false,
+      error: "The page changed, so nothing was typed.",
+    });
+    expect(await waiting).toStartWith("The page changed, so nothing was filled.");
+    expect(f.typed).toEqual([]);
+    expect(f.log.state().cards[card.id]!.status).toBe("withdrawn");
+    expect(f.written()).not.toContain(HIS);
+  });
+
+test("ask_him takes one password or code field, never a username or two fields", async () => {
+  const f = setup();
+  const refusal = "failed: with ask_him, name one field, the password or the code, and its button.";
+  expect(await f.fill("school", FOR_HIM)).toBe(refusal);
+  f.setSteps([{ fields: ["password", "code"] }]);
+  expect(await f.fill("school", FOR_HIM)).toBe(refusal);
+  expect(f.card()).toBeUndefined();
+});
+
+test("Not now types nothing and the bot can't ask again until he writes", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["password"] }]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  f.answer("school", card.id, { type: "dismissed" });
+  expect(await waiting).toBe(BOX_CLOSED);
+  expect(await f.service.enter(card.id, HIS)).toEqual(NOT_WAITING);
+  expect(await f.fill("school", FOR_HIM)).toBe(BOX_CLOSED);
+  expect(f.typed).toEqual([]);
+  f.say("school", "Try again");
+  const retry = f.fill("school", FOR_HIM);
+  await f.service.enter((await f.waitCard()).id, HIS);
+  await retry;
+  expect(f.typed).toEqual([{ password: HIS }]);
+});
+
+test("a box nobody answers closes, and what he types late goes nowhere", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["password"] }]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  expect(await waiting).toBe(UNANSWERED);
+  expect(await f.service.enter(card.id, HIS)).toEqual(NOT_WAITING);
+  expect(f.typed).toEqual([]);
+});
+
+for (const from of ["the box card", "the screen"])
+  test(`taking over from ${from} closes the box, types nothing, and sign_in works again after he gives it back`, async () => {
+    const f = setup();
+    f.setSteps([{ fields: ["password"] }, null]);
+    const waiting = f.fill("school", FOR_HIM).catch((error) => error.message);
+    const card = await f.waitCard();
+    f.take(from === "the box card" ? card.id : null);
+    expect(await waiting).toBe("Kausthubh has the screen.");
+    expect(await f.service.enter(card.id, HIS)).toEqual(NOT_WAITING);
+    expect(f.log.state().cards[card.id]!.status).not.toBe("open");
+    expect(f.typed).toEqual([]);
+    f.setSteps([null]);
+    f.give();
+    expect(await f.run()).toStartWith(SIGNED_IN);
+  });
+
+test("a site he turned off while the box was open gets nothing", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["password"] }]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  f.log.append({ type: "site.signIn", site: "cengage.com", on: false });
+  expect((await f.service.enter(card.id, HIS)).ok).toBe(false);
+  await waiting;
   expect(f.typed).toEqual([]);
 });

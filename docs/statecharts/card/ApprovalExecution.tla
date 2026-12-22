@@ -12,7 +12,7 @@ Init ==
   /\ decision = "open" /\ expired = FALSE
   /\ receipt = "none" /\ live = FALSE /\ runs = 0
   /\ matching = TRUE /\ fresh = TRUE /\ reply = "none"
-  /\ channel \in {"account", "login", "card"}
+  /\ channel \in {"account", "login", "card", "box"}
 
 Decide(source) ==
   /\ decision = "open" /\ ~expired
@@ -20,6 +20,7 @@ Decide(source) ==
   /\ channel # "account" \/ source = "none"
   /\ (channel = "login" /\ decision' = "approve") => source \in {"cardOnce", "cardAlways"}
   /\ (channel = "card" /\ decision' = "approve") => source = "cardOnce"
+  /\ (channel = "box" /\ decision' = "approve") => source = "privateBox"
   /\ selection' = IF decision' = "approve" THEN source ELSE "none"
   /\ UNCHANGED <<followUp, expired, receipt, live, runs, matching, fresh, reply, channel, access, leaked, driving, typedLate>>
 
@@ -37,7 +38,7 @@ Revoke ==
   /\ access /\ access' = FALSE
   /\ UNCHANGED <<selection, followUp, decision, expired, receipt, live, runs, matching, fresh, reply, channel, leaked, driving, typedLate>>
 
-\* Taking over ends the screen permit of the running sign_in or fill_card. An open picker closes with it.
+\* Taking over ends the screen permit of the running sign_in or fill_card. An open picker or private box closes with it.
 TakeOver ==
   /\ channel # "account" /\ ~driving /\ driving' = TRUE
   /\ decision' = IF decision = "open" THEN "withdrawn" ELSE decision
@@ -68,7 +69,7 @@ Restart ==
   /\ UNCHANGED <<selection, followUp, decision, expired, receipt, runs, matching, fresh, reply, channel, access, leaked, driving, typedLate>>
 
 Next ==
-  \/ (\E source \in {"none", "cardOnce", "cardAlways", "otherCard", "notification"} : Decide(source))
+  \/ (\E source \in {"none", "cardOnce", "cardAlways", "privateBox", "otherCard", "notification"} : Decide(source))
   \/ (\E newMessage \in BOOLEAN : AskAgain(newMessage))
   \/ Expire \/ Revoke \/ TakeOver \/ (\E payload \in {"shown", "changed"} : Dispatch(payload))
   \/ SaveReceipt
@@ -85,6 +86,7 @@ AtMostOneDispatch == runs <= 1
 RetryReturnsSavedReceipt == (channel = "account" /\ reply # "none") => reply = receipt
 LoginRequiresPrivateChoice == (channel = "login" /\ decision = "approve") => selection \in {"cardOnce", "cardAlways"}
 SavedCardAskedEveryTime == (channel = "card" /\ decision = "approve") => selection = "cardOnce"
+BoxTypesOnlyWhatHeEntered == (channel = "box" /\ decision = "approve") => selection = "privateBox"
 TakeOverClosesPicker == (channel # "account" /\ driving) => decision # "open"
 NothingTypedAfterTakeOver == ~typedLate
 NoRepeatAfterDecline == followUp # "repeated"

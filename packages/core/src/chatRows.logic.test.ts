@@ -153,6 +153,23 @@ test("a card that ran out of time stays as a question he can bring back, and one
   expect(shape([gone("superseded", "newer-copy")])).toEqual([]);
 });
 
+test("a private box he used reads as Entered it, never as a takeover", () => {
+  const box = {
+    ...question,
+    card: {
+      type: "blocked",
+      reason: "account.cengage.com wants the password.",
+      screen: "tab",
+      target: "account.cengage.com",
+      box: { kind: "password", account: null },
+    },
+    answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+    closed: { ...closed, at: min(20) },
+  } as const;
+  expect(askedText(box)).toBe("account.cengage.com wants the password.");
+  expect(settled(box)?.reply).toBe("Entered it");
+});
+
 test("cards he answered with one tap get one reply", () => {
   const send = (id: string, rows: [string, string][]): ChatItemOf<"card"> => ({
     ...question,

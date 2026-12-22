@@ -109,11 +109,11 @@ export function startSignInSite(options: {
             };
           </script>`,
         );
-      if (path === "/otp" || path === "/otp-echo") {
+      if (path === "/otp" || path === "/otp-echo" || path === "/otp-said") {
         const typed = String(post?.get("f7") ?? "");
         return page(
           "Verify",
-          `<h1>Verify</h1><p id="said">${typed ? "Wrong code." : "Enter it below."}</p><form method="post"><label>Code<input name="f7" value="${typed}"></label><button>Verify</button></form>${
+          `<h1>Verify</h1><p id="said">${typed ? (path === "/otp-said" ? `${typed} is wrong.` : "Wrong code.") : "Enter it below."}</p><form method="post"><label>Code<input name="f7" value="${typed}"></label><button>Verify</button></form>${
             path === "/otp"
               ? '<script>document.forms[0].onsubmit = (event) => { event.preventDefault(); said.textContent = "Wrong code."; }</script>'
               : ""

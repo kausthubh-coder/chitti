@@ -85,6 +85,7 @@ function replyTo(card: Card, answer: CardAnswer): string {
       if (card.type !== "approval") return "No";
       return card.wholeShot ? card.decline : (DECLINED[card.action] ?? "No");
     case "handled":
+      if (card.type === "blocked" && card.box && answer.how === "approved-elsewhere") return "Entered it";
       if (answer.how === "approved-elsewhere") return "I did it";
       return answer.outcome === "stuck" ? "I couldn't finish it" : "Done";
     case "login-permission":

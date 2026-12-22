@@ -20,6 +20,7 @@ import {
   type CardState,
   type ChatItemOf,
   type LoginChoices,
+  type PrivateBox,
   WebhookSecret,
 } from "@chitti/core/protocol";
 import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
@@ -27,11 +28,11 @@ import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react-native";
 import { type ReactNode, useEffect, useState } from "react";
-import { Clipboard, Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Clipboard, Linking, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
-import { fetchChitti, getClient, useApiResult, useChitti } from "../../lib/store";
-import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, useTheme } from "../../lib/theme";
+import { fetchChitti, getClient, postPrivate, useApiResult, useChitti } from "../../lib/store";
+import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -169,6 +170,59 @@ function TurnButtons({ asked, card }: { asked: CardState; card: BlockedCard }) {
   );
 }
 
+function BoxButtons({ asked, card }: { asked: CardState; card: BlockedCard & { box: PrivateBox } }) {
+  const { c } = useTheme();
+  const { busy, error, answer } = useAnswer(asked);
+  const [value, setValue] = useState("");
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const label = card.box.kind === "password" ? "Password" : "Code";
+  const enter = async () => {
+    if (!value || sending) return;
+    setValue("");
+    setSending(true);
+    setProblem(null);
+    setProblem(await postPrivate("/api/sign-in/enter", { card: asked.id, value }, "Couldn't type it. Try again."));
+    setSending(false);
+  };
+  return (
+    <>
+      <View style={{ gap: 8 }}>
+        <T v="sub">{label}</T>
+        <TextInput
+          value={value}
+          onChangeText={setValue}
+          onSubmitEditing={enter}
+          editable={!sending}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete={card.box.kind === "code" ? "sms-otp" : "off"}
+          maxLength={4096}
+          accessibilityLabel={label}
+          cursorColor={c.ink}
+          selectionHandleColor={c.ink}
+          style={[
+            TYPE.body,
+            { minHeight: 44, borderRadius: 14, paddingHorizontal: 14, backgroundColor: c.bubble2, color: c.ink },
+          ]}
+        />
+      </View>
+      <Problem error={problem ?? refused(error)} />
+      <Buttons
+        no="Not now"
+        yes="Enter"
+        busy={busy || sending}
+        off={!value}
+        onNo={() => answer({ type: "dismissed" })}
+        onYes={enter}
+      />
+    </>
+  );
+}
+
+const hasBox = (card: BlockedCard): card is BlockedCard & { box: PrivateBox } => Boolean(card.box);
+
 function AccessButtons({ asked, choice }: { asked: CardState; choice?: string }) {
   const { busy, error, answer } = useAnswer(asked);
   const { card } = asked;
@@ -201,7 +255,7 @@ function CardButtons({ asked }: { asked: CardState }) {
     case "approval":
       return <ApprovalButtons asked={asked} card={card} />;
     case "blocked":
-      return <TurnButtons asked={asked} card={card} />;
+      return hasBox(card) ? <BoxButtons asked={asked} card={card} /> : <TurnButtons asked={asked} card={card} />;
     case "phone-access":
       return <AccessButtons asked={asked} />;
     case "login-permission":
@@ -317,6 +371,18 @@ function CardBody({ asked }: { asked: CardState }) {
         </>
       );
     case "blocked":
+      if (card.box)
+        return (
+          <IconHead
+            icon={
+              <T color={c.ink2} style={{ fontFamily: FONTS.bold, fontSize: 18 }}>
+                {(card.target ?? "").slice(0, 1).toUpperCase()}
+              </T>
+            }
+            title={askTitle(card)}
+            lines={[card.goal, `It goes straight to the page. ${name} never sees it.`]}
+          />
+        );
       return (
         <>
           <LivePicture
