@@ -3,7 +3,7 @@ import { GitHubLogin, GitHubRepo, PullRequestAction, type Signal, type WebhookPr
 import { githubWebhookTarget } from "@chitti/core/signals.logic";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
-import type { KeySource } from "../logins/passkeys.ts";
+import type { KeySource } from "../logins/encryptedFile.ts";
 import type { Signals } from "./signals.ts";
 
 export const WEBHOOK_PATH = /^\/webhooks\/([^/]+)$/;

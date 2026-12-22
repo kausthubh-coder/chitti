@@ -1,15 +1,31 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { AddAccountRequest, ConnectionsView, ConnectResult, NewLogin } from "@chitti/core/protocol";
-import type { z } from "zod";
+import { accountsOn } from "@chitti/core/access.logic";
+import { appKeyOf } from "@chitti/core/brands";
+import { accountLabel, connectTitle, freeAccountName } from "@chitti/core/connections.logic";
+import { mcpApp } from "@chitti/core/mcp.logic";
+import type {
+  AddAccountRequest,
+  AppState,
+  ConnectCard,
+  ConnectionsView,
+  ConnectResult,
+  EventBody,
+  NewLogin,
+} from "@chitti/core/protocol";
+import { applyEvent } from "@chitti/core/state.logic";
 import type { Chitti } from "../app.ts";
+import { decideClose } from "../cards/ledger.ts";
 import { signInHost, siteOf } from "../logins/hosts.logic.ts";
 import { VaultProblem } from "../logins/vault.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { AliasAlreadyUsed, type Connection } from "./accounts.ts";
-import { appStatuses, botConnections, CATALOG, connectionAccount } from "./catalog.logic.ts";
+import { appStatuses, botConnections, connectionAccount, toolkitFor, usedToolkits } from "./apps.logic.ts";
 import { reconnectCloses, recordHealth } from "./health.ts";
 
-type ConnectionServices = Pick<Chitti, "accounts" | "kriyanAuth" | "logins" | "log" | "dispatch"> &
+export type ConnectionServices = Pick<
+  Chitti,
+  "accounts" | "directory" | "kriyanAuth" | "logins" | "log" | "dispatch" | "mcp"
+> &
   Partial<Pick<Chitti, "viewsChanged" | "accountSignInsPath">>;
 
 type PendingSignIn = {
@@ -18,6 +34,7 @@ type PendingSignIn = {
   previousIds: string[];
   pendingAlias?: string;
   removed?: boolean;
+  card?: string;
   oldId?: string;
   newId?: string;
   expiresAt: number;
@@ -62,7 +79,7 @@ function trackAccount(log: Chitti["log"], operation: AccountOperation) {
 
 export function watchAccountEdits(
   log: Chitti["log"],
-  app: (typeof CATALOG)[number],
+  app: { key: string; toolkit: string },
   name: string,
   review: AbortController,
 ) {
@@ -123,7 +140,7 @@ export function monitorAccountSignIns(chitti: ConnectionServices) {
         const now = Date.now();
         for (const attempt of pending) {
           try {
-            const listed = await chitti.accounts!.connections(attempt.integration);
+            const listed = await chitti.accounts!.connections([attempt.integration]);
             if (stopped.has(chitti)) return;
             const candidates = listed.filter((entry) => belongsToSignIn(entry, attempt));
             const [replacement, ...duplicates] = candidates;
@@ -134,9 +151,10 @@ export function monitorAccountSignIns(chitti: ConnectionServices) {
                 await chitti.accounts!.removeAccount(attempt.integration, attempt.oldId);
               if (replacement.name !== attempt.name)
                 await chitti.accounts!.renameAccount(attempt.integration, replacement.id, attempt.name);
-              const app = CATALOG.find(({ toolkit }) => toolkit === attempt.integration);
-              if (app)
-                recordHealth(chitti.log, newId, app.key, attempt.name, { health: "working", at: now, problem: null });
+              const app = appKeyOf(attempt.integration);
+              const others = listed.filter((entry) => !belongsToSignIn(entry, attempt)).map(({ name }) => name);
+              if (!attempt.oldId) accountAdded(chitti.log, app, attempt.name, others, attempt.card);
+              recordHealth(chitti.log, newId, app, attempt.name, { health: "working", at: now, problem: null });
             } else if (attempt.removed && replacement) {
               await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
             } else if (now < attempt.expiresAt) {
@@ -165,11 +183,73 @@ export async function stopAccountSignIns(chitti: ConnectionServices) {
   await changes.get(chitti)?.catch(() => {});
 }
 
+function accountAdded(log: Chitti["log"], app: string, name: string, others: string[], card: string | undefined) {
+  log.commit(newId(), (state) => {
+    const narrowed: EventBody[] = others.length
+      ? Object.values(state.bots).flatMap(({ bot }) =>
+          bot.apps.includes(app)
+            ? [
+                {
+                  type: "bot.updated" as const,
+                  botId: bot.id,
+                  patch: {
+                    apps: [
+                      ...bot.apps.filter((grant) => grant !== app && !grant.startsWith(`${app}/`)),
+                      ...accountsOn(bot.apps, app, others).map((other) => `${app}/${other}`),
+                    ],
+                  },
+                },
+              ]
+            : [],
+        )
+      : [];
+    const next = narrowed.reduce((view, event) => applyEvent(view, { ...event, seq: view.seq + 1, at: 0 }), state);
+    return [...narrowed, ...connectCardDone(next, card, `${app}/${name}`)];
+  });
+}
+
+export function connectCardDone(state: AppState, cardId: string | undefined, item: string): EventBody[] {
+  const asked = cardId ? state.cards[cardId] : undefined;
+  if (!asked || asked.status !== "open" || asked.card.type !== "connect") return [];
+  const { target } = asked.card;
+  const [app = "", account = ""] = item.split("/");
+  const apps = state.bots[asked.botId]?.bot.apps ?? [];
+  const label = target.kind === "app" ? target.label : undefined;
+  return [
+    ...(apps.includes(item) || apps.includes(app)
+      ? []
+      : [{ type: "bot.updated" as const, botId: asked.botId, patch: { apps: [...apps, item] } }]),
+    ...(label ? [{ type: "account.named" as const, app, account, label }] : []),
+    ...decideClose(
+      state,
+      asked.id,
+      {
+        status: "answered",
+        why: "answered",
+        by: "you",
+        via: "chitti",
+        answer: { type: "connected", item, title: label ? `${target.name} · ${label}` : target.name },
+      },
+      `connected:${asked.id}`,
+    ),
+  ];
+}
+
+export function openConnectCard(state: AppState, cardId: string, fits: (target: ConnectCard["target"]) => boolean) {
+  const asked = state.cards[cardId];
+  return asked?.status === "open" && asked.card.type === "connect" && fits(asked.card.target);
+}
+
 async function build(chitti: ConnectionServices) {
   const [data, items, onePassword, passkeySites] = await Promise.all([
     chitti.accounts
       ? chitti.accounts
-          .connections()
+          .connections([
+            ...new Set([
+              ...usedToolkits(chitti.log.state()),
+              ...pendingSignIns(chitti).map(({ integration }) => integration),
+            ]),
+          ])
           .then((connections) => ({ connections, accountsError: null }))
           .catch(() => ({ connections: [], accountsError: "Chitti couldn't load the connected accounts. Try again." }))
       : { connections: [], accountsError: MISSING_ACCOUNTS },
@@ -207,56 +287,61 @@ export async function connectionsView(chitti: ConnectionServices): Promise<Conne
   const grants = bot && bot.createdSeq === owner ? bot.bot.apps : [];
   return {
     accountsError,
-    apps: appStatuses(caller ? botConnections(visible, grants) : visible, state.accountHealth),
+    apps: appStatuses(caller ? botConnections(visible, grants) : visible, state, chitti.directory),
+    mcps: (chitti.mcp?.list() ?? []).filter(({ id }) => !caller || grants.includes(mcpApp(id))),
     logins,
     onePassword,
     kriyan: chitti.kriyanAuth ? { connected: chitti.kriyanAuth.connected() } : null,
   };
 }
 
-export async function addAccount(
-  chitti: ConnectionServices,
-  request: z.infer<typeof AddAccountRequest>,
-): Promise<ConnectResult> {
-  const accounts = chitti.accounts;
+export async function addAccount(chitti: ConnectionServices, request: AddAccountRequest): Promise<ConnectResult> {
+  const { accounts, directory, log } = chitti;
   if (!accounts) return { error: MISSING_ACCOUNTS };
-  return editAccount(chitti, request.app, request.name, async () => {
-    const { app: key, name, reconnect } = request;
-    const app = CATALOG.find((entry) => entry.key === key);
-    if (!app) return { error: "Chitti couldn't find that app in Settings." };
+  const { app: key, card, reconnect } = request;
+  const toolkit = toolkitFor(key);
+  if (!toolkit || (!reconnect && !(await directory.find(key))))
+    return { error: "Chitti couldn't find that app. Search for it in Settings." };
+  if (card && !openConnectCard(log.state(), card, (target) => target.kind === "app" && target.app === key))
+    return { error: "That request was already answered. You can add the account in Settings." };
+  const start = async () => {
     try {
-      const pending = pendingSignIns(chitti);
-      if (pending.some((entry) => entry.integration === app.toolkit && entry.name === name))
+      const listed = await accounts.connections([toolkit]);
+      const waiting = pendingSignIns(chitti);
+      const pending = reconnect ? waiting : waiting.filter((entry) => !card || entry.card !== card);
+      if (reconnect && pending.some((entry) => entry.integration === toolkit && entry.name === reconnect))
         return { error: "A sign-in for this account is already waiting." };
-      const listed = await accounts.connections(app.toolkit);
+      const taken = [...listed, ...waiting.filter((entry) => entry.integration === toolkit)].map(({ name }) => name);
+      const name = reconnect ?? freeAccountName(taken);
       const existing = listed.filter((entry) => entry.name === name);
       if (reconnect && existing.length !== 1)
         return { error: "Chitti couldn't find one account to reconnect. Check Settings." };
-      if (!reconnect && existing.length) return { error: `${app.name} already has an account named ${name}.` };
       let pendingAlias: string | undefined;
-      const result = await accounts.addAccount(app.toolkit, name).catch((error: unknown) => {
+      const result = await accounts.addAccount(toolkit, name).catch((error: unknown) => {
         if (!reconnect || !(error instanceof AliasAlreadyUsed)) throw error;
         pendingAlias = `chitti-${newId().slice(0, 12)}`;
-        return accounts.addAccount(app.toolkit, pendingAlias);
+        return accounts.addAccount(toolkit, pendingAlias);
       });
       saveSignIns(chitti, [
         ...pending,
         {
-          integration: app.toolkit,
+          integration: toolkit,
           name,
           pendingAlias,
           previousIds: listed.map(({ id }) => id),
           oldId: existing[0]?.id,
           newId: result.id,
+          card,
           expiresAt: Date.now() + SIGN_IN_MS,
         },
       ]);
       monitorAccountSignIns(chitti);
-      return { url: result.url };
+      return { url: result.url, account: name };
     } catch {
-      return { error: "Chitti couldn't start the connection. Try again from Settings." };
+      return { error: `Chitti couldn't start the ${directory.nameOf(key)} sign-in. Try again.` };
     }
-  });
+  };
+  return reconnect ? editAccount(chitti, key, reconnect, start) : change(chitti, start);
 }
 
 export async function checkAccount(chitti: ConnectionServices, key: string, name: string) {
@@ -264,15 +349,16 @@ export async function checkAccount(chitti: ConnectionServices, key: string, name
   if (!accounts) return { error: MISSING_ACCOUNTS, status: 503 };
   return change(chitti, async () => {
     try {
-      const app = CATALOG.find((entry) => entry.key === key);
+      const toolkit = toolkitFor(key);
       const connection =
-        app && visibleConnections(chitti, await accounts.connections(app.toolkit)).find((c) => c.name === name);
-      if (!app || !connection) return { error: "That account is no longer connected.", status: 404 };
+        toolkit && visibleConnections(chitti, await accounts.connections([toolkit])).find((c) => c.name === name);
+      if (!connection) return { error: "That account is no longer connected.", status: 404 };
       const checkedAt = Date.now();
-      const account = connectionAccount(app.name, {
-        ...connection,
-        lastHealth: { ...connection.lastHealth, checkedAt },
-      });
+      const account = connectionAccount(
+        chitti.directory.nameOf(key),
+        { ...connection, lastHealth: { ...connection.lastHealth, checkedAt } },
+        accountLabel(chitti.log.state(), key, name),
+      );
       recordHealth(chitti.log, newId, key, name, { health: account.health, problem: account.problem, at: checkedAt });
       return account;
     } catch {
@@ -286,16 +372,16 @@ export async function removeAccount(chitti: ConnectionServices, key: string, nam
   if (!accounts) return { error: MISSING_ACCOUNTS, status: 503 };
   return editAccount(chitti, key, name, async () => {
     try {
-      const app = CATALOG.find((entry) => entry.key === key);
-      if (!app) return { error: "That app is no longer connected.", status: 404 };
-      const listed = await accounts.connections(app.toolkit);
+      const toolkit = toolkitFor(key);
+      if (!toolkit) return { error: "That app is no longer connected.", status: 404 };
+      const listed = await accounts.connections([toolkit]);
       const pending = pendingSignIns(chitti);
-      const attempt = pending.find((entry) => entry.integration === app.toolkit && entry.name === name);
+      const attempt = pending.find((entry) => entry.integration === toolkit && entry.name === name);
       const matches = listed.filter((entry) => entry.name === name || (attempt && belongsToSignIn(entry, attempt)));
-      for (const entry of matches) await accounts.removeAccount(app.toolkit, entry.id);
+      for (const entry of matches) await accounts.removeAccount(toolkit, entry.id);
       if (attempt) {
         const found = matches.some((entry) => belongsToSignIn(entry, attempt));
-        if (!found && attempt.newId) await accounts.removeAccount(app.toolkit, attempt.newId);
+        if (!found && attempt.newId) await accounts.removeAccount(toolkit, attempt.newId);
         saveSignIns(
           chitti,
           pending.flatMap((entry) =>

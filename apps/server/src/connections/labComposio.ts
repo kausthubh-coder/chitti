@@ -1,5 +1,5 @@
 import type { Accounts, Connection } from "./accounts.ts";
-import { parseToolAddress } from "./catalog.logic.ts";
+import { parseToolAddress } from "./apps.logic.ts";
 
 const EXPIRED_AT = Date.parse("2026-12-06T00:00:00Z");
 const SEED_CHECKED_AT = Date.parse("2026-12-07T00:00:00Z");

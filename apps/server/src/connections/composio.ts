@@ -9,7 +9,7 @@ import {
   type Connection,
   callerMistake,
 } from "./accounts.ts";
-import { CATALOG, parseToolAddress, toolkitTool } from "./catalog.logic.ts";
+import { parseToolAddress, toolkitTool } from "./apps.logic.ts";
 
 const ToolSchema = z.object({
   tool_slug: z.string().optional(),
@@ -126,8 +126,8 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
     return Managed.parse(response.data).results;
   }
 
-  async function connections(integration?: string, signal?: AbortSignal): Promise<Connection[]> {
-    const names = integration ? [integration] : CATALOG.map((app) => app.toolkit);
+  async function connections(names: readonly string[], signal?: AbortSignal): Promise<Connection[]> {
+    if (!names.length) return [];
     const response = await rpc(
       "COMPOSIO_MANAGE_CONNECTIONS",
       {
@@ -139,6 +139,7 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
     const results = Managed.parse(response.data).results;
     return names.flatMap((name) => {
       const result = results[name];
+      if (names.length > 1 && result?.error && unknownToolkit(result.error)) return [];
       if (!result?.accounts || result.error) throw new Error("Composio couldn't list the connections.");
       return result.accounts.map((account) => {
         const status = account.status.toLowerCase();
@@ -192,7 +193,7 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
     async call(path, args, signal, beforeDispatch) {
       const address = parseToolAddress(path);
       if (!address) throw new Error("Invalid connected account tool address.");
-      const listed = (await connections(address.integration, signal)).filter(({ name }) => name === address.account);
+      const listed = (await connections([address.integration], signal)).filter(({ name }) => name === address.account);
       signal?.throwIfAborted();
       const active = listed.filter(({ lastHealth }) => lastHealth.status === "active");
       if (active.length !== 1) {
@@ -244,6 +245,11 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       observed.delete(id);
     },
   };
+}
+
+function unknownToolkit(error: unknown): boolean {
+  const text = typeof error === "string" ? error : JSON.stringify(error ?? "");
+  return /toolkit/i.test(text) && /not found|unknown|invalid|does(?:n't| not) exist|unsupported/i.test(text);
 }
 
 function aliasConflict(error: unknown): boolean {

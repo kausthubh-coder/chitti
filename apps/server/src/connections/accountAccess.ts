@@ -1,5 +1,6 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { appName } from "@chitti/core/brands";
 import type { BotState } from "@chitti/core/protocol";
 import { saysFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import { decide } from "../commands/commands.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import type { Accounts } from "./accounts.ts";
-import { ACCOUNT_ALIAS, CATALOG } from "./catalog.logic.ts";
+import { ACCOUNT_ALIAS, toolkitFor } from "./apps.logic.ts";
 import { mergeHealth } from "./health.logic.ts";
 import { watchAccountEdits } from "./view.ts";
 
@@ -27,7 +28,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
   async function request(
     provider: Accounts,
     owner: BotState,
-    app: (typeof CATALOG)[number],
+    app: { key: string; name: string; toolkit: string },
     alias: string,
     why: string,
     requestDigest: string,
@@ -66,7 +67,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
         stale.abort();
     });
     async function review() {
-      const listed = await provider.connections(app.toolkit, approvalSignal).catch(() => null);
+      const listed = await provider.connections([app.toolkit], approvalSignal).catch(() => null);
       if (!listed) return "Chitti couldn't check the connection. Try account_tools later.";
       const state = log.state();
       const current = state.bots[botId];
@@ -172,10 +173,11 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
     async run({ account, why }, ctx) {
       const { botId, signal } = ctx;
       if (!accounts) return "Chitti isn't connected to Composio on this Mac.";
-      const [key, alias, ...extra] = account.split("/");
-      const app = CATALOG.find((entry) => entry.key === key);
-      if (!app || !alias || !ACCOUNT_ALIAS.test(alias) || extra.length)
+      const [key = "", alias, ...extra] = account.split("/");
+      const toolkit = toolkitFor(key);
+      if (!toolkit || !alias || !ACCOUNT_ALIAS.test(alias) || extra.length)
         return "Choose one app/alias from account_tools, such as gmail/school.";
+      const app = { key, name: appName(key), toolkit };
       const owner = log.state().bots[botId];
       if (!owner || owner.bot.id !== botId || signal.aborted) return UNANSWERED;
       if (canUse(owner.bot.apps, app.key, alias))

@@ -1,4 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
+import { mcpIdOf } from "@chitti/core/mcp.logic";
 import { pluginOfApp } from "@chitti/core/phone.logic";
 import { chittiPluginOfApp } from "@chitti/core/plugins.logic";
 import { type AppState, type EventBody, type Rule, RuleDraft } from "@chitti/core/protocol";
@@ -7,7 +8,7 @@ import { applyEvent } from "@chitti/core/state.logic";
 import { z } from "zod";
 import { APPROVAL_ASKED, type Cards } from "../cards/cards.ts";
 import { Rejected, saveRule } from "../commands/commands.logic.ts";
-import { CATALOG } from "../connections/catalog.logic.ts";
+import { toolkitFor } from "../connections/apps.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { hisMessages, saidIn } from "./hisRequest.ts";
@@ -15,8 +16,7 @@ import { hisMessages, saidIn } from "./hisRequest.ts";
 export const heSaid = (state: AppState, botId: string, quote: string) =>
   hisMessages(state, botId).some((item) => saidIn(item.text, quote));
 
-const knownApp = (app: string) =>
-  CATALOG.some(({ key }) => key === app) || !!pluginOfApp(app) || !!chittiPluginOfApp(app);
+const knownApp = (app: string) => !!toolkitFor(app) || !!mcpIdOf(app) || !!pluginOfApp(app) || !!chittiPluginOfApp(app);
 
 const LOCAL = /^[\d.]+$|(^|\.)(localhost|local|internal)$/;
 
@@ -56,7 +56,7 @@ A stricter rule is saved at once. A looser one shows him a card, and nothing cha
       if (change.do !== "save" && !was) return "There's no rule with that id. Read manage_chitti rules.";
       const draft = change.do === "remove" ? null : change.rule;
       if (draft?.where.type === "app" && !knownApp(draft.where.app))
-        return `"${draft.where.app}" isn't an app here. Apps: ${CATALOG.map(({ key }) => key).join(", ")}, phone.*, plugin.*.`;
+        return `"${draft.where.app}" isn't an app here. Use an app from account_tools, such as gmail or mcp.notes, or phone.* or plugin.*.`;
       if (draft?.where.type === "domain" && LOCAL.test(draft.where.domain))
         return `Rules by domain only cover public https sites. For a page on this Mac or his network, use {"type":"site","site":"<the page's origin, such as http://localhost:3000>"}.`;
       const sentence = (rule: RuleDraft) => ruleSentence(rule, (id) => nameOf(log.state(), id));
