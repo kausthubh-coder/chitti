@@ -73,7 +73,7 @@ export function AddApp({ onClose }: { onClose: () => void }) {
       <Group label={link.success ? undefined : "Not in the list?"}>
         <OpenRow
           icon={Plus}
-          title={link.success ? "Add this server" : "Add your own server"}
+          title={link.success ? "Add this custom MCP" : "Add a custom MCP"}
           sub={link.success ? asked : "Paste an MCP link or a command"}
           onOpen={() => setOwn(true)}
         />

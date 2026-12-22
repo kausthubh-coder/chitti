@@ -66,6 +66,7 @@ await checkChat(
       await page.goto(`${base}/accounts`);
       await button("Add another Gmail").waitFor();
       await button(/^Notes/).waitFor();
+      assert.equal(await button("Add another Drive").count(), 0);
       await shot("accounts");
 
       await button("Add another Gmail").click();
@@ -120,7 +121,7 @@ await checkChat(
       await inSheet("Done").click();
       await button(/^Spotify/).waitFor();
 
-      await button("Add your own server").click();
+      await button("Add a custom MCP").click();
       await shot("server-empty");
       await dialog.getByLabel("Link", { exact: true }).last().fill("not a link");
       await inSheet("Connect").click();
@@ -141,7 +142,7 @@ await checkChat(
       await shot("server-connected");
       await inSheet("Done").click();
 
-      await button("Add your own server").click();
+      await button("Add a custom MCP").click();
       await dialog.getByLabel("Link", { exact: true }).last().fill(server("tracker"));
       await dialog.getByLabel("Name").fill("Package tracker");
       await inSheet("Connect").click();
@@ -155,7 +156,7 @@ await checkChat(
       await inSheet("Done").click();
       assert(!(await (await fetch(`${base}/api/connections`)).text()).includes(LAB_KEY));
 
-      await button("Add your own server").click();
+      await button("Add a custom MCP").click();
       await dialog.getByRole("radio", { name: "Command" }).check({ force: true });
       await dialog.getByLabel("Full command").fill(`bun "${COMMAND}"`);
       await dialog.getByLabel("Name").fill("Lab notes");
@@ -169,7 +170,7 @@ await checkChat(
       await page.getByRole("dialog", { name: "Lab notes is connected" }).waitFor({ timeout: 20_000 });
       await inSheet("Done").click();
 
-      await button("Add your own server").click();
+      await button("Add a custom MCP").click();
       await dialog.getByLabel("Link", { exact: true }).last().fill(server("private"));
       await dialog.getByLabel("Name").fill("Lab bookings");
       await inSheet("Connect").click();

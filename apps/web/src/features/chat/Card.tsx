@@ -424,7 +424,11 @@ function CardBody({ asked }: { asked: CardState }) {
           ) : (
             <p className="cd mono">{mcpAddress(target.link)}</p>
           )}
-          {target.kind === "mcp" && target.link.type === "command" ? <p className="cd">It runs on your Mac.</p> : null}
+          {target.kind === "mcp" ? (
+            <p className="cd">
+              {target.link.type === "command" ? "A custom MCP. It runs on your Mac." : "A custom MCP."}
+            </p>
+          ) : null}
         </IconHead>
       );
     }

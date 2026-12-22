@@ -36,7 +36,7 @@ const written = (link: McpLink | undefined) =>
 
 function readLink(kind: McpLink["type"], text: string): { link: McpLink } | { problem: string } {
   const asked = text.trim();
-  if (!asked) return { problem: kind === "url" ? "Paste the server's link." : "Paste the command." };
+  if (!asked) return { problem: kind === "url" ? "Paste the MCP's link." : "Paste the command." };
   if (kind === "url") {
     const link = McpLink.safeParse({ type: "url", url: asked });
     return link.success ? { link: link.data } : { problem: "Use a link that starts with https://." };
@@ -153,7 +153,7 @@ export function OwnServer({
     setSecrets((list) => list.map((secret) => (secret.id === id ? { ...secret, ...patch } : secret)));
   return (
     <Sheet
-      title={editing ? `Change ${editing.name}` : suggested?.name ? `Add ${suggested.name}` : "Add your own server"}
+      title={editing ? `Change ${editing.name}` : suggested?.name ? `Add ${suggested.name}` : "Add a custom MCP"}
       onClose={close}
       onSubmit={connect}
     >
@@ -377,8 +377,8 @@ export function ServerPage({ id }: { id: string }) {
   const parent = { name: "accounts" } as const;
   if (!server)
     return (
-      <Frame title="Server" parent={parent}>
-        <p className="none">{view ? "This server isn't here any more." : "Loading…"}</p>
+      <Frame title="Custom MCP" parent={parent}>
+        <p className="none">{view ? "This MCP isn't here any more." : "Loading…"}</p>
       </Frame>
     );
   const app = mcpApp(id);

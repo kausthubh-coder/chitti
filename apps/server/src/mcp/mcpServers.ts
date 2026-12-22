@@ -381,7 +381,7 @@ export function createMcpServers(options: {
         const open = await openServer(id);
         if (!open.tools.has(name))
           return { text: `There's no tool called ${name}. Check account_tools.`, isError: true };
-        if (!again) beforeDispatch();
+        beforeDispatch();
         open.calls++;
         clearTimeout(open.idle);
         try {

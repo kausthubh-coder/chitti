@@ -78,9 +78,11 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
                 />
               );
             })}
-            <button type="button" className="gr another" onClick={() => setAdding({ ...app, another: true })}>
-              Add another {app.name}
-            </button>
+            {app.accounts.length > 1 ? (
+              <button type="button" className="gr another" onClick={() => setAdding({ ...app, another: true })}>
+                Add another {app.name}
+              </button>
+            ) : null}
           </Fragment>
         ))}
         {view?.kriyan?.connected ? (
@@ -97,7 +99,7 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
         ) : null}
         <ActRow icon={Plus} title="Add an app" disabled={!view} onAct={() => setAdding("app")} />
       </Group>
-      <Group label="Your own servers">
+      <Group label="Custom MCPs">
         {servers
           .filter((server) => !needsHim(server))
           .map((server) => (
@@ -116,8 +118,8 @@ function AllAccounts({ view }: { view: ConnectionsView | null }) {
           ))}
         <ActRow
           icon={Plus}
-          title="Add your own server"
-          sub={servers.length ? undefined : "Any MCP server, from a link or a command"}
+          title="Add a custom MCP"
+          sub={servers.length ? undefined : "From a link or a command"}
           disabled={!view}
           onAct={() => setAdding("server")}
         />

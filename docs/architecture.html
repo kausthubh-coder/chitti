@@ -875,7 +875,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <thead><tr><th scope="col">In Settings</th><th scope="col">Chitti does</th></tr></thead>
 <tbody>
 <tr><td>Add an app</td><td>Searches Composio's public list of apps, which Chitti keeps on disk and refreshes weekly, then opens Composio's sign-in page. A second account of an app gets the alias <code>main-2</code>. The name you give it is saved apart from the alias, as <code>account.named</code>.</td></tr>
-<tr><td>Add your own server</td><td>Saves the server, connects and lists its tools. If it doesn't connect, it stays in the list with the reason and Try again.</td></tr>
+<tr><td>Add a custom MCP</td><td>Saves the server, connects and lists its tools. If it doesn't connect, it stays in the list with the reason and Try again.</td></tr>
 <tr><td>Reconnect</td><td>Polls for the replacement under the same name and removes the old account after the replacement is active.</td></tr>
 <tr><td>Check</td><td>Reads the latest status from Composio and records it.</td></tr>
 <tr><td>Remove</td><td>Removes the connected account in Composio and clears its bot grants.</td></tr>
@@ -885,13 +885,13 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti uses Composio's verified Google app.</li>
 <li>Composio hosts the OAuth and API token forms.</li>
 <li>A new account is off for every bot except the one that asked for it. When a bot has two accounts of one app, its profile picks the one it uses first.</li>
-<li>An MCP tool is a read when the server marks it read-only, or when its name says so, such as <code>search_</code> or <code>get_</code>. Every other tool changes things, and <code>decide()</code> asks you.</li>
+<li>A custom MCP's tool is a read when the server marks it read-only. With no mark, a name such as <code>search_</code> or <code>get_</code> counts, but <code>query</code> doesn't, because it may run SQL that deletes. Chitti stores the answer as <code>changes</code> when it lists the tools. The screen and <code>decide()</code> both use that value, and Chitti checks it again right before a call. A tool the server never listed asks.</li>
 <li>Tool names, descriptions and results from your servers reach a bot marked as data, never as instructions.</li>
 <li>Server keys and sign-in tokens are encrypted in <code>mcp-secrets.enc</code>, with the key in the keychain. Chitti sends a key only to its server's own address and stops at a redirect to another one.</li>
 <li>A link must be https, or http to this Mac. An https link may point at a private address on your network. A command runs as your Mac user, outside the bots' sandbox, so only you can add one and the sheet shows all of it.</li>
 <li><code>CHITTI_SEED=lab</code> uses fake accounts in memory (<code>connections/labComposio.ts</code>).</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>connections/composio.ts</code> (the Connect client), <code>connections/view.ts</code> (the screen's data and actions), <code>connections/gatewayTools.ts</code> (bot tools), <code>connections/connectApp.ts</code> (the card a bot shows), <code>connections/appDirectory.ts</code> (the app search), <code>mcp/mcpServers.ts</code> (your own servers), <code>packages/core/src/connections.logic.ts</code>, the Accounts page (web <code>features/connections/AccountsPage.tsx</code>, <code>ConnectApp.tsx</code> and <code>OwnServer.tsx</code>, Android <code>app/(tabs)/connections.tsx</code>).</p>
+<p class="change"><b>Change it:</b> <code>connections/composio.ts</code> (the Connect client), <code>connections/view.ts</code> (the screen's data and actions), <code>connections/gatewayTools.ts</code> (bot tools), <code>connections/connectApp.ts</code> (the card a bot shows), <code>connections/appDirectory.ts</code> (the app search), <code>mcp/mcpServers.ts</code> (custom MCPs), <code>packages/core/src/connections.logic.ts</code>, the Accounts page (web <code>features/connections/AccountsPage.tsx</code>, <code>ConnectApp.tsx</code> and <code>OwnServer.tsx</code>, Android <code>app/(tabs)/connections.tsx</code>).</p>
 
 <!-- 11 -->
 <h2 id="s11"><span class="n">11</span>Memory</h2>

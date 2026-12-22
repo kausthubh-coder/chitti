@@ -6,6 +6,7 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
+import { answerMcp, type LabTools } from "../seed/labMcp.logic.ts";
 import { startLabMcp } from "../seed/labMcp.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
 import { testDirectory } from "./connections.fixture.ts";
@@ -146,4 +147,98 @@ test("a bot finds an app by name, and is told about accounts that are already th
   });
   const found = await (await http("/api/connections/apps?q=mail")).json();
   expect(found).toEqual({ apps: [{ key: "gmail", name: "Gmail", about: "Use Gmail", connected: 3 }], problem: null });
+});
+
+async function withServer(hints: Record<string, boolean | undefined>) {
+  const { app, tool, http, cards } = boot();
+  const ran: string[] = [];
+  let forgetSession = false;
+  const lab: LabTools = {
+    tools: Object.entries(hints).map(([name, readOnlyHint]) => ({
+      name,
+      description: "Does it.",
+      inputSchema: { type: "object", properties: {} },
+      ...(readOnlyHint === undefined ? {} : { annotations: { readOnlyHint } }),
+    })),
+    run(name) {
+      ran.push(name);
+      return "Done";
+    },
+  };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const rpc = (await request.json()) as Parameters<typeof answerMcp>[0];
+      if (forgetSession && rpc.method === "tools/call") {
+        forgetSession = false;
+        return new Response("gone", { status: 404 });
+      }
+      const answer = answerMcp(rpc, lab);
+      return answer ? Response.json(answer) : new Response(null, { status: 202 });
+    },
+  });
+  afterConcurrentTest(() => server.stop(true));
+  const link = { type: "url", url: `${server.url.origin}/mcp` };
+  const save = { name: "Records", link, secrets: [], oauthClient: null };
+  const added = await (await http("/api/connections/mcps", "POST", save)).json();
+  expect(added.server).toMatchObject({ id: "records", status: "working" });
+  expect(app.dispatch("fake", { type: "bot.update", botId: "helper", patch: { apps: ["mcp.records"] } })).toMatchObject(
+    { ok: true },
+  );
+  return {
+    ran,
+    cards,
+    changesOnScreen: (added.server.tools as { name: string; changes: boolean }[])
+      .filter(({ changes }) => changes)
+      .map(({ name }) => name),
+    use: (name: string) => tool("use_account", { tool: `mcp.records/main/${name}`, arguments: {}, why: `Use ${name}` }),
+    list: () => tool("account_tools", { app: "mcp.records" }),
+    restartWith(name: string, readOnlyHint: boolean) {
+      lab.tools.find((one) => one.name === name)!.annotations = { readOnlyHint };
+      forgetSession = true;
+    },
+  };
+}
+
+test("what the screen lists as changing things is exactly what asks when a bot calls it", async () => {
+  const { ran, cards, changesOnScreen, use, list } = await withServer({
+    get_and_archive: false,
+    query_table: false,
+    query: undefined,
+    queryDatabase: undefined,
+    get_record: undefined,
+    query_safely: true,
+    tidy: true,
+  });
+  const asks = ["get_and_archive", "query_table", "query", "queryDatabase"];
+  expect(changesOnScreen).toEqual(asks);
+  const listed = await list();
+  for (const name of asks) {
+    expect(listed).toContain(`mcp.records/main/${name} (asks Kausthubh first)`);
+    expect(await use(name)).toContain("Approval card shown");
+  }
+  expect(cards().map(({ card }) => card.type === "approval" && card.title)).toEqual(asks.map((name) => `Use ${name}`));
+  expect(ran).toEqual([]);
+  const reads = ["get_record", "query_safely", "tidy"];
+  for (const name of reads) expect(await use(name)).toContain("Done");
+  expect(ran).toEqual(reads);
+  expect(cards()).toHaveLength(asks.length);
+});
+
+test("a tool the server never listed asks, even with a name like a read", async () => {
+  const { ran, cards, use } = await withServer({ get_record: undefined });
+  expect(await use("get_everything")).toContain("Approval card shown");
+  expect(cards()).toHaveLength(1);
+  expect(ran).toEqual([]);
+});
+
+test("a tool that stops being a read while the call reconnects doesn't run without asking", async () => {
+  const { ran, cards, use, restartWith } = await withServer({ get_record: true });
+  restartWith("get_record", false);
+  expect(await use("get_record")).not.toContain("Done");
+  expect(ran).toEqual([]);
+  expect(await use("get_record")).toContain("Approval card shown");
+  expect(cards()).toHaveLength(1);
 });

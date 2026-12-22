@@ -59,7 +59,7 @@ export function gatewayTools(
   const nameOf = (app: string) => mcp?.get(mcpIdOf(app) ?? "")?.name ?? appName(app);
   const kindsOf = ({ app, method, path }: ToolAddress, args?: Record<string, unknown>) => {
     const server = mcpIdOf(app);
-    return server ? mcpToolKinds(method, mcp?.readOnly(server, method) ? true : undefined) : toolKinds(path, args);
+    return server ? mcpToolKinds(method, mcp?.readOnly(server, method) ?? false) : toolKinds(path, args);
   };
   const inFlight = new Map<string, { digest: string; result: Promise<string> }>();
   const record = (use: Omit<ToolUse, "id" | "at">) =>
@@ -478,6 +478,7 @@ export function gatewayTools(
       }
       const current = ruling.again();
       if (
+        kindsOf(address, args)[0] !== kinds[0] ||
         current === "never" ||
         (!approvalId && current !== "does") ||
         (connected && (actual.id !== connected.id || actual.identityLabel !== identity))
