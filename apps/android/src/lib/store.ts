@@ -1,18 +1,11 @@
 import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
-import {
-  AndroidDevicePairing,
-  DeviceConnection,
-  type DeviceRoute,
-  noticeData,
-  type RestView,
-} from "@chitti/core/protocol";
+import { AndroidDevicePairing, DeviceConnection, type DeviceRoute, type RestView } from "@chitti/core/protocol";
 import NetInfo from "@react-native-community/netinfo";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import appConfig from "../../app.json";
 import { ChittiNotifications, type EnrolResult, type PairingResult } from "../../modules/chitti-notifications";
-import { notificationDeviceId } from "../features/notifications/notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { fetchFrom, openDeviceSocket } from "./deviceTransport";
 import { pickRoute, type RouteReach, routeSwitch } from "./routePicker.logic";
@@ -52,7 +45,6 @@ function connectionFor(base: string | null) {
             openDeviceSocket(base, url, signal) as unknown as Promise<ClientSocket>,
         }
       : {}),
-    noticeDeviceId: base ? notificationDeviceId(base) : undefined,
   };
 }
 
@@ -61,8 +53,7 @@ function clientFor(base: string | null): ChittiClient {
     ...connectionFor(base),
     newId: randomUUID,
     onPhone,
-    onNotice: (notice) => ChittiNotifications?.receiveNotice(noticeData(notice)),
-    onNotices: ({ ledgerId, asOf, latest }) => ChittiNotifications?.syncNotices(ledgerId, asOf, latest.map(noticeData)),
+    onNotices: (notices) => ChittiNotifications?.showNotices(JSON.stringify(notices)),
     visible,
     timing,
   });
@@ -74,8 +65,7 @@ const listeners = new Set<() => void>();
 let chatOnScreen: string | null = null;
 const tellChat = () => client.onChat(chatOnScreen);
 const readOnScreen = () => {
-  const seq = client.getSnapshot().state.seq;
-  if (chatOnScreen && seq > 0 && visible()) ChittiNotifications?.markRead(chatOnScreen, seq);
+  if (chatOnScreen && visible()) client.chatSeen(chatOnScreen);
 };
 let stopReading = client.subscribe(readOnScreen);
 
@@ -91,7 +81,6 @@ AppState.addEventListener("change", (s) => {
 
 export function setChatOnScreen(botId: string | null) {
   chatOnScreen = botId;
-  ChittiNotifications?.setBotOnScreen(botId);
   tellChat();
   readOnScreen();
 }

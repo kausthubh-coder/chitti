@@ -1,10 +1,9 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, chatSignal, SIGNAL_LABEL } from "@chitti/core/bots.logic";
-import { openRequests, timeLabel } from "@chitti/core/chat.logic";
+import { isUnread, openRequests, timeLabel } from "@chitti/core/chat.logic";
 import { ChevronRight, Hand, Search, Settings, SquarePen, X } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
-import { useUnreadChats } from "../../lib/read";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -115,7 +114,6 @@ export function ChatList({
 }) {
   const { state } = useChitti();
   const ordered = useOrderedBots(state);
-  const unread = useUnreadChats(ordered);
   const hidden = useHidden();
   const [showHidden, setShowHidden] = useState(false);
   const { pins, rest } = chatList(ordered);
@@ -168,12 +166,12 @@ export function ChatList({
                   <button key={b.id} className="pin" {...chatProps(b)}>
                     <Avatar
                       bot={b.state.bot}
-                      face={avatarFace(b.state, b, unread.has(b.id))}
+                      face={avatarFace(b.state, b, isUnread(b.state))}
                       size={phone ? 84 : 64}
                       dot={false}
                     />
                     <span className="pinname">
-                      <Signal row={b} unread={unread.has(b.id)} />
+                      <Signal row={b} unread={isUnread(b.state)} />
                       <span className="ell">{botName(b.state.bot)}</span>
                       {b.status === "need" ? <NeedsYou /> : null}
                     </span>
@@ -184,11 +182,11 @@ export function ChatList({
             {rows.map((b) => (
               <button key={b.id} className="bot" {...chatProps(b)}>
                 <span className="gutter">
-                  <Signal row={b} unread={unread.has(b.id)} />
+                  <Signal row={b} unread={isUnread(b.state)} />
                 </span>
                 <Avatar
                   bot={b.state.bot}
-                  face={avatarFace(b.state, b, unread.has(b.id))}
+                  face={avatarFace(b.state, b, isUnread(b.state))}
                   size={phone ? 52 : 44}
                   dot={false}
                 />
@@ -271,7 +269,7 @@ export function ChatList({
           s={menuRow.state}
           at={menu}
           working={menuRow.status === "work"}
-          unread={unread.has(menuRow.id)}
+          unread={isUnread(menuRow.state)}
           onDetails={() => onDetails(menuRow.id)}
           onClose={() => setMenu(null)}
         />

@@ -1,6 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, type ChatSignal, chatSignal, isPinned, SIGNAL_LABEL } from "@chitti/core/bots.logic";
-import { openRequests, timeLabel } from "@chitti/core/chat.logic";
+import { isUnread, openRequests, timeLabel } from "@chitti/core/chat.logic";
 import { router } from "expo-router";
 import { ChevronRight, Hand } from "lucide-react-native";
 import { type RefObject, useRef } from "react";
@@ -14,7 +14,6 @@ import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
 import type { RowRect } from "./RowMenu";
-import { isUnread } from "./read";
 
 export type Row = ReturnType<typeof useOrderedBots>[number];
 type Hold = (id: string, face: RowRect) => void;

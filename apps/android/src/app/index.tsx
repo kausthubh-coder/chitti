@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatRow, PinnedRow, WaitingRow } from "../features/chats/ChatRow";
 import { LIST_BAR_SPACE, ListBar } from "../features/chats/ListBar";
 import { RowMenu, type RowRect } from "../features/chats/RowMenu";
-import { useReadTimes } from "../features/chats/read";
 import { chatResults, SearchResults } from "../features/chats/SearchResults";
 import { useOrderedBots } from "../lib/bots";
 import { serverChosen, useChitti, useNow } from "../lib/store";
@@ -28,7 +27,6 @@ function Chats() {
   const bots = useOrderedBots(state);
   const { pins, rest } = chatList(bots);
   const now = useNow();
-  useReadTimes();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardState();
   const openRow = useRef<SwipeableMethods | null>(null);

@@ -10,7 +10,7 @@
 - The manager writes chat replies and does the work itself. It uses `work` for parts that run in parallel. Worker steps appear on their own line. Chat uses the bot's name. See the subscription fallback check in [verify-chitti](../SKILL.md).
 - Tapbacks: hover a bubble for React and Reply (desktop), right-click or long-press for the tapback bar plus Reply and Copy; the badge sits on the bubble's corner. Replies show a quote above the bubble; tapping it scrolls to the original and flashes it.
 - Bots react and reply through the `react` and `reply` tools; the model sees `[msg <8 chars>]` tags and "Kausthubh reacted/replied ..." lines.
-- "New" divider where he stopped reading (localStorage `chitti-read:<bot>`) and Jump to latest when scrolled up 400px. Routines are in the bot's profile.
+- "New" divider where he stopped reading (`readAt` on the bot, shared by every device; set it with the `chat.read` command) and Jump to latest when scrolled up 400px. Routines are in the bot's profile.
 
 ## How to get to it (user POV)
 

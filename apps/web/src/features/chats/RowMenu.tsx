@@ -3,7 +3,6 @@ import { unreadMark } from "@chitti/core/chat.logic";
 import type { BotState } from "@chitti/core/protocol";
 import { Eye, EyeOff, Info, MessageCircle, MessageSquareDot, Pin, PinOff, Square } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { recordRead, setReadAt } from "../../lib/read";
 import { client } from "../../lib/store";
 import { Pane } from "../../ui/bubbles";
 import { setHidden, useHidden } from "./hidden";
@@ -101,8 +100,8 @@ export function RowMenu({
             role="menuitem"
             className="mi"
             onClick={() => {
-              if (unread) recordRead(bot, s.items.at(-1)?.at ?? 0);
-              else if (mark !== null) setReadAt(bot, mark);
+              if (unread) client.markRead(bot.id);
+              else if (mark !== null) void client.send({ type: "chat.read", botId: bot.id, readAt: mark });
               close();
             }}
           >

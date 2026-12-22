@@ -86,12 +86,9 @@ type Native = {
   pollDevicePairing(server: string): Promise<PairingResult>;
   cancelDevicePairing(server: string): Promise<null>;
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
-  receiveNotice(data: Record<string, string>): void;
-  syncNotices(ledgerId: string, asOf: number, latest: Record<string, string>[]): void;
+  showNotices(notices: string): void;
   clear(): void;
   takeSharedText(): string | null;
-  setBotOnScreen(botId: string | null): void;
-  markRead(botId: string, seq: number): void;
   openLiveUpdateSettings(): boolean;
   phoneConfigure(deviceId: string): void;
   phonePlugins(): NativePhonePlugin[];

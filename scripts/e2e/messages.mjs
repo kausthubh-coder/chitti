@@ -114,13 +114,17 @@ for (const theme of ["light", "dark"])
     });
     await ctx.addInitScript((t) => {
       localStorage.setItem("chitti-theme", t);
-      if (!sessionStorage.getItem("seeded-read")) {
-        sessionStorage.setItem("seeded-read", "1");
-        localStorage.setItem("chitti-read:errands", String(Date.now() - 20 * 60_000));
-      }
     }, theme);
     const page = await ctx.newPage();
     const name = `${size.name}-${theme}`;
+    await fetch(`${base}/api/commands`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        commandId: crypto.randomUUID(),
+        command: { type: "chat.read", botId: "errands", readAt: Date.now() - 20 * 60_000 },
+      }),
+    });
     await page.goto(`${base}/b/errands`);
     await page.locator(".mrow").first().waitFor();
     await shot(page, `${name}-chat`);

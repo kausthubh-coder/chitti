@@ -245,6 +245,14 @@ test("a chat he is looking at is marked read once per new message, and again whe
   client.onChat("writer");
   client.chatSeen("writer");
   expect(reads()).toHaveLength(2);
+  client.onChat("writer");
+  socket.receive({ type: "event", event: eventsFrom(5, [{ type: "chat.read", botId: "writer", readAt: 50 }])[0]! });
+  client.chatSeen("writer");
+  socket.receive({ type: "event", event: eventsFrom(6, [{ type: "chat.read", botId: "writer", readAt: 49 }])[0]! });
+  client.chatSeen("writer");
+  expect(reads()).toHaveLength(2);
+  client.markRead("writer");
+  expect(reads()).toHaveLength(3);
   client.close();
 });
 

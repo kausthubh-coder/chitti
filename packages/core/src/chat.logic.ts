@@ -259,6 +259,8 @@ export function firstUnread(items: readonly ChatItem[], readAt: number): string 
   return first ? first.id : null;
 }
 
+export const isUnread = ({ items, readAt = 0 }: BotState) => firstUnread(items, readAt) !== null;
+
 export function unreadMark(items: readonly ChatItem[]): number | null {
   const last = items.findLast(showsAsNew);
   return last ? last.at - 1 : null;

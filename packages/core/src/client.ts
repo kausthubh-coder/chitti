@@ -293,6 +293,12 @@ export function createClient(options: ClientOptions) {
     });
   };
 
+  const markRead = (botId: string) => {
+    const s = snapshot.state.bots[botId];
+    const readAt = s && unreadThrough(snapshot.state, s);
+    if (readAt) void send({ type: "chat.read", botId, readAt });
+  };
+
   return {
     prompts,
     getSnapshot: () => snapshot,
@@ -326,13 +332,14 @@ export function createClient(options: ClientOptions) {
       return result.promise;
     },
     send,
+    markRead,
     chatSeen(botId: string) {
       const s = snapshot.state.bots[botId];
       if (!s || s.partial || snapshot.status !== "online") return;
-      const readAt = unreadThrough(snapshot.state, s);
-      if (readAt === null || readAt <= readTo) return;
+      const readAt = unreadThrough(snapshot.state, s) ?? Math.max(s.readAt ?? 0, s.items.at(-1)?.at ?? 0);
+      if (readAt <= readTo) return;
       readTo = readAt;
-      void send({ type: "chat.read", botId, readAt });
+      markRead(botId);
     },
     async openAt(botId: string, itemId: string, request: (path: string) => Promise<Response> = fetch) {
       const s = snapshot.state.bots[botId];

@@ -23,7 +23,7 @@ import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor } fro
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useVisibleTiming } from "../../lib/paint";
-import { readAt, recordRead } from "../../lib/read";
+import { atScreen, onReturn } from "../../lib/read";
 import { useReveal } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
 import { client, delivery, useChitti, useNow } from "../../lib/store";
@@ -439,34 +439,23 @@ function useOnChat(botId: string) {
   }, [botId]);
 }
 
-function useUnread(s: BotState | undefined, stuck: { current: boolean }, via: "catchup" | "live") {
+function useUnread(s: BotState | undefined, via: "catchup" | "live") {
   const decidedFor = useRef<BotState | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
-  const latest = s?.items.at(-1)?.at ?? 0;
-  const bot = s?.bot;
-  const partial = s?.partial;
-  const markRead = useCallback(() => {
-    if (bot && !partial && latest && stuck.current && document.visibilityState === "visible") recordRead(bot, latest);
-  }, [bot, partial, latest, stuck]);
   useEffect(() => {
     if (!s?.items.length || s.partial) return;
     if (!decidedFor.current || (via === "catchup" && !unread && decidedFor.current !== s)) {
       decidedFor.current = s;
-      setUnread(firstUnread(s.items, readAt(s.bot)));
+      setUnread(firstUnread(s.items, s.readAt ?? 0));
     }
-    markRead();
-  }, [s, via, unread, markRead]);
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState !== "visible" || !s?.items.length || s.partial) return;
-      const fresh = firstUnread(s.items, readAt(s.bot));
+    if (atScreen()) client.chatSeen(s.bot.id);
+    return onReturn(() => {
+      const fresh = firstUnread(s.items, s.readAt ?? 0);
       setUnread((current) => current ?? fresh);
-      markRead();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [s, markRead]);
-  return { unread, markRead };
+      client.chatSeen(s.bot.id);
+    });
+  }, [s, via, unread]);
+  return unread;
 }
 
 function useUnsent(s: BotState | undefined) {
@@ -498,7 +487,7 @@ export function ChatView({
   const s = state.bots[botId];
   const unsent = useUnsent(s);
   const scroller = useStickToBottom(s, unsent.at(-1)?.message.id);
-  const { unread, markRead } = useUnread(s, scroller.stuck, via);
+  const unread = useUnread(s, via);
   useOnChat(botId);
   const draft = s ? draftFor(s.bot) : null;
   const replyTo = useSyncExternalStore(
@@ -629,14 +618,7 @@ export function ChatView({
     >
       {phone ? <div className="sbar-space" /> : null}
       {head}
-      <div
-        className="scroll"
-        ref={scroller.ref}
-        onScroll={() => {
-          scroller.onScroll();
-          markRead();
-        }}
-      >
+      <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
         <ChatItems s={s} live={live} unread={unread} unsent={unsent} draft={draft} onCall={onCall(call)} />
       </div>
       {scroller.away ? (
