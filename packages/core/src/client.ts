@@ -176,7 +176,7 @@ export function createClient(options: ClientOptions) {
     ws.send(
       JSON.stringify({
         type: "hello",
-        after: snapshot.hasState ? snapshot.state.seq : 0,
+        after: snapshot.state === options.saved ? 0 : snapshot.state.seq,
         catchup: true,
         cardLedger: true,
         chatsOnOpen: true,
