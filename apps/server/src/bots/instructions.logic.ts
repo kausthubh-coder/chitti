@@ -6,6 +6,12 @@ import { MAIN_WORKER, workerLabel } from "./workers.logic.ts";
 
 export const WORKER_TAG = "[Sol]";
 
+function accountFor({ defaultAccounts }: Bot, grant: string): string {
+  const [app = "", account] = grant.split("/");
+  const picked = defaultAccounts?.[app];
+  return picked && (!account || account === picked) ? `${grant} (his default is ${app}/${picked})` : grant;
+}
+
 function identity(bot: Bot, cwd: string): string[] {
   const accounts = bot.apps.filter((app) => !/^(?:plugin|phone)\.|^chrome$/.test(app));
   return [
@@ -13,7 +19,7 @@ function identity(bot: Bot, cwd: string): string[] {
     `Your own folder is ${cwd}. Keep notes and files there. Link files in your folder (slides, docs, sheets, PDFs, images, video, audio, code, fonts, archives) as [name](page:files/Final%20slides.pptx), with %20 for spaces. Put the link alone on a line to show a file card he can open, preview, or download.`,
     ...(accounts.length
       ? [
-          `He already connected these accounts for you: ${accounts.join(", ")}. Never ask him to sign in to one of them.`,
+          `He already connected these accounts for you: ${accounts.map((app) => accountFor(bot, app)).join(", ")}. Never ask him to sign in to one of them.`,
         ]
       : []),
   ];

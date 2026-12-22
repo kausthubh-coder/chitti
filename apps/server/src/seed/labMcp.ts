@@ -1,3 +1,4 @@
+import type { McpServers } from "../mcp/mcpServers.ts";
 import { answerMcp, labNotes } from "./labMcp.logic.ts";
 
 export const LAB_KEY = "lab-tracker-key";
@@ -110,4 +111,16 @@ export function startLabMcp(port = 0) {
     },
     stop: () => server.stop(true),
   };
+}
+
+export async function connectLabMcp(mcp: Pick<McpServers, "remove" | "save">): Promise<string> {
+  const { url } = startLabMcp();
+  for (const [name, path] of [
+    ["Notes", "notes"],
+    ["Weather", "weather"],
+  ] as const) {
+    await mcp.remove(path);
+    await mcp.save({ name, link: { type: "url", url: `${url}/${path}/mcp` }, secrets: [], oauthClient: null }, url);
+  }
+  return ["notes", "tracker", "photos", "private", "weather"].map((path) => `${url}/${path}/mcp`).join(" ");
 }

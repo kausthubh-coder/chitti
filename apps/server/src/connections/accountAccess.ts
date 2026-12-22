@@ -80,7 +80,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
         entry.lastHealth.status !== "active" ||
         mergeHealth(app.name, entry.lastHealth, state.accountHealth[account]).health !== "working"
       )
-        return `${account} isn't working. Check account_tools. Use manage_chitti to reconnect it if sign-in is required.`;
+        return `${account} isn't working. Check account_tools. Use connect_app with reconnect if it needs sign-in.`;
       const identity = entry.identityLabel;
       if (!identity?.trim() || PRIVATE.test(identity))
         return "Chitti couldn't verify this account's identity for review. No access was granted.";
