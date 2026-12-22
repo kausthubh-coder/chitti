@@ -13,7 +13,7 @@ export function searchTool(log: EventLog, folderOf: (botId: string) => string) {
     name: "search",
     loaded: true,
     description:
-      "Find anything said, decided or made before: every past message in this chat, your files, and old notes. Leave out query to list the newest messages, or the ones between two dates. Pass a result's id to read it in full.",
+      "Find anything said, decided or made before: every past message in this chat, your files, and old notes. Leave out query to list the newest messages, or the ones between two dates. Pass a message's id to read it in full. The id next to a memory is for remember.",
     input: z.object({
       query: z.string().max(300).optional(),
       after: CardDate.optional().describe("First day, YYYY-MM-DD"),
@@ -33,7 +33,7 @@ export function searchTool(log: EventLog, folderOf: (botId: string) => string) {
       const files = (await textFiles(folderOf(botId))).flatMap(({ file, at, text }) =>
         chunks(text).map((part): Passage => ({ at, from: `your file ${file}`, text: part })),
       );
-      const notes = factPassages(log.eventsOfType(FACT_EVENTS), botId);
+      const notes = factPassages(log.eventsOfType(FACT_EVENTS), botId, now);
       return results(rank([...chat, ...notes, ...files].filter(inRange), query), query, now);
     },
   });

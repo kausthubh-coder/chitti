@@ -23,6 +23,7 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
@@ -35,7 +36,6 @@ import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
 import { ConnectApp } from "../connections/ConnectApp";
 import { OwnServer } from "../connections/OwnServer";
-import { draftOf } from "../rules/RuleRows";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";

@@ -7,7 +7,7 @@ import { MCP_STATUS, mcpAddress, mcpApp, mcpIdOf } from "./mcp.logic.ts";
 import { PHONE_KIND_LABELS, PHONE_PLUGINS, phoneApp, phoneDevice, phoneKinds } from "./phone.logic.ts";
 import { botCanUsePlugin, chittiPluginOfApp, PLUGINS, pluginApp, pluginKinds, pluginOn } from "./plugins.logic.ts";
 import type { AppState, Bot, Command, ConnectionsView, LoginAccess, RuleSays } from "./protocol.ts";
-import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, loginAccessFor, ruleSentence, saysFor } from "./rules.logic.ts";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, loginAccessFor, saysFor } from "./rules.logic.ts";
 import { githubWebhookTarget, isWatch, readsAutomatically } from "./signals.logic.ts";
 
 export const ruleLabel = { allow: "Allow", ask: "Ask", never: "Never" };
@@ -320,26 +320,6 @@ export function botAccess(state: AppState, bot: Bot, view: ConnectionsView | nul
       rows: phoneRows,
     },
   ];
-}
-
-export type Unasked = { key: string; text: string; remove: Command };
-
-export function doesWithoutAsking(state: AppState, bot: Bot, view: ConnectionsView | null): Unasked[] {
-  const rules: Unasked[] = Object.values(state.rules)
-    .filter((rule) => rule.says === "does" && (rule.botId === null || rule.botId === bot.id))
-    .map((rule) => ({
-      key: rule.id,
-      text: ruleSentence(rule, (id) => nameOf(state, id)),
-      remove: { type: "rule.remove", ruleId: rule.id },
-    }));
-  const logins: Unasked[] = (view?.logins ?? [])
-    .filter((login) => loginAccessFor(state, bot.id, login.id) === "allow" && !siteOff(state, login.site))
-    .map((login) => ({
-      key: `login:${login.id}`,
-      text: `${botName(bot)} can sign in to ${login.host}${login.account ? ` as ${login.account}` : ""} without asking`,
-      remove: { type: "login.access", botId: bot.id, login: login.id, access: "ask" },
-    }));
-  return [...rules, ...logins];
 }
 
 export function accessCommand(botId: string, row: AccessRow, access?: LoginAccess): Command | null {

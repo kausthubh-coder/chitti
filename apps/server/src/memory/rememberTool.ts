@@ -11,7 +11,7 @@ export function rememberTool(log: EventLog) {
     managerOnly: true,
     loaded: true,
     description:
-      "Save one short fact for later days, correct one, or forget one. You see your memory from the next session on.",
+      "Save one short fact for later days, correct one, or forget one. You see your memory from the next session on. To change or forget it sooner, use the id this returns or the one search shows. Ids are for you, never for him.",
     input: z.object({
       text: z.string().max(400).optional().describe("One short sentence. Leave out to only forget."),
       source: z.enum(["he said", "my work", "document"]).optional(),

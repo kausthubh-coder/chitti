@@ -29,7 +29,9 @@ function bots(...said: string[]) {
 
 test("a fact from his words is kept with the day he said it and shows in the bot's memory", () => {
   const b = bots("My adviser is Dr. Rao btw");
-  expect(b.save({ text: "His adviser is Dr. Rao.", source: "he said", quote: "my adviser is dr rao" })).toBe("Saved.");
+  expect(b.save({ text: "His adviser is Dr. Rao.", source: "he said", quote: "my adviser is dr rao" })).toBe(
+    "Saved as [f1].",
+  );
   expect(b.prompt()).toContain("- [f1] His adviser is Dr. Rao. (Oct 19, 2026, he said)");
   expect(b.prompt("jobs")).toBe("");
 });
@@ -49,7 +51,7 @@ test("a short answer counts when it is his whole message", () => {
   expect(b.save({ text: "He prefers aisle seats.", source: "he said", quote: "aisle" })).toStartWith(
     "Put his exact words",
   );
-  expect(b.save({ text: "He prefers aisle seats.", source: "he said", quote: "aisle please" })).toBe("Saved.");
+  expect(b.save({ text: "He prefers aisle seats.", source: "he said", quote: "aisle please" })).toBe("Saved as [f2].");
 });
 
 test("words he said earlier can't replace what he said later", () => {
@@ -90,7 +92,7 @@ test("his newer words replace a fact, and the bot's own work can't change what h
       quote: "I graduate in December 2027",
       replaces: ["f1"],
     }),
-  ).toBe("Saved.");
+  ).toBe("Saved as [f3].");
   expect(b.facts()).toEqual(["He graduates in December 2027."]);
 });
 
@@ -120,7 +122,8 @@ test("a full memory lets the bot's oldest own notes go before anything he said",
   const note = (i: number) => `Course ${i} ${"keeps its homework on the class page ".repeat(4)}.`;
   let i = 0;
   let reply = "";
-  while (!reply.startsWith("Saved. Your oldest") && i < 100) reply = b.save({ text: note(++i), source: "my work" });
+  while (!reply.includes("Your oldest notes moved out") && i < 100)
+    reply = b.save({ text: note(++i), source: "my work" });
   const kept = b.facts();
   expect(kept).toContain("He never flies on Fridays.");
   expect(kept.some((text) => text.startsWith("Course 1 "))).toBe(false);

@@ -1,18 +1,15 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { accountRows } from "@chitti/core/connections.logic";
-import { PHONE_PLUGINS, phoneApp } from "@chitti/core/phone.logic";
-import { PLUGINS, pluginApp, pluginOn } from "@chitti/core/plugins.logic";
-import { type Command, type Rule, RuleDraft, type RuleWhere } from "@chitti/core/protocol";
+import { type Command, type Rule, RuleDraft } from "@chitti/core/protocol";
 import {
   kindChoices,
   lastUsed,
   movedTo,
+  placeChoices,
   sentenceIn,
   siteTyped,
-  whereChoices,
   whereKey,
 } from "@chitti/core/ruleEdit.logic";
-import { SAYS_CHOICES, whereText, winsOver } from "@chitti/core/rules.logic";
+import { SAYS_CHOICES, winsOver } from "@chitti/core/rules.logic";
 import { useState } from "react";
 import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
@@ -22,27 +19,6 @@ import "./rules.css";
 
 const WEBSITE = "website";
 const EVERY_BOT = "";
-
-const choice = (where: RuleWhere) => {
-  const words = whereText(where);
-  return { value: whereKey(where), label: words[0]!.toUpperCase() + words.slice(1), where };
-};
-
-function usePlaces(first: RuleWhere) {
-  const { state } = useChitti();
-  const accounts = accountRows(useConnections()?.apps ?? []);
-  const several = (app: string) => accounts.filter((row) => row.app.key === app).length > 1;
-  const apps: RuleWhere[] = [
-    ...accounts.flatMap(({ app, account }): RuleWhere[] => [
-      { type: "app", app: app.key },
-      ...(several(app.key) ? [{ type: "app" as const, app: app.key, account: account.name }] : []),
-    ]),
-    ...PLUGINS.filter(({ id }) => pluginOn(state, id)).map(({ id }) => ({ type: "app" as const, app: pluginApp(id) })),
-    ...PHONE_PLUGINS.map(({ id }) => ({ type: "app" as const, app: phoneApp(id) })),
-  ];
-  const all = [...whereChoices(first), ...apps.map(choice)];
-  return all.filter(({ value }, at) => all.findIndex((other) => other.value === value) === at);
-}
 
 export function RuleSheet({
   title = "Rule",
@@ -64,7 +40,7 @@ export function RuleSheet({
   const { off, problem, save } = useSave();
   const [draft, setDraft] = useState(start);
   const [site, setSite] = useState<string | null>(null);
-  const places = usePlaces(start.where);
+  const places = placeChoices(state, useConnections()?.apps ?? [], start.where);
   const parsed = RuleDraft.safeParse({ ...draft, when: draft.when?.trim() || undefined });
   const ready = parsed.success ? parsed.data : null;
   const stricter = ready && winsOver(state.rules, ready);

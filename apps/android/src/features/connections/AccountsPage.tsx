@@ -11,6 +11,7 @@ import { useChitti } from "../../lib/store";
 import { Brand } from "../../ui/Brand";
 import { Page } from "../../ui/Page";
 import { ActRow, Faces, Group, ItemHead, Note, OpenRow, Row } from "../../ui/rows";
+import { AppRules } from "../rules/AppRules";
 import { openSettings } from "../settings/pages";
 import { AddAccount, AddApp } from "./AddAccount";
 import { checkAccount, connectKriyan, removeAccount, useConnectionsView } from "./connectionsApi";
@@ -18,7 +19,6 @@ import { McpGone, McpPage } from "./McpPage";
 import { McpSheet } from "./McpSheet";
 import { NameRow } from "./NameAccount";
 import { RemoveRow } from "./RemoveRow";
-import { SharedRules } from "./Rules";
 import { BrokenAccount, SignInRow } from "./SignIn";
 import { WhoMayUse } from "./WhoMayUse";
 
@@ -187,7 +187,7 @@ function OneAccount({ item, view }: { item: string; view: ConnectionsView | null
         </Group>
       ) : null}
       <WhoMayUse item={item} view={view} />
-      <SharedRules app={app} name={tool?.name ?? row!.app.name} />
+      <AppRules app={app} account={row?.account.name} />
       {row ? (
         <RemoveRow
           item={item}
