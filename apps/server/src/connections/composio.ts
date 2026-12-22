@@ -28,7 +28,12 @@ const SearchResult = ToolSchemas.extend({
     )
     .default([]),
 });
-const ToolCall = z.object({ successful: z.boolean(), data: z.unknown().optional(), error: z.unknown().optional() });
+const ToolCall = z.object({
+  successful: z.boolean(),
+  data: z.unknown().optional(),
+  data_preview: z.unknown().optional(),
+  error: z.unknown().optional(),
+});
 const RpcReply = z.object({
   id: z.number(),
   result: z
@@ -59,7 +64,16 @@ const Managed = z.object({
     }),
   ),
 });
-const Execution = z.object({ results: z.array(z.object({ response: ToolCall })) });
+const Execution = z.object({
+  results: z.array(z.object({ response: ToolCall })),
+  remote_file_info: z
+    .object({ file_path: z.string().regex(/^\/mnt\/files\/[\w/-]+\.json$/) })
+    .optional()
+    .catch(undefined),
+});
+const Output = z.object({ stdout: z.string() });
+const FILE_PART = 30_000;
+const MOST_PARTS = 20;
 
 export function composioFromSecrets(secretsDir: string): Accounts | null {
   let env: string;
@@ -117,6 +131,22 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       }
     }
     throw new Error("Composio returned an unreadable response.");
+  }
+
+  async function savedReply(path: string, signal?: AbortSignal): Promise<unknown> {
+    let packed = "";
+    for (let part = 0; part < MOST_PARTS; part++) {
+      const { data } = await rpc(
+        "COMPOSIO_REMOTE_BASH_TOOL",
+        { command: `gzip -nc ${path} | base64 -w0 | tail -c +${packed.length + 1} | head -c ${FILE_PART}` },
+        signal,
+      );
+      const { stdout } = Output.parse(data);
+      packed += stdout;
+      if (stdout.length < FILE_PART) break;
+    }
+    const saved = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(packed, "base64"))));
+    return Execution.parse(saved).results[0]?.response.data;
   }
 
   async function manage(toolkits: object[], allowAliasConflict = false) {
@@ -218,7 +248,14 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       const execution = Execution.safeParse(response.data);
       const result = execution.success ? (execution.data.results[0]?.response ?? response) : response;
       if (result.successful && execution.success && execution.data.results.length === 1) {
-        const data = result.data;
+        const file = execution.data.remote_file_info?.file_path;
+        const partial = result.data === undefined && result.data_preview !== undefined;
+        const data = partial && file ? await savedReply(file, signal).catch(() => undefined) : result.data;
+        if (partial && data === undefined)
+          return {
+            text: `Only part of this result arrived. Ask for fewer items to see the rest.\n${JSON.stringify(result.data_preview)}`,
+            isError: false,
+          };
         if (address.integration === "slack" && data && typeof data === "object" && "ok" in data && data.ok === false)
           return failedCall({ successful: false, data, error: "error" in data ? data.error : null });
         return { text: JSON.stringify(data ?? null), isError: false, structuredResult: data };
