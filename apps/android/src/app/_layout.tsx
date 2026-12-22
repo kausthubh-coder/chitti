@@ -28,6 +28,7 @@ import { needsDeviceLogin, useClient, useMacRoute } from "../lib/store";
 import { type ThemeChoice, ThemeChoiceContext, useTheme } from "../lib/theme";
 import { CatchBroken } from "../ui/Broken";
 import { stirFaces } from "../ui/liveFace";
+import { TypingBar } from "../ui/TypingBar";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -107,6 +108,7 @@ function Shell() {
           <Stack.Screen name="call" options={{ animation: "fade_from_bottom" }} />
         </Stack>
       </RoomForCall>
+      <TypingBar />
       {pip?.active ? null : <CallLayer />}
     </>
   );

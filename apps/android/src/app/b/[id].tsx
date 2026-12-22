@@ -45,6 +45,7 @@ import { Fab, IconButton, T, usePill } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { Offline } from "../../ui/Offline";
 import { Group } from "../../ui/rows";
+import { ScrollBy, useTypingInCard } from "../../ui/TypingBar";
 
 function Centered({ children, strong, color }: { children: ReactNode; strong?: string; color?: string }) {
   const { c } = useTheme();
@@ -206,9 +207,16 @@ export default function Chat() {
   const [shown, setShown] = useState(CHAT_WINDOW);
   const prepending = useRef(false);
   const keyboard = useKeyboardState();
+  const typingInCard = useTypingInCard();
+  const inCard = useRef(typingInCard);
+  inCard.current = typingInCard;
   useEffect(() => {
-    if (keyboard.isVisible) scroll.current?.scrollToEnd({ animated: true });
+    if (keyboard.isVisible && !inCard.current) scroll.current?.scrollToEnd({ animated: true });
   }, [keyboard.isVisible]);
+  const scrollBy = useCallback((dy: number) => {
+    stuck.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, viewport.current.y + dy), animated: true });
+  }, []);
   const s = state.bots[id];
   const { rows, working } = useMemo(
     () => (s ? chatRows(s, now) : { rows: [], working: { steps: [], handoffs: [] } }),
@@ -422,13 +430,15 @@ export default function Chat() {
             )}
             <StreamedReplies botId={id} width={screen.width} />
             {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
-            {asks.map(({ id: askId, key, cards }) =>
-              place(
-                askId,
-                cards.map((card) => card.id),
-                key ? <ListCard ask={{ id: askId, key, cards }} /> : <OpenCard card={cards[0]!} />,
-              ),
-            )}
+            <ScrollBy.Provider value={scrollBy}>
+              {asks.map(({ id: askId, key, cards }) =>
+                place(
+                  askId,
+                  cards.map((card) => card.id),
+                  key ? <ListCard ask={{ id: askId, key, cards }} /> : <OpenCard card={cards[0]!} />,
+                ),
+              )}
+            </ScrollBy.Provider>
             {firstReply ? (
               <View accessibilityLiveRegion="polite">
                 <Centered>{firstReply}</Centered>
@@ -485,7 +495,7 @@ export default function Chat() {
           </View>
         </View>
         <CallCapsule key={id} s={s} onInfo={() => router.push({ pathname: "/details/[id]", params: { id } })} />
-        {away ? (
+        {away && !typingInCard ? (
           <View
             style={{
               position: "absolute",
@@ -511,6 +521,7 @@ export default function Chat() {
           replying={replying}
           onCancelReply={() => setReplyTo(null)}
           onCall={inCall ? null : () => void calls.start(s.bot)}
+          hidden={typingInCard}
         />
         {held && heldItem ? (
           <Tapback

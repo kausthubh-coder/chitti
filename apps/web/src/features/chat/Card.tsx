@@ -12,7 +12,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import { foldAbout } from "@chitti/core/cardFacts.logic";
 import { cardAsked } from "@chitti/core/chat.logic";
 import type { ChatRow, OpenAsk } from "@chitti/core/chatRows.logic";
-import { sendEmail } from "@chitti/core/emailEdit.logic";
+import { answerAll } from "@chitti/core/emailEdit.logic";
 import { formatBytes } from "@chitti/core/files.logic";
 import { mcpAddress, mcpApp } from "@chitti/core/mcp.logic";
 import {
@@ -706,31 +706,12 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   if (!first) return null;
   const { botId } = first;
   const send = async (list: readonly CardState[], answer: "approve" | "decline") => {
-    const itemIds = list.map((card) => card.id);
-    const yes = list.map(({ card, id }) => ({ id, card, ...sendEmail(card, client.emails.read(id)) }));
-    const wrong = answer === "approve" ? yes.find(({ problem }) => problem) : undefined;
-    setWrong(wrong ? `${cardAsked(wrong.card)} ${wrong.problem}` : null);
-    if (wrong) return;
+    const { command, problem } = answerAll({ botId, key }, list, answer, client.emails.read);
+    setWrong(problem);
+    if (problem) return;
     setBusy(true);
     setError(null);
-    const emails = Object.fromEntries(yes.flatMap(({ id, answer: { email } }) => (email ? [[id, email]] : [])));
-    const receipt = await client.send(
-      itemIds.length > 1
-        ? {
-            type: "card.answerGroup",
-            botId,
-            key,
-            itemIds,
-            answer,
-            ...(answer === "approve" && Object.keys(emails).length ? { emails } : {}),
-          }
-        : {
-            type: "card.answer",
-            botId,
-            itemId: itemIds[0]!,
-            answer: answer === "approve" ? yes[0]!.answer : { type: "decline" },
-          },
-    );
+    const receipt = await client.send(command);
     setBusy(false);
     if (!receipt.ok) setError(receipt.error);
   };

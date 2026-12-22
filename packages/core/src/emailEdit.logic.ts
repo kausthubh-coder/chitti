@@ -1,4 +1,14 @@
-import type { ApprovalAbout, ApprovalCard, Card, CardAnswer, EmailDraft, EmailEdit } from "./protocol.ts";
+import { cardAsked } from "./chat.logic.ts";
+import type {
+  ApprovalAbout,
+  ApprovalCard,
+  Card,
+  CardAnswer,
+  CardState,
+  Command,
+  EmailDraft,
+  EmailEdit,
+} from "./protocol.ts";
 
 type EmailAbout = Extract<ApprovalAbout, { kind: "email" }>;
 type ApproveAnswer = Extract<CardAnswer, { type: "approve" }>;
@@ -80,6 +90,32 @@ export function sendEmail(card: Card, text: EmailText | null): { answer: Approve
   return {
     answer: { type: "approve", ...(email ? { email } : {}) },
     problem: about && email ? editProblem(about, email) : null,
+  };
+}
+
+export function answerAll(
+  { botId, key }: { botId: string; key: string },
+  list: readonly CardState[],
+  answer: "approve" | "decline",
+  textFor: (id: string) => EmailText | null,
+): { command: Command; problem: string | null } {
+  const itemIds = list.map(({ id }) => id);
+  const mails = answer === "approve" ? list.map(({ id, card }) => ({ id, card, ...sendEmail(card, textFor(id)) })) : [];
+  const wrong = mails.find(({ problem }) => problem);
+  const emails = Object.fromEntries(mails.flatMap(({ id, answer: { email } }) => (email ? [[id, email]] : [])));
+  return {
+    problem: wrong ? `${cardAsked(wrong.card)} ${wrong.problem}` : null,
+    command:
+      itemIds.length > 1
+        ? {
+            type: "card.answerGroup",
+            botId,
+            key,
+            itemIds,
+            answer,
+            ...(Object.keys(emails).length ? { emails } : {}),
+          }
+        : { type: "card.answer", botId, itemId: itemIds[0]!, answer: mails[0]?.answer ?? { type: "decline" } },
   };
 }
 

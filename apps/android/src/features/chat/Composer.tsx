@@ -44,6 +44,7 @@ export function Composer({
   part,
   onCancelPart,
   above,
+  hidden = false,
 }: {
   botId: string;
   name: string;
@@ -54,6 +55,7 @@ export function Composer({
   part?: PagePart | null;
   onCancelPart?: () => void;
   above?: ReactNode;
+  hidden?: boolean;
 }) {
   const { c } = useTheme();
   const float = useFloat();
@@ -131,8 +133,8 @@ export function Composer({
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
-      style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-      pointerEvents="box-none"
+      style={{ position: "absolute", left: 0, right: 0, bottom: 0, opacity: hidden ? 0 : 1 }}
+      pointerEvents={hidden ? "none" : "box-none"}
     >
       <EdgeFade edge="bottom" />
       <View
