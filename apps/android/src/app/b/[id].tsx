@@ -38,7 +38,7 @@ import { voiceNotes } from "../../features/voiceNote/voiceNotePlayer";
 import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, setChatOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
+import { getClient, useBotOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
 import { Fab, IconButton, T, usePill } from "../../ui/kit";
@@ -218,6 +218,7 @@ export default function Chat() {
   useFocusEffect(
     useCallback(() => {
       if (botId) rememberAssistantBot(botId);
+      return () => voiceNotes.pause();
     }, [botId]),
   );
   const decided = useRef(false);
@@ -269,15 +270,7 @@ export default function Chat() {
   useUnskipped(openRequests(state.cards, id)[0]?.id);
   const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
-  useFocusEffect(
-    useCallback(() => {
-      setChatOnScreen(id);
-      return () => {
-        setChatOnScreen(null);
-        voiceNotes.pause();
-      };
-    }, [id]),
-  );
+  useBotOnScreen(id);
   if (!s)
     return (
       <View style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", gap: 12 }}>
