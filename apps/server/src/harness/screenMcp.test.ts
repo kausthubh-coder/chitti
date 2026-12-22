@@ -210,3 +210,12 @@ test("LetsGoOfTheTabs: the runtime keeps its tabs between calls, and gives them 
   expect(bot.replied(3)).toBe(false);
   expect(new Set(ended()).size).toBe(2);
 });
+
+test("the runtime hears that prompts get answered, whatever the bot's own client says", async () => {
+  const bot = startRuntime();
+  const params = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "claude-code" } };
+  bot.runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params })}\n`);
+  bot.runtime.stdin.flush();
+  const hello = await bot.until(() => bot.heard().find(({ method }) => method === "initialize"));
+  expect(hello.params).toEqual({ ...params, capabilities: { elicitation: {} } });
+});
