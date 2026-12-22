@@ -17,7 +17,7 @@ let started = () => {};
 let release = Promise.resolve();
 let rejectedUntil: number | null = null;
 let browserTranscript = false;
-let profileScript: ((options: Options) => unknown[]) | undefined;
+let profileScript: ((options: Options, prompt: string) => unknown[]) | undefined;
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: Options }) =>
@@ -29,7 +29,7 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
         call.prompts.push(m.message.content);
         yield { type: "system", subtype: "init", session_id: session };
         if (profileScript) {
-          yield* profileScript(options);
+          yield* profileScript(options, String(m.message.content));
           return;
         }
         if (rejectedUntil !== null) {
@@ -204,9 +204,11 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
     live: () => {},
   });
   const options: Options[] = [];
+  const prompts: string[] = [];
   const responses: unknown[][] = [];
-  profileScript = (call) => {
+  profileScript = (call, prompt) => {
     options.push(call);
+    prompts.push(prompt);
     return responses.shift() ?? [{ type: "result", subtype: "success" }];
   };
   onTestFinished(async () => {
@@ -233,7 +235,19 @@ function profileRunner(manager: "astra" | "opus" = "opus") {
       botId: "infra",
       patch: { screenAccess: { browser: true, mac: true, downloads: "allow", scripts } },
     });
-  return { dirs, options, responses, requests, runner, claude, codex, send, grant, bot: () => log.state().bots.infra! };
+  return {
+    dirs,
+    options,
+    prompts,
+    responses,
+    requests,
+    runner,
+    claude,
+    codex,
+    send,
+    grant,
+    bot: () => log.state().bots.infra!,
+  };
 }
 
 const quota = (resetsAt: number) => [
@@ -262,7 +276,7 @@ test.serial(
       [app.dirs[0], "fresh-session"],
       [app.dirs[1], undefined],
     ]);
-    expect(app.options[2]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check the backup") });
+    expect(app.prompts[2]).toContain("Check the backup");
     for (const opt of app.options) {
       expect(opt).toMatchObject({
         strictMcpConfig: true,
@@ -321,7 +335,7 @@ test.serial("an Astra-first manager uses its own session and falls back to Opus 
   app.codex.run = async () => ({ session: "", status: "failed", error: "Usage limit" });
   await app.send("Check its schedule");
   expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0]]);
-  expect(app.options[0]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check the backup") });
+  expect(app.prompts[0]).toContain("Check the backup");
 });
 
 test.serial("a rejected Opus worker tries the other subscription, and a stopped worker never retries", async () => {
@@ -354,7 +368,7 @@ test.serial("a named worker cannot resume on another subscription and a fresh br
   const followUp = await app.claude.run({ ...work, session: first.session }, () => {});
   expect(followUp).toMatchObject({ status: "failed", error: expect.stringContaining("fresh brief") });
   expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual([app.dirs[0], app.dirs[0]]);
-  const next = await app.claude.run({ ...work, session: first.session, profileHandoff: () => "" }, () => {});
+  const next = await app.claude.run({ ...work, session: first.session, profileHandoff: async () => "" }, () => {});
   expect(next.status).toBe("completed");
   expect(app.options[2]?.env?.CLAUDE_CONFIG_DIR).toBe(app.dirs[1]);
   expect(app.options[2]?.resume).toBeUndefined();
@@ -409,7 +423,7 @@ test.serial("a recovered primary leaves the manager on its owning profile until 
     [app.dirs[1], "fresh-session"],
     [app.dirs[0], undefined],
   ]);
-  expect(app.options[4]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check its schedule") });
+  expect(app.prompts[4]).toContain("Check its schedule");
   expect(app.requests).toEqual([]);
 });
 
@@ -421,7 +435,7 @@ test.serial("a fresh Claude harness resumes the fallback session without rebuild
   const resumed = request(session, new AbortController().signal);
   onTestFinished(() => rmSync(resumed.cwd, { recursive: true, force: true }));
   const restarted = new ClaudeHarness(undefined, null, app.dirs);
-  const handoff = mock(() => "recap");
+  const handoff = mock(async () => "recap");
   const result = await restarted.run({ ...resumed, profileHandoff: handoff }, () => {});
   expect(result).toMatchObject({ status: "completed", session });
   expect(handoff).not.toHaveBeenCalled();
@@ -538,7 +552,7 @@ test.serial(
       [app.dirs[1], undefined],
       [app.dirs[1], "fresh-session"],
     ]);
-    expect(app.options[2]?.systemPrompt).toMatchObject({ append: expect.stringContaining("Check the backup") });
+    expect(app.prompts[2]).toContain("Check the backup");
     expect(JSON.stringify(app.bot().items)).not.toContain("private fixture");
     expect(app.requests).toEqual([]);
   },

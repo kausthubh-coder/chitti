@@ -2,11 +2,31 @@ import { nameOf } from "@chitti/core/bots.logic";
 import type { AppState, SessionState } from "@chitti/core/protocol";
 import { callsSince } from "../calls/calls.logic.ts";
 import { memoryBlock, memoryNote } from "../memory/memory.logic.ts";
-import { instructionsNote, PRIMARY_ROLE, screenInstructions } from "./instructions.logic.ts";
+import { assignmentContext, instructionsNote, PRIMARY_ROLE, screenInstructions } from "./instructions.logic.ts";
 
 export const IDLE_COMPACT_MS = 55 * 60_000;
 
 export const IDLE_COMPACT_MIN_TOKENS = 50_000;
+
+export function jobOpen(state: AppState, botId: string): boolean {
+  const bot = state.bots[botId];
+  return (
+    !!bot &&
+    (!!bot.queue?.length ||
+      !!bot.reports?.length ||
+      !!bot.works?.length ||
+      Object.values(state.cards).some(
+        (card) => card.botId === botId && card.status === "open" && card.waiter.kind === "message",
+      ) ||
+      Object.values(state.handoffs).some(
+        (asked) => asked.from === botId && !asked.messageOnly && asked.answer === null && !asked.closed,
+      ) ||
+      Object.values(state.t3Threads).some(
+        (thread) =>
+          thread.botId === botId && (thread.waiting || ["queued", "running", "waiting"].includes(thread.status)),
+      ))
+  );
+}
 
 export function sessionReason(previous: SessionState | undefined): "first" | "lost" {
   return previous ? "lost" : "first";
@@ -28,6 +48,7 @@ export type Seen = {
   name: string;
   primary: boolean;
   access: string;
+  assignments: string;
 };
 
 export function seenNow(state: AppState, botId: string, now = Date.now()): Seen {
@@ -43,6 +64,7 @@ export function seenNow(state: AppState, botId: string, now = Date.now()): Seen 
     screen: bot ? screenInstructions(bot).join(" ") : "",
     name: nameOf(state, botId),
     primary: state.bots[botId]?.bot.primary === true,
+    assignments: assignmentContext(state, botId),
     access: JSON.stringify({
       apps: state.bots[botId]?.bot.apps.toSorted(),
       inbox: state.bots[botId]?.bot.handoffFrom?.toSorted() ?? null,
@@ -61,7 +83,7 @@ export function catchUp(
   now = Date.now(),
   role: "manager" | "worker" = "manager",
 ): string {
-  const { instructions, name, sources, primary, access, job, screen } = seenNow(state, botId, now);
+  const { instructions, name, sources, primary, access, job, screen, assignments } = seenNow(state, botId, now);
   const accessChanged = before !== undefined && before.sources !== sources;
   const changed = before !== undefined && before.instructions !== instructions;
   const renamed = before !== undefined && before.name !== name;
@@ -89,6 +111,7 @@ export function catchUp(
       : "") +
     (renamed ? `\n\nKausthubh renamed you to "${name}". Go by that name from now on.` : "") +
     (changed ? instructionsNote(instructions) : "") +
+    (role === "manager" && before?.assignments !== assignments ? assignments : "") +
     callsSince(state, botId, before?.seq ?? 0)
   );
 }

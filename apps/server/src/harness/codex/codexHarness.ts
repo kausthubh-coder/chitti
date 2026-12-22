@@ -5,6 +5,7 @@ import type { Harness, HarnessEvent, Limits, LimitWindow, TurnRequest, TurnResul
 import { answerInput } from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, codexItemStep } from "../steps.logic.ts";
 import { CODEX_ERRORS, CodexRejection, codexTurnFailure } from "./codexFailure.logic.ts";
+import { codexHistory } from "./codexHistory.logic.ts";
 import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
@@ -311,7 +312,7 @@ export class CodexHarness implements Harness {
           excludeSlashTmp: true,
           excludeTmpdirEnvVar: true,
         },
-        input: codexInput(answerInput(request) + (request.workContext ?? ""), request.images),
+        input: codexInput(answerInput(request), request.images),
         ...(request.model?.endsWith("-astra") ? { effort: request.effort ?? "high" } : {}),
       });
       const turn = this.active.get(session);
@@ -528,6 +529,14 @@ export class CodexHarness implements Harness {
         call.final = "";
         return;
     }
+  }
+
+  async history(threadId: string) {
+    const read = await this.rpc.request<{ thread: { turns?: Parameters<typeof codexHistory>[0] } }>("thread/read", {
+      threadId,
+      includeTurns: true,
+    });
+    return codexHistory(read.thread.turns ?? []);
   }
 
   async limits() {

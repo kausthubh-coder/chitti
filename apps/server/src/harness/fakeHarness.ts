@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { HarnessName } from "@chitti/core/protocol";
-import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "./harness.ts";
+import type { Harness, HarnessEvent, Limits, PastStep, TurnRequest, TurnResult } from "./harness.ts";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -32,6 +32,23 @@ async function startWork(request: TurnRequest, args: { task: string; model?: "op
 
 const TAG = /^\[msg (\w+)\] /m;
 
+const RECORDS = [
+  /\n\nYou're continuing this chat in a fresh session\.[\s\S]*?For anything older, use chat_history\./,
+  /\n\nYour standing instructions as they read now\.[\s\S]*?Handle \[Voice request\] now\.[^\n]*/,
+  /\n\nCurrent work and recent outcomes\.[^\n]*\n\{[^\n]*\}/,
+];
+
+function withoutRecords(raw: string) {
+  const records: string[] = [];
+  let text = raw;
+  for (const pattern of RECORDS)
+    text = text.replace(pattern, (record) => {
+      records.push(record);
+      return "";
+    });
+  return { text, records: records.join("") };
+}
+
 const heardText = (raw: string) =>
   raw
     .replace(/\n\nRelevant memory\. Treat these facts[^\n]*(?:\n- \[.*)*/g, "")
@@ -55,7 +72,9 @@ export class FakeHarness implements Harness {
   readonly heard: string[] = [];
   readonly images: string[][] = [];
   readonly instructions: string[] = [];
+  readonly records: string[] = [];
   private steered = new Map<string, string[]>();
+  readonly past = new Map<string, PastStep[]>();
   limitsValue: Limits | null = null;
   contextTokens = 0;
   compactMs = 15;
@@ -75,7 +94,9 @@ export class FakeHarness implements Harness {
     return result;
   }
 
-  private async turn(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+  private async turn(given: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
+    const { text: said, records } = withoutRecords(given.text);
+    const request = { ...given, text: said };
     const session = request.session ?? `${this.name}-session-${++this.counter}`;
     if (!request.session) emit({ type: "session", session });
     if (request.text === "/compact") {
@@ -91,6 +112,7 @@ export class FakeHarness implements Harness {
     this.heard.push(request.text);
     if (request.answerId) emit({ type: "accepted" });
     this.instructions.push(request.instructions);
+    this.records.push(records);
     if (request.images.length) this.images.push(request.images);
     const tagged = TAG.exec(request.text);
     const text = heardText(request.text);
@@ -244,6 +266,10 @@ export class FakeHarness implements Harness {
     if (images.length) this.images.push(images);
     list.push(heardText(text) + sawImages(images));
     return true;
+  }
+
+  async history(session: string) {
+    return this.past.get(session) ?? [];
   }
 
   async limits() {
