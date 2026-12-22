@@ -42,7 +42,11 @@ export function McpPage({ server, view }: { server: McpServer; view: Connections
       )}
       <WhoMayUse item={mcpApp(server.id)} view={view} />
       <Tools label="Reads" help="It does these on its own." tools={mcpReads(server)} />
-      <Tools label="Changes things" help="It asks you before each of these." tools={mcpChanges(server)} />
+      <Tools
+        label="Changes things"
+        help="It asks you before each of these, unless a rule says otherwise."
+        tools={mcpChanges(server)}
+      />
       <RemoveRow
         item={mcpApp(server.id)}
         title={server.name}
