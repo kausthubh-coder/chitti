@@ -184,6 +184,23 @@ try {
       JSON.stringify({ number: "4242 4242 4242 4242", expiry: "09/29", code: "731", name: "Rowan Test" }),
     "one form: number, expiry, code and name arrive, with the page's own spacing",
   );
+  await go(`${site.url}/checkout`);
+  const listedFields = nominate(await run());
+  const twin = await chrome.open(`${site.url}/checkout?again`);
+  const twinPage = await chrome.connect(twin);
+  await twinPage.send("Runtime.evaluate", {
+    expression: `document.body.textContent = "Your receipt"; history.replaceState(null, "", "/checkout")`,
+  });
+  await twinPage.send("Page.bringToFront");
+  twinPage.close();
+  await Bun.sleep(300);
+  const beside = run({ fields: listedFields });
+  await pick("Travel Visa");
+  check(
+    (await beside).includes('Chitti filled the saved card "Travel Visa"'),
+    "the checkout's own tab is filled while another tab on the same address is in front",
+  );
+  await chrome.close(twin);
   const dropdowns = await buy("/dropdowns");
   check(
     dropdowns.order?.month === "8" && dropdowns.order.year === "2029" && dropdowns.order.code === "731",
