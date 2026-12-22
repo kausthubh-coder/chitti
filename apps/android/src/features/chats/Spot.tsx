@@ -10,7 +10,7 @@ import { useChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
-import { confirmWithFingerprint, useAnswer } from "../chat/Card";
+import { confirmWithFingerprint, useAnswer } from "../chat/cardParts";
 
 const TAP_GUARD_MS = 600;
 const TITLE_LINES = 2;

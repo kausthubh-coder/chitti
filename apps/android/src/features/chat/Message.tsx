@@ -111,6 +111,7 @@ export function QuoteLine({
 export const Message = memo(function Message({
   item,
   quotePresent,
+  follows,
   flash,
   hidden,
   first,
@@ -121,6 +122,7 @@ export const Message = memo(function Message({
 }: {
   item: Talk;
   quotePresent: boolean;
+  follows: boolean;
   flash: boolean;
   hidden: boolean;
   first: boolean;
@@ -228,7 +230,7 @@ export const Message = memo(function Message({
               </T>
             </View>
           ) : null}
-          {item.replyTo ? (
+          {item.replyTo && !follows ? (
             <QuoteLine
               quote={item.replyTo}
               by={mine ? HUMAN : item.botId}

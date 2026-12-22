@@ -20,8 +20,9 @@ import { CallButton } from "../../features/call/CallButton";
 import { CallItem } from "../../features/call/CallItem";
 import { onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
-import { ListCard, OpenCard, Quiet, SettledCard, WebhookCard } from "../../features/chat/Card";
+import { ListCard, OpenCard, SettledCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
+import { Quiet } from "../../features/chat/cardParts";
 import { ResultCard } from "../../features/chat/DynamicCard";
 import { type BubbleRect, Message } from "../../features/chat/Message";
 import { useUnsent } from "../../features/chat/outbox";
@@ -330,7 +331,7 @@ export default function Chat() {
       {child}
     </View>
   );
-  const show = (row: ChatRow) => {
+  const show = (row: ChatRow, index: number) => {
     switch (row.type) {
       case "stamp":
         return (
@@ -351,6 +352,7 @@ export default function Chat() {
           <Message
             item={row.item}
             quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
+            follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
             flash={flash === row.id}
             hidden={held?.id === row.id}
             first={row.first}
@@ -439,7 +441,7 @@ export default function Chat() {
                   {rows.flatMap((row, index) =>
                     index < from || (gapRow >= 0 && index > gapRow && index < latestPage)
                       ? []
-                      : [row === newRow ? <Centered key="new">New</Centered> : null, show(row)],
+                      : [row === newRow ? <Centered key="new">New</Centered> : null, show(row, index)],
                   )}
                   {streaming.map((l) => (
                     <StreamedReply key={l.itemId} live={l} width={screen.width} />

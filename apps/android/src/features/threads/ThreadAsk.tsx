@@ -12,7 +12,7 @@ import { useState } from "react";
 import { ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { TYPE, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
-import { Buttons, Choice, Choices } from "../chat/Card";
+import { Buttons, Choice, Choices } from "../chat/cardParts";
 
 type Ask = NonNullable<ThreadDetail["ask"]>;
 type Props = { ask: Ask; busy: boolean; act: ThreadAct };

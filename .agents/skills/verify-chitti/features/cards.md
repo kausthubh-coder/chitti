@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-Web is described here. The Android app keeps the older card until its own rebuild (`features/android.md`).
+The class names are the web's. The Android app shows the same cards (`features/android.md`).
 - One card, one question, at most two buttons. Card kinds share one shell (`.acard` in `apps/web/src/features/chat/Card.tsx`): the title (`.ct`), a quiet line (`.cd`), the facts (`.ckv`), then the buttons (`.cbtns`, with the yes in `.cbtn.yes`). The yes is ink. A delete is red.
 - Settled: an answered card folds to one line where it was asked (`.cfold`), with who said what. Approvals and forms open on press and show everything he saw. "Always allow…" sits under the newest settled line after a yes, for the same actions as before and never for a payment. The server refuses it for any other card (`card.always`).
 - Who asked: when the request came from a routine, an email, a web page or another bot, the card starts with one quiet line that says so (`.cwho`). A request he made in this chat has no line.
