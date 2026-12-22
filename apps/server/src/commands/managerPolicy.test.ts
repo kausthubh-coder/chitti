@@ -29,6 +29,8 @@ type Examples = {
 const examples: Examples = {
   "assist.context": [{ type: "assist.context", context: null }, "refused"],
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
+  "plugin.give": [{ type: "plugin.give", plugin: "cto", botId: "other" }, "refused"],
+  "notifications.set": [{ type: "notifications.set", on: false }, "refused"],
   "bot.primary": [{ type: "bot.primary", botId: "other", createdSeq: 1, previous: null }, "refused"],
   "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
   "bot.create": [{ type: "bot.create", id: "next", job: "", apps: [] }, "approval"],

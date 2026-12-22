@@ -85,13 +85,15 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `${prefix}-3-after-one-yes.png`) });
 
-  await page.goto(`${base}/approvals`);
-  await page.locator(".appr").first().waitFor();
-  const rows = await page.locator(".appr").count();
+  await page.goto(`${base}/history`);
+  await page.getByRole("radio", { name: "You decided" }).check();
+  const answers = page.getByRole("button", { name: /You said (yes|no)/ });
+  await answers.first().waitFor();
+  const rows = await answers.count();
   assert.ok(rows >= 7, `history lists the seeded and new decisions (${rows})`);
   await page.screenshot({ path: join(out, `${prefix}-4-history.png`) });
-  await page.locator(".appr .ahead").first().click();
-  await page.locator(".appr.open .acard").waitFor();
+  await answers.first().click();
+  await page.locator(".kept .ctext").waitFor();
   await page.screenshot({ path: join(out, `${prefix}-5-history-open.png`) });
 
   assert.deepEqual(errors, []);

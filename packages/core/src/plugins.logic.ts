@@ -1,4 +1,4 @@
-import type { AppState, PluginId, RuleAction, ToolGroup } from "./protocol.ts";
+import type { AppState, Bot, PluginId, RuleAction, ToolGroup } from "./protocol.ts";
 
 export type ChittiPlugin = {
   id: PluginId;
@@ -12,8 +12,8 @@ export type ChittiPlugin = {
 export const PLUGINS: ChittiPlugin[] = [
   {
     id: "handoff",
-    name: "Handoffs",
-    about: "Bots hand work to each other and send the answer back.",
+    name: "Ask other bots",
+    about: "Bots ask each other and share the answer.",
     example: "jarvis asks school what's due this week",
     groups: { write: "Ask another bot" },
     defaults: { write: "allow" },
@@ -21,15 +21,15 @@ export const PLUGINS: ChittiPlugin[] = [
   {
     id: "t3",
     name: "T3 Code",
-    about: "Start, steer and read coding threads in T3 Code on the Mac.",
+    about: "Start and read coding threads.",
     example: "cto starts a thread in kriyan to fix the login bug",
     groups: { read: "Read threads", send: "Merge a pull request" },
     defaults: { read: "allow", send: "ask" },
   },
   {
     id: "cto",
-    name: "CTO",
-    about: "One bot takes requests from coding threads in T3 Code.",
+    name: "Coding requests",
+    about: "Coding threads in T3 Code can ask this bot for help.",
     example: "a krida thread asks potibo to turn on row-level security in Supabase",
     groups: { write: "Take requests from coding threads" },
     defaults: { write: "allow" },
@@ -37,7 +37,7 @@ export const PLUGINS: ChittiPlugin[] = [
   {
     id: "health",
     name: "Service health",
-    about: "Check whether the services you listed in health.json respond.",
+    about: "Check that your sites are up.",
     example: "infra checks the API after a configuration change",
     groups: { read: "Check service health" },
     defaults: { read: "allow" },
@@ -54,6 +54,9 @@ export const chittiPluginOfApp = (app: string) =>
 export const pluginOn = (state: Pick<AppState, "plugins">, id: PluginId) => state.plugins[id] === true;
 
 export const botMayUsePlugin = (botApps: readonly string[], id: PluginId) => botApps.includes(pluginApp(id));
+
+export const botCanUsePlugin = (state: Pick<AppState, "plugins">, bot: Pick<Bot, "apps">, id: PluginId) =>
+  pluginOn(state, id) && botMayUsePlugin(bot.apps, id);
 
 export function togglePluginApp(botApps: readonly string[], id: PluginId): string[] {
   const app = pluginApp(id);

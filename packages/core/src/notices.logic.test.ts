@@ -210,6 +210,35 @@ test("a routine, a mail check or another bot's request finishes silently; a fail
   );
 });
 
+test("Tell me when it finishes makes that bot's routine sound when it finishes, and only that bot's", () => {
+  const ran = (extra: Partial<Bot>) =>
+    only(
+      replay(
+        at(1, bot("inbox", extra)),
+        started("inbox", "t", 11, { type: "routine", routineId: "r" }),
+        said("inbox", "m", 12, "Your morning papers are ready.", { routine: "Morning papers" }),
+        ended("inbox", "t", 13),
+      ),
+    );
+  expect(ran({ tellsWhenDone: true })).toMatchObject({ at: 12, loudAt: 12 });
+  expect(ran({ tellsWhenDone: false })).toMatchObject({ at: 12, loudAt: 0 });
+  expect(ran({})).toMatchObject({ at: 12, loudAt: 0 });
+});
+
+test("with notifications off nothing is loud, and switching them back on only lets newer news sound", () => {
+  const set = (when: number, on: boolean) => at(when, { type: "notifications.set", on });
+  const off = [at(1, bot("inbox", { tellsWhenDone: true })), set(5, false), card("inbox", "c", 10, approval({}))];
+  expect(only(replay(...off))).toMatchObject({ at: 10, loudAt: 0, needsHim: true });
+  expect(only(replay(...off, set(20, true)))).toMatchObject({ at: 10, loudAt: 0, needsHim: true });
+  expect(only(replay(...off, set(20, true), card("inbox", "d", 30, approval({}))))).toMatchObject({
+    at: 30,
+    loudAt: 30,
+  });
+  expect(only(replay(at(1, bot("inbox")), card("inbox", "c", 10, approval({})), set(20, true)))).toMatchObject({
+    loudAt: 10,
+  });
+});
+
 test("each card says what will happen in its own words and offers only the buttons it may have", () => {
   const notNow = { label: "Not now", itemId: "c", answer: { type: "dismissed" as const } };
   const decline = { label: "Not now", itemId: "c", answer: { type: "decline" as const } };

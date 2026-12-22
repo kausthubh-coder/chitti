@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { primaryTarget } from "@chitti/core/bots.logic";
 import { phoneFor } from "@chitti/core/phone.logic";
+import { botCanUsePlugin } from "@chitti/core/plugins.logic";
 import type { ChittiEvent } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { decide } from "./commands.logic.ts";
@@ -682,4 +683,31 @@ test("a message keeps the app's id for it, and a notification reply gets its own
   };
   expect(sent("1c7db82e-bb46-4c91-b404-960e76866fb3")).toBe("1c7db82e-bb46-4c91-b404-960e76866fb3");
   expect(sent("notif-1c7db82e-bb46-4c91-b404-960e76866fb3")).toBe("fresh-id");
+});
+
+test("giving a bot a plugin that was off turns it on for that bot alone", () => {
+  let state = emptyState();
+  const run = (command: Parameters<typeof decide>[1]) => {
+    const events = decide(state, command, 10, id);
+    for (const body of events) state = applyEvent(state, { ...body, seq: state.seq + 1, at: 10 } as ChittiEvent);
+    return events;
+  };
+  for (const name of ["code", "old", "other"]) run({ type: "bot.create", id: name, job: "", apps: [] });
+  run({ type: "bot.update", botId: "old", patch: { apps: ["gmail/school", "plugin.t3"] } });
+  const uses = () =>
+    Object.values(state.bots)
+      .filter(({ bot }) => botCanUsePlugin(state, bot, "t3"))
+      .map(({ bot }) => bot.id);
+  expect(uses()).toEqual([]);
+  run({ type: "plugin.give", plugin: "t3", botId: "code" });
+  expect(uses()).toEqual(["code"]);
+  expect(state.bots.old!.bot.apps).toEqual(["gmail/school"]);
+  expect(state.bots.code!.bot.coding).toEqual({ projects: null, mode: "auto", unasked: false });
+  expect(run({ type: "plugin.give", plugin: "t3", botId: "code" })).toEqual([]);
+  run({ type: "plugin.give", plugin: "t3", botId: "other" });
+  expect(uses()).toEqual(["code", "other"]);
+  run({ type: "plugin.give", plugin: "cto", botId: "code" });
+  expect(() => run({ type: "plugin.give", plugin: "cto", botId: "other" })).toThrow(
+    "code already takes coding requests",
+  );
 });

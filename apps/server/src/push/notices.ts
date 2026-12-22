@@ -52,7 +52,12 @@ export function createNotices(log: EventLog, graceMs = NOTICE_GRACE_MS) {
   }
 
   const off = log.subscribe((_event, before, after) => {
-    if (before.bots !== after.bots || before.cards !== after.cards || before.failedRuns !== after.failedRuns)
+    if (
+      before.bots !== after.bots ||
+      before.cards !== after.cards ||
+      before.failedRuns !== after.failedRuns ||
+      before.notificationsOff !== after.notificationsOff
+    )
       wake(Date.now() + SETTLE_MS);
   });
   wake(Date.now() + graceMs);

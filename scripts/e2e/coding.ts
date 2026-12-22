@@ -157,21 +157,27 @@ await checkChat(
     await page.waitForURL(`${base}/b/coder`);
 
     await page.getByRole("button", { name: /: details$/ }).click();
-    await page.getByRole("button", { name: "Access and plugins", exact: true }).click();
-    const coding = page.getByRole("region", { name: "Coding" });
-    await coding.scrollIntoViewIfNeeded();
-    const turn = coding.getByRole("group", { name: "Coding work" }).or(coding.locator('[aria-label="Coding work"]'));
-    await turn.first().getByText("On", { exact: true }).click();
-    await coding.getByText("Shows you a card before it starts").waitFor();
-    await page.waitForTimeout(200);
+    const pane = page.getByRole("complementary", { name: /details$/ });
+    await pane.getByRole("button", { name: /^Can use/ }).click();
+    await pane.getByRole("button", { name: "Give it something else" }).click();
+    const give = page.getByRole("dialog");
+    await give.getByRole("button", { name: "Add T3 Code", exact: true }).click();
+    await give.getByText("Added").waitFor();
+    await give.getByRole("button", { name: "Close", exact: true }).click();
+    await pane.getByRole("button", { name: /^T3 Code/ }).click();
+    const start = pane.getByRole("combobox", { name: "Start a coding thread" });
+    await start.waitFor();
+    assert.equal(await start.inputValue(), "ask");
     const saved = log.state().bots.coder!.bot;
     assert(saved.apps.includes("plugin.t3"));
-    assert.deepEqual(saved.coding, { projects: null, mode: "auto", unasked: false });
-    await coding.scrollIntoViewIfNeeded();
     await shot("settings");
-    await coding.getByRole("combobox").selectOption("approval-required");
+    await pane.getByRole("combobox", { name: "What a thread may do" }).selectOption("approval-required");
     await page.waitForTimeout(200);
-    assert.equal(log.state().bots.coder!.bot.coding?.mode, "approval-required");
+    assert.deepEqual(log.state().bots.coder!.bot.coding, {
+      projects: null,
+      mode: "approval-required",
+      unasked: false,
+    });
   },
   { empty: true, sampleThreads },
 );

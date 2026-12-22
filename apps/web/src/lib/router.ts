@@ -5,12 +5,12 @@ export type Route =
   | { name: "home" }
   | { name: "bot"; botId: string; page?: string; thread?: string }
   | { name: "settings" }
-  | { name: "routines" }
-  | { name: "passwords" }
+  | { name: "accounts"; item?: string }
+  | { name: "passwords"; item?: string }
   | { name: "usage" }
-  | { name: "approvals" }
+  | { name: "history" }
+  | { name: "calls" }
   | { name: "devices" }
-  | { name: "activity" }
   | { name: "screen"; botId: string };
 
 export function parse(pathname: string): Route {
@@ -22,13 +22,21 @@ export function parse(pathname: string): Route {
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (screen) return { name: "screen", botId: screen[1]! };
-  if (pathname === "/settings" || pathname === "/connections") return { name: "settings" };
-  if (pathname === "/routines") return { name: "routines" };
-  if (pathname === "/passwords") return { name: "passwords" };
-  if (pathname === "/usage") return { name: "usage" };
-  if (pathname === "/approvals") return { name: "approvals" };
-  if (pathname === "/devices") return { name: "devices" };
-  if (pathname === "/activity") return { name: "activity" };
+  const item = /^\/(accounts|passwords)\/([^/]+)$/.exec(pathname);
+  if (item) return { name: item[1] as "accounts" | "passwords", item: decodeURIComponent(item[2]!) };
+  const [, name = ""] = pathname.split("/");
+  if (name === "connections") return { name: "accounts" };
+  if (name === "approvals" || name === "activity") return { name: "history" };
+  if (
+    name === "settings" ||
+    name === "accounts" ||
+    name === "passwords" ||
+    name === "usage" ||
+    name === "history" ||
+    name === "calls" ||
+    name === "devices"
+  )
+    return { name };
   return { name: "home" };
 }
 
@@ -37,7 +45,7 @@ export const pathOf = (route: Route) =>
     ? "/"
     : route.name === "bot"
       ? `/b/${route.botId}${route.page ? `/page/${encodeURI(route.page)}` : route.thread ? `/thread/${encodeURIComponent(route.thread)}` : ""}`
-      : `/${route.name}`;
+      : `/${route.name}${"item" in route && route.item ? `/${encodeURIComponent(route.item)}` : ""}`;
 
 const listeners = new Set<() => void>();
 addEventListener("popstate", () => {
@@ -49,7 +57,9 @@ const depthOf = (route: Route) =>
     ? 0
     : route.name === "settings" || (route.name === "bot" && !route.page && !route.thread)
       ? 1
-      : 2;
+      : "item" in route && route.item
+        ? 3
+        : 2;
 
 const slides = matchMedia("(max-width: 700px) and (prefers-reduced-motion: no-preference)");
 

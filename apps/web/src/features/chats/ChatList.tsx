@@ -19,7 +19,6 @@ import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
-import { Film } from "../../ui/bubbles";
 import { Offline } from "../../ui/Offline";
 import { type MenuAt, RowMenu, rowActions } from "./RowMenu";
 import { SearchResults } from "./SearchResults";
@@ -350,7 +349,6 @@ export function ChatList({
           </button>
         )}
         <search className="searchfield">
-          <Film tone="field" />
           <Search className="i s" aria-hidden />
           {scoped ? (
             <button

@@ -38,7 +38,7 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
   await page.locator("#m-trains").waitFor();
 
   const row = page.locator('[data-chat="travel"]');
-  const unread = row.getByRole("img", { name: /unread|new/i });
+  const unread = row.locator("i.unread");
   const menuItem = async (name: string) => {
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name, exact: true }).click();
@@ -91,12 +91,12 @@ await checkChat("chat-care", async ({ page, base, chitti, shot, touch }) => {
 
   await page.getByRole("button", { name: "travel: details" }).click();
   await page.getByRole("button", { name: "Start over", exact: true }).click();
-  await page.getByText("Start over with travel?").scrollIntoViewIfNeeded();
+  await page.getByRole("alertdialog", { name: "Start over with travel?" }).waitFor();
   await shot("start-over");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(chitti.log.state().bots.travel!.resetAt, undefined);
   await page.getByRole("button", { name: "Start over", exact: true }).click();
-  await page.getByRole("button", { name: "Start over", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Start over", exact: true }).click();
   await page.locator(".chat").getByText("New conversation", { exact: true }).waitFor();
   assert(chitti.log.state().bots.travel!.resetAt);
   assert.equal(said("Book the window seat"), 1);

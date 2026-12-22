@@ -22,7 +22,6 @@ import {
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
-import { Toggle } from "bubli";
 import { Check } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { pathOf } from "../../lib/router";
@@ -345,7 +344,20 @@ function Control({
     case "date_range":
       return <DateRange field={field} value={value} id={id} onChange={onChange} />;
     case "toggle":
-      return <Toggle checked={value === true} aria-label={field.label} onCheckedChange={onChange} />;
+      return (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={value === true}
+          aria-label={field.label}
+          className="switch"
+          onClick={() => onChange(value !== true)}
+        >
+          <span className="sw" aria-hidden="true">
+            <i />
+          </span>
+        </button>
+      );
     case "time_input":
       return (
         <select id={id} className="in" value={text} onChange={(e) => onChange(e.target.value)}>

@@ -196,8 +196,9 @@ function newsOf(state: AppState, s: BotState, through: number) {
     ...cards.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]),
     ...failures.map(({ at }) => at),
   ];
-  const loudAt = Math.max(0, ...[...times, s.finished?.loud ? s.finished.at : 0].filter(fresh));
-  const at = Math.max(loudAt, ...[s.finished?.at ?? 0].filter(fresh));
+  const mayAlert = (at: number) => fresh(at) && !state.notificationsOff && at > (state.notificationsOnAt ?? 0);
+  const loudAt = Math.max(0, ...[...times, s.finished?.loud ? s.finished.at : 0].filter(mayAlert));
+  const at = Math.max(0, ...[...times, s.finished?.at ?? 0].filter(fresh));
   return { at, loudAt, failures, cards: cards.filter(({ postedAt = 0 }) => postedAt <= through) };
 }
 

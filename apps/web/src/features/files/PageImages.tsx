@@ -1,6 +1,5 @@
 import { Images } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Bubble } from "../../ui/bubbles";
 import { ImageViewer } from "./ImageViewer";
 import { localImage, type PageImage } from "./pageImages.logic";
 
@@ -45,7 +44,7 @@ export function PageImages({ botId, src }: { botId: string; src: string }) {
   }, [open, images, botId, src]);
   return (
     <>
-      <Bubble
+      <button
         type="button"
         className="btn press page-images"
         aria-label="View page images"
@@ -58,7 +57,7 @@ export function PageImages({ botId, src }: { botId: string; src: string }) {
       >
         <Images className="i" />
         <span>Images</span>
-      </Bubble>
+      </button>
       {open ? (
         <ImageViewer
           images={images ?? []}

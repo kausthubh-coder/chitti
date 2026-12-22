@@ -279,7 +279,7 @@ export function TheMac() {
     cloudflareState === "now"
       ? "Using now · works anywhere"
       : cloudflareState === "needs-code"
-        ? "Needs a code from Settings → Devices first"
+        ? "Needs a code from Settings, Mac and devices first"
         : cloudflareState === "off"
           ? "Can't reach the Mac right now"
           : "Works anywhere · used when Tailscale can't reach";

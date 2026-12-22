@@ -253,6 +253,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       });
     case "subscriptions.changed":
       return { ...next, subscriptions: event.subscriptions };
+    case "notifications.set":
+      return {
+        ...next,
+        notificationsOff: !event.on,
+        ...(event.on && state.notificationsOff ? { notificationsOnAt: event.at } : {}),
+      };
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {
@@ -829,7 +835,8 @@ function finished(s: BotState, event: Extract<ChittiEvent, { type: "turn.ended" 
   const said = mine.findLast((item) => item.kind === "bot" && !item.spoken);
   if (said?.kind !== "bot" || mine.some((item) => item.kind === "card" && !item.answer && needsHim(item.card)))
     return {};
-  return { finished: { at: said.at, loud: startedByHim(event.origin ?? origin ?? CHAT_ORIGIN) && !said.routine } };
+  const asked = startedByHim(event.origin ?? origin ?? CHAT_ORIGIN) && !said.routine;
+  return { finished: { at: said.at, loud: asked || s.bot.tellsWhenDone === true } };
 }
 
 function withoutThread(s: BotState, thread: string): BotState {

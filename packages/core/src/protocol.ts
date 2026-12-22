@@ -137,6 +137,7 @@ export const Bot = z.object({
   createdAt: z.number(),
   template: z.string().optional(),
   handoffFrom: z.array(BotId).nullable().optional(),
+  tellsWhenDone: z.boolean().optional(),
 });
 export type Bot = z.infer<typeof Bot>;
 
@@ -1638,6 +1639,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: BotId.optional(),
   }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
+  z.object({ type: z.literal("notifications.set"), on: z.boolean() }),
   z.object({
     type: z.literal("handoff.asked"),
     handoff: Handoff.pick({
@@ -1779,6 +1781,8 @@ export type AssistResult = z.infer<typeof AssistResult>;
 export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("assist.context"), context: AssistContext.nullable(), lastBotId: BotId.optional() }),
   z.object({ type: z.literal("plugin.set"), plugin: PluginId, on: z.boolean() }),
+  z.object({ type: z.literal("plugin.give"), plugin: PluginId, botId: BotId }),
+  z.object({ type: z.literal("notifications.set"), on: z.boolean() }),
   z.object({
     type: z.literal("bot.create"),
     name: BotName.optional(),
@@ -1788,6 +1792,7 @@ export const Command = z.discriminatedUnion("type", [
     primary: z.literal(true).optional(),
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
+    greet: z.literal(true).optional(),
     id: BotId,
     job: z.string().max(JOB_MAX),
     apps: z.array(z.string()).default([]),
@@ -1829,6 +1834,7 @@ export const Command = z.discriminatedUnion("type", [
       blob: true,
       accessory: true,
       paused: true,
+      tellsWhenDone: true,
     })
       .extend({ job: z.string().max(JOB_MAX), handoffFrom: z.array(BotId).nullable() })
       .partial(),
@@ -2343,6 +2349,8 @@ export type AppState = {
   reconnectNotices?: Record<string, true>;
   devices: Record<string, Device>;
   plugins: Partial<Record<PluginId, boolean>>;
+  notificationsOff?: boolean;
+  notificationsOnAt?: number;
   handoffs: Record<string, Handoff>;
   t3Threads: Record<string, T3Thread>;
   signalsSeen: { id: string; at: number }[];

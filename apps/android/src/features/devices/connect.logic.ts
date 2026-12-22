@@ -22,7 +22,7 @@ export function connectProblem(outcome: ConnectOutcome, now: number): ConnectPro
     case "invalid":
       return {
         on: "code",
-        text: "That code didn't work. It may have expired or been used. Get a new one in Settings → Devices.",
+        text: "That code didn't work. It may have expired or been used. Get a new one in Settings, Mac and devices.",
       };
     case "limited":
       return {

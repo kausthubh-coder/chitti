@@ -121,9 +121,9 @@ function accounts(state: AppState, bot: Bot, view: ConnectionsView): AccessRow[]
       rows.push({
         key,
         title: app && key === app.key ? app.name : key,
-        subtitle: "Saved assignment",
+        subtitle: "",
         grant: "Assigned",
-        restriction: "No matching account",
+        restriction: "This account isn't connected",
         detail: "This entry doesn't control Chrome or existing sign-ins.",
         rules: [],
         change: changeApp(
@@ -152,7 +152,7 @@ export function pluginOptions(state: AppState, botId?: string) {
   const cto = Object.values(state.bots).find((s) => s.bot.id !== botId && s.bot.apps.includes(pluginApp("cto")));
   return PLUGINS.map((p) => {
     const key = pluginApp(p.id);
-    const owner = p.id === "cto" && cto ? `${botName(cto.bot)} is already CTO. Remove it there first.` : null;
+    const owner = p.id === "cto" && cto ? `${botName(cto.bot)} already does this. Take it away there first.` : null;
     const rules = pluginRuleGroups(p).map((group) => ({
       label: p.groups[group]!,
       action: pluginRuleFor(state, p.id, group),

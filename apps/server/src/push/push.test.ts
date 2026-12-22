@@ -527,3 +527,48 @@ test("a phone that registered a fresh token while the old one was failing keeps 
   push.stop();
   log.close();
 });
+
+test("with notifications off a card, a finished job and a reminder reach the phone silently, a bot's call still rings, and only news after switching back on sounds", async () => {
+  const rig = pushRig();
+  await settled();
+  rig.log.append({ type: "notifications.set", on: false });
+  rig.card("c1", ask, Date.now() - REMIND_AFTER_MS - 1);
+  rig.turn("t1");
+  rig.said("m1", "Cleared 40 promos.");
+  rig.ended("t1");
+  await settled();
+  expect(rig.log.state().cards.c1?.remindedAt).toBeNumber();
+  expect(rig.notices.current().bots).toMatchObject([{ botId: "inbox", loudAt: 0 }]);
+  expect(rig.alerts()).toEqual([]);
+  expect(rig.sent.at(-1)).toMatchObject({ data: { chitti_kind: "notices" }, delivery: { priority: "NORMAL" } });
+  rig.log.append({ type: "call.started", botId: "inbox", callId: "call-1", from: "bot", reason: "The site is down" });
+  await settled();
+  expect(rig.sent.at(-1)).toMatchObject({ data: { chitti_kind: "call" }, delivery: { priority: "HIGH" } });
+  rig.log.append({ type: "notifications.set", on: true });
+  await settled();
+  expect(rig.sent.some(({ data }) => data.chitti_kind === "notices" && data.bot_id)).toBe(false);
+  rig.card("c2");
+  await settled();
+  expect(rig.alerts().at(-1)).toBe("inbox needs you");
+});
+
+test("Tell me when it finishes: that bot's quiet routine buzzes the phone, and without it stays silent", async () => {
+  const rig = pushRig();
+  const routine = async (id: string) => {
+    rig.log.append({
+      type: "turn.started",
+      botId: "inbox",
+      turnId: id,
+      harness: "claude",
+      origin: { type: "routine", routineId: "papers" },
+    });
+    rig.said(`m-${id}`, "Your morning papers are ready.");
+    rig.ended(id);
+    await settled();
+  };
+  await routine("t1");
+  expect(rig.alerts()).toEqual([]);
+  rig.log.append({ type: "bot.updated", botId: "inbox", patch: { tellsWhenDone: true } });
+  await routine("t2");
+  expect(rig.alerts()).toEqual(["inbox sent you a message"]);
+});

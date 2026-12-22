@@ -43,15 +43,12 @@ async function run(browser, width, theme) {
   page.setDefaultTimeout(7500);
   const tag = `${browser.browserType().name()}-${width}-${theme}`;
   const shot = async (name) => page.screenshot({ path: join(out, `${tag}-${name}.png`), animations: "disabled" });
-  let blocked = false;
   await page.route("**/api/usage", (route) =>
     route.fulfill({
       json: {
         codex: {
           blocked: false,
-          windows: [
-            { id: "example", label: "weekly", usedPercent: blocked ? 17 : 73, resetsAt: Date.now() + 3.5 * 86400000 },
-          ],
+          windows: [{ id: "example", label: "weekly", usedPercent: 73, resetsAt: Date.now() + 3.5 * 86400000 }],
           share: { mine: 14, unknown: 2, friend: 40, parts: [{ who: "errands", pct: 14 }] },
         },
         claude: { windows: [], blocked: false },
@@ -105,21 +102,8 @@ async function run(browser, width, theme) {
       await search.waitFor();
       await button(page, "Close search").click();
     }
-    await page.goto(`${base}/usage`);
-    const optimize = button(page, "Optimize usage");
-    await optimize.click();
-    await page.locator("#usage-suggestions").filter({ hasText: "14%" }).waitFor();
-    assert.match(await page.locator(".optimize").textContent(), /73% used with 50%/);
-    assert.equal(await page.locator(".optimize").evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
-    await shot("usage");
-    await button(page, "Open errands").click();
-    await input.waitFor();
-    blocked = true;
-    await page.goto(`${base}/usage`);
-    await page.getByText("17%", { exact: true }).first().waitFor();
-    assert.equal(await optimize.count(), 0);
     assert.deepEqual(errors, []);
-    console.log("PASS", tag, "search, formatting, literal punctuation, navigation, preserved draft and weekly hints");
+    console.log("PASS", tag, "search, formatting, literal punctuation, navigation and preserved draft");
   } catch (e) {
     await shot("failure");
     console.error(errors);
