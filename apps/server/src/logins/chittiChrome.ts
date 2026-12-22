@@ -1,9 +1,12 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, readFile, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { Cdp } from "./cdp.ts";
 
 export const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+const ATTACH_TRIES = 4;
 
 export type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
 
@@ -19,6 +22,20 @@ function alive(pid: number) {
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function startedByChitti(pid: number, profileDir: string) {
+  const { stdout } = await promisify(execFile)("ps", ["-ww", "-o", "command=", "-p", String(pid)]).catch(() => ({
+    stdout: "",
+  }));
+  return stdout.includes(`--user-data-dir=${profileDir} `) && stdout.includes("--remote-debugging-port=0");
+}
+
+async function stop(pid: number) {
+  for (const signal of [null, "SIGTERM", "SIGKILL"] as const) {
+    if (signal && alive(pid)) process.kill(pid, signal);
+    for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50);
   }
 }
 
@@ -75,8 +92,14 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
   async function start() {
     if (await running()) return;
     port = null;
-    if (await attach()) return;
-    if (await profileHolder(opts.profileDir)) throw new Error("Another Chrome has this profile open");
+    for (let tries = 0; tries < ATTACH_TRIES; tries++) {
+      if (await attach()) return;
+      const holder = await profileHolder(opts.profileDir);
+      if (!holder) break;
+      if (!(await startedByChitti(holder, opts.profileDir))) throw new Error("Another Chrome has this profile open");
+      if (tries === ATTACH_TRIES - 1) await stop(holder);
+      else await Bun.sleep(1000);
+    }
     await mkdir(opts.profileDir, { recursive: true });
     await rm(join(opts.profileDir, "DevToolsActivePort"), { force: true });
     const spawned = spawn(
@@ -155,11 +178,7 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
       }
       port = null;
       owner = null;
-      if (!pid) return;
-      for (const signal of [null, "SIGTERM", "SIGKILL"] as const) {
-        if (signal && alive(pid)) process.kill(pid, signal);
-        for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50);
-      }
+      if (pid) await stop(pid);
     },
     async open(url: string, check?: () => void): Promise<Target> {
       await launch();
