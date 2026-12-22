@@ -1,5 +1,6 @@
 package dev.kausthubh.chitti.notifications
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -189,8 +190,21 @@ object ChittiNotifications {
         .setSilent(true)
         .setAutoCancel(true)
         .setTimeoutAfter(timeout)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(lockedGroup(context, botIds))
         .setContentIntent(openIntent(context, "/", GROUP_ID)),
     )
+  }
+
+  private fun lockedGroup(context: Context, botIds: Set<String>): Notification {
+    val bots = botIds.mapNotNull { tray(context).shown(it)?.let(::JSONObject) }.sortedByDescending { it.getBoolean("needsHim") }
+    val names = bots.map { it.getString("name") }
+    val waiting = bots.count { it.getBoolean("needsHim") }
+    return NotificationCompat.Builder(context, CHANNEL_BOTS)
+      .setSmallIcon(R.drawable.chitti_mark)
+      .setContentTitle(if (names.size > 3) "${names.take(2).joinToString(", ")} and ${names.size - 2} more" else names.joinToString(", "))
+      .setContentText(if (waiting == 0) "New messages" else if (waiting == 1) "1 needs you" else "$waiting need you")
+      .build()
   }
 
   private fun draw(
@@ -231,6 +245,7 @@ object ChittiNotifications {
       .setAutoCancel(true)
       .setGroup(GROUP)
       .setSilent(!sound)
+      .setAllowSystemGeneratedContextualActions(false)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(
         NotificationCompat.Builder(context, CHANNEL_BOTS)

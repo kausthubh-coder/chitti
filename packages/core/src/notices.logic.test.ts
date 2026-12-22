@@ -467,3 +467,27 @@ test("several jobs share one live card with a Stop for each", () => {
   });
   expect(live?.lines.map((line) => line.split(":")[0])).toEqual(["school", "Errands"]);
 });
+
+test("a bot's own question about signing in stays readable, and an email about it doesn't", () => {
+  const question: Card = {
+    type: "question",
+    prompt: "Which account should I sign in with?",
+    options: [
+      { key: "A", label: "School" },
+      { key: "B", label: "Personal" },
+    ],
+  };
+  expect(shown(question).text).toBe("Which account should I sign in with?");
+  expect(shown(question).choices.map(({ label }) => label)).toEqual(["School", "Personal"]);
+  expect(shown({ ...question, prompt: "Is 482913 the sign-in code?" }).text).toBe(PRIVATE_MESSAGE);
+  expect(shown(email("The password is bluefish.")).text).toBe(PRIVATE_MESSAGE);
+  expect(
+    shown({
+      type: "dynamic",
+      title: "Sign in to Google Calendar (school) again",
+      blocks: [{ type: "links", links: [{ label: "Reconnect", url: "/api/connections/reconnect/cal/school" }] }],
+      submit: "Send",
+      dismiss: "Not now",
+    }).text,
+  ).toBe("Sign in to Google Calendar (school) again");
+});

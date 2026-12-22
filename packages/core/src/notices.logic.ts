@@ -38,6 +38,7 @@ type Ask = Pick<BotNotice, "actions" | "choices"> & { text: string };
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const fits = (text: string) => text.length <= FITS.letters && text.split("\n").length <= FITS.lines;
+const mayHoldCode = (text: string) => looksSecret(text) && /\d/.test(text);
 const told = (text: string) => (looksSecret(text) ? PRIVATE_MESSAGE : clip(plainMarkdown(text), 600));
 
 export function noticeFace(bot: Bot, face: AvatarFace): NoticeFace {
@@ -86,7 +87,8 @@ function approvalAsk(card: ApprovalCard, botId: string, itemId: string): Ask {
     choices: [],
     actions: [{ label, path }, ...(card.answerOnCard ? [] : [decline])],
   });
-  if (looksSecret(text)) return { ...open("Read it"), text: PRIVATE_MESSAGE };
+  const isPrivate = card.about?.kind === "email" ? looksSecret(text) : card.about?.kind !== "pr" && mayHoldCode(text);
+  if (isPrivate) return { ...open("Read it"), text: PRIVATE_MESSAGE };
   if (card.action === "pay") return open("Review payment", `/approve/${botId}/${itemId}`);
   if (card.action === "submit") return open("Review submission", `/approve/${botId}/${itemId}`);
   if (card.reviewInChat || card.answerOnCard || card.scriptAccess) return open("Review in chat");
@@ -108,7 +110,7 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
     choices: [],
   });
   const ask = (text: string, ...actions: Ask["actions"]) =>
-    looksSecret(text) ? plain(PRIVATE_MESSAGE, undefined, open("Read it"), notNow) : plain(text, undefined, ...actions);
+    mayHoldCode(text) ? plain(PRIVATE_MESSAGE, undefined, open("Read it"), notNow) : plain(text, undefined, ...actions);
   switch (card.type) {
     case "approval":
       return approvalAsk(card, botId, id);
@@ -124,7 +126,7 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
     }
     case "blocked":
       return plain(
-        looksSecret(card.reason) ? cardCue(card) : card.reason,
+        mayHoldCode(card.reason) ? cardCue(card) : card.reason,
         undefined,
         open("Take over", `/screen/${botId}?mode=take&item=${id}&screen=${card.screen}`),
       );
@@ -157,7 +159,7 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
           notNow,
         );
       const about = card.blocks.find((block) => block.type === "text")?.text ?? "";
-      return ask([card.title, plainMarkdown(about)].filter(Boolean).join("\n"), open("Reconnect"), notNow);
+      return plain(card.title, plainMarkdown(about), open("Reconnect"), notNow);
     }
     case "webhook-secret":
       return plain("Open Chitti to copy the signing secret for your webhook.", undefined, open("Open"));
