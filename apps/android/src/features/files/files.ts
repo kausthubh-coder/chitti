@@ -58,11 +58,9 @@ export async function fileLink(botId: string, path: string, view: "file" | "prev
 async function fetchFile(botId: string, path: string): Promise<string> {
   const folder = new Directory(Paths.cache, "files");
   folder.create({ intermediates: true, idempotent: true });
-  const file = await File.downloadFileAsync(
-    await fileLink(botId, path, "file"),
-    new File(folder, encodeURIComponent(fileName(path))),
-    { idempotent: true },
-  );
+  const file = await File.downloadFileAsync(await fileLink(botId, path, "file"), new File(folder, fileName(path)), {
+    idempotent: true,
+  });
   return file.contentUri;
 }
 
