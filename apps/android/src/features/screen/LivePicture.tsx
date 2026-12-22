@@ -1,10 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dimensions, Image, Pressable, View } from "react-native";
-import { afterPaint } from "../../lib/paint";
+import { Dimensions, Pressable, View } from "react-native";
 import { useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
+import { LivePage } from "./LivePage";
 import { useScreenView } from "./screenStore";
 import { useBrowserStream } from "./useBrowserStream";
 
@@ -37,13 +37,7 @@ function BrowserPicture({ botId, itemId, visible }: { botId: string; itemId: str
   const { c } = useTheme();
   const { frame, message } = useBrowserStream(botId, itemId, 640, visible);
   return frame ? (
-    <Image
-      source={{ uri: frame.src }}
-      onLoad={() => afterPaint(frame.drawn)}
-      style={FILL}
-      resizeMode="cover"
-      fadeDuration={0}
-    />
+    <LivePage frame={frame} resizeMode="cover" />
   ) : (
     <T v="meta" color={c.ink3} style={{ textAlign: "center", padding: 16 }}>
       {message || "Connecting"}
