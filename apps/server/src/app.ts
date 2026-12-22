@@ -711,10 +711,6 @@ export function createChitti(options: AppOptions) {
     if (command.type === "chat.send") calls.typed(command.botId, command.text);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
-      if (command.type === "bot.update" && command.patch.voiceSettings) {
-        const { persona } = command.patch.voiceSettings;
-        if (scrubSpeech(persona) !== persona) throw new Rejected("Keep passwords and codes out of the voice style.");
-      }
       if (
         command.type === "bot.update" &&
         command.skillGuard &&

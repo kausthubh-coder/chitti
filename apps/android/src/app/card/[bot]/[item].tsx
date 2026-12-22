@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
 import { OpenCard } from "../../../features/chat/Card";
-import { Sheet } from "../../../features/sheet/Sheet";
 import { useChitti } from "../../../lib/store";
 import { T } from "../../../ui/kit";
+import { Sheet } from "../../../ui/Sheet";
 
 export default function CardSheet() {
   const { bot, item } = useLocalSearchParams<{ bot: string; item: string }>();

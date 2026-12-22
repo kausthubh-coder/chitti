@@ -16,7 +16,7 @@ import { T } from "../../ui/kit";
 import { setDraft } from "../chat/Composer";
 import { sendMessage } from "../chat/outbox";
 import { openFile } from "../files/files";
-import { PLACES } from "../settings/places";
+import { openSettings, PAGES } from "../settings/pages";
 import { rememberSearch, useSearches } from "./saved";
 
 const TYPING_PAUSE_MS = 120;
@@ -45,10 +45,16 @@ const loadMatches = async (request: (path: string) => Promise<Response>, path: s
   return { path, matches: FoundInChats.parse(await response.json()) };
 };
 
-const ALL_PLACES = [
-  { path: "/settings" as const, label: "Settings", words: "plugins accounts theme appearance", Icon: Settings },
-  ...PLACES,
-].map((place) => ({ ...place, key: place.path }));
+const PLACES = [
+  { key: "settings", label: "Settings", words: "theme look notifications assistant", Icon: Settings },
+  ...PAGES.map(({ name, label, words, icon }) => ({ key: name, label, words, Icon: icon })),
+];
+
+const openPlace = (key: string) => {
+  const page = PAGES.find(({ name }) => name === key);
+  if (page) openSettings(page.name);
+  else router.push("/settings");
+};
 
 const openChat = (id: string) => router.push({ pathname: "/b/[id]", params: { id } });
 
@@ -232,7 +238,7 @@ export function SearchResults({
   const kind = picked && kinds.some(([found]) => found === picked) ? picked : null;
   const { best, groups } = bestAndRest(matches, kind);
   const chats = scope || kind ? [] : chatResults(bots, text);
-  const places = scope || kind ? [] : findNamed(ALL_PLACES, query);
+  const places = scope || kind ? [] : findNamed(PLACES, query);
   const named = scope ? undefined : bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
   const rest = named ? text.slice(named.id.length + 1) : "";
   const empty = !chats.length && !places.length && !matches.length && !pending;
@@ -361,12 +367,12 @@ export function SearchResults({
           </View>
         );
       })}
-      {places.map(({ key, label, path: to, Icon }) => (
+      {places.map(({ key, label, Icon }) => (
         <Hit
           key={key}
           icon={<Icon size={18} color={c.ink3} strokeWidth={2} />}
           label={label}
-          onPress={() => router.push(to)}
+          onPress={() => openPlace(key)}
         >
           <T v="label" color={c.ink2} style={SMALL}>
             {label}

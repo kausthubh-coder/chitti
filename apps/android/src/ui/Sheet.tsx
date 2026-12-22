@@ -1,0 +1,122 @@
+import { router } from "expo-router";
+import { Check, X } from "lucide-react-native";
+import { type ReactNode, useEffect } from "react";
+import { Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+import { OnSheet, useTheme } from "../lib/theme";
+import { Round, T } from "./kit";
+
+const CLOSE_DISTANCE = 120;
+const CLOSE_VELOCITY = 900;
+
+type SheetProps = {
+  title?: string;
+  action?: { label: string; ready: boolean; run: () => void };
+  onClose?: () => void;
+  children: ReactNode;
+};
+
+export function Sheet({ title, action, onClose = () => router.back(), children }: SheetProps) {
+  const { c, dark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const drag = useSharedValue(height);
+  useEffect(() => {
+    drag.value = withTiming(0, { duration: 260 });
+  }, [drag]);
+  const pull = Gesture.Pan()
+    .activeOffsetY(8)
+    .failOffsetX([-12, 12])
+    .onUpdate((e) => {
+      drag.value = Math.max(0, e.translationY);
+    })
+    .onEnd((e) => {
+      if (e.translationY > CLOSE_DISTANCE || e.velocityY > CLOSE_VELOCITY) scheduleOnRN(onClose);
+      else drag.value = withSpring(0, { damping: 28, stiffness: 320 });
+    });
+  const follow = useAnimatedStyle(() => ({ transform: [{ translateY: drag.value }] }));
+  return (
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Animated.View entering={FadeIn.duration(180)} style={{ position: "absolute", inset: 0 }}>
+        <Pressable
+          style={{ flex: 1, backgroundColor: c.scrim }}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
+      </Animated.View>
+      <Animated.View
+        accessibilityViewIsModal
+        style={[
+          {
+            maxHeight: "92%",
+            flexShrink: 1,
+            backgroundColor: dark ? c.field : c.bg,
+            borderTopLeftRadius: 30,
+            borderTopRightRadius: 30,
+            overflow: "hidden",
+          },
+          follow,
+        ]}
+      >
+        <GestureDetector gesture={pull}>
+          {title ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 16,
+                paddingTop: 14,
+                paddingBottom: 12,
+              }}
+            >
+              <Round label="Close" onPress={onClose}>
+                <X size={21} color={c.ink} strokeWidth={2} />
+              </Round>
+              <View accessibilityRole="header" style={{ flex: 1 }}>
+                <T v="sub" lines={2} style={{ textAlign: "center" }}>
+                  {title}
+                </T>
+              </View>
+              {action ? (
+                <Round label={action.label} onPress={action.run} done disabled={!action.ready}>
+                  <Check size={21} color={action.ready ? c.onMe : c.ink3} strokeWidth={2.25} />
+                </Round>
+              ) : (
+                <View style={{ width: 44 }} />
+              )}
+            </View>
+          ) : (
+            <View
+              style={{ alignItems: "center", paddingTop: 10, paddingBottom: 14 }}
+              accessibilityLabel="Drag down to close"
+            >
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: c.line2 }} />
+            </View>
+          )}
+        </GestureDetector>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: insets.bottom + 24, gap: 18 }}
+        >
+          <OnSheet value={true}>{children}</OnSheet>
+        </ScrollView>
+      </Animated.View>
+    </KeyboardAvoidingView>
+  );
+}
+
+export function ModalSheet({ onClose, ...sheet }: SheetProps & { onClose: () => void }) {
+  return (
+    <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <Sheet {...sheet} onClose={onClose} />
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}

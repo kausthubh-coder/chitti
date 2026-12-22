@@ -7,10 +7,9 @@ import { Pressable, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { TYPE, useBubbles, useTheme } from "../../lib/theme";
+import { TYPE, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
-import { LiquidFill } from "../../ui/Glass";
-import { IconButton, T, useFloat } from "../../ui/kit";
+import { IconButton, T } from "../../ui/kit";
 
 export const LIST_BAR_SPACE = 88;
 
@@ -37,8 +36,6 @@ export function ListBar({
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const bubbles = useBubbles();
-  const float = useFloat();
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: insets.bottom }}
@@ -69,21 +66,17 @@ export function ListBar({
           </IconButton>
         )}
         <View
-          style={[
-            {
-              flex: 1,
-              minHeight: 44,
-              borderRadius: 22,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingLeft: 14,
-              backgroundColor: bubbles ? undefined : c.bubble,
-            },
-            bubbles ? float : null,
-          ]}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            borderRadius: 22,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 14,
+            backgroundColor: c.bubble,
+          }}
         >
-          {bubbles ? <LiquidFill radius={22} dense /> : null}
           <Search size={18} color={c.ink3} strokeWidth={2} />
           {scope ? (
             <Pressable
@@ -119,6 +112,8 @@ export function ListBar({
             onSubmitEditing={onSubmit}
             placeholder={scope ? "" : "Search"}
             placeholderTextColor={c.ink3}
+            cursorColor={c.ink}
+            selectionHandleColor={c.ink}
             accessibilityLabel="Search bots and messages"
             autoCorrect={false}
             autoCapitalize="none"

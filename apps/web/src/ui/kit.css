@@ -546,6 +546,7 @@
   text-align: center;
 }
 [data-theme="dark"] .cx :is(.ksheet, .kalert) {
+  --card: var(--bubble2);
   background: var(--field);
 }
 .cx .kalert > .logo {

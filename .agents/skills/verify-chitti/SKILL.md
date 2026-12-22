@@ -75,7 +75,7 @@ Run `bun run build` and `bun run e2e:devices`. The script starts two isolated la
 3. Use `adb -s "$s"` only for what `agent-device` can't do: install the APK, `reverse` the server and Metro ports, `logcat`, `dumpsys notification` and the `run-as` Metro host setting. Code texts go through `agent-device telephony sms`.
 4. Remove your reverses and run `emu done "$s"` when finished.
 
-`scripts/e2e/adb.sh` and `scripts/e2e/bubble-android.mjs` tap and launch through adb. In T3, run them only when Kausthubh asks.
+`scripts/e2e/adb.sh` taps and launches through adb. In T3, run it only when Kausthubh asks.
 
 ## Mac and Windows
 
