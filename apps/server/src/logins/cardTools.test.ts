@@ -100,6 +100,7 @@ function setup(saved: FakeCard[] = [VISA]) {
     passkeys: { attach: async () => {} } as unknown as PasskeyStore,
     log,
     cards,
+    emailedCode: async () => null,
   });
   const approvals = createApprovals({
     permissions: testPermissions(log),

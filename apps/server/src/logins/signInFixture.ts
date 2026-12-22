@@ -1,5 +1,7 @@
 import { totpNow } from "./fakeOp.ts";
 
+export const MAILED_CODE = "482913";
+
 export type SignInSite = { url: string; port: number; seen: string[]; stop: () => void };
 
 const page = (title: string, body: string) =>
@@ -57,7 +59,8 @@ export function startSignInSite(options: {
     port: options.port ?? 0,
     async fetch(req) {
       const url = new URL(req.url);
-      const base = ["/captcha", "/2fa", "/sms"].find((prefix) => url.pathname.startsWith(`${prefix}/`)) ?? "";
+      const base =
+        ["/captcha", "/2fa", "/sms", "/mailed"].find((prefix) => url.pathname.startsWith(`${prefix}/`)) ?? "";
       const path = url.pathname.slice(base.length) || "/";
       const jar = cookies(req);
       const post = req.method === "POST" ? await req.formData() : null;
@@ -75,14 +78,15 @@ export function startSignInSite(options: {
         seen.push(`${base}/login/password password=${right ? "ok" : "wrong"} human=${human ? "yes" : "no"}`);
         if (!right) return passwordPage(base, email, "<p role=alert>Wrong password.</p>");
         if (!human) return passwordPage(base, email, "<p role=alert>Tick the box to show you're not a robot.</p>");
-        if (base === "/2fa" || base === "/sms") return redirect(`${base}/login/code`);
+        if (["/2fa", "/sms", "/mailed"].includes(base)) return redirect(`${base}/login/code`);
         return redirect(`${base}/welcome`, `session=${encodeURIComponent(email)}; Path=/`);
       }
       if (path === "/login/code") {
         if (!post) return codePage(base, base === "/sms");
         const code = String(post.get("code") ?? "");
         const right =
-          base === "/2fa" && (code === totpNow(options.totp) || code === totpNow(options.totp, Date.now() - 30_000));
+          (base === "/mailed" && code === MAILED_CODE) ||
+          (base === "/2fa" && (code === totpNow(options.totp) || code === totpNow(options.totp, Date.now() - 30_000)));
         seen.push(`${base}/login/code code=${right ? "ok" : "wrong"}`);
         if (!right) return codePage(base, base === "/sms", "<p role=alert>Wrong code.</p>");
         return redirect(`${base}/welcome`, `session=${encodeURIComponent(jar.pending ?? "")}; Path=/`);

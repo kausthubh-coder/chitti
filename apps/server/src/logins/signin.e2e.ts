@@ -32,6 +32,7 @@ const { tools, enter } = loginTools({
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
   cards,
+  emailedCode: async () => null,
 });
 const signIn = tools[0]!;
 const needYouTool = cards.tools.find((tool) => tool.name === "need_you")!;

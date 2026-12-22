@@ -67,6 +67,7 @@ import { followUpHandoffs, handoffTools } from "./handoff/handoffTools.ts";
 import type { Harness } from "./harness/harness.ts";
 import { serviceHealthTool } from "./health/serviceHealth.ts";
 import { createLeases } from "./leases/leases.ts";
+import { emailedCode } from "./logins/emailedCode.ts";
 import type { KeySource } from "./logins/encryptedFile.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
 import { loginTools } from "./logins/loginTools.ts";
@@ -472,6 +473,7 @@ export function createChitti(options: AppOptions) {
         passkeys: options.logins.passkeys,
         log,
         cards,
+        emailedCode: emailedCode({ log, permissions, accounts: options.accounts ?? null }),
       })
     : null;
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
