@@ -208,13 +208,6 @@ html {
 .cx.phone .scroll > .page {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
 }
-.cx .place {
-  min-height: 64px;
-  text-align: left;
-}
-.cx .place > svg.i.s {
-  color: var(--ink3);
-}
 
 .cx .screen .shot {
   display: block;

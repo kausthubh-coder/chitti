@@ -175,10 +175,6 @@ html:has(.cx.signin) {
     font-size: 15px;
   }
 }
-
-.cx .devices .panel {
-  min-height: 64px;
-}
 .cx .devices .pr .grow > span + span {
   margin-top: 1px;
 }
