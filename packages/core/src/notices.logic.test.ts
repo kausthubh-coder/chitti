@@ -8,7 +8,15 @@ import {
   PRIVATE_MESSAGE,
   REMIND_AFTER_MS,
 } from "./notices.logic.ts";
-import type { AppState, Bot, Card, ChittiEvent, EventBody, RunOrigin } from "./protocol.ts";
+import {
+  type AppState,
+  type Bot,
+  BotColor,
+  type Card,
+  type ChittiEvent,
+  type EventBody,
+  type RunOrigin,
+} from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 
 const bot = (id: string, extra: Partial<Bot> = {}): EventBody => ({
@@ -400,6 +408,15 @@ test("the push names the bot and what kind, never the words, and fits with the h
       expect(JSON.stringify(push)).not.toMatch(/Mira|2025550146|Atlas|Read this aloud/);
       expect(push).toMatchObject({ chitti_kind: "notices", short: "needs you", loud_at: "5" });
       expect(Buffer.byteLength(JSON.stringify(push))).toBeLessThan(3_000);
+    }
+});
+
+test("every face sent to the phone uses six-digit colors, the only hex Android can read", () => {
+  for (const accessory of [undefined, ...Accessory.options])
+    for (const color of BotColor.options) {
+      const { face } = only(replay(at(1, bot("school", { accessory, color })), card("school", "c", 5, approval({}))));
+      for (const paint of [face.color, ...face.marks.flatMap(({ fill, stroke }) => [fill, stroke])])
+        if (paint !== undefined) expect(paint).toMatch(/^#[0-9a-f]{6}$/i);
     }
 });
 
