@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CardAnswer, ChatItemOf, Command } from "@chitti/core/protocol";
 import { createApprovals } from "../approvals/approvals.ts";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { APPROVAL_ASKED, createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -88,7 +89,13 @@ function setup(saved: FakeCard[] = [VISA]) {
     log,
     cards,
   });
-  const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: dir });
+  const approvals = createApprovals({
+    permissions: testPermissions(log),
+    log,
+    cards,
+    newId: () => crypto.randomUUID(),
+    botsHome: dir,
+  });
   const confirmPay = () =>
     approvals.tool.run(
       {

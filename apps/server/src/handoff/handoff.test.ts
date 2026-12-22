@@ -7,6 +7,7 @@ import { acceptsHandoffs, inboxCommand, pendingHandoff } from "@chitti/core/hand
 import type { Bot } from "@chitti/core/protocol";
 import { Command } from "@chitti/core/protocol";
 import { appRule, saved } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { commandPolicy } from "../commands/managerPolicy.logic.ts";
@@ -35,7 +36,7 @@ function team() {
   const told: { botId: string; text: string }[] = [];
   let used = 0;
   const useId = () => `u${++used}`;
-  const gate = pluginGate(log, createCards(log, useId), useId);
+  const gate = pluginGate(log, createCards(log, useId), testPermissions(log), useId);
   const gateway = createToolGateway(
     "http://127.0.0.1:1",
     handoffTools({ log, gate, tell: (botId, text) => told.push({ botId, text }), toThread: async () => {}, newId }),
@@ -126,7 +127,7 @@ test("a rule of never stops the handoff and records it", async () => {
   log.append({ type: "plugin.set", plugin: "handoff", on: true });
   log.append(saved(appRule("plugin.handoff", "edit", "never")));
   expect(await call("jarvis", "ask_bot", { bot: "school", task: "Check Moodle" })).toBe(
-    `Kausthubh's rules don't allow "Ask another bot". Tell him what you wanted to do instead.`,
+    `Kausthubh has a rule: "No bot can ask another bot". Don't do it. Tell him what you wanted to do instead.`,
   );
   expect(told).toEqual([]);
   expect(log.state().activity.at(-1)).toMatchObject({ botId: "jarvis", app: "plugin.handoff", outcome: "refused" });

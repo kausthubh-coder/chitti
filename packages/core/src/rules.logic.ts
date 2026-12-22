@@ -72,13 +72,14 @@ const runsAnyway = ({ kind, place, origin }: OneAct) =>
 function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   if (act.kind === "pay" || act.kind === "merge") return { says: "asks", judge: [] };
   const usual = withoutARule(act);
-  const base = usual === "does" && !runsAnyway(act) ? "asks" : usual;
-  const found = Object.values(rules).filter(
-    (rule) =>
-      matches(rule, act) &&
-      (usual !== "never" || rule.says === "never" || rule.where.type === "app") &&
-      (rule.says !== "does" || runsAnyway(act) || (rule.inRoutines === true && act.origin.type === "routine")),
+  const matching = Object.values(rules).filter(
+    (rule) => matches(rule, act) && (usual !== "never" || rule.says === "never" || rule.where.type === "app"),
   );
+  const countsHere = (rule: Rule) =>
+    rule.says !== "does" || runsAnyway(act) || (rule.inRoutines === true && act.origin.type === "routine");
+  const found = matching.filter(countsHere);
+  const allowedElsewhere = matching.some((rule) => !countsHere(rule) && !rule.when);
+  const base = (usual === "does" && !runsAnyway(act)) || (usual === "never" && allowedElsewhere) ? "asks" : usual;
   const verdict = (rule: Rule) => (rule.when ? judged[rule.id] : "yes");
   const sure = (says: RuleSays) => found.find((rule) => rule.says === says && verdict(rule) === "yes");
   const open = (says: RuleSays) => found.filter((rule) => rule.says === says && verdict(rule) === undefined);
@@ -266,14 +267,19 @@ const listed = (words: string[]) =>
 
 export function ruleSentence(rule: RuleDraft, nameOf: (botId: string) => string): string {
   const who = rule.botId ? nameOf(rule.botId) : "Every bot";
+  const plugin = rule.where.type === "app" ? chittiPluginOfApp(rule.where.app) : undefined;
+  const own = plugin && listed(rule.kinds.map((kind) => (plugin.kinds[kind] ?? CAN[kind]).toLowerCase()));
+  const nobody = rule.botId ? `${who} can’t` : "No bot can";
   const where = whereText(rule.where);
   const download = rule.where.type === "domain" || (rule.where.type === "site" && isWeb(rule.where.site));
   const says = (words: Record<RuleKind, string>, use: string) =>
     listed(rule.kinds.map((kind) => (kind === "use" && download ? use : words[kind])));
   const when = rule.when ? `, if ${rule.when}` : "";
+  if (own && rule.says === "asks") return `${who} asks before it can ${own}${when}`;
+  if (own && rule.says === "never") return `${nobody} ${own}${when}`;
   if (rule.says === "asks") return `${who} asks before ${says(BEFORE, "downloading files")} ${where}${when}`;
-  if (rule.says === "never") return `${who} can’t ${says(CAN, "download files")} ${where}${when}`;
-  return `${who} can ${says(CAN, "download files")} ${where} without asking${when}${rule.inRoutines ? ", also in its routines" : ""}`;
+  if (rule.says === "never") return `${nobody} ${says(CAN, "download files")} ${where}${when}`;
+  return `${who} can ${own ?? `${says(CAN, "download files")} ${where}`} without asking${when}${rule.inRoutines ? ", also in its routines" : ""}`;
 }
 
 export const SAYS_CHOICES: { value: RuleSays; label: string }[] = [

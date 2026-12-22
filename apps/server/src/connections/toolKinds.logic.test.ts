@@ -1,50 +1,60 @@
 import { expect, test } from "bun:test";
-import { accountApprovalAction, isPlainRead, ruleFor, ruleForOrigin, toolGroup } from "./rules.logic.ts";
+import type { Rule, RuleSays, RunOrigin } from "@chitti/core/protocol";
+import { type ActKind, decide, saysFor } from "@chitti/core/rules.logic";
+import { appRule } from "@chitti/core/testRules";
+import { toolKinds } from "./toolKinds.logic.ts";
 
 test("tools sort into read, write, send and delete by what they do", () => {
-  expect(toolGroup("gmail/school/GMAIL_FETCH_EMAILS")).toBe("read");
-  expect(toolGroup("gmail/school/GMAIL_CREATE_EMAIL_DRAFT")).toBe("write");
-  expect(toolGroup("gmail/school/GMAIL_SEND_EMAIL")).toBe("send");
-  expect(toolGroup("gmail/school/GMAIL_TRASH_MESSAGE")).toBe("delete");
-  expect(toolGroup("github/main/GITHUB_CREATE_A_PULL_REQUEST")).toBe("write");
-  expect(toolGroup("github/main/GITHUB_MERGE_PULL_REQUEST")).toBe("send");
-  expect(accountApprovalAction("github/main/GITHUB_MERGE_PULL_REQUEST")).toBe("merge");
-  expect(toolGroup("notion/main/NOTION_SEARCH")).toBe("read");
+  expect(toolKinds("gmail/school/GMAIL_FETCH_EMAILS")).toEqual(["read"]);
+  expect(toolKinds("gmail/school/GMAIL_CREATE_EMAIL_DRAFT")).toEqual(["edit"]);
+  expect(toolKinds("gmail/school/GMAIL_SEND_EMAIL")).toEqual(["send"]);
+  expect(toolKinds("gmail/school/GMAIL_TRASH_MESSAGE")).toEqual(["delete"]);
+  expect(toolKinds("github/main/GITHUB_CREATE_A_PULL_REQUEST")).toEqual(["edit"]);
+  expect(toolKinds("github/main/GITHUB_MERGE_PULL_REQUEST")).toEqual(["merge"]);
+  expect(toolKinds("notion/main/NOTION_SEARCH")).toEqual(["read"]);
 });
 
 test("batch tools and read tools sort by the verb in the slug", () => {
-  expect(toolGroup("GMAIL_GET_PROFILE")).toBe("read");
-  expect(toolGroup("GMAIL_BATCH_DELETE_MESSAGES")).toBe("delete");
-  expect(toolGroup("GMAIL_BATCH_MODIFY_MESSAGES")).toBe("write");
-  expect(toolGroup("GMAIL_OBLITERATE_KEY_PAIR")).toBe("delete");
-  expect(toolGroup("GMAIL_IMPORT_MESSAGE")).toBe("write");
-  expect(toolGroup("GMAIL_LIST_SEND_AS")).toBe("read");
-  expect(toolGroup("GMAIL_SEND_DRAFT")).toBe("send");
-  expect(toolGroup("GOOGLEDRIVE_EMPTY_TRASH")).toBe("delete");
-  expect(toolGroup("GOOGLEDRIVE_COPY_FILE")).toBe("write");
-  expect(toolGroup("GOOGLECALENDAR_QUICK_ADD_EVENT")).toBe("write");
+  expect(toolKinds("GMAIL_GET_PROFILE")).toEqual(["read"]);
+  expect(toolKinds("GMAIL_BATCH_DELETE_MESSAGES")).toEqual(["delete"]);
+  expect(toolKinds("GMAIL_BATCH_MODIFY_MESSAGES")).toEqual(["edit"]);
+  expect(toolKinds("GMAIL_OBLITERATE_KEY_PAIR")).toEqual(["delete"]);
+  expect(toolKinds("GMAIL_IMPORT_MESSAGE")).toEqual(["edit"]);
+  expect(toolKinds("GMAIL_LIST_SEND_AS")).toEqual(["read"]);
+  expect(toolKinds("GMAIL_SEND_DRAFT")).toEqual(["send"]);
+  expect(toolKinds("GOOGLEDRIVE_EMPTY_TRASH")).toEqual(["delete"]);
+  expect(toolKinds("GOOGLEDRIVE_COPY_FILE")).toEqual(["edit"]);
+  expect(toolKinds("GOOGLECALENDAR_QUICK_ADD_EVENT")).toEqual(["edit"]);
 });
 
 test("changing who can see a calendar or file counts as sending", () => {
-  expect(toolGroup("GOOGLECALENDAR_INSERT_ACL_RULE")).toBe("send");
-  expect(toolGroup("GOOGLECALENDAR_PATCH_ACL_RULE")).toBe("send");
-  expect(toolGroup("GOOGLECALENDAR_GET_ACL_RULE")).toBe("read");
-  expect(toolGroup("GOOGLEDRIVE_CREATE_PERMISSION")).toBe("send");
-  expect(toolGroup("GOOGLEDRIVE_LIST_PERMISSIONS")).toBe("read");
+  expect(toolKinds("GOOGLECALENDAR_INSERT_ACL_RULE")).toEqual(["send"]);
+  expect(toolKinds("GOOGLECALENDAR_PATCH_ACL_RULE")).toEqual(["send"]);
+  expect(toolKinds("GOOGLECALENDAR_GET_ACL_RULE")).toEqual(["read"]);
+  expect(toolKinds("GOOGLEDRIVE_CREATE_PERMISSION")).toEqual(["send"]);
+  expect(toolKinds("GOOGLEDRIVE_LIST_PERMISSIONS")).toEqual(["read"]);
 });
 
 test("unknown verbs and a mutation with a read-like label do not count as reads", () => {
-  expect(toolGroup("GOOGLECALENDAR_STOP_CHANNEL")).toBe("write");
-  expect(toolGroup("GMAIL_WATCH_MAILBOX")).toBe("write");
-  expect(toolGroup("SLACK_FROBNICATE")).toBe("write");
-  expect(isPlainRead("NOTION_GET_OR_CREATE_PAGE")).toBe(false);
-  expect(isPlainRead("GITHUB_LIST_PULL_REQUEST_COMMENTS")).toBe(true);
+  expect(toolKinds("GOOGLECALENDAR_STOP_CHANNEL")).toEqual(["edit"]);
+  expect(toolKinds("GMAIL_WATCH_MAILBOX")).toEqual(["edit"]);
+  expect(toolKinds("SLACK_FROBNICATE")).toEqual(["edit"]);
+  expect(toolKinds("NOTION_GET_OR_CREATE_PAGE")).toEqual(["edit"]);
+  expect(toolKinds("GITHUB_LIST_PULL_REQUEST_COMMENTS")).toEqual(["read"]);
 });
 
 test("sending asks and deleting is off until he changes it", () => {
-  expect(ruleFor({ rules: {} }, "gmail", "send")).toBe("ask");
-  expect(ruleFor({ rules: {} }, "gmail", "delete")).toBe("never");
+  expect(saysFor({ rules: {} }, "gmail", "send")).toBe("asks");
+  expect(saysFor({ rules: {} }, "gmail", "delete")).toBe("never");
 });
+
+const says = (tool: string, rules: ReturnType<typeof appRule>[] = [], origin: RunOrigin = { type: "chat" }) =>
+  decide(Object.fromEntries(rules.map((rule) => [rule.id, rule])), {
+    botId: "bot",
+    kinds: toolKinds(tool),
+    place: { app: "app", account: "main" },
+    origin,
+  }).says;
 
 test.each([
   "gmail/school/GMAIL_SEND_EMAIL",
@@ -55,34 +65,53 @@ test.each([
   "cf/main/CLOUDFLARE_EXECUTE",
   "posthog/main/POSTHOG_EXEC",
   "app/main/APP_RUN_CODE",
-])("%s always asks even with a saved rule", (tool) => {
-  for (const action of ["allow", "ask", "never"] as const) {
-    const rules = { "app:write": action, "app:send": action };
-    expect(ruleFor({ rules }, "app", toolGroup(tool))).toBe("ask");
-  }
+])("%s asks even when edits and deletes don't have to", (tool) => {
+  expect(says(tool)).toBe("asks");
+  expect(says(tool, [appRule("app", "edit", "does"), appRule("app", "delete", "does")])).toBe("asks");
 });
+
+test.each(["stripe/main/STRIPE_PAY_INVOICE", "stripe/main/STRIPE_CREATE_PAYMENT_INTENT"])(
+  "%s asks whatever he saved",
+  (tool) => {
+    const kinds = ["read", "edit", "send", "post", "submit", "delete", "use", "other"] as const;
+    expect(
+      says(
+        tool,
+        kinds.map((kind) => appRule("app", kind, "does")),
+      ),
+    ).toBe("asks");
+  },
+);
 
 test("named read tools can run without approval", () => {
   for (const tool of [
     "stripe/main/STRIPE_LIST_PAYMENT_INTENTS",
     "cf/main/CLOUDFLARE_LIST_ZONES",
     "posthog/main/POSTHOG_LIST_PROJECTS",
-  ]) {
-    expect(ruleFor({ rules: {} }, "app", toolGroup(tool))).toBe("allow");
-  }
+  ])
+    expect(says(tool)).toBe("does");
 });
 
+test("a calendar change that emails the guests is a send as well as a delete", () => {
+  const tool = "cal/school/GOOGLECALENDAR_DELETE_EVENT";
+  expect(toolKinds(tool, { send_updates: "all" })).toEqual(["delete", "send"]);
+  expect(toolKinds(tool, { send_updates: "none" })).toEqual(["delete"]);
+});
+
+const place = { app: "phone.messages" };
 test.each([
-  [{ type: "chat" }, "allow", "send", "allow"],
-  [{ type: "card", cardId: "card" }, "allow", "pay", "allow"],
-  [{ type: "routine", routineId: "daily" }, "allow", "pay", "ask"],
-  [{ type: "signal", kind: "gmail", signalId: "mail" }, "allow", "send", "ask"],
-  [{ type: "handoff", fromBotId: "school" }, "allow", "submit", "ask"],
-  [{ type: "signal", kind: "phone", signalId: "notice" }, "allow", "phone", "ask"],
-  [{ type: "routine", routineId: "daily" }, "allow", "other", "allow"],
-  [{ type: "routine", routineId: "daily" }, "ask", "other", "ask"],
+  [{ type: "chat" }, "does", "send", "does"],
+  [{ type: "card", cardId: "card" }, "does", "pay", "asks"],
+  [{ type: "routine", routineId: "daily" }, "does", "pay", "asks"],
+  [{ type: "signal", kind: "gmail", signalId: "mail" }, "does", "send", "asks"],
+  [{ type: "handoff", fromBotId: "school" }, "does", "submit", "asks"],
+  [{ type: "signal", kind: "phone", signalId: "notice" }, "does", "read", "asks"],
+  [{ type: "routine", routineId: "daily" }, "asks", "other", "asks"],
   [{ type: "routine", routineId: "daily" }, "never", "send", "never"],
-] satisfies [...Parameters<typeof ruleForOrigin>, ReturnType<typeof ruleForOrigin>][])(
-  "run origin applies its approval floor to %j, %s, %s",
-  (origin, rule, action, expected) => expect(ruleForOrigin(origin, rule, action)).toBe(expected),
+] satisfies [RunOrigin, RuleSays, ActKind, RuleSays][])(
+  "who started the run decides whether a rule counts: %j, %s, %s",
+  (origin, rule, kind, expected) => {
+    const rules: Record<string, Rule> = kind === "pay" ? {} : { rule: appRule(place.app, kind, rule) };
+    expect(decide(rules, { botId: "bot", kinds: [kind], place, origin }).says).toBe(expected);
+  },
 );

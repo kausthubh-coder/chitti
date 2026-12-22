@@ -128,7 +128,7 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
             ["Current rules", before.rules],
             [
               "Separate approval",
-              "Payments always need your approval. Sending does too, unless a rule says otherwise.",
+              "Payments always need your approval. Sending does too, unless you asked for it yourself or a rule allows it.",
             ],
           ],
           confirm: "Grant access",

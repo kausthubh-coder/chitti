@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PhoneRequest } from "@chitti/core/protocol";
 import { appRule, saved } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { APPROVAL_SHOWN, createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
@@ -34,6 +35,7 @@ function setup({
   const phone = createPhone({
     log,
     cards,
+    permissions: testPermissions(log),
     newId,
     tellBot: (_, text) => told.push(text),
     grant: (botId, app) => {
@@ -159,6 +161,7 @@ test("sending a text asks first and shows exactly what will be sent", async () =
   const card = lastCard();
   expect(card.card).toEqual({
     type: "approval",
+    scope: { kinds: ["send"], where: { type: "app", app: "phone.messages" } },
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     phoneStep: { kind: "send" },
@@ -193,7 +196,7 @@ test("rules, plugins that are off, and a phone that doesn't answer", async () =>
   const { use, log, activity } = setup();
   log.append(saved(appRule("phone.calendar", "edit", "never")));
   expect(await use("phone_calendar", { action: "add", title: "x", start: "2026-10-30T10:00" })).toBe(
-    "Kausthubh's rules don't allow bots to add \"x\" to your calendar on Fri, Oct 30 at 10:00 AM. Tell him what you wanted instead.",
+    `Kausthubh has a rule: "No bot can make changes in Calendar". Don't do it. Tell him what you wanted to do instead.`,
   );
   expect(await use("phone_location", { action: "here" })).toBe(
     "Location is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.",
@@ -238,6 +241,7 @@ test("after a restart, Always on an open card still saves the access and the bot
   const restarted = createPhone({
     log,
     cards,
+    permissions: testPermissions(log),
     newId: () => "after",
     tellBot: (_, text) => told.push(text),
     grant: (botId, app) => {
@@ -369,6 +373,7 @@ test("a timer approved later still runs for its length from the moment it runs",
   const phone = createPhone({
     log,
     cards,
+    permissions: testPermissions(log),
     newId: () => `t-${Math.random()}`,
     tellBot: (_, t) => told.push(t),
     grant: () => {},

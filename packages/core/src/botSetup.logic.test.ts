@@ -3,6 +3,7 @@ import { canUse } from "./access.logic.ts";
 import { botSetup, newBotDraft, selectPeers, toggleChoice } from "./botSetup.logic.ts";
 import { type Bot, Command, type ConnectionsView } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { appRule } from "./testRules.ts";
 
 const bot: Bot = {
   id: "school",
@@ -61,7 +62,7 @@ test("a purpose suggests an editable, available name without granting coding too
 test("only the chosen accounts and enabled plugins reach bot.create, even when every account is selected", () => {
   const state = applyEvent(emptyState(), { type: "bot.created", bot, seq: 1, at: 1 });
   state.plugins = { t3: true, cto: true, health: true };
-  state.rules["plugin.health:read"] = "never";
+  state.rules.read = appRule("plugin.health", "read", "never");
   const view = connections();
   const draft = { ...newBotDraft, name: "study" };
   const choices = botSetup(state, view, draft).groups.flatMap((group) => group.choices);

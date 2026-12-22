@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
 import { createApprovals } from "../approvals/approvals.ts";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { openWork } from "../bots/record.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -111,6 +112,7 @@ for (const change of ["stopped", "reassigned", "revised", "unchanged"] as const)
     const begin = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
     const { tool } = createApprovals({
+      permissions: testPermissions(log),
       log,
       cards: createCards(log, () => crypto.randomUUID()),
       newId: () => crypto.randomUUID(),

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { createApprovals } from "../approvals/approvals.ts";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { answerItem } from "./answers.logic.ts";
 import { createCards, STILL_CLOSED, STILL_UNANSWERED, UNANSWERED, WENT_BACK } from "./cards.ts";
@@ -249,7 +250,13 @@ test("a manual check and a send approval keep their own goals separate from the 
   log.append({ type: "bot.created", bot: school });
   const cards = createCards(log, () => crypto.randomUUID());
   const stop = new AbortController();
-  const approvals = createApprovals({ log, cards, newId: () => crypto.randomUUID(), botsHome: "/nonexistent" });
+  const approvals = createApprovals({
+    permissions: testPermissions(log),
+    log,
+    cards,
+    newId: () => crypto.randomUUID(),
+    botsHome: "/nonexistent",
+  });
   const run = (name: string, args: unknown) => {
     const tool = [...cards.tools, approvals.tool].find((t) => t.name === name)!;
     return tool.run(tool.input.parse(args), { botId: "school", signal: stop.signal });

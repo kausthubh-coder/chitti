@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Command } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
+import { appDraft } from "@chitti/core/testRules";
 import { commandPolicy } from "./managerPolicy.logic.ts";
 
 const schedule = { kind: "weekly", time: "07:00", days: [1] } as const;
@@ -58,11 +59,11 @@ const examples: Examples = {
   "routine.update": [{ type: "routine.update", routineId: "mine", patch: { enabled: false } }, "free"],
   "routine.remove": [{ type: "routine.remove", routineId: "mine" }, "free"],
   "routine.run": [{ type: "routine.run", routineId: "mine" }, "free"],
-  "rule.set": [{ type: "rule.set", app: "plugin.cto", group: "write", action: "never" }, "approval"],
-  "grant.remove": [
-    { type: "grant.remove", botId: "other", grantId: "00000000-0000-4000-8000-000000000000" },
-    "refused",
-  ],
+  "rule.save": [{ type: "rule.save", draft: appDraft("plugin.cto", "edit", "never") }, "refused"],
+  "rule.remove": [{ type: "rule.remove", ruleId: "saved" }, "refused"],
+  "rule.undo": [{ type: "rule.undo", botId: "manager", itemId: "line" }, "refused"],
+  "login.access": [{ type: "login.access", botId: "manager", login: "campus", access: "allow" }, "refused"],
+  "site.signIn": [{ type: "site.signIn", site: "bank.example", on: true }, "refused"],
   "screen.take": [{ type: "screen.take", botId: "manager", itemId: null }, "refused"],
   "screen.give": [{ type: "screen.give", heldMs: 0, cancel: false }, "refused"],
   "device.register": [

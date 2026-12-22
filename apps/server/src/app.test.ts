@@ -2905,7 +2905,7 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
   await c.until((s) => Boolean(s.bots.helper && s.bots.other && s.devices["test-phone"]));
   const pending = ["helper", "other"].map((id) =>
     managerRpc(chitti, id, {
-      command: { type: "rule.save", draft: { ...appDraft("github", "delete", "does"), botId: id } },
+      command: { type: "plugin.set", plugin: "health", on: true },
     }),
   );
   await c.until((s) => ["helper", "other"].every((id) => Boolean(openCard(s.bots[id]!))));
@@ -3608,7 +3608,9 @@ test("a Gmail signal needs approval for the same text message that chat can send
     outcome: "allowed",
     origin: { type: "chat" },
   });
-  expect(Object.values(c.state().cards)).toEqual([]);
+  expect(Object.values(chitti.log.state().cards).map(({ status, close }) => [status, close?.by])).toEqual([
+    ["answered", "chitti"],
+  ]);
 
   expect(
     await dispatchOverHttp(port, {
@@ -3632,8 +3634,8 @@ test("a Gmail signal needs approval for the same text message that chat can send
     }),
   ).toBe("matched");
   const origin = { type: "signal", kind: "gmail", signalId: "inbox-mail-01", from };
-  await c.until((s) => Object.values(s.cards).some((card) => card.card.type === "approval"));
-  const card = Object.values(c.state().cards).find((card) => card.card.type === "approval")!;
+  await c.until((s) => Object.values(s.cards).some((card) => card.status === "open"));
+  const card = Object.values(c.state().cards).find((card) => card.status === "open")!;
   expect(card.card).toMatchObject({ action: "send", origin, preview: "Origin test" });
   expect(await pull()).toEqual([]);
   expect(

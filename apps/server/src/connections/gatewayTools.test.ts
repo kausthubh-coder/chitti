@@ -2,11 +2,14 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { EventBody } from "@chitti/core/protocol";
 import { appRule, saved } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { currentEvent } from "../events/oldEvents.logic.ts";
 import type { Accounts, Connection } from "./accounts.ts";
 import { type ComposioRequest, composioRequest, toolkitLists, toolResult } from "./composio.fixture.ts";
 import { httpComposio } from "./composio.ts";
@@ -66,7 +69,7 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number) {
   };
   let n = 0;
   const cards = createCards(log, () => `card-${++n}`, waitMs);
-  const tools = gatewayTools(log, cards, upstream ?? accounts, () => `use-${++n}`);
+  const tools = gatewayTools(log, cards, testPermissions(log), upstream ?? accounts, () => `use-${++n}`);
   const [list, use] = tools;
   const { gateway: mcp } = runsApprovedCalls(log, cards, tools);
   const listFor = (app?: string, what?: string, schema?: string) =>
@@ -191,7 +194,7 @@ test("Calendar writes with an explicit sendUpdates none keep their usual rules",
     }),
   ).toBe("ran cal/school/GOOGLECALENDAR_UPDATE_EVENT");
   expect(await run("cal/school/GOOGLECALENDAR_DELETE_EVENT", undefined, { sendUpdates: "none" })).toContain(
-    'rules don\'t allow "Delete"',
+    "Kausthubh doesn't let bots do that in cal. Don't do it.",
   );
   expect(calls).toEqual(["cal/school/GOOGLECALENDAR_UPDATE_EVENT"]);
 });
@@ -294,7 +297,7 @@ test("a successful call records working again and only refreshes after a minute"
 test("reads run, deletes never do, and other apps are off limits", async () => {
   const { log, calls, run } = setup();
   expect(await run(`${P}/GMAIL_FETCH_EMAILS`)).toBe("ran gmail/personal/GMAIL_FETCH_EMAILS");
-  expect(await run(`${P}/GMAIL_TRASH_MESSAGE`)).toContain('don\'t allow "Delete" on gmail');
+  expect(await run(`${P}/GMAIL_TRASH_MESSAGE`)).toContain("Kausthubh doesn't let bots do that in gmail. Don't do it.");
   expect(await run("github/personal/GITHUB_LIST_REPOSITORIES")).toContain("You can't use github/personal");
   expect(await run("gmail.users.messages.list")).toContain("isn't a tool address");
   expect(calls).toEqual(["gmail/personal/GMAIL_FETCH_EMAILS"]);
@@ -323,7 +326,9 @@ test("a bot given one account can't use the app's other accounts", async () => {
 
 test("sending waits for his approval card and only runs if he approves", async () => {
   const { log, calls, run } = setup();
-  log.append(saved(appRule("gmail", "send", "does")));
+  log.append(
+    currentEvent({ type: "rule.set", app: "gmail", group: "send", action: "allow" } as unknown as EventBody, 1),
+  );
   const pending = run(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs);
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
@@ -359,6 +364,7 @@ test("a Gmail send asks with the email itself: who it goes to, the subject and t
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
   expect(card.kind === "card" && card.card).toEqual({
     type: "approval",
+    scope: { kinds: ["send"], where: { type: "app", app: "gmail", account: "school" } },
     execution: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), expiresAt: expect.any(Number) },
     action: "send",
     title: "Send the reply",

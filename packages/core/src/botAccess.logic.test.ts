@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { accessCommand, botAccess, botGrants } from "./botAccess.logic.ts";
+import { accessCommand, botAccess, doesWithoutAsking } from "./botAccess.logic.ts";
 import type { Bot, ConnectionsView } from "./protocol.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
+import { appRule, saved, siteRule } from "./testRules.ts";
 
 const bot: Bot = {
   id: "school",
@@ -120,31 +121,31 @@ test("a disabled plugin and an occupied CTO role are distinct from the bot's ass
     seq: 2,
     at: 2,
   });
-  state.rules["plugin.t3:read"] = "never";
+  state.rules.read = appRule("plugin.t3", "read", "never");
   const plugins = botAccess(state, bot, null).find((g) => g.title === "Plugins")!.rows;
   const cto = plugins.find((r) => r.key === "plugin.cto")!;
   expect(cto.restriction).toContain("Ops");
   expect(accessCommand(bot.id, cto)).toBeNull();
   const t3 = plugins.find((r) => r.key === "plugin.t3")!;
   expect(t3.restriction).toBe("Off for all bots");
-  expect(t3.rules.map((r) => r.action)).toEqual(["allow", "never", "ask"]);
+  expect(t3.rules.map((r) => r.says)).toEqual(["does", "never", "asks"]);
   expect(t3.change).toMatchObject({ assigned: true });
 });
 
 test("saved login policy cannot bypass a blocked site or change another bot", () => {
   const state = stateWithBot();
-  state.rules = { "school:login:campus:read": "allow", "site:school.edu:read": "never" };
+  state.loginAccess = { "school:campus": "allow" };
+  state.sitesOff = { "school.edu": true };
   const logins = botAccess(state, bot, view).find((g) => g.title === "Logins")!;
   const row = logins.rows[0]!;
   expect(row.grant).toBe("Allow");
   expect(row.restriction).toContain("school.edu");
   expect(logins.summary).toBe("0 allowed");
   expect(accessCommand(bot.id, row, "never")).toEqual({
-    type: "rule.set",
-    app: "login:campus",
+    type: "login.access",
     botId: "school",
-    group: "read",
-    action: "never",
+    login: "campus",
+    access: "never",
   });
   expect(accessCommand(bot.id, row, "allow")).toBeNull();
 });
@@ -176,44 +177,46 @@ test("phone availability, shared rules and the affected watch are independent", 
   expect(row("phone.contacts").grant).toBe("Ask first");
   expect(row("phone.calendar").restriction).toBe("Off on phone");
   expect(row("phone.notifications").change).toMatchObject({ impact: expect.stringContaining("Ride alerts") });
-  state.rules["phone.notifications:read"] = "never";
+  state.rules.read = appRule("phone.notifications", "read", "never");
   expect(row("phone.notifications").restriction).toBe("Blocked by shared rules");
   expect(row("phone.notifications").change).not.toMatchObject({ impact: expect.stringContaining("Ride alerts") });
 });
 
 test("permissions list what the bot does without asking, each with the command that takes it back", () => {
   const state = stateWithBot();
-  expect(botGrants(state, bot, view)).toEqual([]);
-  state.rules = { "school:login:campus:read": "allow" };
-  expect(botGrants(state, bot, view)).toEqual([
+  expect(doesWithoutAsking(state, bot, view)).toEqual([]);
+  state.loginAccess = { "school:campus": "allow" };
+  expect(doesWithoutAsking(state, bot, view)).toEqual([
     {
       key: "login:campus",
-      what: "Sign in as student",
-      where: "login.school.edu",
-      remove: { type: "rule.set", botId: "school", app: "login:campus", group: "read", action: "ask" },
+      text: "school can sign in to login.school.edu as student without asking",
+      remove: { type: "login.access", botId: "school", login: "campus", access: "ask" },
     },
   ]);
-  state.rules = { "school:login:campus:read": "allow", "site:school.edu:read": "never" };
-  expect(botGrants(state, bot, view)).toEqual([]);
+  state.loginAccess = { "school:campus": "allow" };
+  state.sitesOff = { "school.edu": true };
+  expect(doesWithoutAsking(state, bot, view)).toEqual([]);
 });
 
-test("an Always allow saved from a card shows as a permission whose Remove sends grant.remove", () => {
-  const grantId = "6f1c2b9e-4d3a-4f5e-8a7b-1c2d3e4f5a6b";
-  const state = applyEvent(stateWithBot(), {
-    type: "grant.added",
-    botId: "school",
-    grant: { id: grantId, site: "canvas.school.edu", action: "submit", grantedAt: 5, cardId: "card-1" },
-    seq: 3,
-    at: 5,
-  });
-  expect(botGrants(state, bot, view)).toEqual([
+test("a rule shows as a sentence whose Remove takes that rule away, also when it covers every bot", () => {
+  const rule = siteRule("canvas", "school", "https://canvas.school.edu", "submit");
+  const shared = { ...appRule("gmail", "send", "does"), id: "everyone" };
+  const state = [saved(rule), saved(shared), saved(siteRule("other", "inbox", "https://x.example", "send"))].reduce(
+    (s, body) => applyEvent(s, { ...body, seq: s.seq + 1, at: 5 }),
+    stateWithBot(),
+  );
+  expect(doesWithoutAsking(state, bot, view)).toEqual([
     {
-      key: `grant:${grantId}`,
-      what: "Submit forms",
-      where: "canvas.school.edu",
-      remove: { type: "grant.remove", botId: "school", grantId },
+      key: "canvas",
+      text: "school can submit forms on canvas.school.edu without asking",
+      remove: { type: "rule.remove", ruleId: "canvas" },
+    },
+    {
+      key: "everyone",
+      text: "Every bot can send in Gmail without asking",
+      remove: { type: "rule.remove", ruleId: "everyone" },
     },
   ]);
-  const removed = applyEvent(state, { type: "grant.removed", botId: "school", grantId, seq: 4, at: 6 });
-  expect(botGrants(removed, bot, view)).toEqual([]);
+  const removed = applyEvent(state, { type: "rule.removed", ruleId: "canvas", seq: 9, at: 6 });
+  expect(doesWithoutAsking(removed, bot, view).map(({ key }) => key)).toEqual(["everyone"]);
 });

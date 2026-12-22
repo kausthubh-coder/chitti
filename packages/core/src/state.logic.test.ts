@@ -4,6 +4,7 @@ import { supersededBy } from "./cards.logic.ts";
 import { activity, firstUnread, handoffLine, placeItems, receipt } from "./chat.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
+import { appRule, saved, siteRule } from "./testRules.ts";
 
 const bot: Bot = {
   id: "inbox",
@@ -651,12 +652,13 @@ test("a long assistant session keeps its own record while old messages roll off"
   expect(s.items.at(-1)).toMatchObject({ kind: "bot", text: `line ${ITEMS_KEPT + 19}`, spoken: true });
 });
 
-test("a bot recreated under the same name inherits neither login grants nor tracked projects", () => {
+test("a bot recreated under the same name inherits neither its rules, its logins nor tracked projects", () => {
   const state = replay([
     { type: "bot.created", bot },
-    { type: "rule.set", botId: "inbox", app: "login:fixture", group: "read", action: "allow" },
-    { type: "rule.set", botId: "inbox2", app: "login:fixture", group: "read", action: "never" },
-    { type: "rule.set", app: "inbox", group: "send", action: "never" },
+    { type: "login.access", botId: "inbox", login: "fixture", access: "allow" },
+    { type: "login.access", botId: "inbox2", login: "fixture", access: "never" },
+    saved(siteRule("own", "inbox", "https://jobs.lever.co", "submit")),
+    saved(appRule("gmail", "send", "never")),
     {
       type: "t3.thread",
       thread: {
@@ -673,29 +675,21 @@ test("a bot recreated under the same name inherits neither login grants nor trac
     { type: "bot.deleted", botId: "inbox" },
     { type: "bot.created", bot },
   ]);
-  expect(state.rules).toEqual({ "inbox2:login:fixture:read": "never", "inbox:send": "never" });
+  expect(state.loginAccess).toEqual({ "inbox2:fixture": "never" });
+  expect(Object.keys(state.rules)).toEqual(["gmail:send"]);
   expect(state.t3Threads).toEqual({});
 });
 
-test("a saved approval replaces the bot's earlier grant for the same site and action, and removal drops only that grant", () => {
-  const grant = (id: string, site: string, action: "submit" | "send") => ({
-    id,
-    site,
-    action,
-    grantedAt: 5,
-    cardId: null,
-  });
-  const first = grant("00000000-0000-4000-8000-000000000001", "https://boards.greenhouse.io", "submit");
-  const again = grant("00000000-0000-4000-8000-000000000002", "https://boards.greenhouse.io", "submit");
-  const send = grant("00000000-0000-4000-8000-000000000003", "https://boards.greenhouse.io", "send");
+test("a rule replaces an earlier one for the same bot, place and kind, and removal drops only that rule", () => {
+  const site = "https://boards.greenhouse.io";
+  const again = siteRule("again", "inbox", site, "submit");
   const state = replay([
     { type: "bot.created", bot },
-    { type: "grant.added", botId: "inbox", grant: first },
-    { type: "grant.added", botId: "inbox", grant: send },
-    { type: "grant.added", botId: "inbox", grant: again },
-    { type: "grant.removed", botId: "inbox", grantId: send.id },
-    { type: "grant.added", botId: "gone", grant: first },
+    saved(siteRule("first", "inbox", site, "submit")),
+    saved(siteRule("send", "inbox", site, "send")),
+    saved(again),
+    { type: "rule.removed", ruleId: "send" },
+    saved(siteRule("gone", "gone", site, "submit")),
   ]);
-  expect(state.bots.inbox!.grants).toEqual([again]);
-  expect(state.bots.gone).toBeUndefined();
+  expect(state.rules).toEqual({ again });
 });

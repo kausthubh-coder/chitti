@@ -15,10 +15,20 @@ const root = resolve(import.meta.dir, "..");
 const current = { applyEvent, emptyState, historyEntries, HISTORY_EVENTS, EventBody };
 type Reducers = typeof current;
 
-const MEMORY_STATE = new Set<string>(["memory", "facts", "imports", "memoryChanges", "tidy", "notedAt"]);
+const MOVED_STATE = new Set<string>([
+  "memory",
+  "facts",
+  "imports",
+  "memoryChanges",
+  "tidy",
+  "notedAt",
+  "rules",
+  "loginAccess",
+  "sitesOff",
+]);
 
 const comparable = (state: AppState) =>
-  Object.fromEntries(Object.entries(state).filter(([key]) => !MEMORY_STATE.has(key)));
+  Object.fromEntries(Object.entries(state).filter(([key]) => !MOVED_STATE.has(key)));
 
 class CheckFailed extends Error {}
 
@@ -182,8 +192,9 @@ function scan(db: Database, replay?: (row: EventRow) => void) {
 }
 
 function withoutCloseRecord(bot: AppState["bots"][string], cards: AppState["cards"]) {
+  const { grants: _, readAt: __, ...kept } = bot as typeof bot & { grants?: unknown };
   return {
-    ...bot,
+    ...kept,
     items: bot.items.map((item) => {
       if (item.kind !== "card" || !item.closed) return item;
       const { closed, ...rest } = item;
@@ -218,7 +229,7 @@ function compareState(before: AppState, old: AppState, prior: AppState, next: Ap
     check(isDeepStrictEqual(expected, next.handoffs), "handoffs");
   }
   for (const key of Object.keys({ ...before, ...old, ...prior, ...next }) as (keyof AppState)[]) {
-    if (key === "bots" || key === "handoffs" || MEMORY_STATE.has(key)) continue;
+    if (key === "bots" || key === "handoffs" || MOVED_STATE.has(key)) continue;
     if (before[key] !== old[key] || prior[key] !== next[key])
       check(isDeepStrictEqual(old[key], next[key]), key === "cards" ? "cards" : "state");
   }

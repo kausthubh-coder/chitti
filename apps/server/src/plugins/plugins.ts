@@ -44,7 +44,9 @@ export function pluginGate(log: EventLog, cards: Cards, permissions: Permissions
         action: "other",
         confirm: "Allow",
         decline: "Don't",
-        ...(always ? {} : { scope: { kinds: [kind], where: { type: "app" as const, app: pluginApp(id) } } }),
+        ...(always || ask.action === "merge"
+          ? {}
+          : { scope: { kinds: [kind], where: { type: "app" as const, app: pluginApp(id) } } }),
         ...card,
       };
       let ruling = await permissions.check(

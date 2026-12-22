@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { looksSecret, phoneFor, phoneRuleFor, togglePhoneApp } from "./phone.logic.ts";
-import type { Device } from "./protocol.ts";
+import { looksSecret, phoneFor, togglePhoneApp } from "./phone.logic.ts";
+import type { Device, RuleKind } from "./protocol.ts";
+import { saysFor } from "./rules.logic.ts";
+import { appRule } from "./testRules.ts";
 
 test("messages about codes or passwords are recognized, whatever the code looks like", () => {
   for (const text of [
@@ -26,12 +28,13 @@ test("messages about codes or passwords are recognized, whatever the code looks 
 });
 
 test("phone rules fall back to safe defaults per plugin", () => {
-  const rules = { "phone.calendar:write": "ask" as const };
-  expect(phoneRuleFor({ rules }, "calendar", "write")).toBe("ask");
-  expect(phoneRuleFor({ rules }, "calendar", "read")).toBe("allow");
-  expect(phoneRuleFor({ rules }, "messages", "send")).toBe("ask");
-  expect(phoneRuleFor({ rules }, "calendar", "delete")).toBe("ask");
-  expect(phoneRuleFor({ rules }, "alarms", "delete")).toBe("allow");
+  const rules = { edit: appRule("phone.calendar", "edit", "asks") };
+  const says = (plugin: string, kind: RuleKind) => saysFor({ rules }, `phone.${plugin}`, kind);
+  expect(says("calendar", "edit")).toBe("asks");
+  expect(says("calendar", "read")).toBe("does");
+  expect(says("messages", "send")).toBe("asks");
+  expect(says("calendar", "delete")).toBe("asks");
+  expect(says("alarms", "delete")).toBe("does");
 });
 
 test("the newest Android phone answers for the plugins it turned on", () => {

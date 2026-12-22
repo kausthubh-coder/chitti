@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { appRule, saved } from "@chitti/core/testRules";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { approvedCalls } from "../cards/approvedCalls.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
@@ -41,7 +42,7 @@ function team() {
   let used = 0;
   const useId = () => `u${++used}`;
   const cards = createCards(log, useId);
-  const gate = pluginGate(log, cards, useId);
+  const gate = pluginGate(log, cards, testPermissions(log), useId);
   const handoffs = followUpHandoffs({
     log,
     tell: (botId, text) => told.push({ botId, text }),
@@ -332,7 +333,7 @@ test("a rule of never turns thread requests away", async () => {
   log.append({ type: "plugin.set", plugin: "cto", on: true });
   log.append(saved(appRule("plugin.cto", "edit", "never")));
   expect(await threadCall("th-1", "ask_cto", { project: "krida", task: "Add a DNS record for api." })).toBe(
-    `Kausthubh's rules don't allow "Take requests from coding threads". Ask him directly.`,
+    `Kausthubh has a rule: "No bot can take requests from coding threads". Don't do it. Ask him directly.`,
   );
   expect(told).toEqual([]);
   log.close();
