@@ -159,7 +159,7 @@
   background: var(--select);
 }
 .cx .gr:disabled {
-  cursor: default;
+  transition: opacity 150ms 300ms;
 }
 .cx .gr > svg.i {
   width: 20px;
@@ -541,6 +541,9 @@
 }
 [data-theme="dark"] .cx :is(.ksheet, .kalert) {
   background: var(--field);
+}
+.cx .kalert > .logo {
+  margin: 0 auto;
 }
 .cx .kalert h2 {
   margin: 14px 0 6px;

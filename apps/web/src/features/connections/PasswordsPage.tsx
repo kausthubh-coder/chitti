@@ -90,7 +90,7 @@ export function PasswordsPage({ item }: { item?: string }) {
             onOpen={() => navigate({ name: "passwords", item: site.key })}
           />
         ))}
-        {view && !shown.length ? (
+        {view && (!shown.length || !(q || saveTo)) ? (
           <p className="none">
             {q
               ? `Nothing matches "${query.trim()}".`

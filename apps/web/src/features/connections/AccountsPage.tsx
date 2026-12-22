@@ -261,7 +261,7 @@ function RemoveAccount({ row }: { row: AccountRow }) {
   };
   return (
     <Group>
-      <ActRow title="Remove from Chitti" danger onAct={() => setAsking(true)} />
+      <ActRow title="Remove from Chitti" onAct={() => setAsking(true)} />
       {asking ? (
         <Alert
           art={<Brand name={row.app.key} />}

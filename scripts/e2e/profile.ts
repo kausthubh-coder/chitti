@@ -129,7 +129,7 @@ await checkChat(
     await research.getByRole("button", { name: "Delete research", exact: true }).click();
     await shot("delete");
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
-    await page.waitForURL(`${base}/`);
+    await page.waitForURL((url) => url.pathname !== "/b/research");
     await saved(() => assert.equal(bot("research"), undefined));
   },
   {

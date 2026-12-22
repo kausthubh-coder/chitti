@@ -163,18 +163,6 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.cx .pane .danger {
-  margin-top: auto;
-  padding-top: 16px;
-  box-shadow: inset 0 1px 0 var(--line);
-}
-.cx .pane .danger .btn.del {
-  margin-left: -14px;
-  color: var(--ink3);
-}
-.cx .pane .danger .btn.del:hover {
-  color: var(--need);
-}
 
 .cx input.in,
 .cx textarea.in {

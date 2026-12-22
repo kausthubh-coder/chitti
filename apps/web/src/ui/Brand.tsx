@@ -52,7 +52,9 @@ export function Brand({ name, small = false }: { name: string; small?: boolean }
           <path d={mark[1]} fill={`#${mark[0]}`} />
         </svg>
       ) : (
-        <span style={{ color: "#333", font: "600 13px/1 var(--font)" }}>{name[0]?.toUpperCase()}</span>
+        <span aria-hidden="true" style={{ color: "#333", font: "600 13px/1 var(--font)" }}>
+          {name[0]?.toUpperCase()}
+        </span>
       )}
     </span>
   );
