@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { confirmWithFingerprint } from "../../../features/chat/Cards";
+import { confirmWithFingerprint } from "../../../features/chat/Card";
 import { getClient, useChitti } from "../../../lib/store";
 import { useTheme } from "../../../lib/theme";
 import { Button, T } from "../../../ui/kit";

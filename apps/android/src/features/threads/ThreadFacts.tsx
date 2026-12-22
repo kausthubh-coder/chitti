@@ -16,7 +16,7 @@ import { T } from "../../ui/kit";
 const CHECK_ICON = { ok: CircleCheck, bad: CircleX, busy: CircleDashed };
 
 const dotColor = (c: Tokens, tone: ThreadTone) =>
-  ({ busy: c.blue, need: c.need, done: c.ok, bad: c.bad, stopped: c.ink3 })[tone];
+  ({ busy: c.ink2, need: c.need, done: c.ok, bad: c.bad, stopped: c.ink3 })[tone];
 
 export function ThreadStatus({ view }: { view: ThreadCardView }) {
   const { c } = useTheme();

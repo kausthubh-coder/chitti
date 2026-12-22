@@ -23,7 +23,7 @@ import { feel } from "../../lib/haptics";
 import { useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
-import { Card } from "../chat/Cards";
+import { OpenCard } from "../chat/Card";
 import { CallSettings } from "./CallSettings";
 import { CallBars, CallFace, CallSound } from "./CallSound";
 import { calls, onCall, useCall } from "./callStore";
@@ -173,11 +173,12 @@ function Battery() {
 function useWords(s: BotState) {
   const call = useCall();
   const item = callOf(s, call.callId);
+  const { state } = useChitti();
   const card = openCard(s);
   return {
     lines: transcript(item?.lines ?? [], { you: call.heard, bot: call.saying }),
     doing: call.notice ?? (call.voice === "thinking" ? call.activity : null),
-    pending: card && item && card.at >= item.at ? card : null,
+    pending: card && item && card.at >= item.at ? (state.cards[card.id] ?? null) : null,
   };
 }
 
@@ -206,7 +207,7 @@ function Transcript({ s, lines, doing, pending }: { s: BotState } & ReturnType<t
           {doing}
         </T>
       ) : null}
-      {pending ? <Card item={pending} working={false} /> : null}
+      {pending ? <OpenCard card={pending} /> : null}
     </View>
   );
 }

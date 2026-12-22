@@ -1,10 +1,9 @@
-import { TOKENS } from "@chitti/core/tokens.gen";
 import { ChevronRight } from "lucide-react-native";
-import { type ReactNode, useContext } from "react";
+import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, type TextStyle, View, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
-import { CardInset, TYPE, useBubbles, useTheme } from "../lib/theme";
+import { TYPE, useBubbles, useTheme } from "../lib/theme";
 import { GlassSheen, LiquidFill, useGlassPress } from "./Glass";
 
 const GlassPressable = Animated.createAnimatedComponent(Pressable);
@@ -17,43 +16,21 @@ export function T({
   style,
   children,
   lines,
+  onPress,
 }: {
   v?: Variant;
   color?: string;
   style?: StyleProp<TextStyle>;
   children: ReactNode;
   lines?: number;
+  onPress?: () => void;
 }) {
   const { c } = useTheme();
   return (
-    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines}>
+    <Text style={[TYPE[v], { color: color ?? c.ink }, style]} numberOfLines={lines} onPress={onPress}>
       {children}
     </Text>
   );
-}
-
-export function useMessageBody(mine: boolean): ViewStyle {
-  const { c, dark } = useTheme();
-  const bubble = useBubbles();
-  if (!bubble) return { backgroundColor: mine ? c.me : c.bubble };
-  const drop = dark ? "0 6px 18px -8px rgba(0,0,0,0.7)" : "0 6px 18px -8px rgba(0,0,0,0.18)";
-  if (mine)
-    return {
-      backgroundColor: c.me,
-      boxShadow: `inset 0 0 0 0.5px rgba(255,255,255,${dark ? 0.12 : 0.06}), inset 0 1.5px 1px -0.5px rgba(255,255,255,${dark ? 0.2 : 0.22}), ${drop}`,
-    };
-  return {
-    backgroundColor: (dark ? TOKENS.dark : TOKENS.light).bubble2,
-    boxShadow: dark
-      ? `inset 0 0 0 0.5px rgba(255,255,255,0.1), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.14), ${drop}`
-      : `inset 0 0 0 0.5px rgba(0,0,0,0.07), inset 0 1.5px 1px -0.5px rgba(255,255,255,0.95), ${drop}`,
-  };
-}
-
-export function useCardFrame(): ViewStyle {
-  const body = useMessageBody(false);
-  const inset = useContext(CardInset);
-  return inset ? {} : { padding: 14, borderRadius: 22, ...body };
 }
 
 export function useFloat(): ViewStyle {
