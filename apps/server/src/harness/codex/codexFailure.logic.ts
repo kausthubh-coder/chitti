@@ -1,5 +1,6 @@
 import { LIMIT_ERROR, OUTAGE_ERROR, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { lostSession } from "../../bots/session.logic.ts";
+import { HarnessError, type TurnFailure } from "../harness.ts";
 
 export const CODEX_ERRORS = {
   login: "Codex service unavailable. The subscription needs sign-in.",
@@ -12,6 +13,16 @@ export const CODEX_ERRORS = {
 } as const;
 
 type Failure = keyof typeof CODEX_ERRORS;
+
+const TURN_FAILURES: Record<Failure, TurnFailure> = {
+  login: "login",
+  quota: "limit",
+  model: "model",
+  outage: "outage",
+  session: "session",
+  rejected: "failed",
+  uncertain: "unconfirmed",
+};
 
 type ProviderError = {
   message?: string;
@@ -48,11 +59,11 @@ export function codexFailure(error: ProviderError | null | undefined): Failure {
 
 export function codexTurnFailure(error: ProviderError | null | undefined) {
   const failure = codexFailure(error);
-  return CODEX_ERRORS[failure === "rejected" ? "uncertain" : failure];
+  return new CodexRejection(failure === "rejected" ? "uncertain" : failure);
 }
 
-export class CodexRejection extends Error {
+export class CodexRejection extends HarnessError {
   constructor(readonly reason: Failure) {
-    super(CODEX_ERRORS[reason]);
+    super(TURN_FAILURES[reason], CODEX_ERRORS[reason]);
   }
 }

@@ -532,13 +532,34 @@ test("a screen fed by Chitti's REST views refreshes when the Mac says it changed
   const client = createClient({ url: "ws://x/ws", socket: () => new FakeSocket(), retryMs: () => 0 });
   const first = FakeSocket.all[0]!;
   first.open();
-  expect(client.getSnapshot().views).toEqual({ approvals: 0, connections: 0, signIns: 0, usage: 0, devices: 0 });
+  expect(client.getSnapshot().views).toEqual({
+    approvals: 0,
+    connections: 0,
+    signIns: 0,
+    usage: 0,
+    devices: 0,
+    subscriptions: 0,
+  });
   first.receive({ type: "changed", views: ["approvals", "usage"] });
-  expect(client.getSnapshot().views).toEqual({ approvals: 1, connections: 0, signIns: 0, usage: 1, devices: 0 });
+  expect(client.getSnapshot().views).toEqual({
+    approvals: 1,
+    connections: 0,
+    signIns: 0,
+    usage: 1,
+    devices: 0,
+    subscriptions: 0,
+  });
   first.close();
   await new Promise((r) => setTimeout(r, 5));
   FakeSocket.all[1]!.open();
-  expect(client.getSnapshot().views).toEqual({ approvals: 2, connections: 1, signIns: 1, usage: 2, devices: 1 });
+  expect(client.getSnapshot().views).toEqual({
+    approvals: 2,
+    connections: 1,
+    signIns: 1,
+    usage: 2,
+    devices: 1,
+    subscriptions: 1,
+  });
   client.close();
 });
 

@@ -6,7 +6,7 @@ import { claudeHistory } from "./claudeHistory.logic.ts";
 
 const TAIL_BYTES = 32_000_000;
 
-export async function readClaudeHistory(directory: string | undefined, session: string): Promise<PastStep[]> {
+export async function readClaudeHistory(directory: string | null, session: string): Promise<PastStep[]> {
   const projects = join(directory ?? join(homedir(), ".claude"), "projects");
   if (!existsSync(projects)) return [];
   const path = readdirSync(projects)

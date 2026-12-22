@@ -7,9 +7,9 @@ EXTENDS Naturals, Sequences
 \* Every message and report is counted when it is made. It is then heard by the manager, waiting in the queue
 \* or held, or dropped by Stop. Nothing else may make it disappear.
 \* A freed blocker doesn't resume the bot at once: resume() runs on a timer, so a take-over can land in between.
-\* Both manager subscriptions (Opus and Astra) can run out (#152). subs is whether one really works; believe is what
-\* selectCrew() says from the saved limits. A manager call on a spent subscription fails, the runner learns it,
-\* and with no backup the turn's message goes back to the front of the queue. waitTimer is waitForManager()'s
+\* Every login can run out (#152). subs is whether one really works; believe is what
+\* selectCrew() says from the saved limits. A manager call on a spent login fails, the runner learns it,
+\* and with no login left the turn's message goes back to the front of the queue. waitTimer is waitForManager()'s
 \* in-memory timer that drains the queue at the reset time. turnItem is what the running turn was started with,
 \* plus the chat updates and worker reports steered into it: that is what goes back to the queue.
 VARIABLES manager, worker, queue, held, pausedFor, wake, youHold, otherHolds, cutOffUntold, stopped, stopLogged,
@@ -269,7 +269,7 @@ SubscriptionsReset ==
   /\ UNCHANGED <<manager, worker, queue, held, pausedFor, wake, youHold, otherHolds, cutOffUntold, stopped, stopLogged,
                  made, heard, dropped, resuming, believe, waitTimer, turnItem, outs>>
 
-\* runManager() fails on the spent subscription. markLimited() records it, retry() finds no backup manager, and the
+\* runManager() fails on the spent login. takeOut() records it, retry() finds no login left, and the
 \* turn's message goes back to the front of the queue (with the steered updates and reports); drain() then arms the timer.
 \* A call that was already cut off (take-over, Stop) returns without this.
 ManagerHitsLimit ==

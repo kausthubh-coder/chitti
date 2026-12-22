@@ -10,7 +10,6 @@ import {
   CHAT_ORIGIN,
   type Command,
   type EventBody,
-  type HarnessName,
   type Live,
   type Receipt,
   type RestView,
@@ -97,6 +96,7 @@ import { createScreenTools } from "./screen/screenTools.ts";
 import { createGmailWatch, GMAIL_EVERY_MS } from "./signals/gmail.ts";
 import { createSignals } from "./signals/signals.ts";
 import { createWebhooks } from "./signals/webhooks.ts";
+import { createSubscriptions, type OpenHarness, openHarnesses } from "./subscriptions/subscriptions.ts";
 import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Routes } from "./t3/t3Routes.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
@@ -111,7 +111,8 @@ export type AppOptions = {
   hostName?: string;
   toolsBaseUrl: string;
   publicUrl?: string | null;
-  harnesses: Partial<Record<HarnessName, Harness>>;
+  harnesses: Record<string, Harness>;
+  openHarness?: OpenHarness;
   manager?: "opus" | "astra";
   voice?: Voice | null;
   callRingMs?: number;
@@ -283,11 +284,9 @@ export function createChitti(options: AppOptions) {
   );
   for (const [resource, lease] of Object.entries(log.state().leases)) leases.release(resource, lease.holder);
   applyLeftoverSuggestions(log, newId);
-  const tidy = createTidy(log, options.ask ?? (async () => '{"changes":[]}'), newId);
-  const takeNotes = createNoteTaker(log, options.ask ?? (async () => '{"facts":[]}'), newId);
-  const memoryImports = createMemoryImports(log, options.ask ?? (async () => '{"facts":[]}'), newId);
   const presence = createPresence();
   const gate = pluginGate(log, cards, newId);
+  openHarnesses(log, options.harnesses, options.openHarness);
   const runner = createRunner({
     manager: options.manager,
     watching: presence.watching,
@@ -315,12 +314,28 @@ export function createChitti(options: AppOptions) {
       for (const listener of liveListeners) listener(live);
     },
     report: options.report,
-    onLimits: (limits) => ledger.record(limits),
+    onLimits: (login, limits) => {
+      ledger.record(login, limits);
+      viewsChanged("subscriptions");
+    },
     availability: ledger,
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
     answerRetryMs: options.answerRetryMs,
   });
+  const subscriptions = createSubscriptions({
+    log,
+    home: options.home,
+    harnesses: options.harnesses,
+    open: options.openHarness,
+    runner,
+    changed: () => viewsChanged("subscriptions"),
+    report: options.report,
+  });
+  const ask = options.ask ?? runner.ask;
+  const tidy = createTidy(log, ask, newId);
+  const takeNotes = createNoteTaker(log, ask, newId);
+  const memoryImports = createMemoryImports(log, ask, newId);
   const meetings = createMeetings({
     home: options.home,
     log,
@@ -941,6 +956,7 @@ export function createChitti(options: AppOptions) {
     usage,
     tidy,
     takeNotes,
+    subscriptions,
     readMemoryImport: memoryImports.read,
     call: (...args: Parameters<typeof calls.call>) =>
       log.state().bots[args[0]]?.bot.paused
@@ -976,7 +992,7 @@ export function createChitti(options: AppOptions) {
       siteSessions.close();
       browserStreams.close();
       await browsers.close({ restarting });
-      for (const harness of Object.values(options.harnesses)) await harness?.close();
+      for (const harness of Object.values(options.harnesses)) await harness.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();
       t3?.close();

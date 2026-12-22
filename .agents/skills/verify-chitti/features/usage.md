@@ -1,19 +1,21 @@
-# Usage
+# Subscriptions and usage
 
 ## Sub-features
 
-- Headline: his share of the current Codex window as a range (sure, to sure plus can't tell), the plan's percentage and reset, his tokens today (Chitti plus T3).
+- Subscriptions: each Claude and Codex login in the order bots try them, with its plan, account, usage and resets, and Signed out, Signing in or Out until when it can't work. Open a row to rename, move, sign in again or remove it. Add another lists folders already signed in on the Mac (`~/.claude-2`) and Sign in for a new one.
+- Your part of Codex: his share of the current Codex window as a range (sure, to sure plus can't tell), the plan's percentage and reset, his tokens today (Chitti plus T3).
 - The split bar: each bot and "T3 threads" by what they used, hatched for can't tell, grey for the friend (or before Chitti was watching).
-- Limits: every Codex and Claude window with an even-pace marker.
 - Last 12 weeks: tokens per day.
 
 ## How to get to it (user POV)
 
-Settings (the gear at the bottom of the sidebar), then Usage limits. On the phone, Settings then Usage limits.
+Settings (the gear at the bottom of the sidebar), then Subscriptions. On the phone, Settings then Subscriptions.
 
 ## Driving it with Playwright
 
-`page.goto(base + "/usage")`. Check the numbers against `curl -s 127.0.0.1:$PORT/api/usage`. On the lab seed the share is school 9, research 4, infra 2, can't tell 2, friend 8 (out of 38%).
+`bun run build`, then `bun scripts/e2e/subscriptions.ts` adds a login by signing in, moves, renames and removes it on fake harnesses, checks the pasted code never reaches the event log, and saves 390 and 1440 shots in light and dark under `.agents/reports/subscriptions/`.
+
+By hand: `page.goto(base + "/usage")`. `GET /api/subscriptions` is the list. Check the numbers against `curl -s 127.0.0.1:$PORT/api/usage`. On the lab seed the share is school 9, research 4, infra 2, can't tell 2, friend 8 (out of 38%).
 
 ## Gotchas
 

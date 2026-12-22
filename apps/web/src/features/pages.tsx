@@ -48,5 +48,11 @@ export const PAGES: {
     Page: ApprovalsPage,
   },
   { name: "memory", label: "Memory", line: "What your bots remember, with sources", icon: Brain, Page: MemoryPage },
-  { name: "usage", label: "Usage limits", line: "Codex and Claude plan usage", icon: Gauge, Page: UsagePage },
+  {
+    name: "usage",
+    label: "Subscriptions",
+    line: "Claude and Codex logins, and what's left",
+    icon: Gauge,
+    Page: UsagePage,
+  },
 ];

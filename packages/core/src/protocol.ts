@@ -3,6 +3,39 @@ import { z } from "zod";
 export const HarnessName = z.enum(["codex", "claude"]);
 export type HarnessName = z.infer<typeof HarnessName>;
 
+export const Subscription = z.object({
+  id: z.string(),
+  harness: HarnessName,
+  name: z.string(),
+  folder: z.string().nullable(),
+});
+export type Subscription = z.infer<typeof Subscription>;
+
+export const SubscriptionAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("add"), harness: HarnessName, folder: z.string().max(1024).optional() }),
+  z.object({ type: z.literal("rename"), id: z.string(), name: z.string().trim().min(1).max(40) }),
+  z.object({ type: z.literal("order"), ids: z.array(z.string()).max(50) }),
+  z.object({ type: z.literal("remove"), id: z.string() }),
+  z.object({ type: z.literal("sign-in"), id: z.string() }),
+  z.object({ type: z.literal("code"), id: z.string(), code: z.string().trim().min(1).max(4096) }),
+]);
+export type SubscriptionAction = z.infer<typeof SubscriptionAction>;
+
+export type SubscriptionsView = {
+  subscriptions: {
+    id: string;
+    harness: HarnessName;
+    name: string;
+    account: string | null;
+    plan: string | null;
+    signedIn: boolean | null;
+    windows: { id: string; label: string; usedPercent: number; resetsAt: number | null }[];
+    backAt: number | null;
+    signIn?: { url: string; code?: string };
+  }[];
+  found: { harness: HarnessName; folder: string }[];
+};
+
 export const BotColor = z.enum(["blue", "teal", "orange", "purple", "green", "pink", "olive"]);
 export type BotColor = z.infer<typeof BotColor>;
 
@@ -1540,6 +1573,7 @@ export const EventBody = z.discriminatedUnion("type", [
     botId: z.string(),
     turnId: z.string(),
     harness: HarnessName,
+    subscription: z.string().optional(),
     origin: RunOrigin.optional(),
   }),
   z.object({
@@ -1559,6 +1593,7 @@ export const EventBody = z.discriminatedUnion("type", [
     type: z.literal("session.started"),
     botId: z.string(),
     harness: HarnessName,
+    subscription: z.string().optional(),
     session: z.string(),
     reason: z.enum(["first", "switch", "rotate", "lost"]),
     voice: z.literal(true).optional(),
@@ -1567,9 +1602,11 @@ export const EventBody = z.discriminatedUnion("type", [
     type: z.literal("session.usage"),
     botId: z.string(),
     harness: HarnessName,
+    subscription: z.string().optional(),
     usedTokens: z.number(),
     windowTokens: z.number().nullable(),
   }),
+  z.object({ type: z.literal("subscriptions.changed"), subscriptions: z.array(Subscription) }),
   z.object({ type: z.literal("fact.added"), fact: Fact }),
   z.object({
     type: z.literal("fact.updated"),
@@ -1737,6 +1774,7 @@ export const EventBody = z.discriminatedUnion("type", [
     type: z.literal("thread.changed"),
     botId: z.string(),
     thread: z.string(),
+    subscription: z.string().optional(),
     session: z.string().nullable(),
   }),
   z.object({ type: z.literal("reports.changed"), botId: z.string(), reports: z.array(WorkerReport) }),
@@ -2194,7 +2232,7 @@ export const NoticesMessage = z.object({
 });
 export type NoticesMessage = z.infer<typeof NoticesMessage>;
 
-export const RestView = z.enum(["approvals", "connections", "signIns", "usage", "devices"]);
+export const RestView = z.enum(["approvals", "connections", "signIns", "usage", "devices", "subscriptions"]);
 export type RestView = z.infer<typeof RestView>;
 
 export const ClientMessage = z.discriminatedUnion("type", [
@@ -2237,12 +2275,20 @@ export type BotState = {
   bot: Bot;
   createdSeq?: number;
   items: ChatItem[];
-  turn: { id: string; origin?: RunOrigin; harness: HarnessName; startedAt: number; stopped?: true } | null;
+  turn: {
+    id: string;
+    origin?: RunOrigin;
+    harness: HarnessName;
+    subscription?: string;
+    startedAt: number;
+    stopped?: true;
+  } | null;
   harness: HarnessName | null;
-  sessions: Partial<Record<HarnessName, SessionState>>;
+  subscription?: string;
+  sessions: Record<string, SessionState>;
   works?: WorkState[];
   recentWork?: (WorkState & { status: "completed" | "interrupted" | "failed"; report?: string; error?: string })[];
-  threads?: Record<string, string>;
+  threads?: Record<string, ThreadState>;
   heardAt?: number;
   paused?: string;
   queue?: QueuedMessage[];
@@ -2281,6 +2327,8 @@ export type WorkState = {
   startedAt: number;
 };
 
+export type ThreadState = { subscription: string; sessions: Record<string, string> };
+
 export type SessionState = {
   voice?: true;
   session: string;
@@ -2292,6 +2340,7 @@ export type SessionState = {
 
 export type AppState = {
   seq: number;
+  subscriptions?: Subscription[];
   hostName?: string;
   bots: Record<string, BotState>;
   facts: Record<string, Fact>;

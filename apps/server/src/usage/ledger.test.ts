@@ -7,7 +7,7 @@ import { openLedger } from "./ledger.ts";
 test("an unchanged reading extends the last sample instead of adding one", () => {
   const ledger = openLedger(join(mkdtempSync(join(tmpdir(), "chitti-ledger-")), "u.sqlite"));
   const read = (at: number, usedPercent: number) =>
-    ledger.record({
+    ledger.record("codex", {
       harness: "codex",
       at,
       blocked: false,

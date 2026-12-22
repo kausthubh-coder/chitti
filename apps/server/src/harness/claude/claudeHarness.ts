@@ -10,24 +10,33 @@ import {
 import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
-import type { Harness, HarnessEvent, Limits, TurnRequest, TurnResult } from "../harness.ts";
-import { answerInput } from "../harness.ts";
+import {
+  type Account,
+  answerInput,
+  type Harness,
+  HarnessError,
+  type HarnessEvent,
+  type Limits,
+  type TurnRequest,
+  type TurnResult,
+} from "../harness.ts";
 import { BROWSER_TOOL_SERVER, CHITTI_TOOL_SERVER, claudeToolStep } from "../steps.logic.ts";
-import { CLAUDE_ERRORS, type ClaudeFailure, claudeFailure, resultFailure } from "./claudeFailure.logic.ts";
+import {
+  CLAUDE_ERRORS,
+  type ClaudeFailure,
+  claudeFailure,
+  resultFailure,
+  TURN_FAILURES,
+} from "./claudeFailure.logic.ts";
 import { readClaudeHistory } from "./claudeHistory.ts";
 import { parentInstructionFiles } from "./claudeIsolation.logic.ts";
-import { ClaudeProfile, claudeLimits } from "./claudeProfiles.ts";
+import { fromUsage, withTurnLimit } from "./claudeLimits.logic.ts";
+import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } from "./claudeLogin.ts";
 import { claudeSandbox, hasScriptGrant } from "./scriptSandbox.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
-export const CLAUDE_MODEL = "claude-opus-5-5";
-
-const WINDOW_LABELS: Record<string, string> = {
-  five_hour: "5-hour",
-  seven_day: "weekly",
-  seven_day_opus: "weekly Opus",
-  seven_day_sonnet: "weekly Sonnet",
-};
+const MODEL_FAMILY = "opus";
+const STATUS_MS = 5 * 60_000;
 
 export function botSkills(cwd: string): string[] {
   const dir = join(cwd, ".claude", "skills");
@@ -133,37 +142,23 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 
 export class ClaudeHarness implements Harness {
   readonly name = "claude" as const;
-  private readonly profiles: ClaudeProfile[];
   private inboxes = new Map<string, Inbox>();
   private contextWindow: number | null = null;
+  private lastLimits: Limits | null = null;
+  private status: { at: number; account: Promise<Account | null> } | null = null;
 
   constructor(
     private readonly log: (line: string) => void = () => {},
     private readonly cuaRepl: Record<string, unknown> | null = null,
-    directories: readonly string[] = [],
-    private readonly denyRead: readonly string[] = [],
-  ) {
-    this.profiles = directories.length ? directories.map((dir) => new ClaudeProfile(dir)) : [new ClaudeProfile()];
-  }
+    private readonly folder: string | null = null,
+    private readonly denyRead: () => readonly string[] = () => [],
+  ) {}
 
   get computerUse() {
     return !!this.cuaRepl && !!computerServer(this.cuaRepl);
   }
 
   async ask(prompt: string, cwd: string): Promise<string> {
-    const now = Date.now();
-    const ready = this.profiles.filter((profile) => profile.readyAt(now) <= now);
-    let failure: ClaudeFailure = "quota";
-    for (const profile of ready.length ? ready : this.profiles) {
-      const answer = await this.askProfile(profile, prompt, cwd);
-      if (!answer.failure) return answer.text;
-      failure = answer.failure;
-      if (failure !== "quota" && failure !== "login") break;
-    }
-    throw new Error(CLAUDE_ERRORS[failure]);
-  }
-
-  private async askProfile(profile: ClaudeProfile, prompt: string, cwd: string) {
     let text = "";
     let hint: SDKAssistantMessageError | undefined;
     let failure: ClaudeFailure | null = null;
@@ -171,7 +166,7 @@ export class ClaudeHarness implements Harness {
       for await (const m of query({
         prompt,
         options: {
-          model: CLAUDE_MODEL,
+          model: MODEL_FAMILY,
           cwd,
           tools: [],
           settingSources: [],
@@ -179,11 +174,7 @@ export class ClaudeHarness implements Harness {
           skills: [],
           strictMcpConfig: true,
           persistSession: false,
-          env: {
-            ...profile.environment(),
-            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-            ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-          },
+          env: claudeEnvironment(this.folder),
           stderr: () => {},
         },
       }) as AsyncIterable<SDKMessage>) {
@@ -194,48 +185,14 @@ export class ClaudeHarness implements Harness {
     } catch (error) {
       failure ??= claudeFailure(error instanceof Error ? error.message : String(error), null, hint);
     }
-    return { text, failure };
+    if (failure) throw new HarnessError(TURN_FAILURES[failure], CLAUDE_ERRORS[failure]);
+    return text;
   }
 
-  async run(
-    request: TurnRequest & { profileHandoff?: () => Promise<string> },
-    emit: (event: HarnessEvent) => void,
-  ): Promise<TurnResult> {
-    const session = request.session;
-    const owner = session && this.profiles.find((profile) => profile.owns(session));
-    const profiles = owner ? [owner, ...this.profiles.filter((profile) => profile !== owner)] : this.profiles;
-    for (const profile of profiles) {
-      if (request.signal.aborted) return { session: session ?? "", status: "interrupted", error: null };
-      const now = Date.now();
-      if (profile.readyAt(now) > now) continue;
-      let attempt = request;
-      if (session && profile !== owner) {
-        if (!request.profileHandoff) continue;
-        attempt = { ...request, session: null, text: request.text + (await request.profileHandoff()) };
-      }
-      const result = await this.runProfile(profile, attempt, emit);
-      if (!result.retry) return result.turn;
-    }
-    const limits = claudeLimits(this.profiles);
-    if (limits?.blocked) {
-      emit({ type: "limits", limits });
-      return { session: "", status: "failed", error: "Claude usage limit" };
-    }
-    const now = Date.now();
-    if (profiles.every((profile) => profile.readyAt(now) > now))
-      return { session: session ?? "", status: "failed", error: CLAUDE_ERRORS.outage };
-    return {
-      session: "",
-      status: "failed",
-      error: "No conversation found on the available Claude profile. Give a fresh brief without a worker name.",
-    };
-  }
-
-  private async runProfile(profile: ClaudeProfile, request: TurnRequest, emit: (event: HarnessEvent) => void) {
+  async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const inbox = new Inbox();
     const content = await userContent(answerInput(request), request.images);
-    if (request.signal.aborted)
-      return { turn: { session: request.session ?? "", status: "interrupted" as const, error: null } };
+    if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     inbox.push(content);
     if (request.session) this.inboxes.set(request.session, inbox);
     const abortController = new AbortController();
@@ -266,11 +223,11 @@ export class ClaudeHarness implements Harness {
       const run = query({
         prompt: inbox,
         options: {
-          model: CLAUDE_MODEL,
+          model: MODEL_FAMILY,
           tools: ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "ToolSearch", "WebSearch"],
           effort: request.effort ?? CLAUDE_EFFORT,
           cwd: request.cwd,
-          ...(request.session ? { resume: request.session.slice(profile.prefix.length) } : {}),
+          ...(request.session ? { resume: request.session } : {}),
           abortController,
           includePartialMessages: true,
           permissionMode: "acceptEdits",
@@ -296,15 +253,13 @@ export class ClaudeHarness implements Harness {
               message: "This needs access outside the bot’s tools. Use Chitti’s account, browser or file tools.",
             };
           },
-          sandbox: claudeSandbox(request.scripts, this.denyRead),
+          sandbox: claudeSandbox(request.scripts, this.denyRead()),
           ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
           settingSources: ["project"],
           settings: {
             claudeMdExcludes: [
               ...parentInstructionFiles(request.cwd),
-              ...(profile.directory
-                ? [join(profile.directory, "CLAUDE.md"), join(profile.directory, "rules", "**")]
-                : []),
+              ...(this.folder ? [join(this.folder, "CLAUDE.md"), join(this.folder, "rules", "**")] : []),
             ],
           },
           skills: botSkills(request.cwd),
@@ -328,10 +283,8 @@ export class ClaudeHarness implements Harness {
             ...(browser ? { [BROWSER_TOOL_SERVER]: browser } : {}),
           },
           env: {
-            ...profile.environment(),
-            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+            ...claudeEnvironment(this.folder),
             CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
-            ENABLE_CLAUDEAI_MCP_SERVERS: "false",
             MCP_TIMEOUT: "120000",
             CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
             ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
@@ -346,8 +299,8 @@ export class ClaudeHarness implements Harness {
 
       for await (const message of run as AsyncIterable<SDKMessage>) {
         const m = message as Record<string, unknown> & SDKMessage;
-        if (m.session_id && profile.prefix + m.session_id !== session) {
-          session = profile.prefix + m.session_id;
+        if (m.session_id && m.session_id !== session) {
+          session = m.session_id;
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
         }
@@ -376,7 +329,9 @@ export class ClaudeHarness implements Harness {
           if (blocked) hint = "rate_limit";
           const resetsAt = info.resetsAt ? info.resetsAt * 1000 : null;
           const id = info.rateLimitType;
-          profile.record(
+          this.lastLimits = withTurnLimit(
+            this.lastLimits,
+            Date.now(),
             blocked,
             resetsAt,
             id && WINDOW_LABELS[id]
@@ -388,7 +343,7 @@ export class ClaudeHarness implements Harness {
                 }
               : undefined,
           );
-          emit({ type: "limits", limits: claudeLimits(this.profiles)! });
+          emit({ type: "limits", limits: this.lastLimits });
         } else if (m.type === "system" && m.subtype === "compact_boundary") {
           const meta = (m as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } })
             .compact_metadata;
@@ -417,7 +372,9 @@ export class ClaudeHarness implements Harness {
           )
             markStarted();
           const models = m.modelUsage ?? {};
-          this.contextWindow = (models[CLAUDE_MODEL] ?? Object.values(models)[0])?.contextWindow || this.contextWindow;
+          this.contextWindow =
+            (Object.entries(models).find(([name]) => name.includes(MODEL_FAMILY))?.[1] ?? Object.values(models)[0])
+              ?.contextWindow || this.contextWindow;
           if (usage.lastUsed) emit({ type: "context", usedTokens: usage.lastUsed, windowTokens: this.contextWindow });
           if (m.terminal_reason === "aborted_tools" || m.terminal_reason === "aborted_streaming")
             status = "interrupted";
@@ -439,30 +396,17 @@ export class ClaudeHarness implements Harness {
       request.signal.removeEventListener("abort", abort);
     }
     if (abortController.signal.aborted) status = "interrupted";
-    const turn: TurnResult = { session, status, error: null };
-    if (status !== "failed") return { turn };
+    if (status !== "failed") return { session, status, error: null };
     failure ??= startupFailure ?? claudeFailure("", null, hint);
-    turn.error = CLAUDE_ERRORS[failure];
-    const uncertain = inbox.dispatched && failure === "failed";
-    const canRetry = !started && !inbox.steered && !uncertain;
-    if (!canRetry && !request.answerId) emit({ type: "accepted" });
-    if (uncertain) turn.error = UNCONFIRMED_TURN;
-    const now = Date.now();
-    if (failure === "login" || failure === "model") {
-      profile.pause();
-      const limits = claudeLimits(this.profiles);
-      if (limits) emit({ type: "limits", limits });
-    } else if (failure === "quota") {
-      if (limitEndsAt(profile.limits, now) === null) {
-        profile.record(true, null);
-        emit({ type: "limits", limits: claudeLimits(this.profiles)! });
-      }
-    } else return { turn };
-    if (this.profiles.some((p) => p.readyAt(now) <= now)) {
-      if (canRetry) return { turn, retry: true };
-      turn.error = "Claude stopped during this task. Check what already happened before continuing.";
+    const unconfirmed = inbox.dispatched && failure === "failed";
+    if ((started || inbox.steered || unconfirmed) && !request.answerId) emit({ type: "accepted" });
+    if (failure === "login") this.status = null;
+    if (failure === "quota" && limitEndsAt(this.lastLimits, Date.now()) === null) {
+      this.lastLimits = withTurnLimit(this.lastLimits, Date.now(), true, null);
+      emit({ type: "limits", limits: this.lastLimits });
     }
-    return { turn };
+    if (unconfirmed) return { session, status, error: UNCONFIRMED_TURN, failure: "unconfirmed" };
+    return { session, status, error: CLAUDE_ERRORS[failure], failure: TURN_FAILURES[failure] };
   }
 
   async steer(session: string, text: string, images: string[]) {
@@ -471,12 +415,42 @@ export class ClaudeHarness implements Harness {
   }
 
   async history(session: string) {
-    const owner = this.profiles.find((profile) => profile.owns(session));
-    return owner ? readClaudeHistory(owner.directory, session.slice(owner.prefix.length)) : [];
+    return readClaudeHistory(this.folder, session);
+  }
+
+  account(): Promise<Account | null> {
+    if (!this.status || Date.now() - this.status.at >= STATUS_MS)
+      this.status = {
+        at: Date.now(),
+        account: readClaudeLogin(this.folder).then(
+          ({ account, windows }) => {
+            if (windows) this.lastLimits = fromUsage(windows, Date.now());
+            return account;
+          },
+          (error: unknown) => {
+            this.log(`Couldn't read the Claude login: ${error instanceof Error ? error.message : error}`);
+            return null;
+          },
+        ),
+      };
+    return this.status.account;
   }
 
   async limits(): Promise<Limits | null> {
-    return claudeLimits(this.profiles);
+    await this.account();
+    return this.lastLimits;
+  }
+
+  async signIn() {
+    const signIn = await signInToClaude(this.folder);
+    signIn.done.then(
+      () => {
+        this.status = null;
+        this.lastLimits = null;
+      },
+      () => {},
+    );
+    return signIn;
   }
 
   async close() {}

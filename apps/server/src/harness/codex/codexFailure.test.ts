@@ -31,6 +31,7 @@ function fixture(script: string, screen = false) {
       ${script}
       if (method === "thread/start") respond({thread: {id:"fresh"}});
       else if (method === "skills/list") respond({data: []});
+      else if (method === "model/list") respond({data: [{model: "gpt-6.2-sol"}, {model: "gpt-6.3-astra"}]});
       else if (method === "turn/start") { start(); finish(); }
       else respond({});
     }
@@ -74,7 +75,7 @@ function fixture(script: string, screen = false) {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-  return { run, events, calls, logs, command, root, responses };
+  return { harness, run, events, calls, logs, command, root, responses };
 }
 
 test("unexpected provider requests do not grant new rights, even for an origin the worker could normally visit", async () => {
@@ -131,7 +132,12 @@ test("a resumed Codex session drops old tools, including native control, when it
 test("Codex losing the connection after dispatch stops manager replay even before the start acknowledgement", async () => {
   const app = fixture('if (method === "turn/start") process.exit(1);');
   const result = await app.run();
-  expect(result).toEqual({ status: "failed", session: "fresh", error: UNCONFIRMED_TURN });
+  expect(result).toEqual({
+    status: "failed",
+    session: "fresh",
+    error: UNCONFIRMED_TURN,
+    failure: "unconfirmed",
+  });
   expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(1);
   expect(app.calls().filter(([method]) => method === "turn/start")).toHaveLength(1);
 });
@@ -182,14 +188,13 @@ test("a model lookup outage cannot pin the fallback catalog or dispatch against 
     if (method === "model/list") {
       if (!attempts++) reject("503 service unavailable. private fixture");
       else if (!params.cursor) respond({data: [{model: "gpt-6.2-sol"}], nextCursor: "next"});
-      else respond({data: [{model: "gpt-6.3-astra"}]});
+      else respond({data: attempts > 3 ? [] : [{model: "gpt-6.3-astra"}]});
       continue;
     }
   `);
   expect(await app.run()).toMatchObject({ status: "failed", error: expect.stringContaining("service unavailable") });
-  expect((await app.run({ model: "gpt-6-astra" })).status).toBe("completed");
+  expect((await app.run({ model: "astra" })).status).toBe("completed");
   expect((await app.run()).status).toBe("completed");
-  expect((await app.run({ model: "unlisted-model" })).status).toBe("failed");
   expect(
     app
       .calls()
@@ -309,3 +314,22 @@ test("a terminal Codex rejection in the start reply settles without a second not
   expect(result.error).toContain("sign-in");
   expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(0);
 }, 2000);
+
+test("a memory note asked of Codex runs read-only without tools and reports a limit as a limit", async () => {
+  const app = fixture(`
+    if (method === "thread/start") capture([params.ephemeral, params.sandbox, params.config["features.shell_tool"]]);
+    if (method === "turn/start") {
+      capture(params.sandboxPolicy);
+      start();
+      if (attempts++) finish({message: "private fixture", codexErrorInfo: "usageLimitExceeded"});
+      else {
+        notify("item/completed", {item: {id: "a", type: "agentMessage", text: "noted"}});
+        finish();
+      }
+      continue;
+    }
+  `);
+  expect(await app.harness.ask("Read this chat", app.root)).toBe("noted");
+  expect(app.responses()).toEqual([[true, "read-only", false], { type: "readOnly", networkAccess: false }]);
+  await expect(app.harness.ask("Read this chat", app.root)).rejects.toMatchObject({ failure: "limit" });
+});

@@ -103,6 +103,6 @@ export function handoff(from: Handoff): string {
       : []),
     ...(files.length ? ["\nFiles in your folder, newest first:", ...files.map((file) => `- ${file}`)] : []),
     ...(unconfirmed.trim() ? [`\nNot confirmed yet:\n${unconfirmed.trim()}`] : []),
-    "\nWork out what is done and what is left, check the live state of anything half finished, and carry on from there. Never repeat an action that already went through. For anything older, use chat_history.",
+    "\nWork out what is done and what is left, check the live state of anything half finished, and carry on from there. Never repeat an action that already went through. Kausthubh sees one chat, so don't mention sessions to him. For anything older, use chat_history.",
   ].join("\n");
 }

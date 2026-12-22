@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { HarnessName } from "@chitti/core/protocol";
-import type { Harness, HarnessEvent, Limits, PastStep, TurnRequest, TurnResult } from "./harness.ts";
+import { fakeAsk } from "./fakeAsk.logic.ts";
+import type { Account, Harness, HarnessEvent, Limits, PastStep, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -77,6 +78,7 @@ export class FakeHarness implements Harness {
   private steered = new Map<string, string[]>();
   readonly past = new Map<string, PastStep[]>();
   limitsValue: Limits | null = null;
+  accountValue: Account = { signedIn: true, name: null, plan: null };
   contextTokens = 0;
   compactMs = 15;
 
@@ -271,6 +273,27 @@ export class FakeHarness implements Harness {
 
   async history(session: string) {
     return this.past.get(session) ?? [];
+  }
+
+  ask(prompt: string) {
+    return fakeAsk(prompt);
+  }
+
+  async account() {
+    return this.accountValue;
+  }
+
+  async signIn(): Promise<SignIn> {
+    const signedIn = Promise.withResolvers<void>();
+    return {
+      url: "https://example.test/sign-in",
+      ...(this.name === "codex" ? { code: "FAKE-CODE" } : {}),
+      done: signedIn.promise,
+      finish: async () => {
+        this.accountValue = { ...this.accountValue, signedIn: true };
+        signedIn.resolve();
+      },
+    };
   }
 
   async limits() {

@@ -1,0 +1,55 @@
+.cx .login .pr > svg.i {
+  color: var(--ink3);
+  transition: transform 160ms var(--out);
+}
+.cx .login .pr[aria-expanded="true"] > svg.i {
+  transform: rotate(180deg);
+}
+.cx .login .pr[aria-expanded="true"] {
+  background: none;
+}
+.cx .login .pr[aria-expanded="true"]:hover {
+  background: var(--hover);
+}
+.cx .login-usage,
+.cx .login-steps,
+.cx .login-manage {
+  display: grid;
+  gap: 14px;
+  padding: 4px 16px 18px 60px;
+}
+.cx .login-steps p,
+.cx .login-manage p {
+  font-size: 14px;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.cx .login-code {
+  font: 500 22px / 28px var(--mono);
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+.cx .login-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cx .login-acts a.btn {
+  text-decoration: none;
+}
+.cx .login-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .login-field .in {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .cx .login-usage,
+  .cx .login-steps,
+  .cx .login-manage {
+    padding-left: 16px;
+  }
+}

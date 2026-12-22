@@ -3,20 +3,19 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { navigate } from "../../lib/router";
 import "./optimize.css";
+import type { SubscriptionsView } from "@chitti/core/protocol";
 import type { TimingSummary } from "@chitti/core/timings.logic";
-import { usageWindowPace } from "@chitti/core/usage.logic";
 import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
+import { Subscriptions, useSubscriptions } from "./Subscriptions";
 import { compactTokens, heatLevels, type PlanWindow, range, resetLabel, weeklyPace } from "./usage.logic";
 import { WaitTimings } from "./WaitTimings";
 
 type View = {
   codex: {
     windows: PlanWindow[];
-    blocked: boolean;
     share: { mine: number; friend: number; unknown: number; parts: { who: string; pct: number }[] } | null;
   };
-  claude: { windows: PlanWindow[]; blocked: boolean };
   tokensToday: number;
   heat: number[];
   heatStart: number;
@@ -27,38 +26,17 @@ const FRIEND = "color-mix(in oklch, var(--ink3) 45%, transparent)";
 
 const useUsage = () => useRestView<View>("usage", "/api/usage").data;
 
-function Track({ name, w, now }: { name: string; w: PlanWindow; now: number }) {
-  const pace = usageWindowPace(w.resetsAt, w.label, now);
-  return (
-    <div className="goal">
-      <div className="top">
-        {name} · {w.label}
-        <span>
-          {Math.round(w.usedPercent)}%{w.resetsAt ? ` · resets ${resetLabel(w.resetsAt, now)}` : ""}
-        </span>
-      </div>
-      <div
-        className="track"
-        style={{
-          ["--p" as string]: `${Math.min(100, w.usedPercent)}%`,
-          ["--pace" as string]: `${Math.round((pace ?? 0) * 100)}%`,
-        }}
-      >
-        <i />
-        {pace !== null ? <b /> : null}
-      </div>
-    </div>
-  );
-}
-
-function Optimize({ view, now }: { view: View; now: number }) {
+function Optimize({ view, logins, now }: { view: View; logins: SubscriptionsView["subscriptions"]; now: number }) {
   const { state } = useChitti();
   const [open, setOpen] = useState(false);
-  const codex = weeklyPace(view.codex.windows, now);
-  const claude = weeklyPace(view.claude.windows, now);
-  const highlight = !codex || (claude && claude.excess > codex.excess) ? claude : codex;
+  const [highlight] = logins
+    .flatMap((login) => {
+      const pace = weeklyPace(login.windows, now);
+      return pace ? [{ ...pace, login }] : [];
+    })
+    .sort((a, b) => b.excess - a.excess);
   if (!highlight) return null;
-  const main = highlight === codex && highlight.window.id === view.codex.windows[0]?.id;
+  const main = highlight.login.id === "codex" && highlight.window.id === view.codex.windows[0]?.id;
   const contributor = main
     ? view.codex.share?.parts.find((p) => p.pct >= 1 && Object.hasOwn(state.bots, p.who))
     : undefined;
@@ -70,7 +48,7 @@ function Optimize({ view, now }: { view: View; now: number }) {
       <div className="optimize-head">
         <div>
           <b>
-            {highlight === codex ? "Codex" : "Claude"} · {window.label}
+            {highlight.login.name} · {window.label}
           </b>
           <p className="meta">
             {Math.round(window.usedPercent)}% used with {elapsed}% of the week gone. Resets{" "}
@@ -129,6 +107,7 @@ function Optimize({ view, now }: { view: View; now: number }) {
 
 export function UsagePage({ phone }: { phone: boolean }) {
   const view = useUsage();
+  const { data: subscriptions, failed, retry } = useSubscriptions();
   const { state } = useChitti();
   const now = useNow();
   const colorOf = (who: string) => (state.bots[who] ? `var(--${state.bots[who]!.bot.color})` : "var(--ink2)");
@@ -145,8 +124,15 @@ export function UsagePage({ phone }: { phone: boolean }) {
   return (
     <div className="page">
       <div className="ph1">
-        <h2 hidden={phone}>Usage</h2>
-        <p>Codex runs on your friend's plan, so your part is an estimate. Your T3 threads count too.</p>
+        <h2 hidden={phone}>Subscriptions</h2>
+        <p>
+          Bots start with the first one for their model, from the top. When it runs out, they carry on with the next.
+        </p>
+      </div>
+      <Subscriptions view={subscriptions} failed={failed} retry={retry} />
+      <div className="sec">
+        <h3>Your part of Codex</h3>
+        <p className="meta">It runs on your friend's plan, so your part is an estimate. Your T3 threads count too.</p>
       </div>
       <div className="figs">
         <div className="fig">
@@ -195,21 +181,7 @@ export function UsagePage({ phone }: { phone: boolean }) {
           </div>
         </div>
       ) : null}
-      <div className="sec">
-        <h3>
-          Limits<span>the line is an even pace to the reset</span>
-        </h3>
-        {view?.codex.windows.map((w) => (
-          <Track key={`codex-${w.id}`} name="Codex" w={w} now={now} />
-        ))}
-        {view?.claude.windows.map((w) => (
-          <Track key={`claude-${w.id}`} name="Claude" w={w} now={now} />
-        ))}
-        {view && !view.codex.windows.length && !view.claude.windows.length ? (
-          <p className="meta">No limits reported yet; they appear after the first turn.</p>
-        ) : null}
-      </div>
-      {view ? <Optimize view={view} now={now} /> : null}
+      {view && subscriptions ? <Optimize view={view} logins={subscriptions.subscriptions} now={now} /> : null}
       {view ? <WaitTimings summaries={view.timings ?? []} /> : null}
       <div className="sec">
         <h3>Your last 12 weeks</h3>

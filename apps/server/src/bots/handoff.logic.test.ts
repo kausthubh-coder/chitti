@@ -63,7 +63,7 @@ test("a new session gets his words, what each tool returned, open tabs, files an
     "- tabId 4F2A9C: Notion careers https://jobs.example.com/apply",
     "- files/resume.pdf",
     "Not confirmed yet:\nrun-1 browser finished 2/3, step 3 unverified",
-    "Never repeat an action that already went through. For anything older, use chat_history.",
+    "Never repeat an action that already went through. Kausthubh sees one chat, so don't mention sessions to him. For anything older, use chat_history.",
   ].map((part) => text.indexOf(part));
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));

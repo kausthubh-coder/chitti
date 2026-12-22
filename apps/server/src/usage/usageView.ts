@@ -31,7 +31,7 @@ export function usageView(deps: {
   log: EventLog;
   ledger: Ledger;
   t3Db: string;
-  limits: Partial<Record<HarnessName, Limits | null>>;
+  limits: Record<string, Limits | null | undefined>;
   now?: number;
 }) {
   const now = deps.now ?? Date.now();

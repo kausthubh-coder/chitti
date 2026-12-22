@@ -213,7 +213,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s1"><span class="n">1</span>Words</h2>
 <dl class="gl">
 <dt>Bot</dt><dd>A named helper (school, inbox, errands). It has its own chat, folder, memory, Chrome and rules.</dd>
-<dt>Manager</dt><dd>One manager writes the bot’s replies. Claude Opus 5.5 is the default. Set <code>CHITTI_MANAGER=astra</code> to prefer GPT-6.3 Astra with high reasoning effort. If the selected provider is unavailable, Chitti checks the other provider. Astra has a separate session from Sol and rebuilds context from chat history after a restart.</dd>
+<dt>Manager</dt><dd>One manager writes the bot’s replies. Claude Opus 5.5 is the default. Set <code>CHITTI_MANAGER=astra</code> to prefer GPT-6.3 Astra with high reasoning effort. If no login of that provider can run, the other provider manages. Astra has a separate session from Sol and rebuilds context from chat history after a restart.</dd>
 <dt>Worker</dt><dd>One assignment from the manager. Each worker has a name such as <code>sol</code>, <code>astra-2</code> or <code>opus</code>. The name lets the manager steer or stop just that assignment.</dd>
 <dt>Turn</dt><dd>The whole time a bot is busy: from your message until the manager and every worker are done.</dd>
 <dt>Event log</dt><dd>The <code>events</code> table in <code>~/.chitti/events.sqlite</code>. Chitti appends to it and never edits it.</dd>
@@ -334,7 +334,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
 <ul class="rules">
 <li>The manager marks independent assignments with <code>independent=true</code>. They have no count limit. After three workers, a request without that flag gets a reminder to confirm independence.</li>
-<li>Sol handles Chrome, Mac apps and bounded steps. Opus or Astra handles design, engineering and judgment. For execution and reasoning tasks, Chitti favors the other subscription when the usual one reaches 90% usage and the other has more room.</li>
+<li>Sol handles Chrome, Mac apps and bounded steps. Opus or Astra handles design, engineering and judgment. For execution and reasoning tasks, Chitti favors the other provider when the usual one reaches 90% usage and the other has more room.</li>
 <li>Parallel workers share the bot's Chrome. Each uses its own tabs. The manager names shared accounts, forms and edits in <code>work.resources</code>. The runner checks for duplicate briefs and overlapping claims within the bot before dispatch. A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
@@ -352,17 +352,21 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>To cancel, the manager calls <code>stop_work</code>, with a name or for all. No report comes back.</li>
 </ol>
 
-<h3 id="s4-3"><span class="n">4.3</span>Usage limits</h3>
+<h3 id="s4-3"><span class="n">4.3</span>Logins and usage limits</h3>
+<p>A login is one Claude or Codex subscription. Settings lists them in order, and a turn runs on the first one that is signed in and under its limit.</p>
 <div class="wrap"><table>
-<thead><tr><th scope="col">Claude</th><th scope="col">Codex</th><th scope="col">Manager</th><th scope="col">Workers</th></tr></thead>
+<thead><tr><th scope="col">Any Claude login</th><th scope="col">Any Codex login</th><th scope="col">Manager</th><th scope="col">Workers</th></tr></thead>
 <tbody>
 <tr><td>Available</td><td>Available</td><td>Configured manager</td><td>Sol, Opus or Astra by task and usage.</td></tr>
 <tr><td>Unavailable</td><td>Available</td><td>Astra</td><td>Sol for computer use and bounded steps, Astra for reasoning.</td></tr>
 <tr><td>Available</td><td>Unavailable</td><td>Opus</td><td>Opus handles all requests, including requests aimed at Sol.</td></tr>
-<tr><td>Unavailable</td><td>Unavailable</td><td>None</td><td>None. Messages, card answers and worker reports wait in the queue. The bot posts one message with its expected return time and updates it if the estimate changes. Work resumes when either subscription returns.</td></tr>
+<tr><td>Unavailable</td><td>Unavailable</td><td>None</td><td>None. Messages, card answers and worker reports wait in the queue. The bot posts one message with its expected return time and updates it if the estimate changes. Work resumes when the first login returns.</td></tr>
 </tbody></table></div>
 <ul class="rules">
-<li>One decision in <code>bots/crew.logic.ts</code> picks the manager and workers. A reported limit lasts until its reset. When the reset time is unknown, Chitti retries after 15 minutes. A known reset replaces that estimate when it arrives. The limit and the bot's waiting notice survive a restart. Stop clears waiting messages.</li>
+<li>One decision, <code>selectCrew</code> in <code>bots/crew.logic.ts</code>, picks the login for the manager, helpers, memory notes and calls. Limits belong to one login and never block another.</li>
+<li><span class="if">IF</span> a login hits its limit or is signed out mid-turn, <span class="if">THEN</span> the same request continues on the next login. The new session gets a record of the old one and every step the cut-off attempt took. It checks an unconfirmed action before repeating it.</li>
+<li>You add a login in Settings: pick a folder already signed in on this Mac, or sign in there. The token stays in the login's own folder (<code>subscriptions/subscriptions.ts</code>).</li>
+<li> A reported limit lasts until its reset. When the reset time is unknown, Chitti retries after 15 minutes. A known reset replaces that estimate when it arrives. The limit and the bot's waiting notice survive a restart. Stop clears waiting messages.</li>
 <li>Messages and notifications use the bot's name. Provider errors go to the server log.</li>
 <li>On the web, <b>Optimize usage</b> appears when a weekly plan is running ahead of an even pace. It shows the provider, the reset and suggestions. Opening the panel leaves the plan, schedules and model settings alone.</li>
 </ul>
@@ -387,7 +391,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M520 245C430 285 300 280 290 180" class="ln" marker-end="url(#a4)"/><text x="380" y="292" text-anchor="middle" font-size="12">new session + a record of the old one ("lost")</text>
 </svg></div>
 <ul class="rules">
-<li>Claude turns resume on the profile that owns the session. <code>CHITTI_CLAUDE_CONFIG_DIR</code> and <code>CHITTI_CLAUDE_FALLBACK_CONFIG_DIR</code> select distinct signed-in directories. On a quota rejection before work starts, the next available profile gets a new session and recap. A previously accepted card answer stays consumed. A progress step alone cannot acknowledge a card answer. Individual profile cooldowns live in memory.</li>
+<li>A session stays with the login that started it. Each bot keeps one session per login (<code>BotState.sessions</code>), so going back to an earlier login resumes its session with what happened in between. A card answer that was already accepted stays consumed. A progress step alone cannot acknowledge one.</li>
 <li>Claude compacts a full session on its own and keeps the id.</li>
 <li><span class="if">IF</span> a bot sits idle 55 minutes with at least 50k tokens, <span class="if">THEN</span> Chitti sends <code>/compact</code> before the 1-hour prompt cache expires (<code>IDLE_COMPACT_MS</code>). A message that arrives cancels it. It never does this while a job is open: a card waiting for you, queued messages, a running worker, a question to another bot or a T3 thread (<code>jobOpen</code>). In production 35 of 78 idle compactions had cut a bot's memory while a card waited.</li>
 <li>A fresh session gets a record of the earlier one (<code>bots/handoff.logic.ts</code>): your messages in full, what each tool returned, open tab IDs, files in its folder, cards, and actions nobody confirmed. Tool results come from the old session's own history (<code>Harness.history</code>). It may use 5% of the model's window, newest first, with secrets removed. <code>chat_history</code> has the rest.</li>
@@ -1151,7 +1155,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p class="what">A web app for the laptop and an Android app for the Pixel. Both draw the same state.</p>
 <ul class="rules">
 <li>On a phone, both apps have tabs for Bots, Connections, Memory and Settings, in a floating dock with a round search button.</li>
-<li>Settings holds Passwords, Usage limits, the phone page, theme, and Bubble glass.</li>
+<li>Settings holds Passwords, Subscriptions, the phone page, theme, and Bubble glass.</li>
 <li>Solid is the default look. Bubble glass (Beta) is one switch per device: calm at rest, alive when touched. Web uses the bubli kit; Android uses its own shader.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
 <li>The phone app checks for updates on open and every 6 hours, downloads in the background and installs in one tap.</li>
@@ -1246,7 +1250,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>How the school bot does an assignment</td><td><code>bots/templates/school/skills/coursework/</code></td></tr>
 <tr><td>Models and effort</td><td><code>CLAUDE_MODEL</code>, <code>CLAUDE_EFFORT</code> in <code>claudeHarness.ts</code>; <code>CODEX_MODEL</code>, <code>CODEX_EFFORT</code> in <code>codexHarness.ts</code></td></tr>
 <tr><td>How many workers, their names</td><td><code>bots/workers.logic.ts</code></td></tr>
-<tr><td>Limit fallbacks</td><td><code>bots/crew.logic.ts</code>, <code>bots/runner.ts</code></td></tr>
+<tr><td>Which login a bot uses</td><td><code>bots/crew.logic.ts</code>, <code>bots/runner.ts</code>, <code>subscriptions/subscriptions.ts</code></td></tr>
 <tr><td>The status under a bot's name</td><td><code>activity()</code> in <code>packages/core/src/chat.logic.ts</code></td></tr>
 <tr><td>Web drafts, search and read positions</td><td><code>features/chat/drafts.ts</code>, <code>FindChat.tsx</code>, <code>ChatView.tsx</code> and <code>apps/web/src/lib/read.ts</code></td></tr>
 <tr><td>Web photos and screen picks</td><td><code>features/files/ImageViewer.tsx</code>, <code>PageImages.tsx</code> and <code>features/chat/ScreenPick.tsx</code></td></tr>

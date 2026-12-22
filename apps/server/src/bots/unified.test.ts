@@ -111,7 +111,7 @@ test("settings leave an active turn alone and resume both sessions with the inte
   await f.idle();
   f.chat("Who else is coming?");
   await f.idle();
-  expect(codex.mock.calls[0]![0]).toMatchObject({ model: "gpt-6-astra", effort: "medium", session: null });
+  expect(codex.mock.calls[0]![0]).toMatchObject({ model: "astra", effort: "medium", session: null });
   expect(codex.mock.calls[0]![0].text).toContain("Monday at noon.");
   f.models({});
   f.chat("What time again?");
@@ -508,14 +508,17 @@ test("the Astra manager and a named helper pick up their own threads after a res
   f.models({ manager: "astra" });
   f.chat("Plan the lab week");
   await f.idle();
-  const manager = f.app.log.state().bots.jarvis!.threads?.manager;
+  const manager = f.app.log.state().bots.jarvis!.threads?.manager?.sessions.codex;
   expect(manager).toStartWith("codex-session-");
   expect(await f.tool("work", { task: "Draft the lab notes", model: "opus" })).toStartWith("Opus worker is on it");
   await f.idle();
-  const helper = f.app.log.state().bots.jarvis!.threads?.opus;
+  const helper = f.app.log.state().bots.jarvis!.threads?.opus?.sessions.claude;
   expect(helper).toStartWith("claude-session-");
   const app = await f.restart();
-  expect(app.log.state().bots.jarvis!.threads).toEqual({ manager: manager!, opus: helper! });
+  expect(app.log.state().bots.jarvis!.threads).toEqual({
+    manager: { subscription: "codex", sessions: { codex: manager! } },
+    opus: { subscription: "claude", sessions: { claude: helper! } },
+  });
   const codex = spyOn(f.codex, "run");
   const claude = spyOn(f.claude, "run");
   f.chat("What's next?");
@@ -708,13 +711,14 @@ test("a named follow-up after restart resumes only that worker's own thread", as
   await f.tool("work", { task: "Read the menu", worker: "sol-3" });
   await f.idle();
   const threads = f.app.log.state().bots.jarvis!.threads!;
-  expect(threads["sol-2"]).not.toBe(threads["sol-3"]);
+  const session = threads["sol-2"]!.sessions.codex!;
+  expect(session).not.toBe(threads["sol-3"]!.sessions.codex);
   await f.restart();
   const calls = spyOn(f.codex, "run");
   await f.tool("work", { task: "Which lab?", worker: "sol-2" });
   await f.idle();
   const followUp = calls.mock.calls.find(([request]) => request.text.startsWith("Which lab?"))![0];
-  expect(followUp.session).toBe(threads["sol-2"]!);
+  expect(followUp.session).toBe(session);
   expect(followUp.text).not.toContain("Read the menu");
 });
 

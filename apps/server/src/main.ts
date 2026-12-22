@@ -1,6 +1,10 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createChitti } from "./app.ts";
+import type { Subscription } from "@chitti/core/protocol";
+import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
+import { type Chitti, createChitti } from "./app.ts";
+import type { Voice } from "./calls/voice.ts";
+import { voiceOf } from "./calls/voiceOf.ts";
 import { loadConfig } from "./config.ts";
 import { composioFromSecrets } from "./connections/composio.ts";
 import { watchAccounts } from "./connections/health.ts";
@@ -11,8 +15,8 @@ import { ClaudeHarness } from "./harness/claude/claudeHarness.ts";
 import { scriptReadDenials } from "./harness/claude/scriptSandbox.logic.ts";
 import { CodexHarness } from "./harness/codex/codexHarness.ts";
 import { prepareCodexHome } from "./harness/codex/codexHome.ts";
-import { fakeAsk } from "./harness/fakeAsk.logic.ts";
 import { FakeHarness } from "./harness/fakeHarness.ts";
+import type { Harness } from "./harness/harness.ts";
 import { startHttp } from "./http/server.ts";
 import { cloudflareAccessWhoIs, tailscaleWhoIs, trustLocal } from "./http/whoIs.ts";
 import { labVault } from "./logins/fakeOp.ts";
@@ -28,40 +32,40 @@ import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
-const codexHome = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
-if (codexHome && !codexHome.computerUse)
+const botsCodex = config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"));
+if (botsCodex && !botsCodex.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
-const codex = codexHome ? new CodexHarness(report, undefined, codexHome) : null;
-const claude = codexHome
-  ? new ClaudeHarness(
-      report,
-      codexHome.cuaRepl,
-      config.claudeProfiles,
-      scriptReadDenials({
-        chittiHome: config.home,
-        secretsDir: config.secretsDir,
-        userHome: homedir(),
-        claudeProfiles: config.claudeProfiles,
-      }),
-    )
-  : null;
-const harnesses =
-  codex && claude
-    ? { codex, claude }
-    : { codex: new FakeHarness("codex", 400), claude: new FakeHarness("claude", 400) };
+const denyRead = () =>
+  scriptReadDenials({
+    chittiHome: config.home,
+    secretsDir: config.secretsDir,
+    userHome: homedir(),
+    loginFolders: subscriptionsOf(chitti.log.state()).flatMap(({ folder }) => folder ?? []),
+  });
+const codexVoices = new Map<string, Voice>();
+const openHarness = ({ id, harness, folder }: Subscription) => {
+  if (!botsCodex) return new FakeHarness(harness, 400);
+  if (harness === "claude") return new ClaudeHarness(report, botsCodex.cuaRepl, folder, denyRead);
+  const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder) : botsCodex;
+  const codex = new CodexHarness(report, undefined, home);
+  codexVoices.set(id, codex.voice());
+  return codex;
+};
+const harnesses: Record<string, Harness> = {};
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
   ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
   : null;
 const accounts = config.seed === "lab" ? labComposio() : composioFromSecrets(config.secretsDir);
-const chitti = createChitti({
+const chitti: Chitti = createChitti({
   home: config.home,
   hostName: config.hostName,
   toolsBaseUrl: `http://127.0.0.1:${config.port}`,
   publicUrl: config.publicUrl,
   harnesses,
+  openHarness,
   manager: config.manager,
-  voice: codex?.voice() ?? null,
+  voice: botsCodex ? voiceOf(() => codexVoices.get(chitti.runner.codexLogin() ?? "") ?? null) : null,
   sharedSkills: config.sharedSkills,
   accounts,
   enrolledDevices: () => devices?.list() ?? [],
@@ -77,7 +81,6 @@ const chitti = createChitti({
   },
   browse: config.harness === "real",
   kriyan: config.seed === "lab" ? null : { client: kriyanMcp(kriyanSignIn.token), auth: kriyanSignIn },
-  ask: claude ? (prompt) => claude.ask(prompt, config.home) : fakeAsk,
   watchGmail: config.seed !== "lab",
   webhookOrigin: config.publicOrigin ?? undefined,
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
@@ -88,9 +91,8 @@ if (config.seed === "lab") {
     seedLab(chitti.log);
     seedUsage(chitti.log, chitti.ledger);
   }
-  const limits = LAB_LIMITS();
-  (harnesses.codex as FakeHarness).limitsValue = limits.codex;
-  (harnesses.claude as FakeHarness).limitsValue = limits.claude;
+  for (const [id, limits] of Object.entries(LAB_LIMITS()))
+    if (harnesses[id]) (harnesses[id] as FakeHarness).limitsValue = limits;
 }
 const server = startHttp({
   ...config,
