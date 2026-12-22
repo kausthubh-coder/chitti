@@ -16,6 +16,10 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
   if (card.type === "question" && answer.type === "dismissed")
     return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
+  if (card.type === "connect")
+    return answer.type === "connected"
+      ? `Kausthubh connected ${answer.title}. You can use it now: call account_tools with app="${answer.item}". Carry on with what he asked and don't ask him to repeat it.`
+      : `Kausthubh closed the card to add ${card.target.name}. Do what you can without it. Don't ask again unless he brings it up.`;
   if (card.type === "blocked" && answer.type === "dismissed")
     return "Kausthubh closed the card without doing the step. Stop here. Don't ask again for 12 hours unless he brings it up.";
   if (card.type === "login-permission" && card.saved && answer.type === "login-permission")

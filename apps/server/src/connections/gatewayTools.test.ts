@@ -38,13 +38,13 @@ function setup(apps = ["gmail"], upstream?: Accounts, waitMs?: number, ask?: Ask
     lastHealth: { status },
   }));
   const accounts: Accounts = {
-    connections: async (integration) =>
-      integration === "googlecalendar"
+    connections: async (integrations) =>
+      integrations.includes("googlecalendar")
         ? [
             {
               id: "calendar_school",
               name: "school",
-              integration,
+              integration: "googlecalendar",
               identityLabel: null,
               lastHealth: { status: "active" },
             },
@@ -147,7 +147,7 @@ test("bots cannot execute service management or general-purpose tools", async ()
   const { run, listFor } = setup(["gmail", "composio", "weather"], accounts);
   for (const slug of ["REMOTE_BASH_TOOL", "REMOTE_WORKBENCH", "PROXY_EXECUTE", "USE_SKILL", "MANAGE_CONNECTIONS"])
     expect(await run(`gmail/school/COMPOSIO_${slug}`)).toContain("isn't a tool address");
-  expect(await run("weather/home/WEATHER_LIST_REPORTS")).toContain("isn't a tool address");
+  expect(await run("composio/home/COMPOSIO_REMOTE_BASH_TOOL")).toContain("isn't a tool address");
   expect(await listFor("gmail", undefined, "gmail/school/COMPOSIO_MANAGE_CONNECTIONS")).toBe(
     "Use an allowed tool address from account_tools.",
   );

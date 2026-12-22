@@ -1,8 +1,10 @@
 import { nameOf } from "@chitti/core/bots.logic";
+import { APP_NAMES, appKeyOf, appName } from "@chitti/core/brands";
+import { mcpIdOf } from "@chitti/core/mcp.logic";
 import { PHONE_PLUGINS, phoneApp } from "@chitti/core/phone.logic";
 import { PLUGINS, pluginApp } from "@chitti/core/plugins.logic";
 import { type AppState, ReadRule } from "@chitti/core/protocol";
-import { CATALOG } from "../connections/catalog.logic.ts";
+import { usedToolkits } from "../connections/apps.logic.ts";
 import type { AskQuick } from "./quick.ts";
 
 const INSTRUCTIONS = `You turn what a person typed into one rule about what their assistants ("bots") do without asking. They see the rule in words and save it themselves, so keep to what they typed and never make it wider.
@@ -24,6 +26,11 @@ const OPTIONAL = ["when", "inRoutines", "account"];
 const withoutUnset = (reply: unknown): unknown =>
   JSON.parse(JSON.stringify(reply ?? null), (key, value) => (OPTIONAL.includes(key) && !value ? undefined : value));
 
+const accountApps = (state: AppState): string[] => {
+  const servers = Object.values(state.bots).flatMap(({ bot }) => bot.apps.filter((app) => mcpIdOf(app)));
+  return [...new Set([...Object.keys(APP_NAMES), ...usedToolkits(state).map(appKeyOf), ...servers])];
+};
+
 export async function ruleFromWords(
   ask: AskQuick,
   state: AppState,
@@ -31,7 +38,7 @@ export async function ruleFromWords(
   signal: AbortSignal,
 ): Promise<ReadRule> {
   const apps = [
-    ...CATALOG.map(({ key, name }) => ({ id: key, name })),
+    ...accountApps(state).map((id) => ({ id, name: appName(id) })),
     ...PHONE_PLUGINS.map(({ id, name }) => ({ id: phoneApp(id), name: `${name} on the phone` })),
     ...PLUGINS.map(({ id, name }) => ({ id: pluginApp(id), name })),
   ];

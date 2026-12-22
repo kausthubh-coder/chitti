@@ -32,3 +32,15 @@ test.each([
 ])("%s is never shown as a rule", async (_, reply) => {
   expect(await read(reply)).toHaveProperty("problem");
 });
+
+test("a rule can name his own server or an app one of his bots uses, and nothing else", async () => {
+  const bot = { ...state.bots.jobs!.bot, apps: ["mcp.notes", "todoist/main"] };
+  const using = { ...state, bots: { jobs: { ...state.bots.jobs!, bot } } };
+  const on = (app: string) => {
+    const reply = { rule: { ...rule, kinds: ["edit"], where: { type: "app", app } } };
+    return ruleFromWords(async () => reply, using, { text: "", botId: "jobs" }, new AbortController().signal);
+  };
+  expect(await on("mcp.notes")).toHaveProperty("rule");
+  expect(await on("todoist")).toHaveProperty("rule");
+  expect(await on("mcp.other")).toHaveProperty("problem");
+});

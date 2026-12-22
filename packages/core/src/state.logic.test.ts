@@ -3,6 +3,7 @@ import { voiceSession } from "./call.logic.ts";
 import { supersededBy } from "./cards.logic.ts";
 import { activity, firstUnread, handoffLine, receipt } from "./chat.logic.ts";
 import { chatRows } from "./chatRows.logic.ts";
+import { accountLabel } from "./connections.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
 import { appRule, saved, siteRule } from "./testRules.ts";
@@ -689,4 +690,15 @@ test("a rule replaces an earlier one for the same bot, place and kind, and remov
     saved(siteRule("gone", "gone", site, "submit")),
   ]);
   expect(state.rules).toEqual({ again });
+});
+
+test("his name for an account stays until he clears it or removes the account", () => {
+  const named = { type: "account.named", app: "gmail", account: "main-2", label: "School", at: 1 } as const;
+  const state = applyEvent(emptyState(), { ...named, seq: 1 });
+  expect(accountLabel(state, "gmail", "main-2")).toBe("School");
+  expect(accountLabel(state, "gmail", "main")).toBeNull();
+  expect(accountLabel(state, "gmail", "personal")).toBe("personal");
+  expect(applyEvent(state, { ...named, label: null, seq: 2 }).accountLabels).toEqual({});
+  const removed = { type: "account.removed", app: "gmail", account: "main-2", seq: 2, at: 2 } as const;
+  expect(applyEvent(state, removed).accountLabels).toEqual({});
 });

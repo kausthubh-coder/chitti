@@ -12,12 +12,14 @@ import { acceptLabel, askTitle, declineLabel } from "@chitti/core/ask.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import type { OpenAsk } from "@chitti/core/chatRows.logic";
 import { formatBytes } from "@chitti/core/files.logic";
+import { mcpAddress, mcpApp } from "@chitti/core/mcp.logic";
 import {
   type ApprovalCard,
   type BlockedCard,
   type CardAnswer,
   type CardState,
   type ChatItemOf,
+  type ConnectCard,
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
@@ -30,7 +32,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
 import { client, useChitti } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
+import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
+import { ConnectApp } from "../connections/ConnectApp";
+import { OwnServer } from "../connections/OwnServer";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { giveBack, takeOver, watch } from "../screen/screenStore";
@@ -241,6 +246,33 @@ function AccessButtons({ asked, choice }: { asked: CardState; choice?: string })
   );
 }
 
+function ConnectButtons({ asked, card: { target } }: { asked: CardState; card: ConnectCard }) {
+  const { busy, error, answer } = useAnswer(asked);
+  const [open, setOpen] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const close = (tried: boolean) => {
+    setOpen(false);
+    setUnfinished(tried);
+  };
+  return (
+    <>
+      {unfinished ? <p className="cwarn">{target.name} didn't finish connecting.</p> : null}
+      <Buttons
+        no="Not now"
+        yes={unfinished ? "Try again" : target.kind === "mcp" ? "Review" : "Connect"}
+        busy={busy}
+        onNo={() => answer({ type: "dismissed" })}
+        onYes={() => setOpen(true)}
+      />
+      <Problem error={error} />
+      {open && target.kind === "app" ? (
+        <ConnectApp app={{ ...target, key: target.app }} card={asked.id} onClose={close} />
+      ) : null}
+      {open && target.kind === "mcp" ? <OwnServer suggested={target} card={asked.id} onClose={close} /> : null}
+    </>
+  );
+}
+
 export function CardButtons({ card: asked }: { card: CardState }) {
   const { card } = asked;
   switch (card.type) {
@@ -248,6 +280,8 @@ export function CardButtons({ card: asked }: { card: CardState }) {
       return <ApprovalButtons asked={asked} card={card} />;
     case "blocked":
       return <TurnButtons asked={asked} card={card} />;
+    case "connect":
+      return <ConnectButtons asked={asked} card={card} />;
     case "phone-access":
       return <AccessButtons asked={asked} />;
     case "login-permission":
@@ -375,6 +409,29 @@ function CardBody({ asked }: { asked: CardState }) {
           ) : null}
         </>
       );
+    case "connect": {
+      const { target, why } = card;
+      return (
+        <IconHead
+          icon={<Brand name={target.kind === "app" ? target.app : mcpApp(target.name)} />}
+          title={askTitle(card)}
+        >
+          <p className="cd">{why}</p>
+          {target.kind === "app" ? (
+            target.about ? (
+              <p className="cd">{target.about}</p>
+            ) : null
+          ) : (
+            <p className="cd mono">{mcpAddress(target.link)}</p>
+          )}
+          {target.kind === "mcp" ? (
+            <p className="cd">
+              {target.link.type === "command" ? "A custom MCP. It runs on your Mac." : "A custom MCP."}
+            </p>
+          ) : null}
+        </IconHead>
+      );
+    }
     case "phone-access":
       return (
         <IconHead icon={<Smartphone className="i" />} title={askTitle(card)}>

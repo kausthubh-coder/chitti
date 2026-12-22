@@ -211,7 +211,7 @@ export function webhookRoutines(deps: {
       const github = command.webhook?.provider === "github" ? command.webhook : undefined;
       let account: string | undefined;
       if (github && deps.publicIngress && origin.startsWith("https://")) {
-        const listed = (await deps.accounts?.connections("github").catch(() => [])) ?? [];
+        const listed = (await deps.accounts?.connections(["github"]).catch(() => [])) ?? [];
         const active = listed.filter(
           (entry) => entry.lastHealth.status === "active" && canUse(bot.apps, "github", entry.name),
         );

@@ -1,3 +1,4 @@
+import { accountsOn, defaultAccount } from "@chitti/core/access.logic";
 import { type AccessRow, accessCommand, botAccess, brandOf, hasAccess, siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { accountRows } from "@chitti/core/connections.logic";
@@ -87,8 +88,22 @@ export function MacAccess({ bot }: { bot: Bot }) {
 export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }) {
   const { state, view, accounts, plugins, phone } = useAccess(bot);
   const [giving, setGiving] = useState(false);
+  const { off, problem, save } = useSave();
   const mine = (rows: AccessRow[]) => rows.filter((row) => hasAccess(state, bot, row));
   const known = accountRows(view?.apps ?? []);
+  const several = (view?.apps ?? []).flatMap((app) => {
+    const names = accountsOn(
+      bot.apps,
+      app.key,
+      app.accounts.map(({ name }) => name),
+    );
+    const picked = defaultAccount(bot, app.key, names);
+    if (names.length < 2 || !picked) return [];
+    const options = app.accounts
+      .filter(({ name }) => names.includes(name))
+      .map((account) => ({ value: account.name, label: account.label ?? account.identity ?? account.name }));
+    return [{ app, picked, options }];
+  });
   const logins = (view?.logins ?? []).filter(({ id }) => loginAccessFor(state, bot.id, id) === "allow");
   const things = [...mine(plugins), ...mine(phone)];
   const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
@@ -111,6 +126,24 @@ export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }
             if (account && account.account.health !== "working") return <BrokenAccount key={row.key} row={account} />;
             return row.change ? thing(row) : <Row key={row.key} {...lookOf(row)} />;
           })}
+          {several.map(({ app, picked, options }) => (
+            <PickRow
+              key={app.key}
+              title={`${app.name} it uses first`}
+              sub="Unless you name another one"
+              name={`${app.name} it uses first`}
+              options={options}
+              picked={picked}
+              disabled={off}
+              onPick={(name) =>
+                save({
+                  type: "bot.update",
+                  botId: bot.id,
+                  patch: { defaultAccounts: { ...bot.defaultAccounts, [app.key]: name } },
+                })
+              }
+            />
+          ))}
           {logins.map((login) => (
             <OpenRow
               key={login.id}
@@ -123,6 +156,7 @@ export function CanUse({ bot, open }: { bot: Bot; open: (place: Place) => void }
           {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
         </Group>
       ) : null}
+      <Problem>{problem}</Problem>
       <MacAccess bot={bot} />
       {things.length ? <Group label="Apps and tools">{things.map(thing)}</Group> : null}
       {askable ? (

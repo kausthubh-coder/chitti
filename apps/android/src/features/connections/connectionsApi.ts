@@ -34,11 +34,11 @@ export async function openSignIn(start: Promise<ConnectResult>, wanted: () => bo
   return result;
 }
 
-export const addAccount = (app: string, name: string) =>
-  post<ConnectResult>("/api/connections/accounts", { app, name }, { error: UNREACHABLE });
+export const addAccount = (app: string) =>
+  post<ConnectResult>("/api/connections/accounts", { app }, { error: UNREACHABLE });
 
 export const reconnectAccount = (app: string, name: string) =>
-  post<ConnectResult>("/api/connections/accounts", { app, name, reconnect: true }, { error: UNREACHABLE });
+  post<ConnectResult>("/api/connections/accounts", { app, reconnect: name }, { error: UNREACHABLE });
 
 export const checkAccount = (app: string, name: string) =>
   post<ConnectionAccount | { error: string }>(`${accountPath(app, name)}/check`, {}, { error: UNREACHABLE });

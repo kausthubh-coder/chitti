@@ -42,7 +42,8 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       blob: 2,
       job: "Keeps Gmail tidy every morning.",
       task: "Morning cleanup",
-      apps: ["gmail", "cal"],
+      apps: ["gmail/personal", "gmail/work", "cal"],
+      defaultAccounts: { gmail: "personal" },
       skills: [],
       createdAt: ago(430) - 15 * 86_400_000,
     },
@@ -52,7 +53,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       blob: 1,
       job: "Finds and compares things to buy.",
       task: "Laptop stand",
-      apps: ["notion", "chrome"],
+      apps: ["notion", "chrome", "mcp.notes"],
       skills: [],
       createdAt: ago(430) - 9 * 86_400_000,
     },
@@ -62,7 +63,7 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
       blob: 0,
       job: "Books appointments and small chores.",
       task: "Dentist",
-      apps: ["cal", "chrome", "phone.notifications"],
+      apps: ["cal", "chrome", "phone.notifications", "mcp.weather"],
       skills: [],
       createdAt: ago(430) - 6 * 86_400_000,
     },
@@ -397,6 +398,19 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     user("errands", ago(1710), "Book a dentist cleaning next week, afternoons."),
     solSteps("errands", ago(1695), "Signed in to Zocdoc with Chitti's passkey", "Added it to Calendar"),
     appointment,
+    user("errands", ago(52), "Remind me about the dry cleaning. My to-dos are in Todoist."),
+    {
+      kind: "card",
+      id: id(),
+      botId: "errands",
+      at: ago(51),
+      card: {
+        type: "connect",
+        why: "To add the dry cleaning to your list",
+        target: { kind: "app", app: "todoist", name: "Todoist", about: "Read, add and finish tasks" },
+      },
+      answer: null,
+    },
   ];
 
   const days = (d: number) => now - d * 86_400_000;
@@ -623,6 +637,26 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
         record: { health: "signin", problem: "Google signed Chitti out.", at: ago(200) },
       },
     },
+    ...(["personal", "work"] as const).flatMap((account) => [
+      {
+        at: ago(200),
+        body: {
+          type: "account.health" as const,
+          app: "gmail",
+          account,
+          record: { health: "working" as const, problem: null, at: ago(200) },
+        },
+      },
+    ]),
+    ...(["personal", "work", "school"] as const).map((account) => ({
+      at: ago(200),
+      body: {
+        type: "account.named" as const,
+        app: "gmail",
+        account,
+        label: `${account[0]!.toUpperCase()}${account.slice(1)}`,
+      },
+    })),
     { at: ago(96), body: { type: "turn.started", botId: "research", turnId: "seed-turn", harness: "codex" } },
     {
       at: ago(95),

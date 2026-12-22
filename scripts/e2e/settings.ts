@@ -63,8 +63,9 @@ await checkChat(
     await page.goto(`${base}/accounts`);
     await button("Add an app").click();
     await dialog.getByRole("searchbox", { name: "Search apps" }).fill("cloud");
-    const popup = context.waitForEvent("page");
     await dialog.getByRole("button", { name: "Add Cloudflare", exact: true }).click();
+    const popup = context.waitForEvent("page");
+    await dialog.getByRole("button", { name: "Sign in to Cloudflare", exact: true }).click();
     const signIn = await popup;
     await signIn.waitForURL(PROVIDER);
     assert.equal(await signIn.evaluate(() => window.opener), null);
@@ -85,7 +86,7 @@ await checkChat(
     assert.equal(await account("cf", "main"), undefined);
     assert.equal(uses("research", "cf"), false);
 
-    const gmail = page.locator(".gcard > *").filter({ hasText: "Gmail · school" }).last();
+    const gmail = page.locator(".gcard > *").filter({ hasText: "Gmail · School" }).last();
     const again = gmail.getByRole("button", { name: "Sign in", exact: true });
     const held = Promise.withResolvers<import("playwright-core").Route>();
     await context.route("**/api/connections/accounts", (route) => held.resolve(route), { times: 1 });
@@ -93,7 +94,7 @@ await checkChat(
     await again.click();
     const opening = await blank;
     const request = await held.promise;
-    assert.deepEqual(request.request().postDataJSON(), { app: "gmail", name: "school", reconnect: true });
+    assert.deepEqual(request.request().postDataJSON(), { app: "gmail", reconnect: "school" });
     const closed = opening.isClosed() ? null : opening.waitForEvent("close");
     await gmail.getByRole("button", { name: "Cancel", exact: true }).click();
     await closed;

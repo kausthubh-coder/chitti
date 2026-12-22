@@ -2,7 +2,7 @@ import { type AccountRow, accountTitle, HEALTH_LABEL } from "@chitti/core/connec
 import type { ConnectResult } from "@chitti/core/protocol";
 import { useState } from "react";
 import { Row, type RowLook } from "../../ui/kit";
-import { reconnectAccount, useSignInTab } from "./useConnections";
+import { addAccount, useSignInTab } from "./useConnections";
 
 export const SIGN_IN_NOTICE =
   "Cancel stops waiting here. The other tab can still finish signing in, and any access you gave stays.";
@@ -63,7 +63,7 @@ export function BrokenAccount({ row, main }: { row: AccountRow; main?: boolean }
       bad={account.problem ?? HEALTH_LABEL[account.health]}
       name={app.name}
       main={main}
-      start={(signal) => reconnectAccount(app.key, account.name, signal)}
+      start={(signal) => addAccount({ app: app.key, reconnect: account.name }, signal)}
     />
   );
 }

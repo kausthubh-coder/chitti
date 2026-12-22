@@ -1,5 +1,6 @@
 import { canUse } from "@chitti/core/access.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { accountLabel } from "@chitti/core/connections.logic";
 import type {
   AccountHealth,
   AccountHealthRecord,
@@ -74,12 +75,13 @@ export function reconnectCard(
     .sort((a, b) => botName(a).localeCompare(botName(b)));
   const target = users.find((bot) => bot.id === preferredBot) ?? users[0];
   if (!target) return null;
+  const shown = accountLabel(state, app, account);
   const names = new Intl.ListFormat("en", { type: "conjunction" }).format(users.map(botName));
   return {
     botId: target.id,
     card: {
       type: "dynamic",
-      title: `Sign in to ${label} (${account}) again`,
+      title: `Sign in to ${label}${shown ? ` (${shown})` : ""} again`,
       blocks: [
         {
           type: "text",

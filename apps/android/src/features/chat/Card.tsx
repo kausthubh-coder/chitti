@@ -174,6 +174,16 @@ function AccessButtons({ asked, choice }: { asked: CardState; choice?: string })
   );
 }
 
+function ConnectButtons({ asked }: { asked: CardState }) {
+  const { busy, error, answer } = useAnswer(asked);
+  return (
+    <>
+      <Problem error={refused(error)} />
+      <Buttons yes="Not now" busy={busy} onYes={() => answer({ type: "dismissed" })} />
+    </>
+  );
+}
+
 function CardButtons({ asked }: { asked: CardState }) {
   const { card } = asked;
   switch (card.type) {
@@ -183,6 +193,8 @@ function CardButtons({ asked }: { asked: CardState }) {
       return <TurnButtons asked={asked} card={card} />;
     case "phone-access":
       return <AccessButtons asked={asked} />;
+    case "connect":
+      return <ConnectButtons asked={asked} />;
     case "login-permission":
       return card.choices ? <LoginPicker asked={asked} saved={Boolean(card.saved)} /> : <AccessButtons asked={asked} />;
     default:
@@ -305,6 +317,13 @@ function CardBody({ asked }: { asked: CardState }) {
             <Quiet>{card.goal ?? `${name} keeps going after that.`}</Quiet>
           )}
           {card.link ? <More onPress={() => Linking.openURL(card.link!.url)}>{card.link.label}</More> : null}
+        </>
+      );
+    case "connect":
+      return (
+        <>
+          <T v="sub">{askTitle(card)}</T>
+          <Quiet>{card.why}</Quiet>
         </>
       );
     case "phone-access":

@@ -2930,7 +2930,7 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
     [{ command: { type: "screen.give", heldMs: 0 } }, "Only Kausthubh can take or give back his screen."],
     [
       { connect: { kind: "account", app: "github", name: "main", token: "private-fixture" } },
-      'Bad arguments: ✖ Unrecognized key: "token"\n  → at connect',
+      'Bad arguments: ✖ Unrecognized key: "connect"\n✖ Choose one of read or command.',
     ],
     [
       { command: { type: "bot.update", botId: "helper", patch: { job: "OTP: 123456" } } },
@@ -3036,78 +3036,6 @@ test("a bot stays paused after approval and processes queued chat after another 
   }
   await c.until(idle("target"));
   expect(c.state().bots.target!.items.at(-1)).toMatchObject({ text: "Got it: Wait for resume", harness: "claude" });
-  c.close();
-});
-
-test("a connection waits for approval and sends OAuth only to the user's browser", async () => {
-  const started: unknown[][] = [];
-  const oauth = "https://authorize.example/oauth?state=private-fixture";
-  let connected = false;
-  const { port, chitti } = connectionsApp(
-    (request) => {
-      started.push(request.params.arguments.toolkits as unknown[]);
-      connected = true;
-      return composioResponse(
-        request,
-        providerResult({ results: { notion: { redirect_url: oauth, account_id: "notion_1" } } }),
-      );
-    },
-    () =>
-      connected
-        ? [
-            {
-              integration: "notion",
-              id: "notion_1",
-              alias: "main",
-              status: "active",
-              user_info: { email: "member@example.test" },
-            },
-          ]
-        : [],
-  );
-  const c = await client(port);
-  c.send({ type: "bot.create", id: "helper", job: "", apps: [] });
-  await c.until((s) => Boolean(s.bots.helper));
-  const connect = { kind: "account", app: "notion", name: "main" };
-  for (const type of ["decline", "approve"]) {
-    const pending = managerRpc(chitti, "helper", { connect });
-    await c.until((s) => Boolean(openCard(s.bots.helper!)));
-    const card = openCard(c.state().bots.helper!)!;
-    expect(card.card).toMatchObject({
-      title: 'Connect notion account "main"?',
-      rows: [
-        ["app", "notion"],
-        ["name", "main"],
-        ["kind", "account"],
-      ],
-    });
-    expect(started).toEqual([]);
-    c.send({ type: "card.answer", botId: "helper", itemId: card.id, answer: { type } });
-    expect((await pending).text).toBe(
-      type === "decline"
-        ? `Kausthubh said no to "Connect notion account "main"?". Don't do it; tell him briefly what you'll do instead.`
-        : "The connection was approved. Kausthubh can finish it using Open sign-in in this chat.",
-    );
-    await c.until((s) => !openCard(s.bots.helper!));
-  }
-  expect(started).toEqual([]);
-  await c.until((s) => s.bots.helper!.items.some((item) => item.kind === "card" && item.card.type === "dynamic"));
-  const item = c.state().bots.helper!.items.findLast((item) => item.kind === "card")!;
-  const block = item.card.type === "dynamic" ? item.card.blocks[0] : undefined;
-  if (block?.type !== "links") throw new Error("No approved sign-in link");
-  const link = new URL(block.links[0]!.url, `http://127.0.0.1:${port}`);
-  expect(JSON.stringify(c.state().bots.helper!.items)).not.toContain(oauth);
-  const result = await fetch(link, { redirect: "manual" });
-  expect(result.status).toBe(303);
-  expect(result.headers.get("location")).toBe(oauth);
-  expect(started).toEqual([[{ name: "notion", action: "add", alias: "main" }]]);
-  expect((await fetch(link, { redirect: "manual" })).status).toBe(404);
-  await c.until((state) => state.accountHealth["notion/main"]?.health === "working");
-  expect(chitti.log.state().accountHealth["notion/main"]).toEqual({
-    health: "working",
-    problem: null,
-    at: expect.any(Number),
-  });
   c.close();
 });
 
@@ -3266,20 +3194,23 @@ for (const { approval, delay } of [
 }
 
 for (const surface of ["connections API", "manager tool"]) {
-  test(`the ${surface} lists supported apps and omits custom servers`, async () => {
+  test(`the ${surface} lists only the apps that are in use`, async () => {
     const { port, request, chitti } = connectionsApp(
       () => new Response(null, { status: 404 }),
       [{ id: "weather_home", integration: "weather", alias: "home", status: "active" }],
     );
-    await dispatchOverHttp(port, { type: "bot.create", id: "forecast", job: "", apps: [] });
-    const text =
-      surface === "connections API"
-        ? await (await request("")).text()
-        : (await managerRpc(chitti, "forecast", { read: "connections" })).text;
-    const keys = JSON.parse(text).apps.map((app: { key: string }) => app.key);
-    expect(keys).toContain("gmail");
-    expect(keys).not.toContain("weather");
-    expect(keys).not.toContain("clerk");
+    await dispatchOverHttp(port, { type: "bot.create", id: "forecast", job: "", apps: ["weather/home"] });
+    const listed = async () => {
+      const text =
+        surface === "connections API"
+          ? await (await request("")).text()
+          : (await managerRpc(chitti, "forecast", { read: "connections" })).text;
+      return JSON.parse(text).apps.map((app: { key: string; accounts: { name: string }[] }) => [
+        app.key,
+        app.accounts.map(({ name }) => name),
+      ]);
+    };
+    expect(await listed()).toEqual([["weather", ["home"]]]);
   });
 }
 
@@ -3312,6 +3243,7 @@ test("removing an app's last account clears its health and both kinds of bot gra
   expect(checked.status).toBe(200);
   expect(await checked.json()).toEqual({
     name: "home",
+    label: "home",
     identity: null,
     health: "signin",
     checkedAt: expect.any(Number),
@@ -3327,11 +3259,11 @@ test("removing an app's last account clears its health and both kinds of bot gra
     app: "cf",
     account: "home",
   });
-  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts).toEqual([]);
+  expect((await (await request("")).json()).apps.some((app: { key: string }) => app.key === "cf")).toBe(false);
 });
 
 test("two connected toolkits can use the same alias independently", async () => {
-  const { request } = connectionsApp(
+  const { request, port } = connectionsApp(
     () => new Response(null, { status: 404 }),
     [
       {
@@ -3344,6 +3276,7 @@ test("two connected toolkits can use the same alias independently", async () => 
       { id: "github_home", integration: "github", alias: "home", status: "active", user_info: { login: "home-dev" } },
     ],
   );
+  await dispatchOverHttp(port, { type: "bot.create", id: "helper", job: "", apps: ["gmail", "github"] });
   const view = await (await request("")).json();
   expect(view.apps.find((app: { key: string }) => app.key === "gmail").accounts).toMatchObject([
     { name: "home", identity: "home@example.test" },
@@ -3374,25 +3307,24 @@ test("Remove also cancels a pending reconnect", async () => {
     );
     return composioResponse(rpc, providerResult({ results: { vercel: { status: "removed" } } }));
   }, listed);
-  const started = await request("/accounts", "POST", { app: "vercel", name: "work", reconnect: true });
-  expect(await started.json()).toEqual({ url: "https://connect.example.test/link" });
+  const started = await request("/accounts", "POST", { app: "vercel", reconnect: "work" });
+  expect(await started.json()).toEqual({ url: "https://connect.example.test/link", account: "work" });
   expect(await (await request("/accounts/vercel/work", "DELETE")).json()).toEqual({ ok: true });
   expect(removed.sort()).toEqual(["vercel_new", "vercel_old"]);
-  expect((await (await request("")).json()).apps.find((app: { key: string }) => app.key === "vercel").accounts).toEqual(
-    [],
-  );
+  expect((await (await request("")).json()).apps.flatMap((app: { accounts: unknown[] }) => app.accounts)).toEqual([]);
 });
 
-test("removing GitHub leaves other accounts and the catalog entry available", async () => {
+test("removing one GitHub account leaves the other", async () => {
   const listed = [
     { id: "github_work", integration: "github", alias: "work", status: "active" },
     { id: "github_personal", integration: "github", alias: "personal", status: "active" },
   ];
-  const { request } = connectionsApp((rpc) => {
+  const { request, port } = connectionsApp((rpc) => {
     expect(rpc.params.arguments.toolkits).toEqual([{ name: "github", action: "remove", account_id: "github_work" }]);
     listed.shift();
     return composioResponse(rpc, providerResult({ results: { github: { status: "removed" } } }));
   }, listed);
+  await dispatchOverHttp(port, { type: "bot.create", id: "coder", job: "", apps: ["github/personal"] });
   expect(await (await request("/accounts/github/work", "DELETE")).json()).toEqual({ ok: true });
   expect(
     (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "github").accounts,
@@ -3418,13 +3350,12 @@ test("Cloudflare reconnect keeps the alias and removes the old account only afte
     listed.shift();
     return composioResponse(rpc, providerResult({ results: { cloudflare: { status: "removed" } } }));
   }, listed);
-  expect(await (await request("/accounts", "POST", { app: "cf", name: "main", reconnect: true })).json()).toEqual({
+  expect(await (await request("/accounts", "POST", { app: "cf", reconnect: "main" })).json()).toEqual({
     url: "https://connect.example.test/key",
+    account: "main",
   });
   expect(changes).toEqual([{ name: "cloudflare", action: "add", alias: "main" }]);
-  expect(
-    (await (await request("")).json()).apps.find((app: { key: string }) => app.key === "cf").accounts,
-  ).toMatchObject([{ name: "main", health: "failing" }]);
+  expect((await (await request("/accounts/cf/main/check", "POST")).json()).health).toBe("failing");
   listed[1]!.status = "active";
   const c = await client(port);
   try {
