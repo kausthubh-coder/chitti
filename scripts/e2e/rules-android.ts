@@ -12,7 +12,7 @@ import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 import { seedLab } from "../../apps/server/src/seed/lab.ts";
 
-const [agentDevice, theme = "light"] = process.argv.slice(2);
+const [agentDevice, theme = "light", ...only] = process.argv.slice(2);
 assert(agentDevice, "Pass the agent-device command that device_open printed.");
 const port = Number(process.env.PORT);
 const out = resolve(".agents/reports/rules-android");
@@ -70,7 +70,11 @@ const find = async (label: string) => {
   });
   return ref!;
 };
-const press = async (label: string) => void phone("click", await find(label));
+const press = async (label: string) => void phone("click", await find(label), "--settle");
+const arrived = async (text: string) => {
+  await shows(text);
+  await Bun.sleep(1500);
+};
 const fill = async (label: string, text: string) => void phone("fill", await find(label), text);
 const shot = async (name: string) => {
   await Bun.sleep(500);
@@ -152,12 +156,16 @@ const steps: Record<string, () => Promise<void>> = {
       confirm: "Allow once",
       decline: "Deny",
     };
+    add("asks", { says: "asks", botId: null, kinds: ["post"], where: { type: "anywhere" } });
     open("b/errands");
+    await arrived("It's on your calendar");
     postCard(log, "errands", "apply", application, { kind: "none" });
+    await arrived("Submit your application to Acme?");
     await press("Allow once");
     await shows("Always allow: errands can submit forms on jobs.lever.co");
     await shot("8-always-allow");
     await press("Change it first");
+    await shows("Where, On jobs.lever.co");
     await press("Where");
     await press("On any lever.co page");
     await shows("errands can submit forms on any lever.co page without asking");
@@ -186,7 +194,7 @@ const steps: Record<string, () => Promise<void>> = {
       },
       { kind: "none" },
     );
-    await shows("you can post on X without asking");
+    await arrived("you can post on X without asking");
     await shot("10-rule-card");
     await press("Change it first");
     await shows("A stricter rule comes first: “Every bot asks before posting anywhere”");
@@ -231,6 +239,7 @@ try {
   phone("open", "dev.kausthubh.chitti", "--relaunch");
   phone("settings", "appearance", theme);
   for (const [name, step] of Object.entries(steps)) {
+    if (only.length && !only.includes(name)) continue;
     await step();
     console.log("ok", name);
   }
