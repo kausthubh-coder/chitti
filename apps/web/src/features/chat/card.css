@@ -626,8 +626,3 @@
     font-weight: 500;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .cx .cbtn.busy i {
-    animation: none;
-  }
-}

@@ -79,7 +79,9 @@
     transition: none !important;
   }
   .cx .btn:active,
-  .cx .fab:active {
+  .cx .fab:active,
+  .cx .cbtn:active,
+  .cx :is(.rb, .pair button):active {
     transform: none !important;
   }
 }
