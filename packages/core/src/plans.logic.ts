@@ -10,7 +10,8 @@ export type PlanWindow = { id: string; label: string; usedPercent: number; reset
 
 export function movedTo(ids: readonly string[], id: string, to: number): string[] {
   const rest = ids.filter((other) => other !== id);
-  return rest.toSpliced(Math.max(0, Math.min(rest.length, to)), 0, id);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, id);
+  return rest;
 }
 
 export function weeklyUse(windows: readonly PlanWindow[]): number | null {

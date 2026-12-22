@@ -51,8 +51,46 @@
     box-shadow: var(--float);
   }
 }
+.cx.phone {
+  --cover:
+    rgb(0 0 0 / 0.97), rgb(0 0 0 / 0.84) 30%, rgb(0 0 0 / 0.69) 45%, rgb(0 0 0 / 0.54) 60%, rgb(0 0 0 / 0.36) 75%,
+    rgb(0 0 0 / 0.16) 88%, transparent;
+}
+[data-theme="dark"] .cx.phone {
+  --cover:
+    rgb(0 0 0 / 0.98), rgb(0 0 0 / 0.87) 30%, rgb(0 0 0 / 0.74) 45%, rgb(0 0 0 / 0.61) 60%, rgb(0 0 0 / 0.44) 75%,
+    rgb(0 0 0 / 0.23) 88%, transparent;
+}
 .cx.phone .hd {
   padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 24px;
+  background: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--bg);
+    mask-image: linear-gradient(var(--cover));
+  }
+  .who {
+    position: relative;
+    isolation: isolate;
+  }
+  .who::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: -20px;
+    left: calc(50% - 42px);
+    width: 84px;
+    height: 84px;
+    background: var(--bg);
+    mask-image: radial-gradient(closest-side, rgb(0 0 0 / 0.8) 45%, transparent);
+  }
+}
+.cx.phone :is(.hd :is(.rb, .pair, .nm, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
+  background: color-mix(in oklch, var(--field) 92%, transparent);
 }
 .cx .pair {
   justify-self: end;
@@ -680,6 +718,11 @@
 }
 .cx.phone .comp {
   padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 14px);
+
+  &::before {
+    background: var(--bg);
+    mask-image: linear-gradient(to top, var(--cover));
+  }
 }
 .cx .compnote {
   display: flex;

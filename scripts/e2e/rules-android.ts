@@ -227,7 +227,7 @@ const steps: Record<string, () => Promise<void>> = {
 };
 
 try {
-  open("settings/rules");
+  phone("open", "dev.kausthubh.chitti", "--relaunch");
   phone("settings", "appearance", theme);
   for (const [name, step] of Object.entries(steps)) {
     await step();

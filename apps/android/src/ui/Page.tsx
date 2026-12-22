@@ -11,13 +11,13 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../lib/theme";
-import { EdgeFade } from "./EdgeFade";
-import { Round, T } from "./kit";
+import { EdgeFade, FADE } from "./EdgeFade";
+import { Round, T, usePill } from "./kit";
 import { Offline } from "./Offline";
 
 const BAR = 58;
-const FADE = 14;
-const SHRINK_FROM = 24;
+const SHRINK_FROM = 84;
+const HERO_SHRINK_FROM = 216;
 const SHRINK_OVER = 20;
 
 export function Page({
@@ -32,12 +32,13 @@ export function Page({
   children: ReactNode;
 }) {
   const { c } = useTheme();
+  const pill = usePill();
   const insets = useSafeAreaInsets();
   const y = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
     y.value = e.contentOffset.y;
   });
-  const from = hero ? 150 : SHRINK_FROM;
+  const from = hero ? HERO_SHRINK_FROM : SHRINK_FROM;
   const small = useAnimatedStyle(() => ({
     opacity: interpolate(y.value, [from, from + SHRINK_OVER], [0, 1], "clamp"),
   }));
@@ -49,7 +50,7 @@ export function Page({
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingTop: bar,
+          paddingTop: bar + FADE,
           paddingHorizontal: 16,
           paddingBottom: insets.bottom + 40,
           gap: 24,
@@ -57,27 +58,28 @@ export function Page({
       >
         <Offline />
         {hero ?? (
-          <View accessibilityRole="header" style={{ paddingTop: 6, paddingHorizontal: 4, marginBottom: -6 }}>
+          <View accessibilityRole="header" style={{ marginTop: -8, paddingHorizontal: 4, marginBottom: -6 }}>
             <T v="large">{title}</T>
           </View>
         )}
         {children}
       </Animated.ScrollView>
-      <EdgeFade edge="top" height={bar + FADE} solid={bar - 4} />
       <View
         pointerEvents="box-none"
         style={{
           position: "absolute",
-          top: insets.top,
+          top: 0,
           left: 0,
           right: 0,
-          height: BAR,
+          height: bar,
+          paddingTop: insets.top,
           paddingHorizontal: 12,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
         }}
       >
+        <EdgeFade edge="top" />
         <Round label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}>
           <ChevronLeft size={23} color={c.ink} strokeWidth={2} style={{ marginLeft: -2 }} />
         </Round>
@@ -87,9 +89,11 @@ export function Page({
           pointerEvents="none"
           style={[{ flex: 1, alignItems: "center" }, small]}
         >
-          <T v="sub" lines={1}>
-            {title}
-          </T>
+          <View style={[{ paddingHorizontal: 16, paddingVertical: 7, borderRadius: 18 }, pill]}>
+            <T v="sub" lines={1}>
+              {title}
+            </T>
+          </View>
         </Animated.View>
         {aside ?? <View style={{ width: 44 }} />}
       </View>
