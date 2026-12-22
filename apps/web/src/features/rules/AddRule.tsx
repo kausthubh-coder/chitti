@@ -56,7 +56,6 @@ function SayRule({ botId, onClose }: { botId: string | null; onClose: () => void
             className="writein"
             rows={3}
             maxLength={600}
-            autoFocus
             value={text}
             placeholder="You can submit job applications on LinkedIn without asking"
             onChange={(event) => setText(event.target.value)}
