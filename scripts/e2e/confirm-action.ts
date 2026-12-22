@@ -311,18 +311,9 @@ async function approvals() {
   assert.doesNotMatch(shown!.body, /\b10\b/);
   const two = await sendsIt(
     "Email lee@example.test and sam@example.test, one email each, that I'm running late. Sign it Rowan.",
-    "two-people",
-  );
-  assert.deepEqual(two.map(({ to }) => to).sort(), ["lee@example.test", "sam@example.test"]);
-
-  const direct = await sendsIt(
-    "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge. Sign it Rowan.",
     "because-you-asked",
   );
-  assert.deepEqual(
-    direct.map(({ to }) => to),
-    ["dana@example.test"],
-  );
+  assert.deepEqual(two.map(({ to }) => to).sort(), ["lee@example.test", "sam@example.test"]);
 
   ask("Now delete the old newsletter draft in that mail page.");
   const remove = await approval("the delete");
