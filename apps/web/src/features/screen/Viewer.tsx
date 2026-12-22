@@ -57,7 +57,15 @@ export function ScreenOverlay({ phone, standalone = false }: { phone: boolean; s
   const s = view && state.bots[view.botId];
   if (!s) return null;
   const Screen = view.screen === "tab" ? BrowserScreen : DesktopScreen;
-  return <Screen key={`${view.botId}:${view.screen}`} view={view} s={s} phone={phone} standalone={standalone} />;
+  return (
+    <Screen
+      key={`${view.botId}:${view.screen}:${view.itemId}`}
+      view={view}
+      s={s}
+      phone={phone}
+      standalone={standalone}
+    />
+  );
 }
 
 function useHolding({ view, s, phone, standalone }: ScreenProps) {
@@ -275,7 +283,7 @@ function BrowserScreen(props: ScreenProps) {
   const keys = useRef<HTMLTextAreaElement>(null);
   const touching = useRef(phone);
   const hold = holding ? view.control : undefined;
-  const stream = useBrowserStream(s.bot.id, 1440, true, hold, view.openedAt, setReadyClaim, (open) => {
+  const stream = useBrowserStream(s.bot.id, view.itemId, 1440, true, hold, view.openedAt, setReadyClaim, (open) => {
     if (!touching.current) return;
     if (open) keys.current?.focus({ preventScroll: true });
     else keys.current?.blur();

@@ -1,3 +1,4 @@
+import { stripSecrets } from "@chitti/core/assist.logic";
 import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, hasFields } from "@chitti/core/dynamicCard.logic";
 import {
@@ -10,6 +11,8 @@ import {
 } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog, WaitingCall } from "../events/eventLog.ts";
+import { hostOf } from "../logins/hosts.logic.ts";
+import { cardTab } from "../screen/browsers.logic.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
@@ -25,6 +28,7 @@ export type Cards = ReturnType<typeof createCards>;
 
 export type CardWatch = {
   leaving: (host: string, botId: string) => Promise<Until | null>;
+  tabs?: (botId: string) => Promise<{ id: string; url: string; title: string }[]>;
   everyMs?: number;
 };
 
@@ -313,6 +317,11 @@ export function createCards(
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
       where: z.enum(["tab", "desktop"]).default("tab"),
       site: z.string().nullable().default(null).describe("The site or app, e.g. 'moodle.school.edu'"),
+      tab: z
+        .string()
+        .max(100)
+        .optional()
+        .describe("The id of the tab he should act in. Leave it out unless this tool lists the open tabs and asks"),
       control: z
         .string()
         .trim()
@@ -334,9 +343,8 @@ export function createCards(
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
     }),
-    async run({ why, reason, where, site, control, link, until_left }, ctx) {
+    async run({ why, reason, where, site, tab, control, link, until_left }, ctx) {
       const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || null;
-      const key = JSON.stringify([ctx.botId, where, target ?? reason.trim(), link?.url]);
       const refused = refusal(
         ctx.botId,
         ({ card }) =>
@@ -347,6 +355,12 @@ export function createCards(
           (target !== null || card.reason === reason),
       );
       if (refused) return refused === "closed" ? STILL_CLOSED : STILL_UNANSWERED;
+      const tabs = where === "tab" && watch?.tabs ? await watch.tabs(ctx.botId).catch(() => []) : [];
+      const page = cardTab(tabs, target, tab);
+      if ("choices" in page && !link)
+        return `Nothing was shown to him: Chitti can't tell which tab he should act in. Call need_you again with tab set to one of these ids:\n${page.choices.map(({ id, title, url }) => `- ${id}: ${stripSecrets(`${title} ${hostOf(url) ?? ""}${URL.parse(url)?.pathname ?? ""}`)}`).join("\n")}`;
+      const itsTab = "tab" in page ? page.tab : undefined;
+      const key = JSON.stringify([ctx.botId, where, itsTab, target ?? reason.trim(), link?.url]);
       const open = blockedWaits.get(key);
       if (open)
         return new Promise<string>((resolve, reject) => {
@@ -365,6 +379,7 @@ export function createCards(
             ...(why ? { goal: why } : {}),
             screen: where,
             target,
+            ...(itsTab ? { tab: itsTab } : {}),
             ...(control ? { control } : {}),
             ...(link ? { link } : {}),
           },

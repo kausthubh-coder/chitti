@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { BotState } from "@chitti/core/protocol";
-import { browserPage, browserProfile, closeIdleBrowser, needsBrowserTile, seenPageIds } from "./browsers.logic.ts";
+import {
+  browserPage,
+  browserProfile,
+  cardTab,
+  closeIdleBrowser,
+  needsBrowserTile,
+  seenPageIds,
+} from "./browsers.logic.ts";
 
 test("each bot keeps its profile inside this data folder", () => {
   expect(browserProfile("/work/.chitti-dev", "school")).toBe("/work/.chitti-dev/browsers/school");
@@ -95,4 +102,20 @@ test("a bot browsing in its own Chrome gets one live tile per turn", () => {
   expect(needsBrowserTile(state([tile(11), steps(30, "Used Chrome")], 20))).toBe(true);
   expect(needsBrowserTile(state([steps(10, "Read example.com"), steps(11, "Used the Mac")], 5))).toBe(false);
   expect(needsBrowserTile(state([steps(10, "Used Chrome")], null))).toBe(false);
+});
+
+test("a card's tab is the one the bot names, else the only tab on the site, and never a guess", () => {
+  const tab = (id: string, url: string) => ({ id, url, title: id });
+  const job = tab("job", "https://boards.greenhouse.io/acme/apply");
+  const login = tab("login", "https://www.linkedin.com/login");
+  const blank = tab("blank", "about:blank");
+  expect(cardTab([job, login, blank], "linkedin.com", undefined)).toEqual({ tab: "login" });
+  expect(cardTab([job, login], "https://www.linkedin.com/login", undefined)).toEqual({ tab: "login" });
+  expect(cardTab([job, login], null, "job")).toEqual({ tab: "job" });
+  expect(cardTab([job, blank], null, undefined)).toEqual({ tab: "job" });
+  expect(cardTab([job, login], null, undefined)).toEqual({ choices: [job, login] });
+  expect(cardTab([job], "linkedin.com", undefined)).toEqual({ choices: [job] });
+  const second = tab("second", "https://www.linkedin.com/jobs/2");
+  expect(cardTab([job, login, second], "linkedin.com", "gone")).toEqual({ choices: [login, second] });
+  expect(cardTab([], "linkedin.com", undefined)).toEqual({});
 });

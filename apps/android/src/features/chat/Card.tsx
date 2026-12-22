@@ -321,6 +321,7 @@ function CardBody({ asked }: { asked: CardState }) {
         <>
           <LivePicture
             botId={botId}
+            itemId={id}
             screen={card.screen}
             name={name}
             onPress={() => openScreen("watch", card.screen, id)}

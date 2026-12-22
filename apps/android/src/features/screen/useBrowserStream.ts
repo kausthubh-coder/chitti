@@ -31,6 +31,7 @@ type Tabs = Extract<BrowserMessage, { type: "tabs" }>["tabs"];
 
 export function useBrowserStream(
   botId: string,
+  cardId: string | null,
   width: number,
   enabled: boolean,
   hold?: BrowserHold,
@@ -82,7 +83,7 @@ export function useBrowserStream(
       const client = getClient();
       const measured = screenTimings(performance.now(), () => performance.now(), client.reportTiming);
       const server = getServer();
-      const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=${width}&ack=1`;
+      const url = `${server.replace(/^http/, "ws")}/browser/${botId}?width=${width}&ack=1${cardId ? `&card=${cardId}` : ""}`;
       const pending = new AbortController();
       connecting = pending;
       let ws: WebSocket;
@@ -181,7 +182,7 @@ export function useBrowserStream(
       listener?.remove();
       disconnect();
     };
-  }, [botId, width, enabled, visible]);
+  }, [botId, cardId, width, enabled, visible]);
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) session.current?.input(event);
   }, []);

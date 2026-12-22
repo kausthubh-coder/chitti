@@ -17,6 +17,7 @@ type Frame = Extract<BrowserMessage, { type: "frame" }> & { drawn: () => void; s
 
 export function useBrowserStream(
   botId: string,
+  cardId: string | null,
   width = 640,
   enabled = true,
   hold?: BrowserHold,
@@ -69,7 +70,7 @@ export function useBrowserStream(
       opening.current = openedAt;
       const measured = screenTimings(started ?? performance.now(), () => performance.now(), client.reportTiming);
       const ws = new WebSocket(
-        `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/browser/${botId}?width=${width}&ack=1`,
+        `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/browser/${botId}?width=${width}&ack=1${cardId ? `&card=${cardId}` : ""}`,
       );
       socket.current = ws;
       const session = browserViewer(
@@ -137,7 +138,7 @@ export function useBrowserStream(
       document.removeEventListener("visibilitychange", update);
       disconnect();
     };
-  }, [botId, width, enabled, openedAt, onReady]);
+  }, [botId, cardId, width, enabled, openedAt, onReady]);
   const input = useCallback((event: BrowserInput) => {
     if (lease.current) viewer.current?.input(event);
   }, []);

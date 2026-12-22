@@ -257,6 +257,7 @@ export function createChitti(options: AppOptions) {
     : null;
   const leases = createLeases(log);
   const cards = createCards(log, newId, CARD_WAIT_MS, {
+    tabs: async (botId) => (await (await browsers.peek(botId))?.pages()) ?? [],
     leaving: async (host, botId) => {
       const chrome = await browsers.peek(botId);
       if (!chrome) return null;
@@ -917,11 +918,8 @@ export function createChitti(options: AppOptions) {
       if (item.card.screen === "desktop") return snapshot();
       const chrome = await browsers.peek(botId);
       const pages = (await chrome?.pages()) ?? [];
-      const target = item.card.target;
-      const page =
-        (target ? pages.find((p) => matchesHost(hostOf(p.url) ?? "", target)) : undefined) ??
-        (await chrome?.activePage(pages)) ??
-        pages[0];
+      const { tab } = item.card;
+      const page = tab ? pages.find((p) => p.id === tab) : ((await chrome?.activePage(pages)) ?? pages[0]);
       if (!chrome || !page) return null;
       const cdp = await chrome.connect(page);
       try {
