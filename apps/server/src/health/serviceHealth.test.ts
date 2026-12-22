@@ -42,7 +42,7 @@ async function fixture() {
   };
   const rule = (action: "ask" | "never" | "allow") =>
     app.command({ type: "rule.set", app: "plugin.health", group: "read", action });
-  await app.command({ type: "bot.create", id: botId, about: "Checks server health", apps: [] });
+  await app.command({ type: "bot.create", id: botId, job: "Checks server health", apps: [] });
   await app.command({ type: "plugin.set", plugin: "health", on: true });
   return { ...app, configure, check, toggle, rule, url, hits, release };
 }

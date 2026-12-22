@@ -98,7 +98,7 @@ const signOut = (base: string, headers: Record<string, string> = {}) =>
 
 test("a program on this Mac can't act as him, with or without a forged Tailscale header; Tailscale's proxy can", async () => {
   const { chitti, direct, proxy } = await boot();
-  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", about: "", apps: [] });
+  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", job: "", apps: [] });
   chitti.dispatch(crypto.randomUUID(), {
     type: "chat.send",
     botId: "infra",
@@ -143,7 +143,7 @@ test("a program on this Mac can't act as him, with or without a forged Tailscale
 
 test("bots still reach their tools with their own token, and health answers anyone", async () => {
   const { chitti, direct } = await boot();
-  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", about: "", apps: [] });
+  chitti.dispatch(crypto.randomUUID(), { type: "bot.create", id: "infra", job: "", apps: [] });
   const { token } = chitti.gateway.endpoint("infra");
   const listed = await fetch(`${direct}/mcp`, {
     method: "POST",

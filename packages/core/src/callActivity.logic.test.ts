@@ -9,7 +9,7 @@ const live = { botId, callId: "a" };
 const start: EventBody[] = [
   {
     type: "bot.created",
-    bot: { id: botId, color: "teal", blob: 1, about: "", task: "", apps: ["plugin.t3"], skills: [], createdAt: 0 },
+    bot: { id: botId, color: "teal", blob: 1, job: "", task: "", apps: ["plugin.t3"], skills: [], createdAt: 0 },
   },
   { type: "plugin.set", plugin: "t3", on: true },
   { type: "call.started", ...live, from: "you", reason: null },

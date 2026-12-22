@@ -228,7 +228,7 @@ async function shoot(name: string, id: string) {
 dispatch({
   type: "bot.create",
   id: botId,
-  about: "Help Rowan with job applications and email.",
+  job: "Help Rowan with job applications and email.",
   apps: [],
   screenAccess: { browser: true, mac: false, downloads: "deny" },
 });

@@ -1,5 +1,5 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName } from "@chitti/core/bots.logic";
+import { botName, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
 import { MessageMatches } from "@chitti/core/protocol";
 import { type Rankable, rank } from "@chitti/core/rank.logic";
@@ -44,7 +44,7 @@ export const chatResults = (bots: Row[], query: string) =>
       key: b.id,
       label: botName(b.state.bot),
       meta: b.line,
-      haystack: `${b.id} ${botName(b.state.bot)} ${b.state.bot.about} ${b.line}`,
+      haystack: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)} ${b.line}`,
       icon: <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} dot={false} />,
       open: () => openChat(b.id),
     })),

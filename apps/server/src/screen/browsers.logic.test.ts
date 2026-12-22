@@ -76,7 +76,7 @@ test("a bot browsing in its own Chrome gets one live tile per turn", () => {
     id: "school",
     color: "blue",
     blob: 0,
-    about: "",
+    job: "",
     task: "",
     apps: [],
     skills: [],

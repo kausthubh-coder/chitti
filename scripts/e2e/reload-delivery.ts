@@ -16,7 +16,7 @@ declare global {
 
 await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) => {
   const botId = "travel";
-  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, about: "Plan a trip", apps: [] }).ok);
+  assert(chitti.dispatch("travel", { type: "bot.create", id: botId, job: "Plan a trip", apps: [] }).ok);
   chitti.log.append({
     type: "item.added",
     item: { kind: "bot", id: "trains", botId, at: Date.now(), harness: null, text: "Take the coastal train." },

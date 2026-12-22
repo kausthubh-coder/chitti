@@ -26,7 +26,7 @@ const school: EventBody = {
     id: "school",
     color: "blue",
     blob: 0,
-    about: "Keeps track of classes.",
+    job: "Keeps track of classes.",
     task: "",
     apps: [],
     skills: [],

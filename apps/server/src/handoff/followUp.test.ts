@@ -62,7 +62,7 @@ async function client(port: number) {
 
 async function team(port: number) {
   const c = await client(port);
-  for (const id of ["errands", "school"]) c.send({ type: "bot.create", id, about: "", apps: ["plugin.handoff"] });
+  for (const id of ["errands", "school"]) c.send({ type: "bot.create", id, job: "", apps: ["plugin.handoff"] });
   await c.until((s) => Boolean(s.bots.errands && s.bots.school), "bots");
   c.send({ type: "plugin.set", plugin: "handoff", on: true });
   await c.until((s) => Boolean(s.plugins.handoff), "plugin on");
@@ -178,7 +178,7 @@ test("a handoff left open from before this fix is followed up when Chitti starts
   for (const id of ["errands", "school"])
     old.append({
       type: "bot.created",
-      bot: { id, color: "blue", blob: 0, about: "", task: "", apps: ["plugin.handoff"], skills: [], createdAt: 0 },
+      bot: { id, color: "blue", blob: 0, job: "", task: "", apps: ["plugin.handoff"], skills: [], createdAt: 0 },
     });
   old.append({ type: "plugin.set", plugin: "handoff", on: true });
   old.append({ type: "handoff.asked", handoff: { id: "h-old", from: "errands", to: "school", task: "old question" } });
@@ -201,7 +201,7 @@ function pausedSchool(handoff: { id: string; task: string }, waiting: (h: Handof
   for (const id of ["errands", "school"])
     old.append({
       type: "bot.created",
-      bot: { id, color: "blue", blob: 0, about: "", task: "", apps: ["plugin.handoff"], skills: [], createdAt: 0 },
+      bot: { id, color: "blue", blob: 0, job: "", task: "", apps: ["plugin.handoff"], skills: [], createdAt: 0 },
     });
   old.append({ type: "plugin.set", plugin: "handoff", on: true });
   old.append({ type: "handoff.asked", handoff: { ...handoff, from: "errands", to: "school" } });

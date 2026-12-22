@@ -12,7 +12,7 @@ function bots(...said: string[]) {
   const apply = (body: EventBody, at = now) => {
     state = applyEvent(state, { ...body, seq: state.seq + 1, at } as Parameters<typeof applyEvent>[1]);
   };
-  for (const id of ["school", "jobs"]) apply({ type: "bot.created", bot: { id, about: "", apps: [] } } as never);
+  for (const id of ["school", "jobs"]) apply({ type: "bot.created", bot: { id, job: "", apps: [] } } as never);
   said.forEach((text, i) => {
     apply({ type: "item.added", item: { kind: "user", id: `m${i}`, botId: "school", at: now - day + i, text } });
   });

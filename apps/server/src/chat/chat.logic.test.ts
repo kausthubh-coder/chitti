@@ -7,7 +7,7 @@ const bot = {
   id: "inbox",
   color: "orange" as const,
   blob: 2,
-  about: "",
+  job: "",
   task: "",
   apps: [],
   skills: [],

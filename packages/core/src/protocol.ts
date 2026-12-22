@@ -52,16 +52,12 @@ export const BotName = z.string().max(40);
 
 export const ManagerModel = z.enum(["opus", "astra"]);
 export const WorkerModel = z.enum(["sol", "opus", "astra"]);
-export const WorkType = z.enum(["computer", "execution", "design", "engineering", "judgment"]);
 export const ManagerEffort = z.enum(["low", "medium", "high", "xhigh"]);
 export const ModelSettings = z.strictObject({
   manager: ManagerModel.optional(),
   effort: ManagerEffort.optional(),
-  computer: z.enum(["sol", "astra"]).optional(),
-  execution: WorkerModel.optional(),
-  design: ManagerModel.optional(),
+  helpers: WorkerModel.optional(),
   engineering: ManagerModel.optional(),
-  judgment: ManagerModel.optional(),
 });
 export type ModelSettings = z.infer<typeof ModelSettings>;
 
@@ -117,7 +113,7 @@ export const CodingAccess = z.strictObject({
 });
 export type CodingAccess = z.infer<typeof CodingAccess>;
 
-export const INSTRUCTIONS_MAX = 3_750;
+export const JOB_MAX = 8_000;
 
 export const Bot = z.object({
   models: ModelSettings.optional(),
@@ -130,8 +126,7 @@ export const Bot = z.object({
   pinnedAt: z.number().nullable().optional(),
   color: BotColor,
   blob: z.number().int().min(0).max(2),
-  about: z.string(),
-  instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
+  job: z.string(),
   task: z.string(),
   paused: z.boolean().optional(),
   apps: z.array(z.string()),
@@ -295,14 +290,16 @@ export const RunOrigin = z.discriminatedUnion("type", [
     kind: z.enum(["gmail", "webhook", "phone", "github"]),
     signalId: z.string(),
     from: z.string().optional(),
+    routineId: z.string().optional(),
   }),
   z.object({
     type: z.literal("handoff"),
     fromBotId: z.string(),
     handoffId: z.string().optional(),
     messageOnly: z.literal(true).optional(),
+    routineId: z.string().optional(),
   }),
-  z.object({ type: z.literal("card"), cardId: z.string() }),
+  z.object({ type: z.literal("card"), cardId: z.string(), routineId: z.string().optional() }),
 ]);
 export type RunOrigin = z.infer<typeof RunOrigin>;
 export const CHAT_ORIGIN = { type: "chat" } as const satisfies RunOrigin;
@@ -767,6 +764,7 @@ export type CardState = {
   postedSeq: number;
   postedAt?: number;
   fromThread?: { id: string; title: string };
+  routineId?: string;
   remindedAt?: number;
   turnId: string | null;
   waiter: CardWaiter;
@@ -806,6 +804,7 @@ export const Handoff = z.object({
   toSeq: z.number().optional(),
   messageOnly: z.literal(true).optional(),
   followUpTo: z.string().optional(),
+  routineId: z.string().optional(),
   id: z.string(),
   from: z.string(),
   to: z.string(),
@@ -1383,6 +1382,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     card: Card,
     answer: CardAnswer.nullable(),
     fromThread: z.object({ id: z.string(), title: z.string() }).optional(),
+    routineId: z.string().optional(),
     waits: z.boolean().optional(),
     waiter: CardWaiter.optional(),
     supersedes: z.array(z.string()).optional(),
@@ -1407,14 +1407,11 @@ const WorkerReport = z.union([
     text: z.string(),
     routineRunIds: z.array(z.string()).min(1).optional(),
     origin: RunOrigin.optional(),
-    voiceRequestId: z.string().optional(),
   }),
 ]);
 export type WorkerReport = z.infer<typeof WorkerReport>;
 
 export const QueuedMessage = z.object({
-  voiceCallId: z.string().optional(),
-  voiceRequestId: z.string().optional(),
   origin: RunOrigin.optional(),
   text: z.string(),
   itemId: z.string().nullable(),
@@ -1450,7 +1447,7 @@ const ActiveMeeting = z.object({
 });
 
 export const EventBody = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("bot.created"), bot: Bot }),
+  z.object({ type: z.literal("bot.created"), bot: Bot.extend({ job: Bot.shape.job.default("") }) }),
   z.object({
     type: z.literal("bot.updated"),
     botId: z.string(),
@@ -1639,6 +1636,7 @@ export const EventBody = z.discriminatedUnion("type", [
       thread: true,
       messageOnly: true,
       followUpTo: true,
+      routineId: true,
     }),
   }),
   z.object({ type: z.literal("handoff.answered"), handoffId: z.string(), text: z.string() }),
@@ -1778,7 +1776,7 @@ export const Command = z.discriminatedUnion("type", [
     screenAccess: ScreenAccess.optional(),
     firstRequest: z.string().trim().min(1).max(20000).optional(),
     id: BotId,
-    about: z.string().max(400),
+    job: z.string().max(JOB_MAX),
     apps: z.array(z.string()).default([]),
     skills: z.array(z.string()).optional(),
     template: BotTemplate.optional(),
@@ -1811,15 +1809,14 @@ export const Command = z.discriminatedUnion("type", [
       coding: true,
       voiceSettings: true,
       name: true,
-      about: true,
-      instructions: true,
+      job: true,
       apps: true,
       skills: true,
       color: true,
       blob: true,
       paused: true,
     })
-      .extend({ handoffFrom: z.array(BotId).nullable() })
+      .extend({ job: z.string().max(JOB_MAX), handoffFrom: z.array(BotId).nullable() })
       .partial(),
   }),
   z.object({

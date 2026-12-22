@@ -29,7 +29,7 @@ test("what he and the bot said on a call reaches a new session once", () => {
   ] as ChatItem[];
   let state = emptyState();
   const bodies = [
-    { type: "bot.created", bot: { id: "school", about: "", apps: [] } },
+    { type: "bot.created", bot: { id: "school", job: "", apps: [] } },
     ...items.map((item) => ({ type: "item.added", item })),
   ] as EventBody[];
   bodies.forEach((body, i) => {

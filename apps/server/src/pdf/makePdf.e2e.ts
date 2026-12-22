@@ -128,7 +128,7 @@ try {
       name: "Jobs",
       color: "blue",
       blob: 0,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],

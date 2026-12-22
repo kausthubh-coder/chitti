@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { WorkRequest } from "./runner.ts";
-import { WORK_TYPES, WORKER_KINDS, WORKER_NAME } from "./workers.logic.ts";
+import { WORKER_NAME } from "./workers.logic.ts";
 
 export type WorkDesk = {
   work(botId: string, request: WorkRequest): Promise<string>;
@@ -15,7 +15,7 @@ const WorkerName = z
   .trim()
   .toLowerCase()
   .regex(WORKER_NAME)
-  .describe("A worker's name from an earlier work result: for example sol, opus-2 or astra");
+  .describe("A helper's name from an earlier work result: for example sol, opus-2 or astra");
 
 export function botTools(log: EventLog, desk: WorkDesk) {
   const workStatus = defineTool({
@@ -113,40 +113,17 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     loaded: true,
     managerOnly: true,
     description:
-      "Run a job that is independent of your own work on a parallel helper while you keep working. Do dependent steps yourself. Give a self-contained brief and set workType so Chitti can pick a helper using live usage. Returns its name now and a report later. Use worker to steer a running task or follow up in the same session. Set independent=true for several separate assignments. Keep shared forms, accounts and desktop actions on one helper.",
+      "Run a job on a helper in parallel while you keep working. Do steps that depend on each other yourself. Chitti picks the model. Returns the helper's name now and its report later. Pass helper to change a running job or follow up with the same helper. Two helpers can't share a page they fill in or the Mac's apps: give all of that to one.",
     input: z.object({
-      task: z
+      brief: z
         .string()
         .min(3)
         .max(8000)
         .describe(
-          "A brief like you'd give a coworker: what's wanted, what you already know, what done looks like, and what needs his approval first",
+          "What you'd tell a coworker: what's wanted, what you already know, the full address of any page to fill in, what done looks like, and what needs his approval first",
         ),
-      workType: z
-        .enum(WORK_TYPES)
-        .optional()
-        .describe(
-          "computer for Chrome or Mac apps, execution for bounded steps, design, engineering or judgment for thinking and writing",
-        ),
-      resources: z
-        .array(z.string().trim().min(1).max(120))
-        .max(16)
-        .optional()
-        .describe(
-          "Shared resources this assignment must control. Include desktop for native Mac apps so a capable worker owns the screen. Use stable names like account:example.com or form:travel. Omit for unrelated read-only work. Never include secrets.",
-        ),
-      independent: z
-        .boolean()
-        .optional()
-        .describe(
-          "True for work that can run independently of all current assignments, with no shared edits, accounts or desktop actions",
-        ),
-      model: z
-        .enum(WORKER_KINDS)
-        .optional()
-        .describe("Optional preference. Omit for automatic routing by workType and usage."),
-      label: WorkLabel.optional().describe("A 2–3 word title Kausthubh can see while the job runs, e.g. Laptop stands"),
-      worker: WorkerName.optional(),
+      helper: WorkerName.optional().describe("Continue with this helper: its name from an earlier work result"),
+      label: WorkLabel.optional().describe("A 2-3 word title Kausthubh can see while the job runs, e.g. Laptop stands"),
     }),
     async run(request, { botId }) {
       return desk.work(botId, request);

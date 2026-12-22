@@ -64,7 +64,7 @@ const cardItem = (id: string, card: DynamicCard, at = 10): ChatItem => ({
 
 const botState = (items: ChatItem[]): BotState =>
   ({
-    bot: { id: "b", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "b", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
     items,
     turn: null,
   }) as unknown as BotState;

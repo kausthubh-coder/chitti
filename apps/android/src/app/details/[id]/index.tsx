@@ -1,14 +1,14 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName, isPinned } from "@chitti/core/bots.logic";
+import { botName, isPinned, jobLine } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
-import type { BotState } from "@chitti/core/protocol";
+import type { Bot, BotState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { type LucideIcon, Monitor, Phone, Pin } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { DeleteBot } from "../../../features/bots/DeleteBot";
-import { PROFILE_PARTS } from "../../../features/bots/ProfilePart";
+import { PROFILE_PARTS, type ProfilePartName } from "../../../features/bots/ProfilePart";
 import { calls, onCall, useCall } from "../../../features/call/callStore";
 import { screens } from "../../../features/screen/screenStore";
 import { feel } from "../../../lib/haptics";
@@ -19,24 +19,17 @@ import { GlassSwitch } from "../../../ui/Glass";
 import { Button, Divider, NavRow, Panel, SettingRow, T } from "../../../ui/kit";
 import { Page } from "../../../ui/Page";
 
-function EditProfile({ s, onDone }: { s: BotState; onDone: () => void }) {
+function Rename({ bot, onDone }: { bot: Bot; onDone: () => void }) {
   const { c } = useTheme();
-  const { bot } = s;
   const [name, setName] = useState(bot.name ?? "");
-  const [about, setAbout] = useState(bot.about);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
-    const patch = {
-      ...(name.trim() !== (bot.name ?? "") ? { name: name.trim() } : {}),
-      ...(about.trim() !== bot.about ? { about: about.trim() } : {}),
-    };
-    if (!Object.keys(patch).length) return onDone();
-    const result = await getClient().send({ type: "bot.update", botId: bot.id, patch });
+    if (name.trim() === (bot.name ?? "")) return onDone();
+    const result = await getClient().send({ type: "bot.update", botId: bot.id, patch: { name: name.trim() } });
     if (!result.ok) return setError(result.error);
     feel.commit();
     onDone();
   };
-  const field = { borderRadius: 16, backgroundColor: c.card, paddingHorizontal: 16, color: c.ink };
   return (
     <View style={{ gap: 8, alignSelf: "stretch", marginTop: 6 }}>
       <TextInput
@@ -45,23 +38,17 @@ function EditProfile({ s, onDone }: { s: BotState; onDone: () => void }) {
           setName(v);
           setError(null);
         }}
+        onSubmitEditing={save}
         autoFocus
         returnKeyType="done"
         maxLength={40}
         placeholder={bot.id}
         placeholderTextColor={c.ink3}
         accessibilityLabel="Name"
-        style={[TYPE.body, field, { minHeight: 48 }]}
-      />
-      <TextInput
-        value={about}
-        onChangeText={setAbout}
-        maxLength={400}
-        multiline
-        placeholder="What this bot is for"
-        placeholderTextColor={c.ink3}
-        accessibilityLabel="What it's for"
-        style={[TYPE.body, field, { minHeight: 72, paddingVertical: 12, textAlignVertical: "top" }]}
+        style={[
+          TYPE.body,
+          { minHeight: 48, borderRadius: 16, backgroundColor: c.card, paddingHorizontal: 16, color: c.ink },
+        ]}
       />
       {error ? (
         <View accessibilityLiveRegion="polite">
@@ -78,37 +65,50 @@ function EditProfile({ s, onDone }: { s: BotState; onDone: () => void }) {
   );
 }
 
+function openPart(id: string, part: ProfilePartName) {
+  feel.toggle();
+  router.push({ pathname: "/details/[id]/[part]", params: { id, part } });
+}
+
 function Hero({ s }: { s: BotState }) {
   const { c } = useTheme();
-  const [editing, setEditing] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const { bot } = s;
   const name = botName(bot);
   const doing = activity(s, false);
+  const job = jobLine(bot.job);
   return (
-    <View style={{ alignItems: "center", gap: 6 }}>
+    <View style={{ alignItems: "center", gap: 2 }}>
       <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={96} dot={false} />
-      {editing ? (
-        <EditProfile s={s} onDone={() => setEditing(false)} />
+      {renaming ? (
+        <Rename bot={bot} onDone={() => setRenaming(false)} />
       ) : (
         <Pressable
-          onPress={() => setEditing(true)}
+          onPress={() => setRenaming(true)}
           accessibilityRole="button"
-          accessibilityLabel={`${name}. ${bot.about || "Add what it's for"}. Edit`}
-          style={{ alignItems: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 6 }}
+          accessibilityLabel={`${name}. Rename`}
+          style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 12, marginTop: 4 }}
         >
           <T v="large" style={{ fontSize: 28, lineHeight: 34, textAlign: "center" }}>
             {name}
           </T>
-          {doing ? (
-            <T v="meta" color={c.ink3}>
-              {doing}
-            </T>
-          ) : null}
-          <T color={bot.about ? c.ink2 : c.ink3} style={{ fontSize: 15, lineHeight: 21, textAlign: "center" }}>
-            {bot.about || "Add what it's for"}
-          </T>
         </Pressable>
       )}
+      {doing ? (
+        <T v="meta" color={c.ink3}>
+          {doing}
+        </T>
+      ) : null}
+      <Pressable
+        onPress={() => openPart(bot.id, "job")}
+        accessibilityRole="button"
+        accessibilityLabel={job ? `${job}. Edit its job` : "Give it a job"}
+        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }}
+      >
+        <T color={job ? c.ink2 : c.ink3} style={{ fontSize: 15, lineHeight: 21, textAlign: "center" }}>
+          {job || "Give it a job"}
+        </T>
+      </Pressable>
     </View>
   );
 }
@@ -216,10 +216,7 @@ export default function Details() {
             <NavRow
               icon={<Icon size={19} color={c.ink2} strokeWidth={1.75} />}
               title={label}
-              onPress={() => {
-                feel.toggle();
-                router.push({ pathname: "/details/[id]/[part]", params: { id, part } });
-              }}
+              onPress={() => openPart(id, part)}
             />
           </View>
         ))}

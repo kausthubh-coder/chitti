@@ -169,7 +169,7 @@ try {
   dispatch({
     type: "bot.create",
     id: botId,
-    about: "Help me find my next apartment.",
+    job: "Help me find my next apartment.",
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });

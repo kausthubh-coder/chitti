@@ -14,7 +14,7 @@ test("a reply the bot writes with a tag in it reaches him without the tag", asyn
       id: "inbox",
       color: "orange",
       blob: 2,
-      about: "",
+      job: "",
       task: "",
       apps: [],
       skills: [],

@@ -26,7 +26,7 @@ function fixture() {
   const log = openEventLog(":memory:", () => now);
   let n = 0;
   const id = () => `item-${++n}`;
-  log.append(...decide(log.state(), { type: "bot.create", id: "inbox", about: "", apps: [] }, now, id));
+  log.append(...decide(log.state(), { type: "bot.create", id: "inbox", job: "", apps: [] }, now, id));
   const answer = (command = group, commandId = "group-answer") =>
     log.commit(commandId, (state) => decide(state, command, now, id, commandId));
   const post = (itemId: string, patch: Partial<ApprovalCard> = {}) =>
@@ -54,7 +54,7 @@ test("a group answer skips closed, superseded, held and mismatched cards and lea
     for (const itemId of ["a", "b", "closed", "superseded", "held"]) post(itemId);
     post("different-account", { rows: [["Account", "personal"]] });
     post("different-action", { action: "other" });
-    log.append(...decide(log.state(), { type: "bot.create", id: "school", about: "", apps: [] }, now, () => "new"));
+    log.append(...decide(log.state(), { type: "bot.create", id: "school", job: "", apps: [] }, now, () => "new"));
     postCard(log, "school", "different-bot", card, { kind: "message" }, now);
     const selected = {
       ...group,

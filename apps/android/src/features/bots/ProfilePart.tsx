@@ -9,15 +9,15 @@ import { BotRoutines } from "./BotRoutines";
 import { BotSkills } from "./BotSkills";
 import { BotVoice } from "./BotVoice";
 import { CallHistory } from "./CallHistory";
-import { Instructions } from "./Instructions";
+import { Job } from "./Job";
 import { Models } from "./Models";
 import { PrimaryBot } from "./PrimaryBot";
 
-export type ProfilePartName = "access" | "instructions" | "routines" | "skills" | "voice" | "advanced";
+export type ProfilePartName = "access" | "job" | "routines" | "skills" | "voice" | "advanced";
 
 export const PROFILE_PARTS: { name: ProfilePartName; label: string; Icon: LucideIcon }[] = [
+  { name: "job", label: "Job", Icon: FileText },
   { name: "access", label: "Access and plugins", Icon: Plug },
-  { name: "instructions", label: "Instructions", Icon: FileText },
   { name: "routines", label: "Routines", Icon: Zap },
   { name: "skills", label: "Skills", Icon: Sparkles },
   { name: "voice", label: "Voice and calls", Icon: AudioLines },
@@ -35,8 +35,8 @@ function PartBody({ part, s }: { part: ProfilePartName; s: BotState }) {
           <BotPermissions bot={bot} />
         </>
       );
-    case "instructions":
-      return <Instructions botId={bot.id} saved={bot.instructions ?? ""} />;
+    case "job":
+      return <Job botId={bot.id} saved={bot.job} />;
     case "routines":
       return <BotRoutines botId={bot.id} />;
     case "skills":

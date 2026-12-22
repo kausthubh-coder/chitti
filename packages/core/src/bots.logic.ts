@@ -7,6 +7,17 @@ export const nameOf = (state: AppState, botId: string) => {
   return bot ? botName(bot) : botId;
 };
 
+const JOB_LINE_MAX = 160;
+
+export function jobLine(job: string): string {
+  const line =
+    job
+      .split("\n")
+      .map((text) => text.replace(/^[\s#>*-]+/, "").trim())
+      .find(Boolean) ?? "";
+  return line.length > JOB_LINE_MAX ? `${line.slice(0, JOB_LINE_MAX - 1).trimEnd()}…` : line;
+}
+
 export type BotStatus = "need" | "work" | "done";
 
 const RANK: Record<BotStatus, number> = { need: 0, work: 1, done: 2 };

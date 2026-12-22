@@ -30,14 +30,14 @@ const bot = {
   id: "school",
   color: "blue" as const,
   blob: 0,
-  about: "Handles Moodle.",
+  job: "Handles Moodle.",
   task: "",
   apps: [],
   skills: [],
   createdAt: 0,
 };
 
-test("a bot folder gets instructions for both harnesses and links only the skills chosen for it", () => {
+test("a bot folder links only the skills chosen for it", () => {
   const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
   const shared = join(home, "shared");
   for (const name of ["unslop", "critly"]) {
@@ -46,10 +46,6 @@ test("a bot folder gets instructions for both harnesses and links only the skill
   }
   mkdirSync(join(shared, "not-a-skill"));
   const dir = ensureBotFolder(home, { ...bot, skills: ["unslop", "not-a-skill"] }, shared);
-  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(
-    "# school\n\nHandles Moodle.\n\nChitti writes this file from your role and his instructions, so an edit here doesn't last.",
-  );
-  expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
   expect(readFileSync(join(dir, ".claude", "skills", "unslop", "SKILL.md"), "utf8")).toBe("# unslop");
   expect(existsSync(join(dir, ".agents", "skills", "critly"))).toBe(false);
   expect(existsSync(join(dir, ".agents", "skills", "not-a-skill"))).toBe(false);
@@ -169,46 +165,6 @@ test("the shared library lists descriptions, typed-only skills and their bundled
     },
   ]);
   expect(listSharedSkills(join(home, "missing"))).toEqual([]);
-});
-
-test("a bot made from a template gets the template's instructions, refreshed when the template changes", () => {
-  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
-  const dir = ensureBotFolder(home, { ...bot, template: "school" });
-  const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
-  expect(text).toStartWith("# school\n\nYou are Kausthubh's school bot.");
-  writeFileSync(join(dir, "AGENTS.md"), "stale");
-  ensureBotFolder(home, { ...bot, template: "school" });
-  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toBe(text);
-  writeFileSync(join(dir, "notes.md"), "mine");
-  ensureBotFolder(home, { ...bot, template: "school" });
-  expect(readFileSync(join(dir, "notes.md"), "utf8")).toBe("mine");
-});
-
-test("AGENTS.md is the template followed by his instructions, and replaced versions are kept", () => {
-  const home = mkdtempSync(join(tmpdir(), "chitti-folder-"));
-  const configured = { ...bot, template: "school", instructions: "Use short reports and ask before emailing." };
-  const dir = ensureBotFolder(home, configured);
-  const agents = join(dir, "AGENTS.md");
-  const template = readFileSync(join(TEMPLATES, "school", "AGENTS.md"), "utf8").trimEnd();
-  const text = readFileSync(agents, "utf8");
-  expect(text).toStartWith(
-    `${template}\n\n## Your instructions from Kausthubh\n\nUse short reports and ask before emailing.\n\n`,
-  );
-  ensureBotFolder(home, configured);
-  expect(readFileSync(agents, "utf8")).toBe(text);
-  const history = join(dir, "notes", "instruction-history");
-  expect(existsSync(history)).toBe(false);
-  writeFileSync(agents, `${text}\nA note the bot wrote here.\n`);
-  ensureBotFolder(home, { ...configured, instructions: "Read the live course page first." });
-  const updated = readFileSync(agents, "utf8");
-  expect(updated).toContain("## Your instructions from Kausthubh\n\nRead the live course page first.");
-  expect(updated).not.toContain("Use short reports");
-  const kept = readdirSync(history).map((name) => readFileSync(join(history, name), "utf8"));
-  expect(kept).toEqual([`${text}\nA note the bot wrote here.\n`]);
-});
-
-test("every template a new bot can pick has an AGENTS.md", () => {
-  for (const name of BotTemplate.options) expect(existsSync(join(TEMPLATES, name, "AGENTS.md"))).toBe(true);
 });
 
 test("a bot made from a template gets the template's skills, restored when the copy drifts", () => {

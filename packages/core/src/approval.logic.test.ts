@@ -51,7 +51,7 @@ test("an approval says why its run started unless he started it in chat", () => 
     name: "Inbox",
     color: "orange",
     blob: 2,
-    about: "",
+    job: "",
     task: "",
     apps: [],
     skills: [],

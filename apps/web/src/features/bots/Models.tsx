@@ -32,7 +32,6 @@ export function Models({ bot }: { bot: Bot }) {
           <p>Changes apply to the next turn in chat and voice. Active work keeps its settings.</p>
           {choices.map((field) => (
             <div key={field.key}>
-              {field.key === "computer" && <h4>Workers</h4>}
               <label className="model-choice">
                 {field.label}
                 <select

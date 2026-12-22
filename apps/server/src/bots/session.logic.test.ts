@@ -24,7 +24,7 @@ function play(at: number, bodies: EventBody[]): AppState {
 
 const bot = (id: string): EventBody => ({
   type: "bot.created",
-  bot: { id, color: "teal", blob: 2, about: "", task: "", apps: [], skills: [], createdAt: 1 },
+  bot: { id, color: "teal", blob: 2, job: "", task: "", apps: [], skills: [], createdAt: 1 },
 });
 
 const card = (at: number): EventBody => ({
@@ -78,7 +78,7 @@ test("a session hears changed standing instructions and role once, and nothing w
   };
   expect(changedInstructions(told, "Be brief.", "Apply to jobs.")).toBe("");
   expect(changedInstructions(told, "Be brief.", "Track flights.")).toBe(
-    "\n\nYour instructions changed. They now read:\nTrack flights.",
+    "\n\nYour job changed. It now reads:\nTrack flights.",
   );
   expect(changedInstructions(told, "Be clear.", "Apply to jobs.")).toBe(
     "\n\nYour standing instructions changed. They now read:\nBe clear.",

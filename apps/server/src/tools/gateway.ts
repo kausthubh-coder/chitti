@@ -46,7 +46,7 @@ export function createToolGateway(
   threadToken: string | null = null,
   threadToolListMetadata?: () => Record<string, unknown> | undefined,
   screenGuard?: (botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) => Promise<Response>,
-  originOf: (botId: string) => RunOrigin = () => CHAT_ORIGIN,
+  originOf: (botId: string, worker?: string) => RunOrigin = () => CHAT_ORIGIN,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
@@ -160,7 +160,7 @@ export function createToolGateway(
   async function serve(req: Request, caller: { botId: string; role: ToolRole; worker?: string }): Promise<Response> {
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     const body = (await req.json()) as RpcMessage | RpcMessage[];
-    const origin = originOf(caller.botId);
+    const origin = originOf(caller.botId, caller.worker);
     return toolRun.run({ botId: caller.botId, origin, worker: caller.worker }, () =>
       respond(body, caller, req.signal, origin),
     );

@@ -19,7 +19,7 @@ function phone() {
   const log = openEventLog(join(home, "events.sqlite"));
   log.append({
     type: "bot.created",
-    bot: { id: "inbox", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+    bot: { id: "inbox", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
   });
   log.append({
     type: "device.registered",
@@ -141,7 +141,7 @@ test("a failed turn buzzes once across replays, Stop stays quiet, and a watched 
   log.append(
     {
       type: "bot.created",
-      bot: { id: "inbox", color: "blue", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 0 },
+      bot: { id: "inbox", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
     },
     {
       type: "device.registered",

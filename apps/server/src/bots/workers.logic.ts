@@ -1,12 +1,8 @@
-import { type HarnessName, WorkType as WorkCategory, WorkerModel } from "@chitti/core/protocol";
+import { type HarnessName, WorkerModel } from "@chitti/core/protocol";
 
 export const WORKER_KINDS = WorkerModel.options;
 
 export type WorkerKind = (typeof WORKER_KINDS)[number];
-
-export const WORK_TYPES = WorkCategory.options;
-export type WorkType = (typeof WORK_TYPES)[number];
-const UNCLASSIFIED_WORKERS = 3;
 
 export const MAIN_WORKER = "sol";
 export const MANAGER_THREAD = "manager";
@@ -32,16 +28,25 @@ export const workerTag = (name: string) => `[${workerLabel(name)}]`;
 export function freeWorker(
   kind: WorkerKind,
   running: readonly string[],
-  independent?: boolean,
   named: string | null = null,
   reserved: ReadonlySet<string> = new Set(),
-): string | null {
-  if (independent === false && running.length) return null;
-  if (independent === undefined && running.length >= UNCLASSIFIED_WORKERS) return null;
+): string {
   if (named) return named;
   const taken = new Set(running);
   for (let n = 1; ; n++) {
     const name = n === 1 ? kind : `${kind}-${n}`;
     if (!taken.has(name) && !reserved.has(name)) return name;
   }
+}
+
+export function pageOf(address: string): string | null {
+  const url = URL.parse(address);
+  if (!url || !/^https?:$/.test(url.protocol)) return null;
+  const path = url.pathname.replace(/\/+$/, "");
+  return path || url.search ? `${url.host}${path}${url.search}` : null;
+}
+
+export function pagesIn(brief: string): string[] {
+  const found = brief.match(/https?:\/\/[^\s<>"'`)\]]+/g) ?? [];
+  return [...new Set(found.flatMap((address) => pageOf(address.replace(/[.,;:!?]+$/, "")) ?? []))];
 }

@@ -11,7 +11,7 @@ function chats(...bodies: EventBody[]) {
 
 const bot = (id: string): EventBody => ({
   type: "bot.created",
-  bot: { id, color: "teal", blob: 0, about: "", task: "", apps: [], skills: [], createdAt: 1 },
+  bot: { id, color: "teal", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 1 },
 });
 const said = (id: string, botId: string, at: number, text: string): EventBody => ({
   type: "item.added",

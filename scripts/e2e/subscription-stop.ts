@@ -25,7 +25,7 @@ const server = startHttp({
 });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  assert(app.dispatch("create", { type: "bot.create", id: "infra", about: "", apps: [] }).ok);
+  assert(app.dispatch("create", { type: "bot.create", id: "infra", job: "", apps: [] }).ok);
   const now = Date.now();
   for (const harness of Object.values(harnesses)) {
     harness.limitsValue = { harness: harness.name, at: now, blocked: true, windows: [], resetsAt: now + 60_000 };

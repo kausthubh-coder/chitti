@@ -29,10 +29,10 @@ test("a bot starts with the everyday tools under 8,000 tokens, and the rest wait
     app.dispatch("jobs", {
       type: "bot.create",
       id: "jobs",
-      about: "",
+      job: "",
       apps: ["plugin.handoff", "phone.messages", "phone.contacts"],
     });
-    app.dispatch("mail", { type: "bot.create", id: "mail", about: "", apps: ["plugin.handoff"] });
+    app.dispatch("mail", { type: "bot.create", id: "mail", job: "", apps: ["plugin.handoff"] });
     const { url, token } = app.gateway.endpoint("jobs", "manager");
     const response = await app.gateway.handle(
       new Request(url, {

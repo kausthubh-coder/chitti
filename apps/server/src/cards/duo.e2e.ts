@@ -30,7 +30,7 @@ const chitti = createChitti({
     passkeys: passkeyStore(join(home, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   },
 });
-chitti.dispatch("create-school", { type: "bot.create", id: "school", about: "", apps: [] });
+chitti.dispatch("create-school", { type: "bot.create", id: "school", job: "", apps: [] });
 const chrome = await chitti.browsers.chromeFor("school");
 const duoUrl = `http://localhost:${site.port}/duo`;
 await chrome.open(duoUrl);

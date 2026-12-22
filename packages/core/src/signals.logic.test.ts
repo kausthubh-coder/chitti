@@ -32,7 +32,7 @@ const play = (state: AppState, body: EventBody, at = 1000): AppState =>
 
 const bot = (id: string, apps: string[]): EventBody => ({
   type: "bot.created",
-  bot: { id, color: "blue", blob: 0, about: "", task: "", apps, skills: [], createdAt: 0 },
+  bot: { id, color: "blue", blob: 0, job: "", task: "", apps, skills: [], createdAt: 0 },
 });
 
 const routine = (id: string, botId: string, schedule: Trigger, enabled = true): EventBody => ({

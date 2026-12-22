@@ -7,7 +7,7 @@ import { applyEvent, emptyState } from "./state.logic.ts";
 const bot: Bot = {
   id: "school",
   name: "Coder",
-  about: "Classes",
+  job: "Classes",
   task: "",
   color: "blue",
   blob: 0,
@@ -42,19 +42,17 @@ function connections(): ConnectionsView {
 test("a purpose suggests an editable, available name without granting coding tools or accounts", () => {
   const state = applyEvent(emptyState(), { type: "bot.created", bot, seq: 1, at: 1 });
   state.plugins.t3 = true;
-  const about = "Fix bugs in my GitHub repos";
-  const draft = { ...newBotDraft, about };
+  const job = "Fix bugs in my GitHub repos";
+  const draft = { ...newBotDraft, job };
   expect(Command.parse(botSetup(state, connections(), draft).command)).toEqual({
     type: "bot.create",
     id: "coder-2",
-    about,
+    job,
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
   });
-  expect(botSetup(state, null, { ...draft, name: "Build Buddy", about: "Read email" }).id).toBe("build-buddy");
-  expect(botSetup(state, null, { ...draft, about: "Keep up with my classes and tell me what's due" }).id).toBe(
-    "classes",
-  );
+  expect(botSetup(state, null, { ...draft, name: "Build Buddy", job: "Read email" }).id).toBe("build-buddy");
+  expect(botSetup(state, null, { ...draft, job: "Keep up with my classes and tell me what's due" }).id).toBe("classes");
   expect(botSetup(state, null, { ...draft, name: "school" }).command).toBeNull();
   expect(botSetup(state, null, { ...draft, name: "team" }).command).toBeNull();
   expect(botSetup(state, null, { ...draft, name: "3wrong" }).command).toBeNull();
@@ -74,7 +72,7 @@ test("only the chosen accounts and enabled plugins reach bot.create, even when e
   expect(create).toEqual({
     type: "bot.create",
     id: "study",
-    about: "",
+    job: "",
     apps: ["gmail/personal", "gmail/school", "plugin.t3"],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
   });
@@ -91,7 +89,7 @@ test("a replacement account, lost connection or disabled plugin requires a fresh
   const state = emptyState();
   state.plugins.t3 = true;
   const view = connections();
-  const draft = { ...newBotDraft, about: "Review pull requests" };
+  const draft = { ...newBotDraft, job: "Review pull requests" };
   const choices = botSetup(state, view, draft).groups.flatMap((group) => group.choices);
   const picked = { ...draft, selected: choices.map((row) => row.choice) };
   expect(botSetup(state, view, picked, true).command).toBeNull();
@@ -112,16 +110,16 @@ test("a blank bot needs no connections, purpose, template or grants", () => {
   expect(botSetup(state, null, { ...newBotDraft, name: "blank" }).command).toEqual({
     type: "bot.create",
     id: "blank",
-    about: "",
+    job: "",
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
   });
 });
 
 test("a new bot's screen access is what the draft shows, not what its purpose suggests", () => {
-  const about = "Download my bank statements from Chrome and file them in Finder";
+  const job = "Download my bank statements from Chrome and file them in Finder";
   const off = { browser: false, mac: false, downloads: "deny" as const };
-  const command = botSetup(emptyState(), null, { ...newBotDraft, about, screenAccess: off }).command;
+  const command = botSetup(emptyState(), null, { ...newBotDraft, job, screenAccess: off }).command;
   expect(Command.parse(command)).toMatchObject({ id: "download", screenAccess: off, apps: [] });
 });
 
@@ -131,7 +129,7 @@ test("a first request can name a bot without becoming its permanent purpose", ()
   expect(Command.parse(setup.command)).toEqual({
     type: "bot.create",
     id: "jobs",
-    about: "",
+    job: "",
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
     firstRequest,
@@ -155,7 +153,7 @@ test("appearance and a display name never imply access to an account or a peer",
     blob: 2,
     apps: [],
     screenAccess: { browser: true, mac: true, downloads: "ask" },
-    about: "",
+    job: "",
   });
   expect(Command.safeParse({ ...setup.command, blob: 3 }).success).toBeFalse();
 });

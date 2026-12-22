@@ -46,6 +46,7 @@ run signals Signals.tla Signals.cfg view.ts
 run signals Signals.tla Signals-live.cfg ""
 run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
 run routines TimedRuns.tla TimedRuns.cfg ""
+run routines SetAside.tla SetAside.cfg ""
 run handoff Handoff.tla Handoff.cfg view.ts
 run handoff Inbox.tla Inbox.cfg ""
 run reconnect Reconnect.tla Reconnect.cfg view.ts

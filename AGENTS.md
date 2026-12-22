@@ -5,7 +5,7 @@ A team of bots that live on Kausthubh's Mac mini. Each bot has one chat run by a
 ## Words we use
 
 - **you**: the agent reading this file. **me**: Kausthubh, the developer. **user**: also Kausthubh, as the person using Chitti.
-- **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules.
+- **bot**: a named helper (school, inbox, infra) with its own folder, chat, memory and rules. Its **job** is the one text that says what it does and how (`bot.job`).
 - **harness**: Codex (`codex app-server`) or Claude (Agent SDK). The manager and each worker have separate sessions. A session stays with the login that started it; when that login is out, the next one starts a new session with a record of the old one.
 - **manager / worker**: the manager writes every message he sees; it assigns independent tasks with the `work` tool and receives a report tagged with the worker’s name.
 - **login**: one Claude or Codex subscription Chitti may use, listed in order in Settings. A bot runs on the first one that is signed in and under its limit.
@@ -93,7 +93,7 @@ When I correct you for the same thing twice, add the rule here and make somethin
 - The 1Password token lives in the keychain (`op-agent-token`); read it at runtime, never copy it into files. Worktrees read `op-agent-token-dev`, never his real vaults.
 - Before a bot pays, submits, sends, posts or deletes, it asks with `confirm_action` and waits for his answer on the card. **Always allow** saves an approval for that bot, site and kind of action (`grantFor` in `apps/server/src/approvals/approvals.logic.ts`). It counts only in runs he started. Payments never get one. Only he can add or remove one. Every action Chitti let through on a saved approval still leaves a card in the event log.
 - Bots reach accounts only through Chitti's MCP (`chitti`). His claude.ai connectors and the friend's ChatGPT apps stay off for bots: `strictMcpConfig` plus `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the Claude harness, `features.apps=false` in the Codex harness. On 2026-10-24 a seeded bot on real Claude searched his school Gmail through a connector.
-- Bots never see his personal agent setup: the Codex harness gets its own `CODEX_HOME`, the Claude harness loads only the bot folder's own CLAUDE.md, AGENTS.md and skills (`claudeMdExcludes` for every parent folder, `skills` from the bot's `.claude/skills`, no user settings). On 2026-10-25 every production bot was reading his `~/.claude/CLAUDE.md`.
+- Bots never see his personal agent setup: the Codex harness gets its own `CODEX_HOME`, the Claude harness loads only the bot folder's skills (`claudeMdExcludes` for the bot folder and every parent folder, `skills` from the bot's `.claude/skills`, no user settings). On 2026-10-25 every production bot was reading his `~/.claude/CLAUDE.md`.
 - Bots' scripts run sandboxed: no internet and writes only in the bot's folder, unless he allows one more folder or script internet on a `request_script_access` card (`screenAccess.scripts`). Only an answer in the chat grants it. In Claude sessions, scripts never read Chitti's secrets, tokens or event logs, or his `~/.ssh` and other credential stores (`scriptReadDenials` in `apps/server/src/harness/claude/scriptSandbox.logic.ts`). Codex scripts can still read them and never get internet. Uploads in Chrome can name any file on the Mac: Chrome reads it itself, outside that sandbox.
 - `CHITTI_SEED=lab` always runs fake harnesses; never point a real model at made-up chats.
 - Stop only processes you started, by the PID you captured.

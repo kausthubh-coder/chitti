@@ -155,7 +155,7 @@ function setup(
 
   async function boot() {
     const app = start();
-    const response = await app.command({ type: "bot.create", id: "infra", about: "", apps: [] });
+    const response = await app.command({ type: "bot.create", id: "infra", job: "", apps: [] });
     expect(await response.json()).toMatchObject({ ok: true });
     return { ...app, id: await addRoutine(app) };
   }
@@ -505,7 +505,13 @@ test("a routine closed as skipped during restart does not resume its work", asyn
   const fixture = setup(harness);
   const app = await fixture.boot();
   app.chitti.log.append(
-    { type: "turn.started", botId: "infra", turnId: "unfinished", harness: "claude" },
+    {
+      type: "turn.started",
+      botId: "infra",
+      turnId: "unfinished",
+      harness: "claude",
+      origin: { type: "routine", routineId: app.id },
+    },
     { type: "routine.run.started", id: "old-run", botId: "infra", routineId: app.id, title: "Watch", causes: [] },
   );
   await app.close();
@@ -558,7 +564,7 @@ test("a failed side conversation cannot change a routine run or add its steps", 
     }
   }
   const app = await setup(new ParallelHarness("claude")).boot();
-  work = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  work = () => app.chitti.runner.work("infra", { brief: "routine worker task" });
   const hook = await app.configure(app.id, "github");
   expect(
     (
@@ -914,7 +920,7 @@ test("a setup for another bot keeps its owner and hook after restarting", async 
   const fixture = setup(undefined, false, githubFixture);
   const app = await fixture.boot();
   const target = "reviewer";
-  const created = await app.command({ type: "bot.create", id: target, about: "", apps: ["github/main"] });
+  const created = await app.command({ type: "bot.create", id: target, job: "", apps: ["github/main"] });
   expect(await created.json()).toMatchObject({ ok: true });
   const { card, outcome } = await proposeWebhook(app, botWebhook.webhook, target);
   expect(card.botId).toBe("infra");
@@ -1059,7 +1065,7 @@ test("a manager failure processing its own routine worker's report fails the run
     },
   });
   closing.push(push.stop);
-  startWorker = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  startWorker = () => app.chitti.runner.work("infra", { brief: "routine worker task" });
   const hook = await app.configure(app.id, "github");
   const response = await app.request(new URL(hook.url).pathname, {
     method: "POST",

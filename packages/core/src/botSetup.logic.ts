@@ -17,7 +17,7 @@ export const newBotDraft = {
   color: null as BotColor | null,
   blob: null as number | null,
   primary: false,
-  about: "",
+  job: "",
   firstRequest: "",
   screenAccess: NEW_BOT_SCREEN_ACCESS,
   selected: [] as string[],
@@ -73,8 +73,8 @@ function nameBase(purpose: string) {
   );
 }
 
-function suggestName(about: string, taken: Set<string>) {
-  const purpose = about.trim().toLowerCase();
+function suggestName(job: string, taken: Set<string>) {
+  const purpose = job.trim().toLowerCase();
   if (!purpose) return "";
   const base = nameBase(purpose);
   let id = base.slice(0, 24);
@@ -86,14 +86,14 @@ function suggestName(about: string, taken: Set<string>) {
 }
 
 export function botSetup(state: AppState, view: ConnectionsView | null, draft: typeof newBotDraft, loading = false) {
-  const { about, selected, handoffFrom, peerGuard, screenAccess } = draft;
+  const { job, selected, handoffFrom, peerGuard, screenAccess } = draft;
   const taken = new Set([
     TEAM,
     "constructor",
     ...Object.values(state.bots).flatMap(({ bot }) => [bot.id, botName(bot).toLowerCase()]),
   ]);
   const firstRequest = draft.firstRequest.trim();
-  const name = draft.name ?? suggestName(about.trim() || firstRequest, taken);
+  const name = draft.name ?? suggestName(job.trim() || firstRequest, taken);
   const id = name.trim().toLowerCase().replace(/\s+/g, "-");
   const rows = view && !view.accountsError ? accountRows(view.apps) : [];
   const accounts = rows
@@ -139,7 +139,7 @@ export function botSetup(state: AppState, view: ConnectionsView | null, draft: t
           ...(draft.color !== null ? { color: draft.color } : {}),
           ...(draft.blob !== null ? { blob: draft.blob } : {}),
           ...(draft.primary ? { primary: true as const } : {}),
-          about,
+          job,
           ...(firstRequest ? { firstRequest } : {}),
           apps,
           screenAccess,

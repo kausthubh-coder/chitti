@@ -4,11 +4,8 @@ import { type AppState, type Bot, ModelSettings } from "./protocol.ts";
 const fields = {
   manager: "Manager",
   effort: "Reasoning effort",
-  computer: "Computer use",
-  execution: "Execution",
-  design: "Design",
-  engineering: "Engineering",
-  judgment: "Judgment",
+  helpers: "Helpers",
+  engineering: "Coding threads",
 };
 
 export function modelOptions(state: AppState, bot: Bot) {
@@ -33,6 +30,6 @@ export function modelOptions(state: AppState, bot: Bot) {
       ? "T3 Code is on, but this bot has no access. Under Access, open Plugins → T3 Code, review the permissions and choose Give access."
       : pluginRuleFor(state, "t3", "read") !== "allow"
         ? "Automatic project routing needs Read threads set to Allow in Settings."
-        : "T3 Code handles project changes. Engineering applies to new threads when the server uses Auto.";
+        : "T3 Code handles project changes. The Coding threads model applies to new threads when the server uses Auto.";
   return { choices, projectNote, custom: Object.values(saved).some(Boolean) };
 }
