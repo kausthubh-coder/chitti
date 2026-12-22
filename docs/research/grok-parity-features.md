@@ -21,7 +21,7 @@ The [ranked gap list](#ranked-gap-list) is near the end, followed by [what I cou
 | Mark | Meaning |
 | --- | --- |
 | **code** | I read it in the shipped app (`app.asar` 1.14.0) or in Chitti's source. |
-| **live** | Someone saw it in the running app. The UI thread drives the app, so those come from there. |
+| **live** | Someone saw it in the running app. Nothing here has this mark, because Grok Bot was signed out. |
 | **code, UI thread** | The UI thread read it in the same app file. "Off in the build" means the app ships with it off, and their servers may turn it on for an account. |
 | **online** | It comes from xAI's docs, release notes or a staff answer. The link is next to it. |
 | **server** | It happens on their servers. The app shows only the messages going in and out. |
