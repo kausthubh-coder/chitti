@@ -156,21 +156,26 @@ export function createPhone(deps: PhoneDeps) {
     outcome: "allowed" | "approved",
     signal?: AbortSignal,
     approvalId?: string,
-  ): Promise<string> {
+  ): Promise<{ text: string; done: boolean }> {
+    const stopped = (text: string) => ({ text, done: false });
     if (!permitted(h.botId, h.plugin, h.action)) {
       record(h.botId, h.plugin.id, h.action, "refused", h.origin);
-      return `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+      return stopped(
+        `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`,
+      );
     }
     const { inMinutes, ...rest } = h.args;
     const args = typeof inMinutes === "number" ? { ...rest, at: now() + inMinutes * 60_000 } : h.args;
     if (typeof args.at === "number" && args.at < now()) {
       record(h.botId, h.plugin.id, h.action, "refused", h.origin);
-      return `That time passed while it waited for his OK, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`;
+      return stopped(
+        `That time passed while it waited for his OK, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`,
+      );
     }
     const device = phoneFor(log.state(), h.plugin.id);
     if (!device) {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
-      return `${h.plugin.name} is off on his phone now.`;
+      return stopped(`${h.plugin.name} is off on his phone now.`);
     }
     if (approvalId) {
       const { previous } = claimApproval(
@@ -182,7 +187,7 @@ export function createPhone(deps: PhoneDeps) {
         now(),
       );
       if (previous) {
-        if (previous.result !== null) return previous.result;
+        if (previous.result !== null) return { text: previous.result, done: true };
         throw new Error(previous.error ?? "Chitti could not confirm what the phone did. Check before asking again.");
       }
     }
@@ -212,27 +217,33 @@ export function createPhone(deps: PhoneDeps) {
     if (refusal) {
       refusals.delete(request.id);
       record(h.botId, h.plugin.id, h.action, "refused", h.origin);
-      return refusal;
+      return stopped(refusal);
     }
     if (!result) {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
-      return h.plugin.actions[h.action] === "read"
-        ? "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters."
-        : `His phone didn't confirm in time, so it may or may not have done it (${describe(h.plugin.id, h.action, h.args)}). Don't retry; check first or ask him.`;
+      return stopped(
+        h.plugin.actions[h.action] === "read"
+          ? "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters."
+          : `His phone didn't confirm in time, so it may or may not have done it (${describe(h.plugin.id, h.action, h.args)}). Don't retry; check first or ask him.`,
+      );
     }
     if (!result.ok) {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       if (result.reason === "permission" || result.reason === "off")
-        return `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Settings, Phone.`;
-      return `His phone couldn't do it: ${result.error}`;
+        return stopped(
+          `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Settings, Phone.`,
+        );
+      return stopped(`His phone couldn't do it: ${result.error}`);
     }
     try {
       const text = phoneText(h.plugin.id, h.action, result.data, now(), args);
       record(h.botId, h.plugin.id, h.action, outcome, h.origin);
-      return text;
+      return { text, done: true };
     } catch {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
-      return "His phone answered with something Chitti couldn't read. The Chitti app on his phone may need an update.";
+      return stopped(
+        "His phone answered with something Chitti couldn't read. The Chitti app on his phone may need an update.",
+      );
     }
   }
 
@@ -269,7 +280,7 @@ export function createPhone(deps: PhoneDeps) {
     if (!phoneFor(state, plugin.id))
       return `${plugin.name} is turned off on his phone. If you need it, tell him he can turn it on in the Chitti app: Settings, then Phone.`;
     const h: Held = { ctx, botId, plugin, action: input.action, input, args, why, origin };
-    if (approval) return execute(h, "approved", signal, approval);
+    if (approval) return (await execute(h, "approved", signal, approval)).text;
     if (plugin.id === "contacts" || plugin.id === "messages") {
       h.phoneStep =
         input.action === "send"
@@ -291,16 +302,20 @@ export function createPhone(deps: PhoneDeps) {
       });
       return ACCESS_ASKED;
     }
-    const ruling = await permissions.check(act, { plugin: plugin.id, action: input.action, args, why }, signal);
+    const card = cardFor(h);
+    const ruling = await permissions.check(act, card, { plugin: plugin.id, action: input.action, args, why }, signal);
     if (ruling.says === "never") return refused(ruling.rule);
     if (ruling.says === "asks") return askToAct(h);
-    if (ruling.rule) permissions.letThrough(botId, cardFor(h), ruling.rule);
-    return execute(h, "allowed", signal);
+    const wentAhead = permissions.letThrough(botId, card, ruling);
+    if (!wentAhead) return askToAct(h);
+    const { text, done } = await execute(h, "allowed", signal);
+    if (!done) permissions.didNotFinish(botId, ruling, wentAhead);
+    return text;
   }
 
   function later(h: Held, intro: string, approvalId: string) {
     execute(h, "approved", undefined, approvalId).then(
-      (text) => {
+      ({ text }) => {
         log.finishApproval(approvalId, text, null);
         deps.tellBot(h.botId, `${intro} ${text}`, h.origin);
       },

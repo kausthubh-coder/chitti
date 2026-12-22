@@ -5,27 +5,15 @@ import { type AppState, type EventBody, type Rule, RuleDraft } from "@chitti/cor
 import { loosens, replacedBy, ruleSentence, winsOver } from "@chitti/core/rules.logic";
 import { applyEvent } from "@chitti/core/state.logic";
 import { z } from "zod";
-import { withoutScreen } from "../calls/calls.logic.ts";
 import { APPROVAL_ASKED, type Cards } from "../cards/cards.ts";
 import { Rejected, saveRule } from "../commands/commands.logic.ts";
 import { CATALOG } from "../connections/catalog.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { hisMessages, saidIn } from "./hisRequest.ts";
 
-const RECENT_MESSAGES = 12;
-const MIN_WORDS = 3;
-
-const plain = (text: string) =>
-  text.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
-
-export function heSaid(state: AppState, botId: string, quote: string): boolean {
-  const words = plain(quote);
-  if (words.split(" ").length < MIN_WORDS) return false;
-  return (state.bots[botId]?.items ?? [])
-    .flatMap((item) => (item.kind === "user" ? [item] : []))
-    .slice(-RECENT_MESSAGES)
-    .some((item) => !item.notHisWords && plain(withoutScreen(item.text)).includes(words));
-}
+export const heSaid = (state: AppState, botId: string, quote: string) =>
+  hisMessages(state, botId).some((item) => saidIn(item.text, quote));
 
 const knownApp = (app: string) =>
   CATALOG.some(({ key }) => key === app) || !!pluginOfApp(app) || !!chittiPluginOfApp(app);

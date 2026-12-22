@@ -374,6 +374,12 @@ export const ApprovalCard = z.object({
     .optional(),
   scope: RuleDraft.pick({ kinds: true, where: true }).optional(),
   ruleChange: RuleChange.optional(),
+  allowedBy: z
+    .union([
+      z.object({ rule: z.string(), text: z.string() }),
+      z.object({ message: z.string(), said: z.string(), failed: z.literal(true).optional() }),
+    ])
+    .optional(),
   confirm: z.string(),
   decline: z.string(),
 });
@@ -1439,7 +1445,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     handoff: NoteHandoff.optional(),
     t3Thread: z.string().optional(),
     reset: z.literal(true).optional(),
-    rule: z.object({ id: z.string(), undo: z.array(Rule).optional() }).optional(),
+    rule: z.object({ id: z.string(), undo: z.array(Rule) }).optional(),
   }),
   CallItem,
 ]);
@@ -1515,6 +1521,7 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({ type: z.literal("card.failed"), botId: z.string(), itemId: z.string() }),
   z.object({ type: z.literal("card.login"), botId: z.string(), itemId: z.string(), login: z.string() }),
   z.object({ type: z.literal("screen.reviewEnded"), botId: BotId, itemIds: z.array(z.string()).min(1) }),
   z.object({ type: z.literal("chat.read"), botId: z.string(), readAt: z.number() }),

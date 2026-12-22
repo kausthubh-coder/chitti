@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { noticesOf } from "@chitti/core/notices.logic";
 import type { Card, ChatItemOf, PhoneRequest } from "@chitti/core/protocol";
+import { appRule, saved } from "@chitti/core/testRules";
 import { type AppOptions, createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
@@ -487,7 +488,7 @@ test("DistinctActionsStayOpen: cancelling different alarms produces two approval
   const { app } = boot();
   app.log.append(
     { type: "bot.updated", botId: "school", patch: { apps: ["phone.alarms"] } },
-    { type: "rule.set", app: "phone.alarms", group: "delete", action: "ask" },
+    saved(appRule("phone.alarms", "delete", "asks")),
     {
       type: "device.registered",
       device: { id: "pixel", name: "Test Pixel", platform: "android", pushToken: null, plugins: ["alarms"], at: 1 },

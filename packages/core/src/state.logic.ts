@@ -445,6 +445,22 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       const close = event.type === "card.closed" ? event.close : answeredInOldLog(event.answer);
       return withCardClose(next, card, event, close);
     }
+    case "card.failed": {
+      const saved = state.cards[event.itemId];
+      const bot = state.bots[event.botId];
+      if (!bot || saved?.botId !== event.botId || saved.card.type !== "approval") return next;
+      const by = saved.card.allowedBy;
+      if (!by || !("message" in by)) return next;
+      const card = { ...saved.card, allowedBy: { ...by, failed: true as const } };
+      return {
+        ...next,
+        cards: { ...state.cards, [saved.id]: { ...saved, card } },
+        bots: {
+          ...state.bots,
+          [event.botId]: mapItem(bot, saved.id, (item) => (item.kind === "card" ? { ...item, card } : item)),
+        },
+      };
+    }
     case "card.login": {
       const card = state.cards[event.itemId];
       if (card?.botId !== event.botId || card.card.type !== "login-permission") return next;

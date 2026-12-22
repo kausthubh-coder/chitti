@@ -18,7 +18,7 @@ export type ActKind = RuleKind | "pay" | "merge";
 export type Place = { site: string } | { app: string; account?: string };
 export type Act = { botId: string; kinds: readonly ActKind[]; place: Place; origin: RunOrigin };
 export type Judged = Readonly<Record<string, "yes" | "no" | "unsure">>;
-export type Decision = { says: RuleSays; rule?: Rule; judge: Rule[] };
+export type Decision = { says: RuleSays; rule?: Rule; judge: Rule[]; hisRequestCounts?: true };
 
 type Rules = Readonly<Record<string, Rule>>;
 type OneAct = Omit<Act, "kinds"> & { kind: ActKind };
@@ -52,6 +52,8 @@ const matches = (rule: Rule, act: OneAct) =>
   (rule.botId === null || rule.botId === act.botId) &&
   rule.kinds.some((kind) => kind === act.kind) &&
   covers(rule.where, act.place);
+
+export const HIS_REQUEST_COVERS: readonly ActKind[] = ["send", "post", "submit", "edit", "other"];
 
 function withoutARule({ kind, place }: OneAct): RuleSays {
   if ("site" in place) return "asks";
@@ -91,17 +93,21 @@ function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   const says = unsure ? stricter(settled, "asks") : settled;
   return {
     says,
+    ...(says === "asks" && !unsure && HIS_REQUEST_COVERS.includes(act.kind) ? { hisRequestCounts: true as const } : {}),
     ...(does && says === "does" && base !== "does" ? { rule: does } : {}),
     judge: [...open("never"), ...open("asks"), ...(settled === "does" ? [] : open("does"))],
   };
 }
 
 export function decide(rules: Rules, { kinds, ...act }: Act, judged: Judged = {}): Decision {
+  const { origin } = act;
   const each = kinds.map((kind) => decideOne(rules, { ...act, kind }, judged));
   const says = each.map((one) => one.says).reduce(stricter);
   const rule = each.find((one) => one.says === says && one.rule)?.rule;
   const judge = [...new Set(each.flatMap((one) => one.judge))];
-  return { says, ...(rule ? { rule } : {}), judge: says === "never" && !judge.length ? [] : judge };
+  const hisRequestCounts =
+    origin.type === "chat" && says === "asks" && each.every((one) => one.says === "does" || one.hisRequestCounts);
+  return { says, ...(rule ? { rule } : {}), judge, ...(hisRequestCounts ? { hisRequestCounts } : {}) };
 }
 
 export function saysFor(

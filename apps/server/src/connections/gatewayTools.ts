@@ -27,6 +27,7 @@ const actionOf = (kind: Act["kinds"][number]): ApprovalCard["action"] =>
   kind === "read" || kind === "edit" ? "other" : kind;
 
 const MAX_RESULT = 12_000;
+const ALREADY_WENT = "This already went ahead once. Don't repeat it; check the result instead.";
 const DECLINED = "Kausthubh said no. Don't do it.";
 const WORKING_REFRESH_MS = 60_000;
 const PRIVATE_FIELD =
@@ -246,6 +247,7 @@ export function gatewayTools(
         const binding = bindingOf(item.card);
         if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
         if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
+        if (item.close?.by === "chitti") return ALREADY_WENT;
         if (item.status === "open" || item.close?.answer?.type === "approve") return APPROVAL_SHOWN;
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
@@ -366,11 +368,13 @@ export function gatewayTools(
             decline: "Don't",
           };
     };
+    let wentAhead: string | null = null;
     let ruling: Ruling = { says: first.says, again: () => permissions.now(act).says };
     if (connected) {
       const card = approvalCard();
       ruling = await permissions.check(
         act,
+        card,
         { tool, title: card.title, rows: card.rows, email: card.about, arguments: args },
         approvalSignal,
         !!approvalId,
@@ -384,8 +388,10 @@ export function gatewayTools(
         recordOutcome("refused");
         return permissions.refusal(ruling.rule, `do that in ${app}`);
       }
-      if (ruling.says === "does" && ruling.rule)
-        permissions.letThrough(botId, { ...card, origin }, ruling.rule, request?.id);
+      if (ruling.says === "does") {
+        wentAhead = permissions.letThrough(botId, { ...card, origin }, ruling, request?.id);
+        if (!wentAhead) ruling = { says: "asks", again: ruling.again };
+      }
     }
     if (connected && (approvalId || ruling.says === "asks")) {
       const digest = actionDigest({ tool, connection: connected.id, identity, args, draft: raw });
@@ -453,6 +459,7 @@ export function gatewayTools(
         ),
       );
     } catch (error) {
+      if (wentAhead) permissions.didNotFinish(botId, ruling, wentAhead);
       if (approvalSignal.aborted && error === approvalSignal.reason) {
         recordOutcome("declined");
         return UNANSWERED;

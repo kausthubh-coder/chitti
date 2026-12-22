@@ -70,16 +70,18 @@ export function createApprovals(deps: {
       decline: "Deny",
     };
     const { shot: _shot, confirm: _confirm, decline: _decline, ...content } = card;
-    const { says, rule } = await permissions.check(
+    let ruling = await permissions.check(
       { botId, kinds: [request.action], place: { site: request.site }, origin },
+      card,
       content,
       signal,
     );
     signal.throwIfAborted();
     if (generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
-    if (says === "does" && rule) permissions.letThrough(botId, card, rule, id);
-    return { id, card, says, rule };
+    if (ruling.says === "does" && !permissions.letThrough(botId, card, ruling, id))
+      ruling = { says: "asks", again: ruling.again };
+    return { id, card, ...ruling };
   }
 
   async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
@@ -93,7 +95,7 @@ export function createApprovals(deps: {
     name: "confirm_action",
     loaded: true,
     description:
-      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready. The card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once he allows it, do that one action yourself on the same tab, then check the result. If he denies it, don't.",
+      "Ask Kausthubh before you pay, buy, submit, send, post or delete anything, in Chrome, a Mac app or an account. Call it right before the final click, with the page ready, even when he asked for it himself: a rule or his own request can let it go ahead without a card. Otherwise the card shows him what will happen, where, the values that matter and a live picture of the tab. Returns right away; his answer arrives as a new message. Once it is allowed, do that one action yourself on the same tab, then check the result. If he denies it, don't. List everything that goes out, also what he didn't mention.",
     input: z.object({
       why: z
         .string()
@@ -161,7 +163,7 @@ export function createApprovals(deps: {
         return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
-      const { id, card, says, rule } = await review(
+      const { id, card, says, rule, request } = await review(
         ctx.botId,
         {
           action,
@@ -183,7 +185,8 @@ export function createApprovals(deps: {
         },
       );
       if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
-      if (says === "does") return "His rule allows this. Do it now yourself, then check the result on screen.";
+      if (says === "does")
+        return `${request ? "He asked for exactly this, so no card is needed." : "His rule allows this."} Do it now yourself, once, just as you described it. Then check the result on screen.`;
       cards.show(
         ctx.botId,
         {

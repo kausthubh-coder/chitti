@@ -2,6 +2,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { appRule, saved } from "@chitti/core/testRules";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards, UNANSWERED } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
@@ -158,8 +159,8 @@ test.each([
   ["QUICK_ADD", { text: "Discuss the report on Friday", send_notifications: true }],
 ] as const)("Calendar %s waits for a send card before notifying guests", async (method, args) => {
   const { log, calls, run } = setup(["cal"], undefined, 0);
-  log.append({ type: "rule.set", app: "cal", group: "write", action: "allow" });
-  log.append({ type: "rule.set", app: "cal", group: "delete", action: "allow" });
+  log.append(saved(appRule("cal", "edit", "does")));
+  log.append(saved(appRule("cal", "delete", "does")));
   const tool = `cal/school/GOOGLECALENDAR_${method}_EVENT`;
   const unsubscribe = log.subscribe((event) => {
     if (event.type !== "item.added" || event.item.kind !== "card") return;
@@ -322,7 +323,7 @@ test("a bot given one account can't use the app's other accounts", async () => {
 
 test("sending waits for his approval card and only runs if he approves", async () => {
   const { log, calls, run } = setup();
-  log.append({ type: "rule.set", app: "gmail", group: "send", action: "allow" });
+  log.append(saved(appRule("gmail", "send", "does")));
   const pending = run(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs);
   await Bun.sleep(5);
   const card = log.state().bots.inbox!.items.find((i) => i.kind === "card")!;
@@ -576,7 +577,7 @@ test("a retry after revocation cannot retrieve an approved account result", asyn
     );
   });
   try {
-    log.append({ type: "rule.set", app: "gmail", group: "read", action: "ask" });
+    log.append(saved(appRule("gmail", "read", "asks")));
     const read = () => call(`${S}/GMAIL_FETCH_EMAILS`, undefined, {}, "mail-request");
     const original = await read();
     expect(original.content).toEqual([{ type: "text", text: "ran gmail/school/GMAIL_FETCH_EMAILS" }]);
@@ -748,7 +749,7 @@ test("Stop during a draft lookup cancels the pending read and never opens an app
 
 test("Chitti's approval shows the bot's reason for the action", async () => {
   const { call, log } = setup(["gmail"], undefined, 250);
-  log.append({ type: "rule.set", app: "gmail", group: "read", action: "ask" });
+  log.append(saved(appRule("gmail", "read", "asks")));
   const pending = call(`${S}/GMAIL_GET_PROFILE`);
   for (let i = 0; i < 50 && !Object.keys(log.state().cards).length; i++) await Bun.sleep(2);
   const [item] = Object.values(log.state().cards);

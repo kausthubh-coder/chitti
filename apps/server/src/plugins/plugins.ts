@@ -47,13 +47,14 @@ export function pluginGate(log: EventLog, cards: Cards, permissions: Permissions
         ...(always ? {} : { scope: { kinds: [kind], where: { type: "app" as const, app: pluginApp(id) } } }),
         ...card,
       };
-      const ruling = await permissions.check(
+      let ruling = await permissions.check(
         {
           botId,
           kinds: ask.action === "merge" ? [kind, "merge"] : [kind],
           place: { app: pluginApp(id) },
           origin: ctx.origin ?? CHAT_ORIGIN,
         },
+        shown,
         { plugin: id, tool, ...card },
         ctx.signal,
         !!ctx.approval,
@@ -76,6 +77,9 @@ export function pluginGate(log: EventLog, cards: Cards, permissions: Permissions
         record("refused");
         return permissions.refusal(ruling.rule, `use ${plugin(id)?.name ?? id} for this`);
       }
+      const cardOf =
+        !ctx.approval && !always && ruling.says === "does" ? permissions.letThrough(botId, shown, ruling) : null;
+      if (ruling.says === "does" && ruling.request && !cardOf) ruling = { says: "asks", again: ruling.again };
       if (ctx.approval || ruling.says === "asks" || always) {
         const waiting = cards.askApproval(
           ctx,
@@ -88,9 +92,13 @@ export function pluginGate(log: EventLog, cards: Cards, permissions: Permissions
         record("approved");
         return execute();
       }
-      if (ruling.rule) permissions.letThrough(botId, shown, ruling.rule);
       record("allowed");
-      return execute();
+      try {
+        return await execute();
+      } catch (error) {
+        if (cardOf) permissions.didNotFinish(botId, ruling, cardOf);
+        throw error;
+      }
     },
   };
 }

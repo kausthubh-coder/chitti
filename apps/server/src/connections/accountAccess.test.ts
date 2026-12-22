@@ -1,5 +1,6 @@
 import { expect, onTestFinished, setSystemTime, test } from "bun:test";
 import type { Command } from "@chitti/core/protocol";
+import { appDraft } from "@chitti/core/testRules";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
 import { createCards } from "../cards/cards.ts";
 import { EXPIRED } from "../cards/execution.ts";
@@ -201,7 +202,7 @@ test("ungranted accounts expose no provider IDs, email aliases or private labels
 
 test("a Never rule cannot be fixed by granting access", async () => {
   const f = setup([]);
-  expect(f.command({ type: "rule.set", app: "gmail", group: "read", action: "never" }).ok).toBe(true);
+  expect(f.command({ type: "rule.save", draft: appDraft("gmail", "read", "never") }).ok).toBe(true);
   const denied = await f.call("use_account", { tool: read, why });
   expect(denied).toContain("Don't request account access");
   const result = f.call(tool, { account, why: "Draft a reply" });
@@ -309,7 +310,7 @@ test.each(["name", "grants", "rules", "stop", "remove", "delete and reuse ID"])(
     const item = await f.open();
     if (change === "name") f.command({ type: "bot.update", botId, patch: { name: "Other" } });
     if (change === "grants") f.command({ type: "bot.update", botId, patch: { apps: ["drive/added"] } });
-    if (change === "rules") f.command({ type: "rule.set", app: "gmail", group: "read", action: "never" });
+    if (change === "rules") f.command({ type: "rule.save", draft: appDraft("gmail", "read", "never") });
     if (change === "stop") f.command({ type: "turn.stop", botId });
     if (change === "remove") expect(await removeAccount(f.services, "gmail", "school")).toEqual({ ok: true });
     if (change === "delete and reuse ID") {

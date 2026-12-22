@@ -6,6 +6,7 @@ import { openHandoffs } from "@chitti/core/chat.logic";
 import { acceptsHandoffs, inboxCommand, pendingHandoff } from "@chitti/core/handoffs.logic";
 import type { Bot } from "@chitti/core/protocol";
 import { Command } from "@chitti/core/protocol";
+import { appRule, saved } from "@chitti/core/testRules";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { commandPolicy } from "../commands/managerPolicy.logic.ts";
@@ -123,7 +124,7 @@ test("a bot can't reply to a handoff it wasn't given, or hand off to itself", as
 test("a rule of never stops the handoff and records it", async () => {
   const { log, told, call } = team();
   log.append({ type: "plugin.set", plugin: "handoff", on: true });
-  log.append({ type: "rule.set", app: "plugin.handoff", group: "write", action: "never" });
+  log.append(saved(appRule("plugin.handoff", "edit", "never")));
   expect(await call("jarvis", "ask_bot", { bot: "school", task: "Check Moodle" })).toBe(
     `Kausthubh's rules don't allow "Ask another bot". Tell him what you wanted to do instead.`,
   );

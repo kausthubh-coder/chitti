@@ -23,8 +23,8 @@ import {
 import { applyEvent } from "@chitti/core/state.logic";
 import { viewsChangedBy } from "@chitti/core/sync.logic";
 import { createApprovals } from "./approvals/approvals.ts";
-import { createJudge } from "./approvals/judge.ts";
 import { createPermissions } from "./approvals/permissions.ts";
+import { createQuick } from "./approvals/quick.ts";
 import { changeRuleTool } from "./approvals/ruleTool.ts";
 import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./approvals/shots.ts";
 import { assistContext } from "./assist/assist.logic.ts";
@@ -264,7 +264,7 @@ export function createChitti(options: AppOptions) {
         );
     },
   });
-  const permissions = createPermissions(log, createJudge(log, options.harnesses), newId);
+  const permissions = createPermissions(log, createQuick(log, options.harnesses), newId);
   const approvals = createApprovals({
     permissions,
     log,
@@ -587,6 +587,7 @@ export function createChitti(options: AppOptions) {
     },
     screenTools.guard,
     runner.origin,
+    permissions.sawResult,
   );
   const approved = approvedCalls({
     log,

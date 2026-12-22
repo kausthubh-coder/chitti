@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatItem, EventBody, PhoneNotification, Signal, Trigger } from "@chitti/core/protocol";
 import { phoneSignal, SIGNAL_HOUR_MS, SIGNAL_TURNS_PER_HOUR, SIGNALS_PENDING_MAX } from "@chitti/core/signals.logic";
+import { appRule, saved } from "@chitti/core/testRules";
 import { createChitti } from "../app.ts";
 import type { Accounts, CallResult, Connection } from "../connections/accounts.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -576,7 +577,7 @@ test("a Gmail account whose read rule is Never isn't checked at all", async () =
   const home = mkdtempSync(join(tmpdir(), "chitti-gmail-never-"));
   const { log } = plainLog(join(home, "events.sqlite"));
   log.append(bot("school", ["gmail/school"]), routineAdded("wa", "school", webAssign));
-  log.append({ type: "rule.set", app: "gmail", group: "read", action: "never" });
+  log.append(saved(appRule("gmail", "read", "never")));
   const gmail = fakeGmail([]);
   const watch = createGmailWatch({ log, accounts: gmail.accounts, home, now: () => clock.now, receive: () => {} });
   await watch.check();

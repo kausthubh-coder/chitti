@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot, CardAnswer, CodingAccess } from "@chitti/core/protocol";
 import { threadCard, threadStage } from "@chitti/core/t3Card.logic";
+import { appRule, saved } from "@chitti/core/testRules";
 import { botSkillNames, ensureBotFolder } from "../bots/folders.ts";
 import { elsewhereSince } from "../bots/session.logic.ts";
 import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts";
@@ -576,7 +577,7 @@ test("the merge card shows the pull request from GitHub: title, branches, size a
 test("starting and messaging a thread never ask him, even with an old Ask rule saved", async () => {
   const { log, t3, tools, ctx, cardsNow, knowsKriyan } = setup();
   knowsKriyan();
-  log.append({ type: "rule.set", app: "plugin.t3", group: "write", action: "ask" });
+  log.append(saved(appRule("plugin.t3", "edit", "asks")));
   await tools.t3_start!.run(START, ctx);
   await tools.t3_send!.run({ thread: "mcp:t1", message: "Also add a test for the expired token." }, ctx);
   expect(cardsNow()).toEqual([]);
@@ -590,7 +591,7 @@ test("starting and messaging a thread never ask him, even with an old Ask rule s
 
 test("a Never rule on reading stops both read tools before T3 runs", async () => {
   const { dir, log, t3, tools, ctx } = setup();
-  log.append({ type: "rule.set", app: "plugin.t3", group: "read", action: "never" });
+  log.append(saved(appRule("plugin.t3", "read", "never")));
   const refusal = `Kausthubh's rules don't allow "Read threads". Tell him what you wanted to do instead.`;
   expect(await tools.t3_threads!.run({}, ctx)).toBe(refusal);
   expect(await tools.t3_thread!.run({ thread: "mcp:t1" }, ctx)).toBe(refusal);

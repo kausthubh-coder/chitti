@@ -4,7 +4,7 @@ import { cardAsked } from "./chat.logic.ts";
 import { answerLines } from "./dynamicCard.logic.ts";
 import { siteOff } from "./logins.logic.ts";
 import { botMayUsePhone, phonePlugin } from "./phone.logic.ts";
-import type { AppState, CardState, ChatItemOf, RuleDraft } from "./protocol.ts";
+import type { ApprovalCard, AppState, CardState, ChatItemOf, RuleDraft } from "./protocol.ts";
 import { loginAccessFor, ruleSentence, sameScope } from "./rules.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
@@ -15,6 +15,22 @@ export function settledTitle({ card }: Pick<CardItem, "card">): string {
   if (card.type === "login-permission") return card.saved ? `A saved card on ${card.host}` : `Your ${card.site} login`;
   if (card.type === "phone-access") return `${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone`;
   return cardAsked(card).trim();
+}
+
+const DONE: Partial<Record<ApprovalCard["action"], [string, string]>> = {
+  send: ["Sent", "send"],
+  post: ["Posted", "post"],
+  submit: ["Submitted", "submit"],
+};
+
+export function whyAllowed({ allowedBy, action, site }: ApprovalCard): string {
+  if (!allowedBy) return "You said yes to this for good";
+  if ("text" in allowedBy) return allowedBy.text;
+  if (site) return "Went ahead because you asked";
+  const [done, tried] = DONE[action] ?? ["Done", "do"];
+  return allowedBy.failed
+    ? `Tried to ${tried} this because you asked. It may not have gone through`
+    : `${done} because you asked`;
 }
 
 export function settled(item: CardItem, bot: string): Settled | null {
@@ -37,7 +53,8 @@ export function settled(item: CardItem, bot: string): Settled | null {
     }
     case "approve": {
       const amount = card.type === "approval" ? card.payment?.amount : undefined;
-      if (closed?.by === "chitti") return yes("Allowed by your saved choice");
+      if (closed?.by === "chitti")
+        return yes(card.type === "approval" ? whyAllowed(card) : "You said yes to this for good");
       return yes(amount ? `You said yes to ${amount}` : "You said yes");
     }
     case "decline":

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
+import { appRule, saved } from "@chitti/core/testRules";
 import { approvedCalls } from "../cards/approvedCalls.ts";
 import { createCards } from "../cards/cards.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
@@ -292,7 +293,7 @@ test("cto_answer says so when he stopped the CTO before it answered", async () =
 test("a thread's ask waits on his card without holding the thread, and it hears yes or no", async () => {
   const { log, told, delivered, threadCall } = team();
   log.append({ type: "plugin.set", plugin: "cto", on: true });
-  log.append({ type: "rule.set", app: "plugin.cto", group: "write", action: "ask" });
+  log.append(saved(appRule("plugin.cto", "edit", "asks")));
   const ask = async (threadId: string | null, task: string) => {
     const reply = await threadCall(threadId, "ask_cto", { project: "krida", task });
     expect(reply).toStartWith("Kausthubh has to allow this request first, in Chitti.");
@@ -329,7 +330,7 @@ test("a thread's ask waits on his card without holding the thread, and it hears 
 test("a rule of never turns thread requests away", async () => {
   const { log, told, threadCall } = team();
   log.append({ type: "plugin.set", plugin: "cto", on: true });
-  log.append({ type: "rule.set", app: "plugin.cto", group: "write", action: "never" });
+  log.append(saved(appRule("plugin.cto", "edit", "never")));
   expect(await threadCall("th-1", "ask_cto", { project: "krida", task: "Add a DNS record for api." })).toBe(
     `Kausthubh's rules don't allow "Take requests from coding threads". Ask him directly.`,
   );

@@ -16,6 +16,7 @@ import type {
   ServerMessage,
 } from "@chitti/core/protocol";
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
+import { appDraft, appRule, saved } from "@chitti/core/testRules";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
 import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
@@ -2339,7 +2340,7 @@ test("approval, confirm_action, question and show_card cards stay up on restart,
   for (const id of ids) c.send({ type: "bot.create", id, job: "", apps: id === "errands" ? ["plugin.handoff"] : [] });
   await c.until((s) => ids.every((id) => s.bots[id]));
   first.chitti.log.append({ type: "plugin.set", plugin: "handoff", on: true });
-  first.chitti.log.append({ type: "rule.set", app: "plugin.handoff", group: "write", action: "ask" });
+  first.chitti.log.append(saved(appRule("plugin.handoff", "edit", "asks")));
   c.send({ type: "chat.send", botId: "errands", text: "handoff: school | check the due dates" });
   await c.until((s) => s.bots.errands!.items.some((i) => i.kind === "card"));
   const gate = c.state().bots.errands!.items.find((i) => i.kind === "card")!;
@@ -2903,7 +2904,9 @@ test("a manager cannot answer its own or another bot's cards, change devices, ta
   });
   await c.until((s) => Boolean(s.bots.helper && s.bots.other && s.devices["test-phone"]));
   const pending = ["helper", "other"].map((id) =>
-    managerRpc(chitti, id, { command: { type: "rule.set", app: "github", group: "read", action: "allow", botId: id } }),
+    managerRpc(chitti, id, {
+      command: { type: "rule.save", draft: { ...appDraft("github", "delete", "does"), botId: id } },
+    }),
   );
   await c.until((s) => ["helper", "other"].every((id) => Boolean(openCard(s.bots[id]!))));
   const args = [
@@ -3554,7 +3557,7 @@ async function originPhone(port: number, apps = ["phone.messages", "gmail/school
       type: "device.register",
       device: { id: "pixel-123456", name: "Pixel", platform: "android", pushToken: null, plugins: ["messages"] },
     },
-    { type: "rule.set", app: "phone.messages", group: "send", action: "allow" },
+    { type: "rule.save", draft: appDraft("phone.messages", "send", "does") },
   ])
     expect(await dispatchOverHttp(port, command)).toMatchObject({ ok: true });
 }

@@ -3,42 +3,68 @@ import type { ApprovalCard, Rule, RuleSays } from "@chitti/core/protocol";
 import { type Act, decide, ruleSentence } from "@chitti/core/rules.logic";
 import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Judge } from "./judge.ts";
+import { createHisRequests, type HisRequest, requestSpent } from "./hisRequest.ts";
+import { judgeConditions } from "./judge.ts";
+import type { AskQuick } from "./quick.ts";
 
-export type Ruling = { says: RuleSays; rule?: Rule; again: () => RuleSays };
+export type Ruling = { says: RuleSays; rule?: Rule; request?: HisRequest; again: () => RuleSays };
 
 export type Permissions = ReturnType<typeof createPermissions>;
 
-export function createPermissions(log: EventLog, judge: Judge, newId: () => string) {
+export function createPermissions(log: EventLog, ask: AskQuick, newId: () => string) {
+  const requests = createHisRequests(log, ask);
   const sentence = (rule: Rule) => ruleSentence(rule, (id) => nameOf(log.state(), id));
   return {
     sentence,
+    sawResult: requests.sawResult,
     now: (act: Act) => decide(log.state().rules, act),
-    async check(act: Act, content: unknown, signal: AbortSignal, approved = false): Promise<Ruling> {
+    async check(
+      act: Act,
+      card: Pick<ApprovalCard, "action">,
+      content: unknown,
+      signal: AbortSignal,
+      approved = false,
+    ): Promise<Ruling> {
       const asked = approved ? [] : decide(log.state().rules, act).judge;
       const words = new Map(asked.map((rule) => [rule.id, rule.when]));
-      const answers = asked.length ? await judge(asked, content, signal) : {};
-      const rulingNow = () => {
+      const answers = asked.length ? await judgeConditions(ask, asked, content, signal) : {};
+      const byRules = () => {
         const { rules } = log.state();
         const judged = Object.fromEntries(
           Object.entries(answers).filter(([id]) => rules[id] && rules[id].when === words.get(id)),
         );
         return decide(rules, act, judged);
       };
-      const { says, rule } = rulingNow();
-      return { says, ...(rule ? { rule } : {}), again: () => rulingNow().says };
+      const { says, rule, hisRequestCounts } = byRules();
+      const request =
+        hisRequestCounts && !approved ? await requests.find(act, card, content, signal).catch(() => null) : null;
+      if (!request) return { says, ...(rule ? { rule } : {}), again: () => byRules().says };
+      const again = () => {
+        const current = byRules();
+        return current.hisRequestCounts && !log.writtenSince(act.botId, request.upTo) ? "does" : current.says;
+      };
+      return again() === "does" ? { says: "does", request, again } : { says: "asks", again: () => byRules().says };
     },
-    letThrough(botId: string, card: ApprovalCard, rule: Rule, id = newId()) {
-      postDecided(
+    letThrough(botId: string, card: ApprovalCard, { rule, request }: Ruling, id = newId()): string | null {
+      const allowedBy = request
+        ? { message: request.message, said: request.said }
+        : rule && { rule: rule.id, text: sentence(rule) };
+      if (!allowedBy) return id;
+      const posted = postDecided(
         log,
         botId,
         id,
-        card,
+        { ...card, allowedBy },
         { kind: "none" },
         { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
-        { kind: "note", id: newId(), botId, at: Date.now(), text: sentence(rule), rule: { id: rule.id } },
+        (state) => !request || !requestSpent(state, botId, request, card.action),
       );
-      log.append({ type: "rule.used", ruleId: rule.id });
+      if (!posted.ok) return null;
+      if (rule) log.append({ type: "rule.used", ruleId: rule.id });
+      return id;
+    },
+    didNotFinish(botId: string, { request }: Ruling, itemId: string) {
+      if (request) log.append({ type: "card.failed", botId, itemId });
     },
     refusal: (rule: Rule | undefined, what: string) =>
       rule
