@@ -40,10 +40,17 @@ const WORKING_REFRESH_MS = 60_000;
 const PRIVATE_FIELD =
   /password|passcode|secret|token|api[_-]?key|authorization|cookie|cvv|card[_-]?number|^otp$|^pin$/i;
 
+const WRAPPER = /^(?:body|path|query|params|parameters|arguments|input)$/i;
+
 function argumentRows(args: Record<string, unknown>): [string, string][] {
   const json = JSON.stringify(args, (key, entry) => (PRIVATE_FIELD.test(key) ? "Hidden, it is private" : entry));
   if (json.length > 11_980) throw new Error("This action has too much to show on an approval card.");
-  return Object.entries(JSON.parse(json) as Record<string, unknown>).flatMap(([key, value]): [string, string][] => {
+  const rows = Object.entries(JSON.parse(json) as Record<string, unknown>).flatMap(([key, value]) =>
+    WRAPPER.test(key) && value && typeof value === "object" && !Array.isArray(value)
+      ? Object.entries(value)
+      : [[key, value] as const],
+  );
+  return rows.flatMap(([key, value]): [string, string][] => {
     const words = inWords(value, key);
     return words ? [[plainLabel(key), words]] : [];
   });
@@ -400,7 +407,7 @@ export function gatewayTools(
             title,
             rows: [
               [server ? "Server" : "Account", shownAccount],
-              ["Does", plainLabel(address.method)],
+              ["Does", plainLabel(address.method.replace(new RegExp(`^${app}_`, "i"), ""))],
               ...argumentRows(args),
             ],
             ...(action === "pay" || action === "merge" ? {} : { scope }),

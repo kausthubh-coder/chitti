@@ -51,6 +51,7 @@ export function inWords(value: unknown, label = ""): string {
     const inside = parsed(value);
     if (inside !== undefined) return inWords(inside, label);
     const text = value.trim();
+    if (text === "true" || text === "false") return inWords(text === "true");
     return NAMES_AN_ID.test(label.trim()) && OPAQUE.test(text) ? "Picked by its ID" : text;
   }
   if (typeof value !== "object") return String(value);

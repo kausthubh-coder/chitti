@@ -70,7 +70,10 @@ function replyTo(card: Card, answer: CardAnswer): string {
     case "option":
       return (card.type === "question" && card.options.find((o) => o.key === answer.key)?.label.trim()) || answer.key;
     case "values": {
-      const lines = card.type === "dynamic" ? answerLines(card, answer.values).filter((line) => !line.blank && line.text.trim()) : [];
+      const lines =
+        card.type === "dynamic"
+          ? answerLines(card, answer.values).filter((line) => !line.blank && line.text.trim())
+          : [];
       if (!lines.length) return "Done";
       return lines.length === 1 ? lines[0]!.text : lines.map(({ label, text }) => `${label}: ${text}`).join("\n");
     }

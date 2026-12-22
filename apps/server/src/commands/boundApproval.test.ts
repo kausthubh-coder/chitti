@@ -21,7 +21,15 @@ test("a payment approval runs only the amount shown and returns the same receipt
     await waitFor(() => Object.keys(app.chitti.log.state().cards).length === 1);
     const card = Object.values(app.chitti.log.state().cards)[0]!;
     const command = { type: "card.answer", botId, itemId: card.id, answer: { type: "approve" } } as const;
-    expect(card.card).toMatchObject({ type: "approval", action: "pay", preview: expect.stringContaining("1220") });
+    expect(card.card).toMatchObject({
+      type: "approval",
+      action: "pay",
+      rows: expect.arrayContaining([
+        ["Amount", "1220"],
+        ["Currency", "usd"],
+        ["Recipient", "vendor-1"],
+      ]),
+    });
     expect(provider.sent).toEqual([]);
     expect((await app.command(command)).ok).toBe(true);
     expect((await app.command(command)).ok).toBe(true);

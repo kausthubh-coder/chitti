@@ -291,9 +291,9 @@ test("a card answered after the rule became Never doesn't run", async () => {
   await use("phone_messages", { action: "send", to: "9195550142", text: "hi", why: "Say hi to Mom" });
   const card = lastCard();
   expect(card.card.type === "approval" && card.card.title).toBe("Let school text 9195550142?");
+  expect(card.card.type === "approval" && card.card.goal).toBe("Say hi to Mom");
   expect(card.card.type === "approval" && card.card.rows).toEqual([
     ["Phone", "Text messages"],
-    ["Why", "Say hi to Mom"],
     ["To", "9195550142"],
   ]);
   log.append(saved(appRule("phone.messages", "send", "never")));
@@ -439,9 +439,9 @@ test("phone access keeps each goal through review, and a reworded retry sends th
       type: "approval",
       action: "send",
       preview: "Here is the Atlas guide.",
+      goal: "Send Mira the Atlas guide.",
       rows: [
         ["Phone", "Text messages"],
-        ["Why", "Send Mira the Atlas guide."],
         ["To", "2025550146"],
       ],
     },
@@ -449,9 +449,9 @@ test("phone access keeps each goal through review, and a reworded retry sends th
       type: "approval",
       action: "send",
       preview: "Meet at noon.",
+      goal: "Confirm the Birch meeting.",
       rows: [
         ["Phone", "Text messages"],
-        ["Why", "Confirm the Birch meeting."],
         ["To", "2025550146"],
       ],
     },

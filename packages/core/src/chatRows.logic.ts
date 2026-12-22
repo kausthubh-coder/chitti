@@ -120,7 +120,15 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
       const before = rows.at(-1);
       const asked = askedText(item);
       if (!result.thing && (asked || result.late))
-        say({ type: "asked", id, item, text: asked || "I asked you something here.", first: true, last: true, late: result.late });
+        say({
+          type: "asked",
+          id,
+          item,
+          text: asked || "I asked you something here.",
+          first: true,
+          last: true,
+          late: result.late,
+        });
       else if (result.thing && together && before?.type === "thing") before.items.push(item);
       else if (result.thing) rows.push({ type: "thing", id, items: [item], late: result.late });
       const items = [...(together?.items ?? []), item];

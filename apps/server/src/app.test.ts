@@ -2813,12 +2813,11 @@ test("a settings card waits, denies without a change, and applies what it showed
     await c.until((s) => Boolean(openCard(s.bots.helper!)));
     const card = openCard(c.state().bots.helper!)!;
     expect(card.card).toMatchObject({
-      title: "Change helper’s job, apps?",
+      title: "Change helper’s job and apps?",
+      goal: "helper has no job yet.",
       rows: [
-        ["botId", "helper"],
-        ["job", "File receipts."],
-        ["apps", '["github"]'],
-        ["Current", '{"job":"","apps":[]}'],
+        ["New job", "File receipts."],
+        ["Adds", "GitHub"],
       ],
     });
     expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
@@ -2838,7 +2837,7 @@ test("a settings card waits, denies without a change, and applies what it showed
   ).toBe(true);
   await c.until(idle("helper"));
   expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
-    text: expect.stringContaining('Kausthubh said no to "Change helper’s job, apps?"'),
+    text: expect.stringContaining('Kausthubh said no to "Change helper’s job and apps?"'),
   });
   expect(c.state().bots.helper!.bot).toMatchObject({ apps: [] });
   const approved = await ask();
@@ -2854,7 +2853,7 @@ test("a settings card waits, denies without a change, and applies what it showed
   ).toBe(true);
   await c.until(idle("helper"));
   expect(c.state().bots.helper!.items.at(-1)).toMatchObject({
-    text: expect.stringContaining('Kausthubh allowed "Change helper’s job, apps?". Result: Applied bot.update.'),
+    text: expect.stringContaining('Kausthubh allowed "Change helper’s job and apps?". Result: Applied bot.update.'),
   });
   expect(c.state().bots.helper!.bot).toMatchObject(change.patch);
   c.close();
