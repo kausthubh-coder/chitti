@@ -12,7 +12,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
 import { fetchChitti } from "../../lib/store";
 import { MSG_FONTS, TYPE, useTheme } from "../../lib/theme";
-import { Fab, T, useFloat, usePress } from "../../ui/kit";
+import { EdgeFade } from "../../ui/EdgeFade";
+import { Fab, T, useFloat, usePill, usePress } from "../../ui/kit";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { attachmentUpload } from "./upload.logic";
@@ -48,6 +49,7 @@ export function Composer({
 }) {
   const { c } = useTheme();
   const float = useFloat();
+  const pill = usePill();
   const squish = usePress();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(() => drafts.get(botId) ?? "");
@@ -120,6 +122,7 @@ export function Composer({
       style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
       pointerEvents="box-none"
     >
+      <EdgeFade edge="bottom" />
       <View
         pointerEvents="box-none"
         onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
@@ -157,9 +160,8 @@ export function Composer({
                   borderRadius: 18,
                   borderLeftWidth: 3,
                   borderLeftColor: c.ink3,
-                  backgroundColor: c.field,
                 },
-                float,
+                pill,
               ]}
             >
               <View style={{ flex: 1 }}>
@@ -229,26 +231,24 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <View style={{ paddingBottom: 2 }}>
-          <Fab label="Attach images" size={40} flat onPress={attach}>
-            <Plus size={20} color={c.ink2} strokeWidth={2} />
-          </Fab>
-        </View>
+        <Fab label="Attach images" onPress={attach}>
+          <Plus size={20} color={c.ink} strokeWidth={2} />
+        </Fab>
         <View
-          style={{
-            flex: 1,
-            minHeight: 44,
-            borderRadius: 22,
-            overflow: "hidden",
-            flexDirection: "row",
-            alignItems: "flex-end",
-            paddingLeft: 16,
-            paddingRight: 4,
-            paddingVertical: 3,
-            borderWidth: 1,
-            borderColor: c.line2,
-            backgroundColor: c.bg,
-          }}
+          style={[
+            {
+              flex: 1,
+              minHeight: 44,
+              borderRadius: 22,
+              overflow: "hidden",
+              flexDirection: "row",
+              alignItems: "flex-end",
+              paddingLeft: 17,
+              paddingRight: 5,
+              paddingVertical: 4,
+            },
+            pill,
+          ]}
         >
           <TextInput
             ref={input}

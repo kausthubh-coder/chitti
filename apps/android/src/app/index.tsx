@@ -31,7 +31,8 @@ import { feel } from "../lib/haptics";
 import { serverChosen, useChitti, useNow } from "../lib/store";
 import { FONTS, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
-import { T } from "../ui/kit";
+import { EdgeFade } from "../ui/EdgeFade";
+import { T, usePill } from "../ui/kit";
 import { Offline } from "../ui/Offline";
 import { UpdateBanner } from "../ui/UpdateBanner";
 
@@ -50,7 +51,7 @@ export default function Home() {
 }
 
 function Peek({ row, away, onTop }: { row: BotRow | null; away: boolean; onTop: () => void }) {
-  const { c } = useTheme();
+  const pill = usePill();
   const still = useReducedMotion();
   const [says, setSays] = useState<string | null>(null);
   const id = away ? row?.card?.id : undefined;
@@ -80,13 +81,15 @@ function Peek({ row, away, onTop }: { row: BotRow | null; away: boolean; onTop: 
           <Animated.View
             entering={still ? undefined : FadeIn.duration(200)}
             exiting={still ? undefined : FadeOut.duration(200)}
-            style={{
-              flexShrink: 1,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 16,
-              backgroundColor: c.bubble,
-            }}
+            style={[
+              {
+                flexShrink: 1,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 16,
+              },
+              pill,
+            ]}
           >
             <T v="cap" lines={1} style={{ fontSize: 14, fontFamily: FONTS.semibold }}>
               {asked}
@@ -215,33 +218,22 @@ function Chats() {
     }, [searching, closeSearch]),
   );
   const bottom = Math.max(insets.bottom, keyboard.height) + LIST_BAR_SPACE;
-  return (
-    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
-      <View
-        style={{
-          height: HEADER,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          paddingLeft: 16,
-          paddingRight: 12,
-        }}
-      >
+  const title = (
+    <>
+      <View accessibilityRole="header" style={{ height: HEADER, justifyContent: "center", paddingLeft: 16 }}>
         <T v="large">Chats</T>
-        {searching ? null : (
-          <Peek
-            row={plan.spot}
-            away={scrolled}
-            onTop={() => {
-              feel.toggle();
-              list.current?.scrollToOffset({ offset: 0, animated: !still });
-            }}
-          />
-        )}
       </View>
       <Offline />
+    </>
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
       {searching ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: bottom }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={{ paddingTop: insets.top, paddingBottom: bottom }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {title}
           <SearchResults
             query={query}
             scope={scope}
@@ -264,9 +256,10 @@ function Chats() {
             onScrollBeginDrag={() => openRow.current?.close()}
             scrollEventThrottle={32}
             itemLayoutAnimation={still ? undefined : MOVE}
-            contentContainerStyle={{ paddingBottom: bottom }}
+            contentContainerStyle={{ paddingTop: insets.top, paddingBottom: bottom }}
             ListHeaderComponent={
               <>
+                {title}
                 <UpdateBanner />
                 {ask && spot ? (
                   <Animated.View key={ask.card.id} entering={still ? undefined : FadeIn.duration(260)}>
@@ -310,6 +303,21 @@ function Chats() {
             renderItem={({ item, index }) => (
               <ChatRow b={item} first={index === 0} now={now} openRow={openRow} {...events} />
             )}
+          />
+        </View>
+      )}
+      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, height: insets.top }}>
+        <EdgeFade edge="top" />
+      </View>
+      {searching ? null : (
+        <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top, left: 12, right: 12 }}>
+          <Peek
+            row={plan.spot}
+            away={scrolled}
+            onTop={() => {
+              feel.toggle();
+              list.current?.scrollToOffset({ offset: 0, animated: !still });
+            }}
           />
         </View>
       )}

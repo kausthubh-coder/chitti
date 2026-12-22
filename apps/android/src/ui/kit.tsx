@@ -62,6 +62,13 @@ export function useFloat(): ViewStyle {
   };
 }
 
+const PILL_ALPHA = "eb";
+
+export function usePill(): ViewStyle {
+  const { c } = useTheme();
+  return { ...useFloat(), backgroundColor: c.field + PILL_ALPHA };
+}
+
 export function IconButton({
   onPress,
   label,
@@ -113,7 +120,7 @@ export function Round({
   size?: number;
 }) {
   const { c } = useTheme();
-  const float = useFloat();
+  const pill = usePill();
   const squish = usePress(0.95);
   return (
     <SquishPressable
@@ -134,9 +141,8 @@ export function Round({
           borderRadius: size / 2,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: done ? (disabled ? c.bubble : c.me) : c.field,
         },
-        done ? null : float,
+        done ? { backgroundColor: disabled ? c.bubble : c.me } : pill,
         squish.style,
       ]}
     >
@@ -149,7 +155,7 @@ type FabProps = { onPress?: () => void; label: string; children: ReactNode; size
 
 export function Fab({ onPress, label, children, size = 44, flat = false }: FabProps) {
   const { c } = useTheme();
-  const float = useFloat();
+  const pill = usePill();
   const squish = usePress();
   return (
     <Pressable
@@ -175,9 +181,8 @@ export function Fab({ onPress, label, children, size = 44, flat = false }: FabPr
             borderRadius: size / 2,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: flat ? c.bubble : c.field,
           },
-          flat ? null : float,
+          flat ? { backgroundColor: c.bubble } : pill,
           squish.style,
         ]}
       >

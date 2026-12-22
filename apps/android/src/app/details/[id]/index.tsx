@@ -80,7 +80,7 @@ function Hero({ s }: { s: BotState }) {
     },
   ];
   return (
-    <View style={{ alignItems: "center", paddingTop: 22 }}>
+    <View style={{ alignItems: "center" }}>
       <Avatar bot={bot} face={avatarFace(s, summarize(s))} size={116} playful />
       <View accessibilityRole="header" style={{ marginTop: 14 }}>
         <T style={{ fontFamily: FONTS.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.66, textAlign: "center" }}>
