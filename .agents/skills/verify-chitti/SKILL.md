@@ -20,7 +20,7 @@ description: "Launch Chitti (Bun server, web app) in this checkout, drive it lik
 
 ## Drive
 
-- `bun run e2e [webUrl]` (default `http://127.0.0.1:5465`, pass yours): needs the lab seed. Answers inbox's question, opens a disposable page in school's own Chrome, takes it over through CDP, clicks its button, and gives it back, approves infra's payment, creates a bot from the sheet and chats with it, then searches from the box under the chat list with Ctrl K. Prints `ok` per step.
+- `bun run e2e [webUrl]` (default `http://127.0.0.1:5465`, pass yours): needs the lab seed. Answers inbox's question, opens a disposable page in school's own Chrome, takes it over through CDP, clicks its button, and gives it back, approves infra's payment, creates a bot from the sheet and chats with it, then searches the chat list with Ctrl K. Prints `ok` per step.
 - Fixture drives need `bun run build` first. Each starts its own fake-harness server on a free port with a temporary home, so it needs no dev server. Each runs Chrome by default and Firefox when you add `firefox`, at 390 and 1440 in light and dark. Screenshots land in `.agents/reports/grok-runtime/<suite>/`. Run both engines:
   - `bun scripts/e2e/new-bot.ts` makes the first bot on an empty store, then swipes the ready-made bots in the lab: the arrows, a name of his own, a name that is taken, what it can use, and the chat that opens at the end.
   - `bun scripts/e2e/profile.ts` drives a bot's profile: a job over the limit (shown whole, Done stays off), face, color, shape and accessory, voice, Tell me when it finishes, Can use, a skill, T3 Code and its choices, who may message it, routines, Start over and Delete.

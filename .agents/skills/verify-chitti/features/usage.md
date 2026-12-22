@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-Settings (the gear under the chat list), then Usage. In the Android app, Settings then Subscriptions.
+Settings (under the chat list), then Usage. In the Android app, Settings then Subscriptions.
 
 ## Driving it with Playwright
 

@@ -4,16 +4,17 @@ import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
 import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
 import type { BotRow } from "@chitti/core/state.logic";
-import { Pin, Search, Settings, SquarePen, X } from "lucide-react";
+import { Pin, Plus, Search, Settings, SquarePen, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
-  type RefObject,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useOrderedBots } from "../../lib/bots";
 import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
@@ -131,23 +132,15 @@ function Peek({ row, away, onTop }: { row: BotRow | undefined; away: boolean; on
   );
 }
 
-export function ChatList({
-  route,
-  phone,
-  search,
-  onNewBot,
-}: {
-  route: Route;
-  phone: boolean;
-  search: RefObject<HTMLInputElement | null>;
-  onNewBot: () => void;
-}) {
+export function ChatList({ route, phone, onNewBot }: { route: Route; phone: boolean; onNewBot: () => void }) {
   const { state } = useChitti();
   const bots = useOrderedBots(state);
   const hidden = useHidden();
   const skipped = useSkipped();
   const now = useNow();
   const scroll = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
   const [finding, setFinding] = useState(false);
@@ -171,6 +164,23 @@ export function ChatList({
   const spot = shown.spot && byId.get(shown.spot.id);
   const pins = live(shown.pins);
   const rows = live(shown.rest);
+
+  const find = useCallback(() => {
+    if (!phone) flushSync(() => setFinding(true));
+    search.current?.focus();
+    search.current?.select();
+  }, [phone]);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (!phone) return find();
+      navigate({ name: "home" });
+      requestAnimationFrame(find);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [phone, find]);
 
   const openCard = current ? byId.get(current)?.card?.id : undefined;
   useEffect(() => {
@@ -199,6 +209,7 @@ export function ChatList({
     ...gestures(b.id),
   });
   const faceOf = (b: BotRow) => avatarFace(b.state, b, isUnread(b.state));
+  const dot = (b: BotRow) => (isUnread(b.state) ? <i className="unread" /> : null);
   const words = (b: BotRow) => (
     <span className="sr">
       {rowWords(b, faceOf(b) === "error", isUnread(b.state), isPinned(b.state.bot))
@@ -212,14 +223,92 @@ export function ChatList({
     setFinding(false);
     search.current?.blur();
   };
+  const close = () => {
+    flushSync(clear);
+    opener.current?.focus();
+  };
   const scoped = scope ? byId.get(scope) : undefined;
   const menuRow = menu ? byId.get(menu.botId) : undefined;
+  const settings = (
+    <button
+      type="button"
+      className={phone ? "tap" : "setrow"}
+      aria-label="Settings"
+      title={phone ? "Settings" : undefined}
+      aria-current={current || route.name === "home" ? undefined : "page"}
+      onClick={() => navigate({ name: "settings" })}
+    >
+      <Settings className="i" />
+      {phone ? null : "Settings"}
+    </button>
+  );
+  const bar = (
+    <>
+      {phone || searching ? (
+        <search className="searchfield">
+          <Search className="i s" aria-hidden />
+          {scoped ? (
+            <button
+              type="button"
+              className="inchat"
+              aria-label={`Search all chats, not only ${botName(scoped.state.bot)}`}
+              onClick={() => setScope(null)}
+            >
+              <Avatar bot={scoped.state.bot} face="resting" size={24} />
+              <span className="ell">{botName(scoped.state.bot)}</span>
+            </button>
+          ) : null}
+          <input
+            ref={search}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onFocus={() => setFinding(true)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              const results = event.currentTarget.closest(".chats")?.querySelectorAll<HTMLButtonElement>(".hit");
+              if (event.key === "Escape") close();
+              else if (event.key === "Backspace" && !query && scope) setScope(null);
+              else if (event.key === "Enter" && query.trim()) results?.[0]?.click();
+              else if (event.key === "ArrowDown") results?.[0]?.focus();
+              else return;
+              event.preventDefault();
+            }}
+            type="text"
+            enterKeyHint="search"
+            placeholder={scoped ? "" : "Search"}
+            aria-label="Search bots and messages"
+            autoComplete="off"
+          />
+        </search>
+      ) : (
+        <button
+          ref={opener}
+          type="button"
+          className="tap"
+          aria-label="Search chats"
+          title="Search (Ctrl K)"
+          onClick={find}
+        >
+          <Search className="i" />
+        </button>
+      )}
+      {searching ? (
+        <button type="button" className="tap" aria-label="Close search" onClick={close}>
+          <X className="i" />
+        </button>
+      ) : (
+        <button type="button" className="tap" aria-label="New bot" title="New bot" onClick={onNewBot}>
+          {phone ? <SquarePen className="i" /> : <Plus className="i" />}
+        </button>
+      )}
+    </>
+  );
   return (
     <aside className={phone ? "pscreen chats" : "side chats"} aria-label="Chats">
       {phone ? <div className="sbar-space" /> : null}
       <Offline />
       <header className="listhead">
-        <h1 className="large">Chats</h1>
+        <h1 className={phone ? "large" : "sr"}>Chats</h1>
         {searching ? null : (
           <Peek
             row={plan.spot ?? undefined}
@@ -227,6 +316,7 @@ export function ChatList({
             onTop={() => scroll.current?.scrollTo({ top: 0, behavior: "smooth" })}
           />
         )}
+        {phone ? null : bar}
       </header>
       {searching ? (
         <div className="scroll">
@@ -243,7 +333,7 @@ export function ChatList({
           />
         </div>
       ) : (
-        <div className="scroll" ref={scroll}>
+        <div className="scroll" ref={scroll} data-scrolled={scrolled || undefined}>
           <nav aria-label="Chats" onKeyDown={moveFocus}>
             <div aria-live="polite">
               {shown.spot && spot ? (
@@ -269,13 +359,13 @@ export function ChatList({
                   <div key={b.id} data-row={b.id} data-kind="pin" className="pinwrap">
                     <button className="pin" {...chatProps(b)}>
                       {b.card ? <span className="says ell">{askTitle(b.card.card)}</span> : null}
-                      <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 84 : 64} />
+                      <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 84 : 56} />
                       <span className="pinname">
-                        {isUnread(b.state) ? <i className="unread" /> : null}
+                        {dot(b)}
                         <span className="ell">{botName(b.state.bot)}</span>
                         {words(b)}
                       </span>
-                      <span className="pinline ell">{b.status === "work" ? b.line : ""}</span>
+                      {phone ? <span className="pinline ell">{b.status === "work" ? b.line : ""}</span> : null}
                     </button>
                   </div>
                 ))}
@@ -284,11 +374,12 @@ export function ChatList({
             {rows.map((b) => (
               <SwipeRow key={b.id} data-row={b.id} data-kind="row" {...actionsFor(b)}>
                 <button className="bot" {...chatProps(b)} data-failed={faceOf(b) === "error" || undefined}>
-                  <span className="gutter">{isUnread(b.state) ? <i className="unread" /> : null}</span>
-                  <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 52 : 44} />
+                  {phone ? <span className="gutter">{dot(b)}</span> : null}
+                  <Avatar bot={b.state.bot} face={faceOf(b)} size={phone ? 52 : 40} />
                   <span className="lines">
                     <span className="nm">
                       <b className="ell">{botName(b.state.bot)}</b>
+                      {phone ? null : dot(b)}
                       {isPinned(b.state.bot) ? <Pin className="pinned" aria-hidden /> : null}
                       {words(b)}
                       <time>{timeLabel(b.statusAt, now)}</time>
@@ -335,64 +426,14 @@ export function ChatList({
           </button>
         </div>
       ) : null}
-      <div className="listbar">
-        {searching ? null : (
-          <button
-            type="button"
-            className="tap"
-            aria-label="Settings"
-            title="Settings"
-            aria-current={current || route.name === "home" ? undefined : "page"}
-            onClick={() => navigate({ name: "settings" })}
-          >
-            <Settings className="i" />
-          </button>
-        )}
-        <search className="searchfield">
-          <Search className="i s" aria-hidden />
-          {scoped ? (
-            <button
-              type="button"
-              className="inchat"
-              aria-label={`Search all chats, not only ${botName(scoped.state.bot)}`}
-              onClick={() => setScope(null)}
-            >
-              <Avatar bot={scoped.state.bot} face="resting" size={24} />
-              <span className="ell">{botName(scoped.state.bot)}</span>
-            </button>
-          ) : null}
-          <input
-            ref={search}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onFocus={() => setFinding(true)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              const results = event.currentTarget.closest(".chats")?.querySelectorAll<HTMLButtonElement>(".hit");
-              if (event.key === "Escape") clear();
-              else if (event.key === "Backspace" && !query && scope) setScope(null);
-              else if (event.key === "Enter" && query.trim()) results?.[0]?.click();
-              else if (event.key === "ArrowDown") results?.[0]?.focus();
-              else return;
-              event.preventDefault();
-            }}
-            type="text"
-            enterKeyHint="search"
-            placeholder={scoped ? "" : "Search"}
-            aria-label="Search bots and messages"
-            autoComplete="off"
-          />
-        </search>
-        {searching ? (
-          <button type="button" className="tap" aria-label="Close search" onClick={clear}>
-            <X className="i" />
-          </button>
-        ) : (
-          <button type="button" className="tap" aria-label="New bot" title="New bot" onClick={onNewBot}>
-            <SquarePen className="i" />
-          </button>
-        )}
-      </div>
+      {phone ? (
+        <div className="listbar">
+          {searching ? null : settings}
+          {bar}
+        </div>
+      ) : (
+        settings
+      )}
       {menu && menuRow ? (
         <RowMenu row={menuRow} at={menu} actions={actionsFor(menuRow)} onClose={() => setMenu(null)} />
       ) : null}

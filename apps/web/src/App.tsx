@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BotProfile } from "./features/bots/BotProfile";
 import { NewBot } from "./features/bots/NewBot";
 import { CallLayer } from "./features/call/CallLayer";
@@ -34,21 +34,6 @@ function Main() {
   useChatBadge(bots, hasState && status === "online");
   const [making, setMaking] = useState<"first" | "new" | null>(null);
   const [info, setInfo] = useState(false);
-  const search = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k") return;
-      e.preventDefault();
-      if (phone) navigate({ name: "home" });
-      requestAnimationFrame(() => {
-        search.current?.focus();
-        search.current?.select();
-      });
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [phone]);
 
   const firstBot = bots[0]?.id;
   useEffect(() => {
@@ -83,7 +68,7 @@ function Main() {
   return (
     <div className={`cx ${phone ? "phone" : `desk${botId && info && !making ? "" : " wide"}`}`}>
       <div className="list-under" inert={phone && (away || making !== null)}>
-        <ChatList route={route} phone={phone} search={search} onNewBot={openNew} />
+        <ChatList route={route} phone={phone} onNewBot={openNew} />
       </div>
       {making && !phone ? maker : main}
       {botId && info && !(making && !phone) ? (

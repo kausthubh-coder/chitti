@@ -36,7 +36,7 @@ export const TOKENS = {
   },
   "dark": {
     "bg": "#0c0b09",
-    "side": "#0c0b09",
+    "side": "#141210",
     "bubble": "#1d1b19",
     "bubble2": "#262421",
     "me": "#f0eeec",

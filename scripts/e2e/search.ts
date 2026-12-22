@@ -102,6 +102,7 @@ await checkChat(
     await shot("opened-file");
 
     await page.goto(base);
+    await page.locator('[data-chat="errands"]').waitFor();
     await page.keyboard.press("Control+k");
     await box.fill("the");
     await page.getByText("Nothing about “the”").waitFor();

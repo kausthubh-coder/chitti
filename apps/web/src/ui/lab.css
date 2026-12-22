@@ -177,7 +177,7 @@
 
 /* Desktop shell: chats, chat, profile */
 .cx.desk {
-  --list: clamp(264px, 26vw, 340px);
+  --list: clamp(264px, 29vw, 292px);
   display: grid;
   grid-template-columns: var(--list) minmax(0, 1fr) clamp(320px, 28vw, 400px);
   height: 100%;
@@ -187,7 +187,11 @@
 }
 .cx .side {
   position: relative;
+  border-right: 1px solid var(--line);
   background: var(--side);
+}
+[data-theme="dark"] .cx .side {
+  --bubble: var(--bubble-2);
 }
 
 /* One quiet icon button, and pages whose large title shrinks into the bar */

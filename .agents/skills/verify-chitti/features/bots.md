@@ -12,7 +12,7 @@
 
 ## How to get to it (user POV)
 
-New bot is the pencil button at the right end of the bar under the list. Open a bot's profile from its face and name at the top of its chat, or from Details in the row menu.
+New bot is the round + at the top right of the list on desktop, and the pencil at the right end of the bar under the list on a phone. Open a bot's profile from its face and name at the top of its chat, or from Details in the row menu.
 
 ## Driving it with Playwright
 

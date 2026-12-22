@@ -107,12 +107,12 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
           ok: false,
           error: refusal,
         });
-        await choose(picked[1], "Unpin");
+        await choose(picked[2], "Unpin");
         await pins.nth(2).waitFor({ state: "detached" });
-        await choose(picked[1], "Hide until it needs you");
-        await row(picked[1]).waitFor({ state: "detached" });
+        await choose(picked[2], "Hide until it needs you");
+        await row(picked[2]).waitFor({ state: "detached" });
         await list.getByRole("button", { name: "Undo" }).click();
-        await row(picked[1]).waitFor();
+        await row(picked[2]).waitFor();
         await row(picked[0]).focus();
         await page.keyboard.press("End");
         assert.equal(
