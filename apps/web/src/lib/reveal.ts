@@ -4,9 +4,11 @@ import { client } from "./store";
 let wanted: { botId: string; itemId: string } | null = null;
 const asked = "chitti-reveal";
 
+const isOpen = (itemId: string) => client.getSnapshot().state.cards[itemId]?.status === "open";
+
 export function revealMessage(botId: string, itemId: string) {
   wanted = { botId, itemId };
-  void client.openAt(botId, itemId);
+  if (!isOpen(itemId)) void client.openAt(botId, itemId);
   dispatchEvent(new Event(asked));
 }
 
@@ -34,7 +36,7 @@ export function useReveal(botId: string, ready: boolean, show: (itemId: string) 
     const go = () => {
       if (wanted?.botId !== botId) return;
       const { itemId } = wanted;
-      if (!client.getSnapshot().state.bots[botId]?.items.some(({ id }) => id === itemId)) return;
+      if (!isOpen(itemId) && !client.getSnapshot().state.bots[botId]?.items.some(({ id }) => id === itemId)) return;
       wanted = null;
       requestAnimationFrame(() => land(itemId, show));
     };

@@ -5,13 +5,13 @@ import { ChevronRight, Hand, Search, Settings, SquarePen, X } from "lucide-react
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useRef, useState } from "react";
 import { useOrderedBots } from "../../lib/bots";
 import { useUnreadChats } from "../../lib/read";
+import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Film } from "../../ui/bubbles";
 import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
-import { askForRequest } from "../chat/request";
 import { useHidden } from "./hidden";
 import { withoutHidden } from "./hidden.logic";
 import { type MenuAt, RowMenu } from "./RowMenu";
@@ -126,7 +126,7 @@ export function ChatList({
     if (!first) return;
     navigate({ name: "bot", botId: first.id });
     const request = openRequests(state.cards, first.id)[0];
-    if (request) askForRequest(request.id);
+    if (request) revealMessage(first.id, request.id);
   };
   const rows = showHidden ? rest : quiet.shown;
   const now = useNow();

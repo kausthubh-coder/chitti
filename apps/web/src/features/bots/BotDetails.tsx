@@ -30,8 +30,8 @@ import { Bubble } from "../../ui/bubbles";
 import { LargePage } from "../../ui/LargePage";
 import { calls } from "../call/callSession";
 import { onCall, useCallSession } from "../call/useCall";
-import { ActivitySheet, useWorkActivity } from "../chat/Activity";
 import { findInChat } from "../chat/FindChat";
+import { openSteps } from "../chat/Work";
 import { setHidden, useHidden } from "../chats/hidden";
 import { botKey } from "../chats/hidden.logic";
 import { Routines } from "../routines/Routines";
@@ -397,7 +397,6 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
   const call = useCallSession();
   const s = state.bots[botId];
   const [part, setPart] = useState<PartName | null>(null);
-  const [activityOpen, setActivityOpen] = useState(false);
   const opener = useRef<PartName | null>(null);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -422,7 +421,7 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
       className={`${phone ? "pscreen " : ""}pane bot-profile`}
       aria-label={`${name} details`}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || activityOpen) return;
+        if (event.key !== "Escape" || event.defaultPrevented) return;
         if (part) setPart(null);
         else onClose();
       }}
@@ -467,7 +466,12 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
                 <Search className="i" aria-hidden />
                 Search
               </button>
-              <ActivityAction s={s} onOpen={() => setActivityOpen(true)} />
+              {activity(s, false) ? (
+                <button type="button" onClick={inChat(openSteps)}>
+                  <ListChecks className="i" aria-hidden />
+                  Activity
+                </button>
+              ) : null}
             </div>
             <nav className="panel" aria-label={`${name}'s settings`}>
               {PARTS.map((p) => (
@@ -514,25 +518,6 @@ export function BotDetails({ botId, phone, onClose }: { botId: string; phone: bo
           </div>
         </LargePage>
       )}
-      {activityOpen ? (
-        <ActivitySheet bot={s} onReview={() => phone && onClose()} onClose={() => setActivityOpen(false)} />
-      ) : null}
     </aside>
-  );
-}
-
-function ActivityAction({ s, onOpen }: { s: BotState; onOpen: () => void }) {
-  const { open, summary } = useWorkActivity(s);
-  return (
-    <button type="button" aria-haspopup="dialog" title={summary || undefined} onClick={onOpen}>
-      <ListChecks className="i" aria-hidden />
-      Activity
-      {open.length ? (
-        <span className="count">
-          {open.length}
-          <span className="sr"> waiting for you</span>
-        </span>
-      ) : null}
-    </button>
   );
 }

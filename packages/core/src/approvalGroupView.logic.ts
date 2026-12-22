@@ -26,7 +26,7 @@ export function chatApprovalGroups(state: AppState, botId: string, previous: Cha
   return groups;
 }
 
-export function groupTitle(cards: readonly CardState[], botName: string): string {
+export function groupTitle(cards: readonly Pick<CardState, "card">[], botName: string): string {
   const first = cards[0]?.card;
   const n = cards.length;
   if (first?.type === "approval" && first.about?.kind === "email") return `${botName} wants to send ${n} emails`;

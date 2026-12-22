@@ -1,0 +1,780 @@
+import {
+  approvalOrigin,
+  approvalScreen,
+  checksSummary,
+  meetLink,
+  paymentView,
+  shortLink,
+  siteLabel,
+} from "@chitti/core/approval.logic";
+import { groupTitle } from "@chitti/core/approvalGroupView.logic";
+import { nameOf } from "@chitti/core/bots.logic";
+import type { OpenAsk } from "@chitti/core/chatRows.logic";
+import { formatBytes } from "@chitti/core/files.logic";
+import { phonePlugin } from "@chitti/core/phone.logic";
+import {
+  type ApprovalCard,
+  type BlockedCard,
+  type CardAnswer,
+  type CardState,
+  type ChatItemOf,
+  type LoginChoices,
+  WebhookSecret,
+} from "@chitti/core/protocol";
+import { alwaysOffer, settled, settledTitle } from "@chitti/core/settled.logic";
+import { threadAskLabel } from "@chitti/core/t3Card.logic";
+import { holderLine, screenHolder } from "@chitti/core/today.logic";
+import { Check, ChevronDown, Clock, CreditCard, Smartphone, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { afterPaint, useVisibleTiming } from "../../lib/paint";
+import { client, useChitti } from "../../lib/store";
+import { useRestView } from "../../lib/useRestView";
+import { Markdown } from "../../ui/Markdown";
+import { LivePicture } from "../screen/LivePicture";
+import { giveBack, takeOver, watch } from "../screen/screenStore";
+import { AnsweredForm, DynamicForm } from "./DynamicCard";
+import "./card.css";
+
+type CardItem = ChatItemOf<"card">;
+
+export function useAnswer({ id, botId }: Pick<CardState, "id" | "botId">) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const answer = async (value: CardAnswer, then?: string) => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    let receipt = await client.send({ type: "card.answer", botId, itemId: id, answer: value });
+    if (receipt.ok && then) receipt = await client.send({ type: "chat.send", botId, text: then });
+    pending.current = false;
+    setBusy(false);
+    if (!receipt.ok) setError(receipt.error);
+  };
+  return { busy, error, answer };
+}
+
+function useExpired(at = Number.POSITIVE_INFINITY) {
+  const [, redraw] = useState(0);
+  const expired = at <= Date.now();
+  useEffect(() => {
+    if (expired || !Number.isFinite(at)) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.min(at - Date.now(), 2_147_483_647));
+    return () => clearTimeout(timer);
+  });
+  return expired;
+}
+
+export function Buttons({
+  no,
+  yes,
+  busy = false,
+  off = false,
+  danger = false,
+  onNo,
+  onYes,
+}: {
+  no?: string;
+  yes: string;
+  busy?: boolean;
+  off?: boolean;
+  danger?: boolean;
+  onNo?: () => void;
+  onYes: () => void;
+}) {
+  const kind = `cbtn yes${danger ? " del" : ""}`;
+  if (busy)
+    return (
+      <div className="cbtns one" role="status">
+        <span className={`${kind} busy`}>
+          <i />
+          {yes}
+        </span>
+      </div>
+    );
+  return (
+    <div className={no ? "cbtns" : "cbtns one"}>
+      {no ? (
+        <button type="button" className="cbtn" onClick={onNo}>
+          {no}
+        </button>
+      ) : null}
+      <button type="button" className={kind} disabled={off} onClick={onYes}>
+        {yes}
+      </button>
+    </div>
+  );
+}
+
+function Problem({ error }: { error: string | null }) {
+  return error ? (
+    <p className="cwarn" role="alert">
+      Your answer didn't go through. {error}
+    </p>
+  ) : null;
+}
+
+function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) {
+  const { state } = useChitti();
+  return (
+    <>
+      <p className="cd">You have the screen. {nameOf(state, card.botId)} waits until you hand it back.</p>
+      <Buttons
+        no="Open screen"
+        yes="Hand back"
+        onNo={() => watch(card.botId, screen, card.id)}
+        onYes={() => giveBack(false, { botId: card.botId, screen })}
+      />
+    </>
+  );
+}
+
+function ApprovalButtons({ asked, card }: { asked: CardState; card: ApprovalCard }) {
+  const { state } = useChitti();
+  const { busy, error, answer } = useAnswer(asked);
+  const expired = useExpired(card.execution?.expiresAt);
+  const screen = approvalScreen(card);
+  if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
+  const { payment } = card;
+  if (payment?.pageTotal)
+    return (
+      <>
+        <Buttons
+          no="Don't pay"
+          yes="Check again"
+          busy={busy}
+          onNo={() => answer({ type: "decline" })}
+          onYes={() =>
+            answer(
+              { type: "decline" },
+              `The page says ${payment.pageTotal}, not ${payment.amount}. Check the total, then ask me again with the right amount.`,
+            )
+          }
+        />
+        <Problem error={error} />
+      </>
+    );
+  return (
+    <>
+      {expired ? (
+        <p className="cwarn">
+          This waited too long to use. Say no, then ask {nameOf(state, asked.botId)} to try again.
+        </p>
+      ) : null}
+      <Buttons
+        no={card.decline}
+        yes={payment ? `Pay ${payment.amount}` : card.confirm}
+        busy={busy}
+        off={expired}
+        danger={card.action === "delete"}
+        onNo={() => answer({ type: "decline" })}
+        onYes={() => answer({ type: "approve" })}
+      />
+      <Problem error={error} />
+    </>
+  );
+}
+
+function TurnButtons({ asked, card }: { asked: CardState; card: BlockedCard }) {
+  const { state } = useChitti();
+  const { busy, error, answer } = useAnswer(asked);
+  const holder = screenHolder(state, asked.botId, card.screen);
+  if (holder?.kind === "you") return <Held card={asked} screen={card.screen} />;
+  return (
+    <>
+      {holder?.kind === "other" ? <p className="cd">{holderLine(state, holder)}</p> : null}
+      <Buttons
+        no="Skip"
+        yes="Take over"
+        busy={busy}
+        onNo={() => answer({ type: "dismissed" })}
+        onYes={() => takeOver(asked.botId, asked.id, card.screen)}
+      />
+      {busy ? null : (
+        <button
+          type="button"
+          className="cmore"
+          onClick={() => answer({ type: "handled", how: "approved-elsewhere", heldMs: 0 })}
+        >
+          I already did it
+        </button>
+      )}
+      <Problem error={error} />
+    </>
+  );
+}
+
+function AccessButtons({ asked, choice }: { asked: CardState; choice?: string }) {
+  const { busy, error, answer } = useAnswer(asked);
+  const { card } = asked;
+  const expired = useExpired("execution" in card ? card.execution?.expiresAt : undefined);
+  const login = card.type === "login-permission";
+  const decide = (decision: "once" | "no") =>
+    answer(
+      login
+        ? { type: "login-permission", decision, ...(choice && decision === "once" ? { choice } : {}) }
+        : { type: "access", decision },
+    );
+  return (
+    <>
+      {expired ? <p className="cwarn">This waited too long to use.</p> : null}
+      <Buttons
+        no="Not now"
+        yes={login ? "Use it" : "Allow"}
+        busy={busy}
+        off={expired || choice === ""}
+        onNo={() => decide("no")}
+        onYes={() => decide("once")}
+      />
+      <Problem error={error} />
+    </>
+  );
+}
+
+export function CardButtons({ card: asked }: { card: CardState }) {
+  const { card } = asked;
+  switch (card.type) {
+    case "approval":
+      return <ApprovalButtons asked={asked} card={card} />;
+    case "blocked":
+      return <TurnButtons asked={asked} card={card} />;
+    case "phone-access":
+      return <AccessButtons asked={asked} />;
+    case "login-permission":
+      return card.choices ? null : <AccessButtons asked={asked} />;
+    default:
+      return null;
+  }
+}
+
+function Question({ asked, card }: { asked: CardState; card: Extract<CardState["card"], { type: "question" }> }) {
+  const { busy, error, answer } = useAnswer(asked);
+  const [picked, setPicked] = useState<string | null>(null);
+  const pick = (key: string) => {
+    setPicked(key);
+    void answer({ type: "option", key });
+  };
+  const latest = useRef(pick);
+  latest.current = pick;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest("input,textarea,select,dialog,[contenteditable]"))
+        return;
+      const option = card.options.find((o) => o.key === event.key.toUpperCase());
+      if (option) latest.current(option.key);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [card.options]);
+  return (
+    <>
+      <p className="ct">{card.prompt}</p>
+      <div className="cops">
+        {card.options.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            className={picked === option.key && !error ? "cop on" : "cop"}
+            disabled={busy}
+            onClick={() => pick(option.key)}
+          >
+            <i>{option.key}</i>
+            <span>{option.label}</span>
+          </button>
+        ))}
+      </div>
+      <Problem error={error} />
+    </>
+  );
+}
+
+function LoginPicker({ asked, saved }: { asked: CardState; saved: boolean }) {
+  const { data, failed, retry } = useRestView<LoginChoices>(
+    "signIns",
+    `/api/sign-in/choices?card=${encodeURIComponent(asked.id)}`,
+  );
+  const [choice, setChoice] = useState("");
+  const things = saved ? "cards" : "logins";
+  return (
+    <>
+      {failed ? (
+        <button type="button" className="cmore" onClick={retry}>
+          Couldn't load your {things}. Try again
+        </button>
+      ) : data?.length ? (
+        <div className="cops" role="radiogroup" aria-label={`Your ${things}`}>
+          {data.map(({ ref, title, account }) => (
+            <label key={ref} className={choice === ref ? "cop on" : "cop"}>
+              <input type="radio" name={asked.id} checked={choice === ref} onChange={() => setChoice(ref)} />
+              <i>{choice === ref ? <Check className="i s" /> : null}</i>
+              <span>
+                {title}
+                {account && account !== title ? <small>{saved ? `Ends in ${account}` : account}</small> : null}
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <p className="cd">{data ? `You have no ${things} saved for this.` : `Loading your ${things}`}</p>
+      )}
+      <AccessButtons asked={asked} choice={data?.some((login) => login.ref === choice) ? choice : ""} />
+    </>
+  );
+}
+
+function IconHead({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <div className="chead">
+      <span className="cico">{icon}</span>
+      <div>
+        <p className="ct">{title}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function CardBody({ asked }: { asked: CardState }) {
+  const { state } = useChitti();
+  const { card, botId, id } = asked;
+  const name = nameOf(state, botId);
+  switch (card.type) {
+    case "question":
+      return <Question asked={asked} card={card} />;
+    case "approval":
+      return (
+        <>
+          <ApprovalHead card={card} />
+          <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
+        </>
+      );
+    case "blocked":
+      return (
+        <>
+          <LivePicture botId={botId} screen={card.screen} itemId={id} name={name} />
+          <p className="ct">{card.reason}</p>
+          <p className="cd">{card.goal ?? `${name} keeps going after that.`}</p>
+          {card.link ? (
+            <a className="cmore" href={card.link.url} target="_blank" rel="noreferrer">
+              {card.link.label}
+            </a>
+          ) : null}
+        </>
+      );
+    case "phone-access":
+      return (
+        <IconHead
+          icon={<Smartphone className="i" />}
+          title={`Use ${phonePlugin(card.plugin)?.name ?? card.plugin} on your phone?`}
+        >
+          <p className="cd">
+            {name} wants to {card.action}. A yes lasts 10 minutes.
+          </p>
+          {card.reason ? <p className="cd">{card.reason}</p> : null}
+          {card.reviewBeforeSend ? <p className="cd">You see the text before it goes out.</p> : null}
+        </IconHead>
+      );
+    case "login-permission":
+      return (
+        <IconHead
+          icon={card.saved ? <CreditCard className="i" /> : card.site.slice(0, 1).toUpperCase()}
+          title={
+            card.saved
+              ? `Which card for ${card.host}?`
+              : card.choices
+                ? `Which login for ${card.host}?`
+                : `Use your ${card.site} login?`
+          }
+        >
+          {card.reason ? <p className="cd">{card.reason}</p> : null}
+          {card.host !== card.site && !card.choices ? <p className="cd">It signs in on {card.host}.</p> : null}
+          {card.owner ? <p className="cd">Saved by {nameOf(state, card.owner)}.</p> : null}
+          {card.frames ? <p className="cd">The card form on this page is from {card.frames.join(" and ")}.</p> : null}
+          <p className="cd">
+            {card.saved
+              ? `It only fills in the card. ${name} never sees the number, and asks again before it pays.`
+              : `${name} never sees the password.`}
+          </p>
+        </IconHead>
+      );
+    default:
+      return null;
+  }
+}
+
+function WhoAsked({ asked }: { asked: CardState }) {
+  const { state } = useChitti();
+  const { card, fromThread, botId } = asked;
+  const line = fromThread
+    ? threadAskLabel(fromThread.title, nameOf(state, botId))
+    : "origin" in card
+      ? approvalOrigin(card.origin, state)
+      : null;
+  return line ? <p className="cwho">{line}</p> : null;
+}
+
+const shownAsks = new Set<string>();
+
+function useShown(ids: string) {
+  useEffect(() => {
+    for (const id of ids.split(" ")) shownAsks.add(id);
+  }, [ids]);
+}
+
+function useApprovalTimings({ card, botId, id }: CardState) {
+  const approval = card.type === "approval";
+  useEffect(() => {
+    if (!approval) return;
+    const openedWith = client;
+    return () => {
+      const item = openedWith.getSnapshot().state.bots[botId]?.items.find((entry) => entry.id === id);
+      if (item?.kind === "card" && item.answer) afterPaint(() => openedWith.approvalClosed(id));
+    };
+  }, [approval, botId, id]);
+  return useVisibleTiming(approval, () => client.approvalShown(id));
+}
+
+export function OpenCard({ card: asked }: { card: CardState }) {
+  const { card, id } = asked;
+  useShown(id);
+  const ref = useApprovalTimings(asked);
+  if (card.type === "dynamic") return <DynamicForm asked={asked} card={card} />;
+  return (
+    <section className="acard" id={`request-${id}`} aria-label={settledTitle(asked)} ref={ref}>
+      <WhoAsked asked={asked} />
+      <CardBody asked={asked} />
+      {card.type === "login-permission" && card.choices ? (
+        <LoginPicker asked={asked} saved={Boolean(card.saved)} />
+      ) : (
+        <CardButtons card={asked} />
+      )}
+    </section>
+  );
+}
+
+export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
+  const { state } = useChitti();
+  const { cards, key } = ask;
+  const [on, setOn] = useState(() => {
+    const ids = cards.map((card) => card.id);
+    return ids.some((id) => shownAsks.has(id)) ? ids.filter((id) => shownAsks.has(id)) : ids;
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useShown(cards.map((card) => card.id).join(" "));
+  const chosen = cards.filter((card) => on.includes(card.id));
+  const soonest = Math.min(
+    ...chosen.map(({ card }) => (card.type === "approval" && card.execution?.expiresAt) || Number.POSITIVE_INFINITY),
+  );
+  const expired = useExpired(soonest);
+  const [first] = cards;
+  if (!first) return null;
+  const { botId } = first;
+  const send = async (list: readonly CardState[], answer: "approve" | "decline") => {
+    setBusy(true);
+    setError(null);
+    const itemIds = list.map((card) => card.id);
+    const receipt = await client.send(
+      itemIds.length > 1
+        ? { type: "card.answerGroup", botId, key, itemIds, answer }
+        : { type: "card.answer", botId, itemId: itemIds[0]!, answer: { type: answer } },
+    );
+    setBusy(false);
+    if (!receipt.ok) setError(receipt.error);
+  };
+  const verbs = new Set(cards.map(({ card }) => (card.type === "approval" ? card.confirm : "")));
+  const verb = verbs.size === 1 ? [...verbs][0] : "Approve";
+  return (
+    <section className="acard" aria-label={groupTitle(cards, nameOf(state, botId))}>
+      <p className="ct">{groupTitle(cards, nameOf(state, botId))}</p>
+      <div className="cits">
+        {cards.map((asked) => {
+          const { id, card } = asked;
+          if (card.type !== "approval") return null;
+          const checked = on.includes(id);
+          return (
+            <div key={id} id={`request-${id}`} className={checked ? "cit" : "cit off"}>
+              <button
+                type="button"
+                aria-pressed={checked}
+                onClick={() => setOn(checked ? on.filter((other) => other !== id) : [...on, id])}
+              >
+                <b>{card.title}</b>
+                <i>
+                  <Check className="i s" />
+                </i>
+              </button>
+              <WhoAsked asked={asked} />
+              <ApprovalBody card={card} onShot={() => watch(botId, "tab", id)} />
+            </div>
+          );
+        })}
+      </div>
+      <Buttons
+        no="Not now"
+        yes={`${verb} ${chosen.length}`}
+        busy={busy}
+        off={!chosen.length || expired}
+        danger={cards.some(({ card }) => card.type === "approval" && card.action === "delete")}
+        onNo={() => send(cards, "decline")}
+        onYes={() => send(chosen, "approve")}
+      />
+      <Problem error={error} />
+    </section>
+  );
+}
+
+function RowValue({ value }: { value: string }) {
+  const meet = meetLink(value);
+  const link = meet ? { href: meet.href, text: `Google Meet, ${meet.code}` } : shortLink(value);
+  return link ? (
+    <a href={link.href} target="_blank" rel="noreferrer" title={value}>
+      {link.text}
+    </a>
+  ) : (
+    value
+  );
+}
+
+export function Rows({ rows }: { rows: readonly (readonly [string, string])[] }) {
+  return rows.length ? (
+    <dl className="ckv">
+      {rows.map(([label, value], i) => (
+        <div key={`${label}-${i}`}>
+          <dt>{label}</dt>
+          <dd>
+            <RowValue value={value} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  ) : null;
+}
+
+function ApprovalHead({ card }: { card: ApprovalCard }) {
+  const amount = card.action === "pay" ? paymentView(card).amount : null;
+  return (
+    <>
+      {amount ? <p className="camt">{amount}</p> : null}
+      <p className="ct">{card.title}</p>
+    </>
+  );
+}
+
+export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: () => void }) {
+  const { about } = card;
+  const pay = card.action === "pay" ? paymentView(card) : null;
+  const on: [string, string][] = pay ? pay.rows : card.site && !about ? [["On", siteLabel(card.site)]] : [];
+  return (
+    <>
+      {card.goal ? <p className="cd">{card.goal}</p> : null}
+      {card.shot ? (
+        <button type="button" className="cshot in" onClick={onShot} disabled={!onShot}>
+          <img src={card.shot} alt="The page when it asked" />
+        </button>
+      ) : null}
+      {about?.kind === "email" ? (
+        <>
+          <p className="cd">
+            To {about.email.to.join(", ")}
+            {about.email.cc.length ? (
+              <>
+                <br />
+                Cc {about.email.cc.join(", ")}
+              </>
+            ) : null}
+            {about.email.bcc?.length ? (
+              <>
+                <br />
+                Bcc {about.email.bcc.join(", ")}
+              </>
+            ) : null}
+            {about.email.from ? (
+              <>
+                <br />
+                From {about.email.from}
+              </>
+            ) : null}
+            <br />
+            {about.email.subject || "No subject"}
+          </p>
+          <p className="ctext">{about.email.body}</p>
+        </>
+      ) : null}
+      {about?.kind === "pr" ? (
+        <p className="cd">
+          <a href={about.pr.url} target="_blank" rel="noreferrer">
+            {about.pr.repo}, pull request {about.pr.number}
+          </a>
+          <br />
+          {about.pr.title}
+          <br />
+          {about.pr.head} into {about.pr.base}. {about.pr.files} {about.pr.files === 1 ? "file" : "files"}, +
+          {about.pr.additions} −{about.pr.deletions}. {checksSummary(about.pr.checks).text}.
+        </p>
+      ) : null}
+      <Rows rows={[...on, ...card.rows]} />
+      {card.file ? (
+        <p className="cfile">
+          {card.file.name}
+          <small>{formatBytes(card.file.size)}</small>
+        </p>
+      ) : null}
+      {card.preview ? (
+        <div className="ctext">{card.action === "send" ? card.preview : <Markdown text={card.preview} />}</div>
+      ) : null}
+      {pay?.warning ? <p className="cwarn">{pay.warning}</p> : null}
+    </>
+  );
+}
+
+function Always({ item }: { item: CardItem }) {
+  const { state } = useChitti();
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const offer = alwaysOffer(state, state.cards[item.id]);
+  const grant = state.bots[item.botId]?.grants?.some(({ cardId }) => cardId === item.id);
+  if (saved || grant) return <p className="cd">Allowed from now on. You can change it in the bot's settings.</p>;
+  if (!offer) return null;
+  return (
+    <button
+      type="button"
+      className="cmore"
+      onClick={async () => {
+        const receipt = await client.send({ type: "card.always", botId: item.botId, itemId: item.id });
+        if (receipt.ok) setSaved(true);
+        else setError(receipt.error);
+      }}
+    >
+      {error || offer.label}
+    </button>
+  );
+}
+
+const TONE = { yes: Check, no: X, late: Clock };
+
+export function SettledCard({ items, newest }: { items: CardItem[]; newest: boolean }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const [item] = items;
+  const name = item ? nameOf(state, item.botId) : "";
+  const result = item && settled(item, name);
+  if (!item || !result) return null;
+  const several = items.length > 1;
+  const opens = several || item.card.type === "approval" || item.card.type === "dynamic";
+  const Icon = TONE[result.tone];
+  const Head = opens ? "button" : "div";
+  const more = (
+    <>
+      {items.map((each) => (
+        <Always key={each.id} item={each} />
+      ))}
+      {result.tone === "late" ? (
+        <button
+          type="button"
+          className="cmore"
+          onClick={() =>
+            client.send({ type: "chat.send", botId: item.botId, text: `Ask me again: ${settledTitle(item)}` })
+          }
+        >
+          Ask me again
+        </button>
+      ) : null}
+    </>
+  );
+  return (
+    <div className="cfold" id={`request-${item.id}`} data-tone={result.tone}>
+      <Head
+        className="cline"
+        {...(opens ? { type: "button" as const, "aria-expanded": open, onClick: () => setOpen(!open) } : {})}
+      >
+        <Icon className="i" aria-hidden />
+        <span>
+          <span className="cq">{several ? groupTitle(items, name) : result.asked}</span>
+          {result.text}
+        </span>
+        {opens ? <ChevronDown className="i s" aria-hidden /> : null}
+      </Head>
+      {open ? (
+        <div className="cin">
+          {items.map((each) => (
+            <div key={each.id}>
+              {several ? <b>{settledTitle(each)}</b> : null}
+              {each.card.type === "approval" ? <ApprovalBody card={each.card} /> : null}
+              {each.card.type === "dynamic" ? <AnsweredForm item={each} card={each.card} /> : null}
+            </div>
+          ))}
+          {newest ? null : more}
+        </div>
+      ) : null}
+      {newest ? more : null}
+    </div>
+  );
+}
+
+async function copySecret(id: string): Promise<string | null> {
+  const claim = async () => {
+    const response = await fetch(`/api/routines/webhook-secret/${encodeURIComponent(id)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-chitti": "1" },
+      body: "{}",
+    });
+    if (!response.ok) throw new Error("The secret is unavailable.");
+    return WebhookSecret.parse(await response.json()).secret;
+  };
+  const secret = claim();
+  try {
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      const blob = secret.then((value) => new Blob([value], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+    } else await navigator.clipboard.writeText(await secret);
+    await secret;
+    return null;
+  } catch {
+    return await secret;
+  }
+}
+
+export function WebhookCard({ id, url, claimed }: { id: string; url: string; claimed: boolean }) {
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState("");
+  const copy = async () => {
+    setBusy(true);
+    try {
+      const shown = await copySecret(id);
+      setManual(shown ?? "");
+      setStatus(shown ? "Copy it from here. It won't show again." : "Secret copied.");
+    } catch {
+      setStatus("The secret is unavailable.");
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="acard" aria-label="Webhook">
+      <p className="ct">Webhook</p>
+      <p className="cd">{url}</p>
+      {manual ? (
+        <input
+          className="in"
+          aria-label="Webhook secret"
+          readOnly
+          value={manual}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      ) : null}
+      {status ? (
+        <p className="cd" role="status">
+          {status}
+        </p>
+      ) : null}
+      {manual ? (
+        <Buttons yes="Hide secret" onYes={() => setManual("")} />
+      ) : claimed ? null : (
+        <Buttons yes="Copy signing secret" busy={busy} onYes={copy} />
+      )}
+    </section>
+  );
+}

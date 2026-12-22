@@ -1,6 +1,6 @@
-import { type Bot, HUMAN } from "@chitti/core/protocol";
+import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { AppWindow, ArrowUp, FileText, Mic, Paperclip, Plus, Scan, Square, X } from "lucide-react";
+import { ArrowUp, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -12,8 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { client, delivery, useChitti } from "../../lib/store";
-import { Bubble, Film, Grow } from "../../ui/bubbles";
+import { delivery, useChitti, useNow } from "../../lib/store";
 import type { DraftStore, Pending } from "./drafts";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
@@ -44,19 +43,27 @@ const pastedName = (file: File, index: number) => {
   return `screenshot-${stamp}${index ? `-${index + 1}` : ""}.${ext}`;
 };
 
+function Recording({ onStop }: { onStop: () => void }) {
+  const [since] = useState(Date.now);
+  const seconds = Math.max(0, Math.round((useNow(1000) - since) / 1000));
+  return (
+    <button type="button" className="rec" onClick={onStop} aria-label="Stop dictation">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </button>
+  );
+}
+
 export function Composer({
   ref,
   botId,
   skillTitles,
   name,
-  working,
   draft,
 }: {
   ref: Ref<HTMLDivElement>;
   botId: string;
   skillTitles: Bot["skillTitles"];
   name: string;
-  working: boolean;
   draft: DraftStore;
 }) {
   const {
@@ -93,7 +100,7 @@ export function Composer({
       plusRef.current?.focus();
     };
     const onPointer = (e: PointerEvent) => {
-      if (!(e.target as Element).closest(".mpanel, .plus")) setMenu(false);
+      if (!(e.target as Element).closest(".plus")) setMenu(false);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -236,7 +243,7 @@ export function Composer({
             });
           } catch {
             if (added.length) draft.edit({ files: [...draft.read().current.files, ...added] });
-            throw new Error(`Couldn’t attach ${name}. Try again.`);
+            throw new Error(`Couldn't attach ${name}. Try again.`);
           }
         }
         return added;
@@ -255,7 +262,7 @@ export function Composer({
       const next = await captureFrame(controller.signal);
       if (!controller.signal.aborted) setFrame(next);
     } catch {
-      if (!controller.signal.aborted) draft.notice("Couldn’t pick from your screen. Try again or attach a screenshot.");
+      if (!controller.signal.aborted) draft.notice("Couldn't pick from your screen. Try again or attach a screenshot.");
     } finally {
       if (capture.current === controller) capture.current = null;
       if (!controller.signal.aborted) setPicking(false);
@@ -274,7 +281,6 @@ export function Composer({
     );
   };
 
-  const showSend = text.trim().length > 0 || pending.length > 0;
   return (
     <div className="comp" ref={ref}>
       {skillMenuOpen ? (
@@ -288,8 +294,8 @@ export function Composer({
         />
       ) : null}
       {sessionError && status === "online" ? (
-        <div className="compnote saved-draft" role="status">
-          Can’t check saved messages on this device.
+        <div className="compnote" role="status">
+          <span className="ell">Can't check saved messages on this device.</span>
           <button type="button" onClick={() => void delivery.connect()}>
             Check again
           </button>
@@ -297,7 +303,7 @@ export function Composer({
       ) : null}
       {note ? (
         <div className="compnote" role="status">
-          {note}
+          <span>{note}</span>
           {!uploading ? (
             <button type="button" aria-label="Dismiss notice" onClick={() => draft.notice("")}>
               <X className="i s" />
@@ -306,9 +312,9 @@ export function Composer({
         </div>
       ) : null}
       {saved.length ? (
-        <div className="compnote saved-draft">
-          <span>
-            {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`} ·{" "}
+        <div className="compnote">
+          <span className="ell">
+            {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`}:{" "}
             {saved[0]!.text || saved[0]!.files[0]?.name || "Reply"}
           </span>
           <button
@@ -337,64 +343,32 @@ export function Composer({
           }}
         />
       ) : null}
-      {pending.length ? (
-        <ul className="tray" aria-label="Attachments">
-          {pending.map((a) => (
-            <li key={a.path} className={a.source ? "shot screen-shot" : a.preview ? "shot" : "doc"}>
-              {a.preview ? <img src={a.preview} alt={a.name} /> : <FileText className="i s" />}
-              {a.source ? (
-                <span className="pick-source" title={a.source}>
-                  <AppWindow className="i s" />
-                  {a.source}
-                </span>
-              ) : a.preview ? null : (
-                <span>{a.name}</span>
-              )}
-              <button type="button" className="x" aria-label={`Remove ${a.name}`} onClick={() => draft.remove(a)}>
-                <X className="i s" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {replying ? (
-        <div className={`replyto${replying.from === HUMAN ? " me" : ""}`}>
-          <p className={`msg${replying.from === HUMAN ? " me" : ""}`}>
-            <span>{replying.text}</span>
-            <button type="button" aria-label="Remove quote" onClick={() => draft.edit({ reply: null })}>
-              <X className="i s" />
-            </button>
-          </p>
-        </div>
-      ) : null}
-      <div className="row">
+      <div className="crow">
         <div className="plus">
-          <Bubble
+          <button
             ref={plusRef}
             type="button"
-            className="fab"
+            className="rb"
             aria-label="Add"
             aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}
           >
             <Plus className="i" />
-          </Bubble>
-          <Grow open={menu} from={plusRef} placement="top-start" gap={10} radius={22} className="mpanel">
-            {typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
-              <button type="button" className="mi" disabled={picking || uploading} onClick={pickScreen}>
-                <Scan className="i s" />
-                <span className="grow">
-                  Point and chat<span>Pick part of a window for {name}</span>
-                </span>
+          </button>
+          {menu ? (
+            <div className="cmenu">
+              <button type="button" className="mi" disabled={uploading} onClick={() => file.current?.click()}>
+                <Paperclip className="i s" />
+                Photos and files
               </button>
-            ) : null}
-            <button type="button" className="mi" disabled={uploading} onClick={() => file.current?.click()}>
-              <Paperclip className="i s" />
-              <span className="grow">
-                Attach screenshots or files<span>{name} sees the images</span>
-              </span>
-            </button>
-          </Grow>
+              {typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
+                <button type="button" className="mi" disabled={picking || uploading} onClick={pickScreen}>
+                  <Scan className="i s" />
+                  Part of your screen
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <input
             ref={file}
             type="file"
@@ -406,13 +380,33 @@ export function Composer({
             }}
           />
         </div>
-        <div className="field">
-          <Film tone="field" />
+        <div className="fld">
+          {replying ? (
+            <p className="rp">
+              <Reply className="i s" aria-hidden />
+              <span className="ell">{replying.text}</span>
+              <button type="button" aria-label="Remove quote" onClick={() => draft.edit({ reply: null })}>
+                <X className="i s" />
+              </button>
+            </p>
+          ) : null}
+          {pending.length ? (
+            <ul className="up" aria-label="Attachments">
+              {pending.map((a) => (
+                <li key={a.path} title={a.source ?? a.name}>
+                  {a.preview ? <img src={a.preview} alt={a.name} /> : <span>{a.name}</span>}
+                  <button type="button" aria-label={`Remove ${a.name}`} onClick={() => draft.remove(a)}>
+                    <X className="i s" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <textarea
             ref={area}
             rows={1}
             value={text}
-            placeholder={replying ? "Reply" : `Message ${name}`}
+            placeholder={`Message ${name}`}
             aria-label={`Message ${name}`}
             aria-controls={skillMenuOpen ? skillMenuId : undefined}
             aria-autocomplete={skillMenuOpen ? "list" : undefined}
@@ -423,29 +417,16 @@ export function Composer({
             onKeyDown={onKey}
             onPaste={onPaste}
           />
-          {showSend ? (
-            <Bubble type="button" className="mic send" disabled={uploading || picking} onClick={send} aria-label="Send">
+          {listening ? (
+            <Recording onStop={dictate} />
+          ) : text.trim() || pending.length ? (
+            <button type="button" className="snd" disabled={uploading || picking} onClick={send} aria-label="Send">
               <ArrowUp className="i s" strokeWidth={2.5} />
-            </Bubble>
-          ) : working ? (
-            <Bubble
-              type="button"
-              className="mic halt"
-              onClick={() => client.send({ type: "turn.stop", botId })}
-              aria-label={`Stop ${name}`}
-              title="Stop"
-            >
-              <Square className="i s" fill="currentColor" />
-            </Bubble>
+            </button>
           ) : Speech ? (
-            <Bubble
-              type="button"
-              className={`mic${listening ? " on" : ""}`}
-              onClick={dictate}
-              aria-label={listening ? "Stop dictation" : "Dictate"}
-            >
-              <Mic className="i s" />
-            </Bubble>
+            <button type="button" className="mic" onClick={dictate} aria-label="Dictate">
+              <Mic className="i" />
+            </button>
           ) : null}
         </div>
       </div>
