@@ -199,7 +199,7 @@ export function NewBotSheet({ onClose }: { onClose: () => void }) {
         <h3>New bot</h3>
         <div className="setup-fields">
           <div className="np-hero">
-            <BlobFace color={color} blob={shape} face="resting" size={76} />
+            <BlobFace color={color} blob={shape} face="hello" size={76} />
             <input
               ref={nameInput}
               className="np-name"

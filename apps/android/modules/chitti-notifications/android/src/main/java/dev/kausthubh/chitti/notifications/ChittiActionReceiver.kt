@@ -1,8 +1,10 @@
 package dev.kausthubh.chitti.notifications
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.RemoteInput
 import org.json.JSONObject
 
@@ -17,6 +19,10 @@ class ChittiActionReceiver : BroadcastReceiver() {
     const val ACTION_CARD_DISMISSED = "dev.kausthubh.chitti.CARD_DISMISSED"
     const val ACTION_DISMISSED = "dev.kausthubh.chitti.MESSAGE_DISMISSED"
   }
+
+  private fun needsUnlock(context: Context) =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+      context.getSystemService(KeyguardManager::class.java).isDeviceLocked
 
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action == ACTION_HANG_UP) {
@@ -59,6 +65,10 @@ class ChittiActionReceiver : BroadcastReceiver() {
       val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)?.toString()?.trim().orEmpty()
       if (text.isEmpty()) return
       val app = context.applicationContext
+      if (needsUnlock(app)) {
+        ChittiNotifications.replyLocked(app, botId, text)
+        return
+      }
       val pending = goAsync()
       Thread {
         try {
@@ -72,6 +82,10 @@ class ChittiActionReceiver : BroadcastReceiver() {
     val botId = intent.getStringExtra("bot_id") ?: return
     val itemId = intent.getStringExtra("item_id") ?: return
     val app = context.applicationContext
+    if (needsUnlock(app)) {
+      ChittiNotifications.answerFailed(app, itemId, "Unlock your phone, then tap your answer again.")
+      return
+    }
     val pending = goAsync()
     Thread {
       try {

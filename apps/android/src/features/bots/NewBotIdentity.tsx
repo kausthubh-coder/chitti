@@ -43,7 +43,7 @@ export function NewBotIdentity({
   );
   return (
     <View style={{ alignItems: "center", gap: 6 }}>
-      <BlobFace blob={blob} color={color} face="resting" size={76} />
+      <BlobFace blob={blob} color={color} face="hello" size={76} />
       <TextInput
         value={name}
         onChangeText={(name) => onChange({ name })}

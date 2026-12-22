@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type AvatarFace, avatarFace, avatarLoop, shownFace, workingFace } from "./avatar.logic.ts";
+import { type AvatarFace, avatarFace, shownFace, workingFace } from "./avatar.logic.ts";
 import type { BotStatus } from "./bots.logic.ts";
 import type { Bot, ChittiEvent, EventBody } from "./protocol.ts";
 import { applyEvent, emptyState, summarize } from "./state.logic.ts";
@@ -137,19 +137,26 @@ test("a bot listed as working keeps its real work face, and falls back to workin
   expect(workingFace(replay([created]))).toBe("working");
 });
 
-test("only active faces loop, and never below chat-row size", () => {
-  const faces: AvatarFace[] = [
-    "resting",
-    "thinking",
-    "working",
-    "helpers",
-    "need",
-    "calling",
-    "listening",
-    "speaking",
-    "error",
-    "offline",
-  ];
-  expect(faces.filter((f) => avatarLoop(f, 40))).toEqual(["thinking", "working", "helpers", "calling", "speaking"]);
-  expect(faces.filter((f) => avatarLoop(f, 24))).toEqual([]);
+test("a reply he hasn't read smiles until he reads it", () => {
+  const replied = replay([created, said(2500)]);
+  expect(avatarFace(replied, summarize(replied), true)).toBe("finished");
+  expect(avatarFace(replied, summarize(replied), false)).toBe("resting");
+  const broke = replay([created, failed(2500)]);
+  expect(avatarFace(broke, summarize(broke), true)).toBe("error");
+});
+
+test("a bot reads when its words say it is reading", () => {
+  const reading: EventBody = {
+    type: "item.added",
+    item: {
+      kind: "steps",
+      id: "s2",
+      botId: "school",
+      at: 2500,
+      steps: [{ kind: "browse", title: "Reading the syllabus" }],
+      open: true,
+    },
+  };
+  expect(avatarFace(replay([created, turn, reading]))).toBe("reading");
+  expect(workingFace(replay([created, turn, reading]))).toBe("reading");
 });

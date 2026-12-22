@@ -34,7 +34,13 @@ export function CallFace({ bot, size }: { bot: Bot; size: number }) {
   const face = phase === "error" ? "error" : phase === "connecting" ? "resting" : talking;
   return (
     <span className="callface" ref={ref}>
-      <Avatar bot={bot} face={face} size={size} dot={false} voice={phase === "live"} />
+      <Avatar
+        bot={bot}
+        face={face}
+        size={size}
+        dot={false}
+        voice={phase === "live" ? () => calls.levels().bot : undefined}
+      />
     </span>
   );
 }

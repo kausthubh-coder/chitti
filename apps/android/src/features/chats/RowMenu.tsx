@@ -93,7 +93,7 @@ export function RowMenu({
           importantForAccessibility="no-hide-descendants"
           style={{ position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
         >
-          <Avatar bot={bot} face={avatarFace(row.state, row)} size={rect.width} dot={false} />
+          <Avatar bot={bot} face={avatarFace(row.state, row, isUnread(row.state))} size={rect.width} dot={false} />
         </View>
         <Animated.View
           entering={still ? undefined : ZoomIn.duration(180)}

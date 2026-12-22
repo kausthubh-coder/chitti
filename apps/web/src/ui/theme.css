@@ -34,6 +34,7 @@
   --green: oklch(64% 0.13 150);
   --pink: oklch(62% 0.15 345);
   --olive: oklch(66% 0.12 100);
+  --felt: oklch(27% 0.02 280);
   --answer: oklch(47% 0.13 150);
   --decline: oklch(52% 0.2 27);
   --good: oklch(46% 0.12 150);
@@ -71,6 +72,7 @@
   --green: oklch(76% 0.11 150);
   --pink: oklch(74% 0.12 345);
   --olive: oklch(74% 0.1 100);
+  --felt: oklch(47% 0.03 280);
   --answer: oklch(50% 0.12 150);
   --decline: oklch(55% 0.18 27);
   --good: oklch(78% 0.12 150);
