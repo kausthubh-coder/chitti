@@ -105,16 +105,16 @@ function connectionFor(base: string | null) {
         (line) => moveToTailscale(asked, line),
         () => {},
       );
-      if (!signal.aborted) useServer(routeServers[first.route], false);
+      if (!signal.aborted) takeServer(routeServers[first.route], false);
       return first.line;
     },
   };
 }
 
 async function whyOffline() {
-  if (macOff) return "mac-off";
   const { isConnected, isInternetReachable } = await NetInfo.fetch();
-  return isConnected === false || isInternetReachable === false ? "no-internet" : null;
+  if (isConnected === false || isInternetReachable === false) return "no-internet";
+  return macOff ? "mac-off" : null;
 }
 
 function clientFor(base: string | null): ChittiClient {
@@ -212,7 +212,7 @@ export function switchServer(value: string) {
   return true;
 }
 
-function useServer(next: string, manual: boolean) {
+function takeServer(next: string, manual: boolean) {
   if (next === server) return;
   const from = routeFor(server);
   const to = routeFor(next);
@@ -230,7 +230,7 @@ function useServer(next: string, manual: boolean) {
 function changeServer(next: string, manual: boolean) {
   if (next === server) return;
   const sameMac = routeFor(server) && routeFor(next);
-  useServer(next, manual);
+  takeServer(next, manual);
   if (sameMac && !connectRequired && !needsEnrolment(next)) client.changeConnection(connectionFor(next));
   else resetConnection();
 }
@@ -253,7 +253,7 @@ function moveToTailscale(asked: ChittiClient, line: ClientSocket) {
     changeServer(tailscaleServer, false);
     return;
   }
-  useServer(tailscaleServer, false);
+  takeServer(tailscaleServer, false);
   client.adopt(line);
 }
 

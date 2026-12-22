@@ -3,7 +3,7 @@ import { useChitti } from "../lib/store";
 
 export function Offline() {
   const { status, offline, state } = useChitti();
-  const other = state.publicOrigin !== location.origin && offline !== "no-internet" ? state.publicOrigin : undefined;
+  const other = offline === null && state.publicOrigin !== location.origin ? state.publicOrigin : undefined;
   return status === "offline" ? (
     <p className="offline" role="status">
       {offlineLine(offline)}

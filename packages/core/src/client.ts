@@ -22,7 +22,7 @@ export type ConnectionStatus = "connecting" | "online" | "offline";
 export type OfflineReason = "mac-off" | "no-internet" | null;
 
 export function offlineLine(why: OfflineReason) {
-  if (why === "mac-off") return "Your Mac isn't answering. It may be off or asleep.";
+  if (why === "mac-off") return "Your Mac is off or asleep. Retrying…";
   if (why === "no-internet") return "No internet. Retrying…";
   return "Can't reach the Mac. Retrying…";
 }

@@ -10,6 +10,8 @@ import { startHttp } from "../../apps/server/src/http/server.ts";
 import { trustLocal } from "../../apps/server/src/http/whoIs.ts";
 import { seedLab } from "../../apps/server/src/seed/lab.ts";
 
+export const PUBLIC_ORIGIN = "https://backup.example.test";
+
 type Fixture = {
   chitti: ReturnType<typeof createChitti>;
   home: string;
@@ -60,6 +62,7 @@ export async function checkChat(
           version: "test",
           chitti,
           whoIs: trustLocal,
+          publicOrigin: PUBLIC_ORIGIN,
         });
         const ctx = await browser.newContext({
           viewport: { width, height: touch ? 844 : 900 },

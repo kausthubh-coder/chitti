@@ -1186,6 +1186,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Screens fed by REST (Approvals history, Connections, sign-ins, Usage, Devices) refetch when Chitti sends <code>changed</code> for their view, and after every reconnect. Nothing polls.</li>
 <li>Either way the screen redraws once, straight to now. Nothing replays, and reactions that came in while you were away don't pop.</li>
 <li>After that, each new event arrives live, one at a time, as before.</li>
+<li>While a screen is visible, its app repeats <code>hello</code> every 5 seconds, 400 ms after a command nobody answered, and when he comes back to it. No answer in 1.2 seconds means the line is dead: the app opens a new one and keeps the old one until the new one is ready (<code>packages/core/src/client.ts</code>).</li>
+<li>The phone opens Tailscale and Cloudflare at the same time and uses whichever answers first (<code>openFirstRoute</code> in <code>routePicker.logic.ts</code>). When Tailscale opens later, it takes over without a gap. Buttons on notifications use the same fallback in <code>ChittiDevice.kt</code>, but repeat a request on the other route only when the first one never reached the Mac or carries a command ID.</li>
+<li>A message that never got a receipt goes again with the same ID after a drop or a page reload. Chitti runs an ID once.</li>
+<li>When the Mac can't be reached, the Worker answers 503 with <code>x-chitti-mac: unreachable</code>. The app then says the Mac is off or asleep. The phone keeps the newest 40 messages of each chat he opened, so they stay readable.</li>
 <li>Clients that declare card ledger support get <code>card.closed</code>. Older clients receive <code>card.answered</code> for a close and a full snapshot when a new card replaces an older one.</li>
 <li>The phone buzzes once for a card still open and under a minute old. A card that closed while you were away never buzzes.</li>
 <li>The socket and scripts are compressed. A reload on a slow link went from 2.37 s to 0.96 s (#73's measurement).</li>
