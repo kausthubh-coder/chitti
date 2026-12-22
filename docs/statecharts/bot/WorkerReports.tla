@@ -66,13 +66,22 @@ Restart ==
   /\ correction' = "none"
   /\ UNCHANGED <<report, copies, deferred>>
 
+\* An update stopped the bot between two calls (SafeRestart.tla). A manager that was given the report directly doesn't
+\* carry on: the report is still in the queue, and drain delivers it. A manager that had it steered in carries on, and
+\* the unconfirmed report is offered again after that turn. The correction stays with the saved report.
+CarryOn ==
+  /\ manager # "idle" /\ ~stopped
+  /\ manager' = IF manager = "direct" THEN "idle" ELSE "busy"
+  /\ correction' = "none"
+  /\ UNCHANGED <<report, copies, deferred>>
+
 Stop ==
   /\ ~stopped /\ stopped' = TRUE
   /\ held' = FALSE /\ queue' = "empty" /\ manager' = "idle"
   /\ correction' = "none" /\ copies' = 0
   /\ UNCHANGED <<finished, settled, deferred>>
 
-Next == FinishWorker \/ Flush \/ Begin \/ SteerReturns \/ Restart \/ Stop
+Next == FinishWorker \/ Flush \/ Begin \/ SteerReturns \/ Restart \/ CarryOn \/ Stop
         \/ UserCorrects \/ AcceptCorrection \/ NoBackup
         \/ \E result \in {"done", "terminal", "retry"} : End(result)
 

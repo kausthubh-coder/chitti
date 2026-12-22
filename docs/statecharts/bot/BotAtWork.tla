@@ -187,6 +187,22 @@ ChittiRestarts ==
      /\ stopLogged' = FALSE
      /\ UNCHANGED <<paused, stopped, made, dropped, subs, believe, outs>>
 
+\* An update stopped the bot between two calls (SafeRestart.tla). runner.park() saves the turn and carryOn() starts the
+\* manager and the worker again in their own sessions. A manager that was given a report directly, or that a pause had
+\* already cut off, doesn't come back: drain() goes on with the queue, where the report still is. A worker that was
+\* being cut off ends. app.ts picks up the held reports.
+ChittiCarriesOn ==
+  /\ Busy /\ ~stopLogged /\ ~paused
+  /\ LET q == IF held > 0 THEN Append(Recovered, Reports(held)) ELSE Recovered
+     IN IF manager = "run" /\ (turnItem.m > 0 \/ turnItem.r = 0)
+          THEN /\ manager' = "run" /\ turnItem' = [turnItem EXCEPT !.r = 0]
+               /\ queue' = q /\ heard' = BeforeReport /\ waitTimer' = FALSE
+          ELSE DrainItems("none", q, BeforeReport)
+  /\ worker' = IF worker = "run" THEN "run" ELSE "none"
+  /\ held' = 0 /\ stopLogged' = FALSE
+  /\ cutOffUntold' = (cutOffUntold /\ (manager = "run" \/ manager' # "run"))
+  /\ UNCHANGED <<paused, stopped, made, dropped, subs, believe, outs>>
+
 SubscriptionsRunOut ==
   /\ subs /\ outs < 1
   /\ subs' = FALSE /\ outs' = outs + 1
@@ -233,7 +249,7 @@ Next ==
   \/ YouSend \/ ManagerStartsWorker \/ ManagerEndsTurn \/ WorkerReports
   \/ WorkerStopsWhilePaused \/ WorkerFinishedAnyway \/ WorkerStopReportArrives \/ QuietWorkerEnds
   \/ YouPause \/ YouResume
-  \/ YouPressStop \/ ChittiRestarts
+  \/ YouPressStop \/ ChittiRestarts \/ ChittiCarriesOn
   \/ SubscriptionsRunOut \/ RunnerSeesLimit \/ SubscriptionsReset \/ ManagerHitsLimit \/ TimerFires
 
 \* TLC explores up to two messages and two reports, with at most three items waiting.

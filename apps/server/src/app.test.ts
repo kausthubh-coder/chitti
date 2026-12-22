@@ -18,8 +18,9 @@ import type {
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { appDraft, appRule, saved } from "@chitti/core/testRules";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
-import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
+import { RESUME_AFTER_RESTART } from "./bots/runner.ts";
 import { hisAnswer } from "./cards/approvedCalls.fixture.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { datedTag } from "./chat/chat.logic.ts";

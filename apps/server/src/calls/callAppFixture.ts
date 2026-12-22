@@ -61,8 +61,9 @@ export function boot(
     idle: () => Object.values(chitti.log.state().bots).every((b) => !b.turn),
   };
   running.push(app);
-  const restart = async () => {
+  const restart = async (how: { forAnUpdate?: boolean } = {}) => {
     running.splice(running.indexOf(app), 1);
+    if (how.forAnUpdate) await chitti.park();
     app.stop();
     await app.close();
     return boot(undefined, ringMs, home, callJoinMs, more);

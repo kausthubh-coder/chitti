@@ -14,6 +14,7 @@ export function approvedCalls(deps: {
   newId: () => string;
   pickUp: (botId: string) => void;
   toThread: (threadId: string, text: string) => Promise<void>;
+  begin: (botId: string, tool: string) => (() => void) | null;
   report?: (line: string) => void;
 }) {
   const { log } = deps;
@@ -48,6 +49,8 @@ export function approvedCalls(deps: {
     const { id, botId } = card;
     const { title, origin = CHAT_ORIGIN } = card.card as ApprovalCard;
     const changed = hisEmail(card.close?.answer) || " ";
+    const ended = deps.begin(botId, call.tool);
+    if (!ended) return;
     await Promise.resolve();
     const stopped = deps.cards.approvalSignal(botId);
     const signal = AbortSignal.any([stopped, closing.signal]);
@@ -68,6 +71,8 @@ export function approvedCalls(deps: {
       log.finishApproval(id, null, reason);
       if (stopped.aborted) log.dropCall(id);
       else tell(card, call, `Kausthubh allowed "${title}".${changed}Problem: ${reason}`);
+    } finally {
+      ended();
     }
   }
 

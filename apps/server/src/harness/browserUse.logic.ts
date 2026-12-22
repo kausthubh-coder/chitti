@@ -83,6 +83,7 @@ export function withScreenLease(server: StdioServer, tools: ToolServer, surface:
       ...server.env,
       CHITTI_SCREEN_URL: tools.url,
       CHITTI_SCREEN_TOKEN: tools.token,
+      CHITTI_SCREEN_AGENT: tools.agent,
       CHITTI_SCREEN_SURFACE: surface,
     },
   };

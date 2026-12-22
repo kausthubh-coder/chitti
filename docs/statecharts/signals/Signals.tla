@@ -262,6 +262,18 @@ ChittiRestarts ==
      /\ runTook' = {}
      /\ UNCHANGED <<inbox, marked, before, old, kept, told, runs, posted, ended, access, allowed, leak, readNever, checkedNever, seenSeq, horizon, paused, tookOver, assoc, edited, missed, stale, failedOnce, wrongLabel, consumedPaused, wrote, resumed, cutOnce, cutTook, unanswered>>
 
+\* An update stopped the bot between two calls (bot/SafeRestart.tla). The turn that has the signals goes on with them in its
+\* own session, and its run stays open. A run that waited for a retry or stepped aside had put its signals back: startup
+\* plans them again, and the run ends when the turn does.
+ChittiCarriesOn ==
+  /\ turn # "idle" /\ ~paused
+  /\ handed' = FALSE /\ extra' = FALSE /\ aside' = FALSE
+  /\ turn' = (IF turn = "retrying" THEN "idle" ELSE turn)
+  /\ label' = (IF turn = "retrying" THEN "none" ELSE label)
+  /\ runTook' = (IF turn \in {"trying", "running"} THEN runTook ELSE {})
+  /\ timer' = (pending # {})
+  /\ UNCHANGED <<inbox, marked, before, old, kept, pending, capped, told, runs, posted, ended, access, allowed, dropped, leak, readNever, checkedNever, seenSeq, horizon, paused, tookOver, assoc, edited, missed, stale, inflight, inCapped, failedOnce, wrongLabel, consumedPaused, wrote, resumed, cutOnce, cutTook, unanswered>>
+
 \* He pauses the bot (once in the model), while it is idle or waiting to retry.
 YouPause ==
   /\ ~tookOver /\ turn \in {"idle", "retrying"}
@@ -335,7 +347,7 @@ YouEditWatch ==
 Next ==
   \/ MailArrives \/ GmailMarksStart \/ GmailChecks \/ PhonePosts
   \/ Deliver \/ RunnerTakes \/ TryWorks \/ TryFails \/ RetryTakes \/ TimerFiresWhileBusy
-  \/ BotTellsHim \/ BotStaysQuiet \/ YouWrite \/ OrdinaryReply \/ HourPasses \/ ChittiRestarts
+  \/ BotTellsHim \/ BotStaysQuiet \/ YouWrite \/ OrdinaryReply \/ HourPasses \/ ChittiRestarts \/ ChittiCarriesOn
   \/ YouPause \/ YouResume \/ YouTakeAccess \/ YouStopReading \/ YouEditWatch \/ TryInterrupted \/ ExtraReply
 
 \* The runner's asking is strongly fair: restarts can't keep throwing away the turn it holds forever.

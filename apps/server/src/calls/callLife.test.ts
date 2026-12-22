@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { threadToken } from "../tools/gateway.ts";
 import {
   asked,
   boot,
@@ -121,24 +122,59 @@ test("what someone near him said as he hung up starts nothing, and a request doe
   expect(harnesses.claude.heard[0]).toContain("He hung up right after these words");
 });
 
-test("words still being judged when Chitti shuts down are kept once for after the restart, and no turn starts before it", async () => {
-  const first = boot();
-  const c = await withBot(first.port);
-  first.harnesses.claude.quick = first.harnesses.codex.quick = () => new Promise(() => {});
-  const { callId, phone } = await calling(first.port, first.voice);
-  await says(first.voice, phone, "Email Professor Lee that I'm sick.");
+test.each([
+  ["Chitti shuts down", {}],
+  ["Chitti restarts for an update", { forAnUpdate: true }],
+])(
+  "words still being judged when %s are kept once for after the restart, and no turn starts before it",
+  async (_, how) => {
+    const first = boot();
+    const c = await withBot(first.port);
+    first.harnesses.claude.quick = first.harnesses.codex.quick = () => new Promise(() => {});
+    const { callId, phone } = await calling(first.port, first.voice);
+    await says(first.voice, phone, "Email Professor Lee that I'm sick.");
+    c.send({ type: "call.end", botId: "school", callId });
+    await phone.closed;
+    const next = await first.restart(how);
+    await until(() => next.harnesses.claude.heard.length > 0, "the request after the restart");
+    await settle(200);
+    expect(first.harnesses.claude.heard).toEqual([]);
+    expect(next.harnesses.claude.heard).toHaveLength(1);
+    expect(next.harnesses.claude.heard[0]).toContain("He hung up right after these words");
+    expect(asked(next.chitti.log.state())).toEqual(["Email Professor Lee that I'm sick."]);
+    const types = next.chitti.log.since(0).map((e) => e.type);
+    expect(types.lastIndexOf("turn.started")).toBeGreaterThan(types.indexOf("queue.changed"));
+    expect(types.filter((type) => type === "turn.started")).toHaveLength(1);
+  },
+);
+
+test("an update waits for a live call, and can go ahead once he hangs up", async () => {
+  const { port, voice, chitti, home } = boot();
+  const c = await withBot(port);
+  const { callId, phone } = await calling(port, voice);
+  const ask = () => chitti.askToRestart(`Bearer ${threadToken(home)}`);
+  expect(ask()).toEqual({ ready: false, waitingFor: ["school is on a call"] });
   c.send({ type: "call.end", botId: "school", callId });
   await phone.closed;
-  const next = await first.restart();
-  await until(() => next.harnesses.claude.heard.length > 0, "the request after the restart");
-  await settle(200);
-  expect(first.harnesses.claude.heard).toEqual([]);
-  expect(next.harnesses.claude.heard).toHaveLength(1);
-  expect(next.harnesses.claude.heard[0]).toContain("He hung up right after these words");
-  expect(asked(next.chitti.log.state())).toEqual(["Email Professor Lee that I'm sick."]);
-  const types = next.chitti.log.since(0).map((e) => e.type);
-  expect(types.lastIndexOf("turn.started")).toBeGreaterThan(types.indexOf("queue.changed"));
-  expect(types.filter((type) => type === "turn.started")).toHaveLength(1);
+  expect(ask()!.waitingFor).not.toContain("school is on a call");
+});
+
+test("an update forced during a call parks the bot's work, and the call and the work both go on", async () => {
+  const first = boot();
+  const c = await withBot(first.port);
+  const { callId, phone } = await calling(first.port, first.voice);
+  await says(first.voice, phone, "browse: 30s");
+  first.voice.emit({ type: "handoff", request: "browse: 30s" });
+  await c.until((s) => !!s.bots.school!.turn);
+  const next = await first.restart({ forAnUpdate: true });
+  const back = await phoneOn(next.port, callId);
+  await until(() => next.voice.said.length > 0, "the voice after the update");
+  expect(next.voice.said[0]).toBe("Sorry, I dropped for a second. I'm back.");
+  const s = next.chitti.log.state().bots.school!;
+  expect(callOf(next.chitti.log.state(), "school").status).toBe("live");
+  expect(s.turn).not.toBeNull();
+  expect(asked(next.chitti.log.state())).toEqual(["browse: 30s"]);
+  back.leave();
 });
 
 test("Interrupt before a card's question is heard: a yes then doesn't count, and the question is asked again", async () => {

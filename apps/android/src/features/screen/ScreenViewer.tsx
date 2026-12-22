@@ -62,6 +62,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
+import { useIsCovered } from "../../lib/covered";
 import { feel } from "../../lib/haptics";
 import { useChitti } from "../../lib/store";
 import { FONTS, ThemeChoiceContext, useTheme } from "../../lib/theme";
@@ -123,6 +124,8 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const takeover = state.takeOvers[resource];
   const isDriving = lease?.holder === HUMAN && !!takeover && view.control?.takeoverSeq === takeover.seq;
   const focused = useIsFocused();
+  const covered = useIsCovered();
+  const live = !covered || isDriving;
   const systemPip = useScreenPip();
   const inPip = systemPip?.active ?? false;
   const latestJpeg = useRef<string | null>(null);
@@ -132,7 +135,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     const hidden = Keyboard.addListener("keyboardDidHide", () => keys.current?.blur());
     return () => hidden.remove();
   }, []);
-  const stream = useBrowserStream(bot.id, view.itemId, 1440, true, isDriving ? view.control : undefined, {
+  const stream = useBrowserStream(bot.id, view.itemId, 1440, live, isDriving ? view.control : undefined, {
     visible: systemPip?.visible,
     onFrame: (jpeg) => {
       latestJpeg.current = jpeg;
@@ -260,7 +263,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
       accessibilityViewIsModal={view.full}
       accessibilityLabel={view.full ? (isDriving ? title : `${name}'s browser`) : `${name}'s browser, minimized`}
     >
-      {view.full ? <StatusBar style="light" /> : null}
+      {view.full && !covered ? <StatusBar style="light" /> : null}
       <Stage
         frame={stream.frame}
         spot={stream.focus}

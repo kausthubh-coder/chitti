@@ -47,7 +47,6 @@ export type CallsDeps = {
   quick: AskQuick;
   newId: () => string;
   tell: (botId: string, text: string, itemId: string | null, origin: RunOrigin) => void;
-  keepForRestart: (botId: string, text: string, itemId: string | null, origin: RunOrigin) => void;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
   privateTurn: (botId: string) => boolean;
   modelOf: (botId: string) => string | null;
@@ -88,7 +87,9 @@ export function createCalls(deps: CallsDeps) {
   const judging = new Map<AbortController, () => void>();
   const inbox: { r: Running; input: CallInput }[] = [];
   let working = false;
-  let closing = false;
+  queueMicrotask(function checkVoicesOnceTheAppIsBuilt() {
+    void deps.voices?.choices();
+  });
 
   const world = (r: Running | null, botId: string): World => ({
     now: Date.now(),
@@ -99,8 +100,6 @@ export function createCalls(deps: CallsDeps) {
     joinMs: deps.joinMs ?? JOIN_MS,
     awayMs: deps.awayMs ?? AWAY_MS,
   });
-
-  const tell: CallsDeps["tell"] = (...message) => (closing ? deps.keepForRestart : deps.tell)(...message);
 
   function send(r: Running, input: CallInput) {
     inbox.push({ r, input });
@@ -128,7 +127,7 @@ export function createCalls(deps: CallsDeps) {
       case "show":
         return r.client?.event(effect.event);
       case "tell":
-        return tell(botId, effect.text, effect.itemId, origin);
+        return deps.tell(botId, effect.text, effect.itemId, origin);
       case "answer-card":
         return deps.answerCard(botId, effect.cardId, effect.answer);
       case "open":
@@ -171,7 +170,7 @@ export function createCalls(deps: CallsDeps) {
       judging.delete(limit);
       for (const effect of passLeftover(call, words, world(null, botId))) {
         if (effect.do === "log") log.append(effect.event);
-        if (effect.do === "tell") tell(botId, effect.text, effect.itemId, origin);
+        if (effect.do === "tell") deps.tell(botId, effect.text, effect.itemId, origin);
       }
     });
     const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
@@ -450,7 +449,6 @@ export function createCalls(deps: CallsDeps) {
     },
 
     close() {
-      closing = true;
       for (const [limit, pass] of [...judging]) {
         pass();
         limit.abort();

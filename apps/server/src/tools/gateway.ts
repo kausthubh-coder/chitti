@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
+import { NOT_RUN } from "../restart/safePoint.ts";
 import type { GuardRequest } from "../screen/screenTools.ts";
 import { toolRun } from "./runContext.ts";
 
@@ -48,6 +49,7 @@ export function createToolGateway(
   screenGuard?: (botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) => Promise<Response>,
   originOf: (botId: string, worker?: string) => RunOrigin = () => CHAT_ORIGIN,
   sawResult: (botId: string, tool: string, text: string) => void = () => {},
+  mayStart: (botId: string, worker?: string) => Promise<boolean> = async () => true,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, { botId: string; role: ToolRole; worker?: string }>();
@@ -69,7 +71,7 @@ export function createToolGateway(
       tokenOf.set(key, token);
       tokens.set(token, { botId, role, worker });
     }
-    return { url: `${baseUrl}/mcp`, token };
+    return { url: `${baseUrl}/mcp`, token, agent: worker ?? role };
   }
 
   async function answer(
@@ -78,6 +80,7 @@ export function createToolGateway(
     role: ToolRole,
     signal: AbortSignal,
     origin: RunOrigin,
+    worker?: string,
   ): Promise<unknown> {
     switch (message.method) {
       case "initialize":
@@ -117,6 +120,7 @@ export function createToolGateway(
             content: [{ type: "text", text: `Bad arguments: ${z.prettifyError(parsed.error)}` }],
             isError: true,
           };
+        if (!(await mayStart(botId, worker))) return { content: [{ type: "text", text: NOT_RUN }], isError: true };
         try {
           const result = await tool.run(parsed.data, {
             botId,
@@ -170,11 +174,15 @@ export function createToolGateway(
 
   async function respond(
     body: RpcMessage | RpcMessage[],
-    caller: { botId: string; role: ToolRole },
+    caller: { botId: string; role: ToolRole; worker?: string },
     signal: AbortSignal,
     origin: RunOrigin,
   ): Promise<Response> {
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
+      const { done, prompt, resting } = (body.params ?? {}) as GuardRequest;
+      const isCall = done === undefined && prompt === undefined && !resting;
+      if (isCall && !(await mayStart(caller.botId, caller.worker)))
+        return new Response(`${JSON.stringify({ type: "refused", text: NOT_RUN })}\n`);
       return screenGuard(caller.botId, body.params ?? {}, signal, origin);
     }
     const batch = Array.isArray(body) ? body : [body];
@@ -185,7 +193,7 @@ export function createToolGateway(
         replies.push({
           jsonrpc: "2.0",
           id: message.id,
-          result: await answer(message, caller.botId, caller.role, signal, origin),
+          result: await answer(message, caller.botId, caller.role, signal, origin, caller.worker),
         });
       } catch (error) {
         const e = error as Error & { code?: number };

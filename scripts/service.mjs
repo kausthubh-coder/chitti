@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
 import { withChittiMcp } from "./codexConfig.mjs";
+import { claimDeploy, prepareVersion, pruneVersions, waitForSafePoint } from "./release.mjs";
 import { t3McpStatus } from "./t3McpStatus.mjs";
 
 const LABEL = "box.chitti";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const APP = join(PRODUCTION_HOME, "app");
 const PLIST = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 const LOG = join(homedir(), "box", "logs", "chitti.log");
 const PATH = `/opt/homebrew/bin:/usr/local/bin:${homedir()}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
@@ -28,7 +28,7 @@ const health = async () => {
   }
 };
 
-function plist(sha) {
+function plist(sha, folder) {
   const env = {
     PATH,
     PORT: String(PRODUCTION_PORT),
@@ -45,7 +45,7 @@ function plist(sha) {
 <dict>
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>/opt/homebrew/bin/bun</string><string>apps/server/src/main.ts</string></array>
-  <key>WorkingDirectory</key><string>${APP}</string>
+  <key>WorkingDirectory</key><string>${folder}</string>
   <key>EnvironmentVariables</key><dict>
 ${Object.entries(env)
   .map(([k, v]) => `    <key>${k}</key><string>${v}</string>`)
@@ -54,6 +54,7 @@ ${Object.entries(env)
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
+  <key>ExitTimeOut</key><integer>30</integer>
   <key>StandardOutPath</key><string>${LOG}</string>
   <key>StandardErrorPath</key><string>${LOG}</string>
 </dict>
@@ -61,39 +62,33 @@ ${Object.entries(env)
 `;
 }
 
-const busyBots = async () => (await health())?.busy ?? [];
-
-async function waitForIdle() {
-  for (let waited = 0; ; waited += 10) {
-    const busy = await busyBots();
-    if (!busy.length) return;
-    if (waited >= 1800)
-      throw new Error(`still working after 30 minutes: ${busy.join(", ")}; deploy with --now to cut them off`);
-    if (waited % 60 === 0) console.log(`waiting for ${busy.join(", ")} to finish before restarting`);
-    await sleep(10_000);
-  }
+async function askForSafePoint() {
+  const token = readFileSync(join(PRODUCTION_HOME, "t3-mcp-token"), "utf8").trim();
+  const response = await fetch(`http://127.0.0.1:${PRODUCTION_PORT}/api/restart`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  if (!response) return null;
+  return response.ok ? response.json() : "too old";
 }
 
 async function deploy(ref, now) {
   const remote = git("remote", "get-url", "origin");
   mkdirSync(PRODUCTION_HOME, { recursive: true });
   mkdirSync(join(homedir(), "box", "logs"), { recursive: true });
-  if (!existsSync(join(APP, ".git"))) run("git", ["clone", "-q", remote, APP]);
-  run("git", ["-C", APP, "fetch", "-q", "origin"]);
-  const sha = execFileSync("git", ["-C", APP, "rev-parse", "--short", ref.replace(/^origin\//, "origin/")], {
-    encoding: "utf8",
-  }).trim();
-  run("git", ["-C", APP, "checkout", "-q", "--detach", sha]);
-  run("bun", ["install", "--frozen-lockfile"], { cwd: APP });
-  run("bun", ["run", "build"], { cwd: APP });
+  const { stillMine, release } = await claimDeploy(PRODUCTION_HOME, ref, { sleep });
+  process.on("exit", release);
+  const { sha, folder } = prepareVersion(PRODUCTION_HOME, remote, ref, stillMine);
   const previous = existsSync(join(PRODUCTION_HOME, "release"))
     ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
     : null;
-  if (!now) await waitForIdle();
-  writeFileSync(PLIST, plist(sha));
+  if (!now && existsSync(PLIST)) await waitForSafePoint({ ask: askForSafePoint, stillMine, say: console.log, sleep });
+  stillMine();
+  writeFileSync(PLIST, plist(sha, folder));
   spawnSync("launchctl", ["bootout", `gui/${uid}/${LABEL}`], { stdio: "ignore" });
   const loaded = () => spawnSync("launchctl", ["print", `gui/${uid}/${LABEL}`], { stdio: "ignore" }).status === 0;
-  for (let i = 0; i < 40 && (loaded() || (await health())); i++) await sleep(250);
+  for (let i = 0; i < 140 && (loaded() || (await health())); i++) await sleep(250);
   for (let attempt = 1; ; attempt++) {
     const r = spawnSync("launchctl", ["bootstrap", `gui/${uid}`, PLIST], { encoding: "utf8" });
     if (r.status === 0) break;
@@ -104,6 +99,7 @@ async function deploy(ref, now) {
     const h = await health();
     if (h?.version === sha) {
       writeFileSync(join(PRODUCTION_HOME, "release"), `${sha}\n`);
+      pruneVersions(PRODUCTION_HOME, [sha, previous]);
       console.log(`deployed ${sha} (was ${previous ?? "nothing"}); healthy on :${PRODUCTION_PORT}`);
       connectCodingAgents();
       return;

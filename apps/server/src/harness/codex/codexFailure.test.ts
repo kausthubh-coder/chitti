@@ -54,7 +54,7 @@ function fixture(script: string, screen = false) {
         instructions: "",
         text: "Check the backup",
         images: [],
-        tools: { url: "http://127.0.0.1:1/mcp", token: "fixture" },
+        tools: { url: "http://127.0.0.1:1/mcp", token: "fixture", agent: "manager" },
         browser: null,
         signal: new AbortController().signal,
         ...options,

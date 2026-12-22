@@ -178,7 +178,7 @@ export function closeWatchCards(log: EventLog, botId: string, turnId: string) {
   }
 }
 
-export function restartCards(log: EventLog) {
+export function restartCards(log: EventLog, goesOn: ReadonlySet<string> = new Set()) {
   const state = log.state();
   const now = Date.now();
   const over = Object.keys(state.takeOvers).filter((resource) => state.leases[resource]?.holder !== HUMAN);
@@ -188,9 +188,12 @@ export function restartCards(log: EventLog) {
     how: "restart",
     heldMs: Math.max(0, now - state.takeOvers[resource]!.since),
   }));
+  const stillAsks = ({ botId, card, waiter, heldBy }: CardState) =>
+    goesOn.has(botId) && waiter.kind === "tool" && card.type === "blocked" && !card.box && !heldBy;
   const lost = Object.values(state.cards).filter(
     (card) =>
       card.status === "open" &&
+      !stillAsks(card) &&
       (["tool", "routine-webhook"].includes(card.waiter.kind) ||
         (card.waiter.kind === "phone" && card.type === "approval") ||
         over.includes(card.heldBy ?? "")),
@@ -210,7 +213,7 @@ export function restartCards(log: EventLog) {
   }
 
   for (const card of Object.values(log.state().cards)) {
-    if (card.status === "open" && card.type === "watch")
+    if (card.status === "open" && card.type === "watch" && !goesOn.has(card.botId))
       closeCard(log, card.id, { status: "withdrawn", why: "turn-ended", by: "chitti", via: "chitti" });
   }
 

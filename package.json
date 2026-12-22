@@ -29,6 +29,7 @@
     "e2e:memory": "bun scripts/e2e/memory.ts",
     "e2e:chores": "bun scripts/e2e/chores.ts",
     "e2e:browser-runtime": "bun apps/server/src/harness/browserRuntime.e2e.ts",
+    "e2e:shared-browser": "bun apps/server/src/harness/sharedBrowser.e2e.ts",
     "e2e:activity": "bun scripts/e2e/activity.ts",
     "e2e:browser-control": "bun scripts/e2e/browser-control.mjs",
     "shots": "node scripts/shots.mjs",

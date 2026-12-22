@@ -5,8 +5,15 @@ import type { ScreenOutcome } from "../usage/ledger.ts";
 import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
-const { CHITTI_SCREEN_URL: url, CHITTI_SCREEN_TOKEN: token, CHITTI_SCREEN_SURFACE: surface, ...env } = process.env;
-if (!command || !url || !token || !surface) throw new Error("Missing the screen command or its Chitti connection");
+const {
+  CHITTI_SCREEN_URL: url,
+  CHITTI_SCREEN_TOKEN: token,
+  CHITTI_SCREEN_AGENT: agent,
+  CHITTI_SCREEN_SURFACE: surface,
+  ...env
+} = process.env;
+if (!command || !url || !token || !agent || !surface)
+  throw new Error("Missing the screen command or its Chitti connection");
 
 const runtime = Bun.spawn([command, ...args], {
   stdin: "pipe",
@@ -28,7 +35,7 @@ type Call = {
 };
 
 const session = createHash("sha256")
-  .update(env.BROWSER_USE_BACKEND_PATHS ?? token)
+  .update(JSON.stringify([env.BROWSER_USE_BACKEND_PATHS ?? token, agent]))
   .digest("hex");
 let turn = randomUUID();
 const ownFolder = {

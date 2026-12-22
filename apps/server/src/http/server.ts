@@ -437,6 +437,10 @@ export function startHttp(opts: {
         busy: [...new Set([...busy, ...chitti.onCalls()])],
       });
     }
+    if (url.pathname === "/api/restart" && req.method === "POST") {
+      const answer = chitti.askToRestart(req.headers.get("authorization"));
+      return answer ? Response.json(answer) : new Response("unknown token", { status: 401 });
+    }
     if (url.pathname === KRIYAN_CALLBACK && req.method === "GET") {
       const p = url.searchParams;
       const failed = chitti.kriyanAuth
