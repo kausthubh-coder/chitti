@@ -45,18 +45,6 @@ export function moveOldBots(home: string, log: EventLog) {
       },
     });
   }
-  for (const { bot } of Object.values(log.state().bots)) {
-    const persona = bot.voiceSettings?.persona.trim();
-    if (!persona) continue;
-    log.append({
-      type: "bot.updated",
-      botId: bot.id,
-      patch: {
-        job: joined(bot.job, `How to sound on calls: ${persona}`),
-        voiceSettings: { ...bot.voiceSettings!, persona: "" },
-      },
-    });
-  }
 }
 
 function putAwayAgentsFile(folder: string) {
