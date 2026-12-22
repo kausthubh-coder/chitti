@@ -30,7 +30,7 @@ type Call = {
 const session = createHash("sha256")
   .update(env.BROWSER_USE_BACKEND_PATHS ?? token)
   .digest("hex");
-const turn = randomUUID();
+let turn = randomUUID();
 const ownFolder = {
   permissionProfile: {
     type: "managed",
@@ -51,14 +51,19 @@ const cancelled = new Set<Message["id"]>();
 let current: Call | null = null;
 let browserSeen = surface !== "browser";
 let checking: Promise<boolean> | null = null;
-let heardCheck: ((reply: Reply) => void) | null = null;
-const BROWSER_CHECK = "chitti-browser-check";
+let handingBack = Promise.resolve();
+const heard = new Map<Message["id"], (reply: Reply) => void>();
+const HAND_BACK_LIMIT_MS = 5000;
 const LIST_BROWSERS = `let browsers = await cua.listBrowsers();
 for (let tries = 0; !browsers.length && tries < 10; tries++) {
   await new Promise((resolve) => setTimeout(resolve, 1000));
   browsers = await cua.listBrowsers();
 }
 nodeRepl.write(browsers.length > 0);`;
+const KEEP_TABS_OPEN = `for (const { id } of await agent.browsers.list()) {
+  const browser = await agent.browsers.get(id);
+  for (const tab of await browser.tabs.list()) await (await browser.tabs.get(tab.id)).markHandoff();
+}`;
 const NO_BROWSER =
   "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
 let seen: number | undefined;
@@ -111,25 +116,24 @@ async function decidePrompt(message: Message) {
 function withSession(params: Record<string, unknown> = {}) {
   const meta = (params._meta ?? {}) as Record<string, unknown>;
   const given = JSON.parse(String(meta["x-codex-turn-metadata"] ?? "{}")) as object;
-  const metadata = { turn_id: turn, call_id: randomUUID(), ...given, session_id: session };
+  const metadata = {
+    turn_id: turn,
+    call_id: randomUUID(),
+    ...given,
+    ...(surface === "browser" ? { turn_id: turn } : {}),
+    session_id: session,
+  };
   return {
     ...params,
     _meta: { "codex/sandbox-state-meta": ownFolder, ...meta, "x-codex-turn-metadata": JSON.stringify(metadata) },
   };
 }
 
-const runtimeCall = (name: string, args: object) =>
-  toRuntime({
-    jsonrpc: "2.0",
-    id: BROWSER_CHECK,
-    method: "tools/call",
-    params: withSession({ name, arguments: args }),
-  });
-
 const ask = (name: string, args: object) =>
   new Promise<Reply>((resolve) => {
-    heardCheck = resolve;
-    runtimeCall(name, args);
+    const id = `chitti-${randomUUID()}`;
+    heard.set(id, resolve);
+    toRuntime({ jsonrpc: "2.0", id, method: "tools/call", params: withSession({ name, arguments: args }) });
   });
 
 async function seesBrowser() {
@@ -138,8 +142,24 @@ async function seesBrowser() {
   return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
 }
 
+async function detachTabs() {
+  const marked = await ask("js", { code: KEEP_TABS_OPEN });
+  await ask("turn_ended", { hook_event_name: "Stop", session_id: session, turn_id: turn });
+  turn = randomUUID();
+  if (marked.result?.content?.some((part) => part.text)) await ask("js_reset", {});
+}
+
+function handBackTabs() {
+  if (surface === "browser")
+    handingBack = handingBack.then(() => Promise.race([detachTabs(), Bun.sleep(HAND_BACK_LIMIT_MS)]));
+  return handingBack;
+}
+
 function stopRuntime(call: Call) {
-  if (call.running) toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: call.id } });
+  if (call.running) {
+    toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: call.id } });
+    void handBackTabs();
+  }
   call.running = false;
   call.prompts.abort();
 }
@@ -171,6 +191,7 @@ async function act(message: Message) {
       });
       browserSeen = await checking;
     }
+    await handingBack;
     if (current !== call || !held) return;
     if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
     call.running = true;
@@ -204,13 +225,21 @@ async function act(message: Message) {
 const replies = eachLine(runtime.stdout, (line) => {
   const message = JSON.parse(line) as Message & Reply;
   if (message.method === "elicitation/create") void decidePrompt(message);
-  else if (message.id === BROWSER_CHECK) heardCheck?.(message);
-  else if (message.method || !screenCalls.has(message.id)) toBot(line);
+  else if (heard.has(message.id)) {
+    heard.get(message.id)?.(message);
+    heard.delete(message.id);
+  } else if (message.method || !screenCalls.has(message.id)) toBot(line);
   else if (current?.id === message.id && current?.running) {
-    current.running = false;
-    current.finish(outcomeOf(message), () => toBot(line));
+    const call = current;
+    call.running = false;
+    void handBackTabs().then(() => call.finish(outcomeOf(message), () => toBot(line)));
   }
 }).finally(() => process.exit());
+
+process.on("SIGTERM", () => {
+  if (current) stopRuntime(current);
+  void handingBack.then(() => process.exit());
+});
 
 let calls = Promise.resolve();
 await eachLine(Bun.stdin.stream(), (line) => {
@@ -226,5 +255,6 @@ await eachLine(Bun.stdin.stream(), (line) => {
     else cancelled.add(id);
   } else toRuntime(message);
 });
+await handingBack;
 runtime.stdin.end();
 await replies;

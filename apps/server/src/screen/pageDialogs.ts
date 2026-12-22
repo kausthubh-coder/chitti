@@ -29,7 +29,8 @@ export function createPageDialogs() {
     cdp.on("Target.attachedToTarget", (event) => {
       const { sessionId, targetInfo } = event as { sessionId: string; targetInfo: { targetId: string } };
       pages.set(sessionId, targetInfo.targetId);
-      void cdp.send("Page.enable", {}, sessionId).catch(() => {});
+      for (const method of ["Runtime.runIfWaitingForDebugger", "Page.enable"])
+        void cdp.send(method, {}, sessionId).catch(() => {});
     });
     cdp.on("Target.detachedFromTarget", ({ sessionId }) => {
       pages.delete(String(sessionId));

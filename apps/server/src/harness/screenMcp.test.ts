@@ -180,3 +180,20 @@ test("DeadBrowser: when the runtime can't see the bot's Chrome, the call says so
   expect(ran(bot.heard())).not.toContain("click");
   expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
 });
+
+test("LetsGoOfTheTabs: the runtime gives up its tabs before the bot hears a result, and right after a call is cut", async () => {
+  const bot = startRuntime();
+  const ended = () =>
+    bot.heard().flatMap(({ params }) => (params?.name === "turn_ended" ? [params.arguments.turn_id as string] : []));
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  await bot.reply(1);
+  expect(ended().length).toBe(1);
+  bot.call(2, "hang");
+  await bot.screen(1, { type: "held", seq: 6 });
+  await bot.until(() => ran(bot.heard()).includes("hang"));
+  await bot.screen(1, { type: "taken", seq: 7 });
+  await bot.until(() => ended().length === 2);
+  expect(bot.replied(2)).toBe(false);
+  expect(new Set(ended()).size).toBe(2);
+});

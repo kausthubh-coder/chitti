@@ -16,8 +16,9 @@ assert(codexHome.cuaRepl, "ChatGPT's computer use plugin is installed on this Ma
 const app = createChitti({
   home,
   toolsBaseUrl: "http://127.0.0.1:0",
-  harnesses: { codex: new FakeHarness("codex", 5) },
+  harnesses: { codex: new FakeHarness("codex", 60_000) },
   browse: true,
+  headlessChrome: true,
   report: (line) => console.error(line),
 });
 const server = startHttp({
@@ -68,6 +69,43 @@ function send(method: string, params: object) {
   ]);
 }
 
+const site = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (request.method === "POST")
+      return new Response(null, { status: 303, headers: { location: `${pathname}/posted` } });
+    return new Response(
+      `<title>Page</title><a href="${pathname}/next">Next</a><form method="post"><input name="note"></form>`,
+      { headers: { "content-type": "text/html" } },
+    );
+  },
+});
+const LINK = 'document.querySelector("a").click()';
+const FORM = "document.forms[0].submit()";
+const REDIRECT = 'setTimeout(() => (location.href += "/redirected"), 300)';
+const POPUP = 'void window.open(location.href + "/popup")';
+
+async function waitFor(what: string, check: () => Promise<boolean>) {
+  const deadline = Date.now() + 5000;
+  while (!(await check())) {
+    assert(Date.now() < deadline, `${what} never came`);
+    await Bun.sleep(20);
+  }
+}
+async function loads(path: string, action: string, end: string) {
+  const chrome = await app.browsers.chromeFor("probe");
+  const tab = (await chrome.pages()).find((page) => page.url.endsWith(path));
+  assert(tab, `${path} is open`);
+  const cdp = await chrome.connect(tab, AbortSignal.timeout(10_000));
+  const startedAt = Date.now();
+  await cdp.send("Runtime.evaluate", { expression: action, userGesture: true });
+  await waitFor(end, async () => (await chrome.pages()).some((page) => page.url.endsWith(end)));
+  cdp.close();
+  return Date.now() - startedAt;
+}
+
 try {
   await send("initialize", {
     protocolVersion: "2025-06-18",
@@ -75,16 +113,66 @@ try {
     clientInfo: { name: "chitti-e2e", version: "1" },
   });
   runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-  const listed = await send("tools/call", {
-    name: "js",
-    arguments: { code: 'nodeRepl.write("browsers: " + (await cua.listBrowsers()).length)' },
-  });
-  const text = listed.result?.content?.map((part) => part.text).join("\n") ?? "";
-  assert(!listed.result?.isError, text);
-  assert.match(text, /browsers: 1/);
+  const js = async (code: string) => {
+    const { result } = await send("tools/call", { name: "js", arguments: { code } });
+    const text = result?.content?.map((part) => part.text).join("\n") ?? "";
+    assert(!result?.isError, text);
+    return text;
+  };
+  assert.match(await js('nodeRepl.write("browsers: " + (await cua.listBrowsers()).length)'), /browsers: 1/);
   console.log("ok the runtime Chitti starts for a bot lists that bot's Chrome");
+
+  assert(app.dispatch(crypto.randomUUID(), { type: "chat.send", botId: "probe", text: "hold" }).ok);
+  const chrome = await app.browsers.chromeFor("probe");
+  for (const page of ["alone", "his"]) await chrome.open(`${site.url}${page}`);
+  await waitFor("his page", async () => (await chrome.pages()).some((page) => page.url.endsWith("/his")));
+  const untouched = [await loads("/alone", LINK, "/alone/next"), await loads("/alone/next", FORM, "/next/posted")];
+  await js(`var mine = await cua.createBrowserTab("1"); await mine.goto("${site.url}mine");
+    var tabs = await cua.listTabs({ browser: "1", emit: false });
+    var his = await cua.getTab(tabs.find((tab) => tab.url.endsWith("/his")).id, { browser: "1" });`);
+  const opened = [
+    await loads("/his", LINK, "/his/next"),
+    await loads("/his/next", FORM, "/his/next/posted"),
+    await loads("/mine", LINK, "/mine/next"),
+    await loads("/mine/next", REDIRECT, "/mine/next/redirected"),
+    await loads("/mine/next/redirected", POPUP, "/redirected/popup"),
+  ];
+  assert(Math.max(...opened) < Math.max(...untouched) + 2000, `${opened} ms against ${untouched} ms`);
+  assert.match(
+    await js('nodeRepl.write((await his.url()) + " " + (await mine.url()))'),
+    /his\/next\/posted .*mine\/next\/redirected/,
+  );
+  console.log(
+    `ok pages open between the bot's calls in ${opened.join(", ")} ms (${untouched.join(", ")} ms in a tab the bot never used), and its next call sees them`,
+  );
+
+  await send("tools/call", { name: "js_reset", arguments: {} });
+  await loads("/his/next/posted", LINK, "/his/next/posted/next");
+  assert.match(await js('nodeRepl.write("hello")'), /getAXState/);
+  console.log("ok a reset lets go of the tabs too, and the next call still explains the API");
+
+  const cut = send("tools/call", {
+    name: "js",
+    arguments: {
+      code: `var tabs = await cua.listTabs({ browser: "1", emit: false });
+        for (const tab of tabs) if (tab.url.includes("/his")) await cua.getTab(tab.id, { browser: "1" });
+        await new Promise((resolve) => setTimeout(resolve, 40_000));`,
+    },
+  });
+  await Bun.sleep(3000);
+  const take = { type: "screen.take", botId: "probe", itemId: null, screen: "tab" } as const;
+  assert(app.dispatch(crypto.randomUUID(), take).ok);
+  await loads("/his/next/posted/next", LINK, "/posted/next/next");
+  const { epoch } = app.log.state().leases["browser:probe"]!;
+  assert(
+    app.dispatch(crypto.randomUUID(), { type: "screen.give", botId: "probe", heldMs: 1000, cancel: false, epoch }).ok,
+  );
+  assert.match((await cut).result?.content?.[0]?.text ?? "", /gave it back/);
+  assert.match(await js(`nodeRepl.write(JSON.stringify(await cua.listTabs({ browser: "1", emit: false })))`), /mine/);
+  console.log("ok links open while he has the screen after cutting a call, and the bot's own tab is still there");
 } finally {
   runtime.kill();
+  site.stop(true);
   await server.stop(true);
   await app.close();
   await rm(home, { recursive: true, force: true });

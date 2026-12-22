@@ -17,6 +17,7 @@ for await (const chunk of Bun.stdin.stream().pipeThrough(new TextDecoderStream()
     const code = String(params.arguments.code ?? "");
     if (code.includes("listBrowsers"))
       setTimeout(() => reply(id, String(process.env.FAKE_BROWSERS !== "0")), Number(process.env.FAKE_CHECK_MS));
+    else if (code.includes("markHandoff")) reply(id, "");
     else if (!code.includes("hang")) reply(id, `ran ${code}`);
   }
 }
