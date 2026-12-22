@@ -190,6 +190,11 @@ export function thumbUrl(botId: string, path: string): string {
   return `/api/bots/${botId}/thumb/${encodePath(path)}`;
 }
 
+export function pictureUrl(botId: string, path: string): string {
+  const type = fileType(path);
+  return type?.kind === "image" && !type.convert ? fileUrl(botId, path) : thumbUrl(botId, path);
+}
+
 export function fileInfoUrl(botId: string, path: string): string {
   return `/api/bots/${botId}/file-info/${encodePath(path)}`;
 }

@@ -6,7 +6,7 @@ import {
   useFonts,
 } from "@expo-google-fonts/inter";
 import * as Linking from "expo-linking";
-import { router, Stack } from "expo-router";
+import { router, Stack, useNavigationContainerRef } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -43,6 +43,7 @@ function Shell() {
   const { server, joined } = useMacRoute();
   const pip = useScreenPip();
   const needsLogin = needsDeviceLogin();
+  const root = useNavigationContainerRef();
   useOutbox();
   useChatLinks();
   useEffect(() => {
@@ -64,10 +65,11 @@ function Shell() {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       feel.toggle();
+      if (root.isReady() && !router.canGoBack()) router.dismissTo("/");
       return false;
     });
     return () => sub.remove();
-  }, []);
+  }, [root]);
   useEffect(() => {
     if (needsLogin) return;
     const check = () => {

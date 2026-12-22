@@ -1172,6 +1172,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A blue dot means a chat is unread. A red dot means an error. A small hand means the bot needs you.</li>
 <li>Hold or right-click a chat to mark it as unread. Reading a chat on one device marks it read on the others.</li>
 <li>A message you send while the Mac is out of reach shows as a normal bubble with "Not delivered yet" under it. It goes out when the Mac is back.</li>
+<li>What you have typed or attached but not sent stays in its chat, also after the phone closes or updates the app. Sending it clears it.</li>
+<li>A notification, card or page link opens its own screen, also when Android had closed the app. Opening the app later from its icon or Recents starts at the chat list.</li>
 <li><b>Start over</b> in a bot's profile stops its work and starts a new conversation. The messages and its memory stay.</li>
 <li>"3 waiting for you" above the list opens the first one.</li>
 <li>On a phone, Settings, Search and New bot sit in one bar under the list. On a wide screen, Search and New bot are at the top of the list and Settings is at the bottom. Search looks through bots, messages, cards, calls, bots' files and settings pages, best match first, grouped by chat.</li>
@@ -1311,6 +1313,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>What a settings card says</td><td><code>settingsCard()</code> in <code>apps/server/src/commands/settingsCard.logic.ts</code></td></tr>
 <tr><td>The order of a chat: answered cards, open cards, steps</td><td><code>packages/core/src/chatRows.logic.ts</code></td></tr>
 <tr><td>The computer view</td><td><code>features/screen/Viewer.tsx</code></td></tr>
+<tr><td>Phone drafts</td><td><code>features/chat/drafts.ts</code> and <code>drafts.logic.ts</code></td></tr>
+<tr><td>How a link reaches the phone app</td><td><code>plugins/withLaunchLinks.js</code>, <code>app/+native-intent.ts</code> and <code>lib/openChat.ts</code></td></tr>
 <tr><td>Web drafts, search and read positions</td><td><code>features/chat/drafts.ts</code>, <code>FindChat.tsx</code>, <code>ChatView.tsx</code> and <code>apps/web/src/lib/read.ts</code></td></tr>
 <tr><td>Photos and files on the phone</td><td><code>app/file/[bot].tsx</code>, <code>features/files/PhotoViewer.tsx</code> and <code>ChittiFiles.kt</code>, which saves and shares</td></tr>
 <tr><td>Web photos and screen picks</td><td><code>features/files/ImageViewer.tsx</code>, <code>PageImages.tsx</code> and <code>features/chat/ScreenPick.tsx</code></td></tr>

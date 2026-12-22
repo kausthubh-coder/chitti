@@ -1,5 +1,4 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
-import { botName } from "@chitti/core/bots.logic";
 import { doingSince, pageStatus } from "@chitti/core/livePages.logic";
 import type { BotState, LivePageState, PagePart } from "@chitti/core/protocol";
 import { router, useLocalSearchParams } from "expo-router";
@@ -131,8 +130,7 @@ function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
         )}
       </View>
       <Composer
-        botId={s.bot.id}
-        name={botName(s.bot)}
+        bot={s.bot}
         onHeight={setComposerHeight}
         replying={null}
         onCancelReply={() => {}}

@@ -178,7 +178,7 @@ function Body({ s }: { s: BotState }) {
           icon={Plus}
           title="Add a routine"
           onAct={() => {
-            startWriting(bot.id, "Set up a routine to ");
+            startWriting(bot, "Set up a routine to ");
             inChat(bot.id);
           }}
         />

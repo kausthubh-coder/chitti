@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { filesIn, fileType, fileUrl, formatBytes, previewable, thumbnailed } from "./files.logic.ts";
+import { filesIn, fileType, fileUrl, formatBytes, pictureUrl, previewable, thumbnailed } from "./files.logic.ts";
 import { pageOf } from "./markdown.logic.ts";
 
 test("a file's type comes from its extension, case-insensitively", () => {
@@ -77,4 +77,10 @@ test("files linked in a message come out once each, pages left out", () => {
     "[Full report](page:checks/2026-12-08.html) and [Moodle](https://moodle.example.edu)",
   ].join("\n");
   expect(filesIn(text)).toEqual(["final/Greenhollow Deck.pptx", "final/slide1.png", "final/slide2.png"]);
+});
+
+test("a picture is the photo itself, or a thumbnail when the phone can't draw the file", () => {
+  expect(pictureUrl("inbox", "files/18.png")).toBe("/api/bots/inbox/page/files/18.png");
+  expect(pictureUrl("inbox", "files/beach day.heic")).toBe("/api/bots/inbox/thumb/files/beach%20day.heic");
+  expect(pictureUrl("inbox", "tour.mp4")).toBe("/api/bots/inbox/thumb/tour.mp4");
 });
