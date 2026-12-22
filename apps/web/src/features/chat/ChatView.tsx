@@ -79,7 +79,7 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
         {canUndo(state, line) ? (
           <button
             type="button"
-            className="cmore"
+            className="undo"
             disabled={off}
             onClick={() => save({ type: "rule.undo", botId: line.botId, itemId: line.id })}
           >

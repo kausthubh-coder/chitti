@@ -370,7 +370,7 @@ async function rules() {
   ask("Email lee@example.test with the subject Parts and say the pump seals arrived.");
   const card = await approval("the send under an Asks first rule");
   assert.equal(sent.length, 1, "It sent before the answer.");
-  await press(card.id, "Deny");
+  await press(card.id, "Don't send");
   await settled("the denial");
   hear();
   assert.equal(sent.length, 1, "It sent after Deny.");

@@ -26,8 +26,7 @@ const ask = (
   origin: RunOrigin = chat,
   botId = "jobs",
   judged = {},
-) =>
-  decide(all(...rules), { botId, kinds: [kind], place, origin }, judged).says;
+) => decide(all(...rules), { botId, kinds: [kind], place, origin }, judged).says;
 
 test("a rule covers its own bot, kind and place, and nothing else", () => {
   const site = rule("does", { where: { type: "domain", domain: "linkedin.com" } });
