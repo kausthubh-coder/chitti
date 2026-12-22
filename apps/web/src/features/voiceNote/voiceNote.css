@@ -1,0 +1,90 @@
+.cx .vnote {
+  width: min(280px, 64vw);
+}
+.cx .vplay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+}
+.cx .vbtn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+  transition: transform 160ms var(--out);
+}
+.cx .vbtn svg {
+  fill: currentColor;
+}
+.cx .vbtn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.cx .vbtn:active {
+  transform: scale(0.94);
+}
+.cx .vbtn:disabled {
+  opacity: 0.4;
+}
+.cx .vwave {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 26px;
+}
+.cx .vwave i {
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--ink3);
+  opacity: 0.55;
+}
+.cx .vwave i.on {
+  background: var(--c);
+  opacity: 1;
+}
+.cx .vwave input {
+  position: absolute;
+  inset: -9px 0;
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cx .vwave:has(input:focus-visible) {
+  outline: 2px solid var(--unread);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.cx .vtime {
+  flex: none;
+  min-width: 32px;
+  font: 500 13px / 18px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink2);
+}
+.cx .vwords {
+  margin-top: 8px;
+}
+.cx .vmore {
+  position: relative;
+  margin-top: 4px;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .vmore::after {
+  content: "";
+  position: absolute;
+  inset: -8px -10px;
+}

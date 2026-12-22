@@ -4,7 +4,7 @@ import { attentionOf } from "./attention.logic.ts";
 import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath } from "./avatar.logic.ts";
 import { botName } from "./bots.logic.ts";
 import { cardCue } from "./cards.logic.ts";
-import { activity, andList, cardAsked, needsHim, showsAsNew } from "./chat.logic.ts";
+import { activity, andList, cardAsked, needsHim, showsAsNew, talkText } from "./chat.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
 import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
 import { poseOf } from "./facePoses.ts";
@@ -220,7 +220,7 @@ function botNotice(state: AppState, s: BotState, through: number): BotNotice | n
   const since = s.readAt ?? 0;
   const said: Line[] = s.items.flatMap((item) =>
     item.kind === "bot" && !item.spoken && item.at > since && item.at <= at
-      ? [{ from: "bot", text: item.privateToChat ? PRIVATE_MESSAGE : told(item.text), at: item.at }]
+      ? [{ from: "bot", text: item.privateToChat ? PRIVATE_MESSAGE : told(talkText(item)), at: item.at }]
       : [],
   );
   const failed = failures.map((run): Line => {

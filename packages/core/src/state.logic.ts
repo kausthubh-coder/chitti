@@ -1221,7 +1221,7 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
         : last?.kind === "steps" && last.at >= s.turn.startedAt
           ? `${last.steps.at(-1)?.title ?? "Working"}…`
           : last?.kind === "bot" && last.at >= s.turn.startedAt
-            ? last.text
+            ? talkText(last)
             : helping.length
               ? `Helping ${andList(helping)}…`
               : "Working…";
