@@ -1,105 +1,90 @@
 import { nameOf } from "@chitti/core/bots.logic";
 import { fileName, fileType, fileUrl, formatBytes, previewable, previewUrl, thumbUrl } from "@chitti/core/files.logic";
-import { router, useLocalSearchParams } from "expo-router";
-import { Download, X } from "lucide-react-native";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { FileButtons, FileNote } from "../../features/files/FileButtons";
 import { Badge, KIND_ICON, kindColor } from "../../features/files/FileCards";
-import { downloadFile, fileLink, useFileInfo } from "../../features/files/files";
-import { useChitti } from "../../lib/store";
+import { type FileState, fileLink, useFileActions, useFileInfo } from "../../features/files/files";
+import { PhotoViewer } from "../../features/files/PhotoViewer";
+import { fetchChitti, useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { Button, T } from "../../ui/kit";
+import { Markdown } from "../../ui/Markdown";
+import { Sheet } from "../../ui/Sheet";
+
+const UNREADABLE = "Chitti couldn't open this file. Try downloading it.";
 
 export default function FileScreen() {
   const { bot, path } = useLocalSearchParams<{ bot: string; path: string }>();
-  const { c } = useTheme();
-  const insets = useSafeAreaInsets();
-  const { state } = useChitti();
   const type = fileType(path);
   const info = useFileInfo(bot, path);
+  if (type?.kind === "image" && type.mime !== "image/svg+xml" && info.status !== "missing")
+    return <PhotoViewer bot={bot} path={path} src={type.convert ? previewUrl(bot, path) : fileUrl(bot, path)} />;
+  return <FileSheet bot={bot} path={path} info={info} />;
+}
+
+function FileSheet({ bot, path, info }: { bot: string; path: string; info: FileState }) {
+  const { state } = useChitti();
+  const insets = useSafeAreaInsets();
+  const actions = useFileActions(bot, path);
+  const type = fileType(path);
   const page = type?.kind === "page";
   const meta = [
     type && !page ? type.label : null,
     info.status === "ready" && !page ? formatBytes(info.info.size) : null,
     `${nameOf(state, bot)}'s ${page ? "page" : "file"}`,
   ];
-  const dark = type?.kind === "video" || type?.kind === "image";
+  const missing = !type || info.status === "missing";
   return (
-    <View style={{ flex: 1, backgroundColor: dark ? "#0d0c0b" : c.bg }}>
-      <View
-        style={{
-          paddingTop: insets.top,
-          height: 56 + insets.top,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          paddingHorizontal: 6,
-          backgroundColor: c.bg,
-          borderBottomWidth: 1,
-          borderBottomColor: c.line,
-        }}
-      >
-        <IconButton label="Close" onPress={() => router.back()}>
-          <X size={22} color={c.ink} strokeWidth={1.75} />
-        </IconButton>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T v="label" lines={1}>
-            {fileName(path)}
-          </T>
-          <T v="meta" color={c.ink3} lines={1}>
-            {meta.filter(Boolean).join(" · ")}
-          </T>
-        </View>
-        {page ? null : (
-          <IconButton label="Download" onPress={() => void downloadFile(bot, path).catch(() => {})}>
-            <Download size={20} color={c.ink} strokeWidth={1.75} />
-          </IconButton>
-        )}
-      </View>
-      <Body bot={bot} path={path} missing={info.status === "missing"} bottom={insets.bottom} />
-    </View>
-  );
-}
-
-function IconButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
-  const { c } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => ({
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: pressed ? c.hover : "transparent",
-      })}
+    <Sheet
+      title={fileName(path)}
+      file={{
+        meta: meta.filter(Boolean).join(" · "),
+        tools: page || missing ? null : <FileButtons actions={actions} save="Download" />,
+      }}
     >
-      {children}
-    </Pressable>
+      <View style={{ flex: 1 }}>
+        <Body bot={bot} path={path} missing={missing} bottom={insets.bottom} />
+        <FileNote note={actions.note} top={8} />
+      </View>
+    </Sheet>
   );
 }
 
 function Body({ bot, path, missing, bottom }: { bot: string; path: string; missing: boolean; bottom: number }) {
   const type = fileType(path);
-  if (!type || missing) return <Solo bot={bot} path={path} note="This file isn't in the folder anymore." />;
-  if (type.kind === "image")
-    return (
-      <ChittiImage
-        path={type.convert ? previewUrl(bot, path) : fileUrl(bot, path)}
-        resizeMode="contain"
-        accessibilityLabel={fileName(path)}
-        style={{ flex: 1, marginBottom: bottom }}
-      />
-    );
-  if (type.kind === "pdf") return <Solo bot={bot} path={path} thumb note="Opens in your phone's PDF viewer." open />;
+  if (!type || missing) return <Solo path={path} note="This file isn't in the folder anymore." />;
+  if (type.kind === "pdf") return <FirstPage bot={bot} path={path} />;
+  if (type.label === "Markdown") return <Note bot={bot} path={path} bottom={bottom} />;
   const view = previewable(type) ? "preview" : "file";
   return <Web bot={bot} path={path} view={view} dark={type.kind === "video"} bottom={bottom} />;
+}
+
+function Note({ bot, path, bottom }: { bot: string; path: string; bottom: number }) {
+  const { c } = useTheme();
+  const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetchChitti(fileUrl(bot, path))
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((body) => live && setText(body))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [bot, path]);
+  if (failed) return <Solo path={path} note={UNREADABLE} />;
+  if (text === null) return <ActivityIndicator color={c.ink3} style={{ flex: 1 }} />;
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: bottom + 24 }}>
+      <Markdown text={text} color={c.ink} botId={bot} />
+    </ScrollView>
+  );
 }
 
 function Web({
@@ -128,7 +113,7 @@ function Web({
       live = false;
     };
   }, [bot, path, view]);
-  if (failed) return <Solo bot={bot} path={path} note="Chitti couldn't open this file. Try downloading it." />;
+  if (failed) return <Solo path={path} note={UNREADABLE} />;
   const background = dark ? "#0d0c0b" : view === "preview" ? c.sunken : "#fff";
   return (
     <View style={{ flex: 1, paddingBottom: bottom, backgroundColor: background }}>
@@ -172,55 +157,48 @@ function Web({
   );
 }
 
-function Solo({
-  bot,
-  path,
-  note,
-  thumb = false,
-  open = false,
-}: {
-  bot: string;
-  path: string;
-  note: string;
-  thumb?: boolean;
-  open?: boolean;
-}) {
+function FirstPage({ bot, path }: { bot: string; path: string }) {
+  const { c } = useTheme();
+  const [shape, setShape] = useState(0.77);
+  const [opening, setOpening] = useState(false);
+  const open = () => {
+    setOpening(true);
+    void fileLink(bot, path, "file")
+      .then((link) => Linking.openURL(link))
+      .catch(() => {})
+      .finally(() => setOpening(false));
+  };
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 20 }}>
+      <ChittiImage
+        path={thumbUrl(bot, path)}
+        resizeMode="contain"
+        accessibilityLabel="First page"
+        onLoad={(e) => setShape(e.nativeEvent.source.width / e.nativeEvent.source.height)}
+        style={{
+          width: 280,
+          maxHeight: "80%",
+          aspectRatio: shape,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: c.line,
+          backgroundColor: c.sunken,
+        }}
+      />
+      <Button primary title={opening ? "Opening…" : "Open the PDF"} disabled={opening} onPress={open} />
+    </View>
+  );
+}
+
+function Solo({ path, note }: { path: string; note: string }) {
   const { c } = useTheme();
   const type = fileType(path);
-  const [opening, setOpening] = useState(false);
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 }}>
-      {thumb ? (
-        <ChittiImage
-          path={thumbUrl(bot, path)}
-          resizeMode="contain"
-          style={{ width: 240, height: 300, borderRadius: 10, backgroundColor: c.sunken }}
-        />
-      ) : (
-        <Badge icon={KIND_ICON[type?.kind ?? "text"]} color={type ? kindColor(type.kind, c) : c.ink3} size={64} />
-      )}
-      <T v="label" style={{ textAlign: "center" }}>
-        {fileName(path)}
-      </T>
+      <Badge icon={KIND_ICON[type?.kind ?? "text"]} color={type ? kindColor(type.kind, c) : c.ink3} size={64} />
       <T v="meta" color={c.ink3} style={{ textAlign: "center" }}>
         {note}
       </T>
-      {open ? (
-        <Button
-          primary
-          title={opening ? "Opening…" : "Open"}
-          disabled={opening}
-          onPress={() => {
-            setOpening(true);
-            void fileLink(bot, path, "file")
-              .then((link) => Linking.openURL(link))
-              .catch(() => {})
-              .finally(() => setOpening(false));
-          }}
-        />
-      ) : (
-        <Button title="Download" onPress={() => void downloadFile(bot, path).catch(() => {})} />
-      )}
     </View>
   );
 }

@@ -10,6 +10,7 @@ import {
 import type { Tokens } from "@chitti/core/tokens.gen";
 import {
   AudioLines,
+  Check,
   Download,
   FileArchive,
   FileImage,
@@ -27,7 +28,7 @@ import { Pressable, View } from "react-native";
 import { useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
-import { downloadFile, openFile, useFileInfo } from "./files";
+import { openFile, useFileActions, useFileInfo } from "./files";
 
 export const KIND_ICON: Record<FileKind, LucideIcon> = {
   page: FileText,
@@ -69,6 +70,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
   const { c } = useTheme();
   const type = fileType(path);
   const state = useFileInfo(botId, path);
+  const { busy, note, save } = useFileActions(botId, path);
   const [thumbFailed, setThumbFailed] = useState(false);
   const name = fileName(path);
   const size = state.status === "ready" ? formatBytes(state.info.size) : "";
@@ -191,11 +193,12 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
             {name}
           </T>
           <T v="meta" color={c.ink3}>
-            {size ? `${type.label} · ${size}` : type.label}
+            {note?.text ?? (size ? `${type.label} · ${size}` : type.label)}
           </T>
         </View>
         <Pressable
-          onPress={() => void downloadFile(botId, path).catch(() => {})}
+          onPress={save}
+          disabled={busy}
           accessibilityRole="button"
           accessibilityLabel={`Download ${name}`}
           hitSlop={6}
@@ -208,7 +211,11 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
             backgroundColor: pressed ? c.hover : "transparent",
           })}
         >
-          <Download size={18} color={c.ink2} strokeWidth={1.75} />
+          {note?.ok ? (
+            <Check size={18} color={c.ink2} strokeWidth={2} />
+          ) : (
+            <Download size={18} color={busy ? c.ink3 : c.ink2} strokeWidth={1.75} />
+          )}
         </Pressable>
       </View>
     </Pressable>

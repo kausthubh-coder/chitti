@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -369,6 +370,14 @@ class ChittiNotificationsModule : Module() {
 
     Function("versionCode") {
       appContext.reactContext?.let { ChittiUpdater.versionCode(it) } ?: 0L
+    }
+
+    AsyncFunction("saveFile") { source: String, name: String ->
+      ChittiFiles.save(requireNotNull(appContext.reactContext), Uri.parse(source), name)
+    }
+
+    AsyncFunction("shareFile") { source: String, name: String ->
+      ChittiFiles.share(requireNotNull(appContext.reactContext), Uri.parse(source), name)
     }
 
     AsyncFunction("downloadUpdate") { url: String, sha256: String ->
