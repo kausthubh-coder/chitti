@@ -2,7 +2,7 @@ import type { HarnessName, ModelSettings, Step } from "@chitti/core/protocol";
 import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 import type { WorkerKind } from "../bots/workers.logic.ts";
 
-export type ToolServer = { url: string; token: string };
+export type ToolServer = { url: string; token: string; agent: string };
 
 export type TurnRequest = {
   model?: WorkerKind;

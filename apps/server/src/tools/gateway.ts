@@ -69,7 +69,7 @@ export function createToolGateway(
       tokenOf.set(key, token);
       tokens.set(token, { botId, role, worker });
     }
-    return { url: `${baseUrl}/mcp`, token };
+    return { url: `${baseUrl}/mcp`, token, agent: worker ?? role };
   }
 
   async function answer(

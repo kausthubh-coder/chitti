@@ -19,7 +19,7 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
 });
 
-function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
+function startRuntime(options: { browsers?: string; checkMs?: number; agent?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "chitti-runtime-"));
   const temp = join(root, "tmp");
   mkdirSync(temp);
@@ -46,10 +46,11 @@ function startRuntime(options: { browsers?: string; checkMs?: number } = {}) {
         FAKE_RUNTIME_LOG: log,
         FAKE_BROWSERS: options.browsers ?? "1",
         FAKE_CHECK_MS: String(options.checkMs ?? 0),
+        BROWSER_USE_BACKEND_PATHS: "/tmp/chitti-browsers-1/school.sock",
         CODEX_HOME: join(root, "screen"),
       },
     },
-    { url: String(server.url), token: "test" },
+    { url: String(server.url), token: crypto.randomUUID(), agent: options.agent ?? "manager" },
     "browser",
   );
   const runtime = Bun.spawn([command, ...args], {
@@ -218,4 +219,18 @@ test("the runtime hears that prompts get answered, whatever the bot's own client
   bot.runtime.stdin.flush();
   const hello = await bot.until(() => bot.heard().find(({ method }) => method === "initialize"));
   expect(hello.params).toEqual({ ...params, capabilities: { elicitation: {} } });
+});
+
+test("OwnBrowserSession: each helper has its own browser session, and keeps it when its process starts again", async () => {
+  const sessionOf = async (agent: string) => {
+    const bot = startRuntime({ agent });
+    bot.call(1, "look");
+    await bot.screen(0, { type: "held", seq: 5 });
+    await bot.reply(1);
+    const call = bot.heard().find(({ params }) => params?.arguments?.code === "look");
+    return JSON.parse(call.params._meta["x-codex-turn-metadata"]).session_id as string;
+  };
+  const [manager, ada, rowan, adaAgain] = await Promise.all(["manager", "ada", "rowan", "ada"].map(sessionOf));
+  expect(new Set([manager, ada, rowan]).size).toBe(3);
+  expect(adaAgain).toBe(ada!);
 });

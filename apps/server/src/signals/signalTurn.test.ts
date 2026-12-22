@@ -112,7 +112,7 @@ function setup({ failFirst = false, failAlways = false, silentOnce = false, dela
     leases,
     manager: "opus",
     harnesses: { claude: harness, ...(failFirst ? { codex: harness } : {}) },
-    tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "t" }),
+    tools: () => ({ url: "http://127.0.0.1:1/mcp", token: "t", agent: "manager" }),
     browser: () => new Promise((resolve) => waiting.push(() => resolve(null))),
     home,
     sharedSkills: null,

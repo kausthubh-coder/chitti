@@ -2,6 +2,7 @@ import { APPS, browserResource, DESKTOP, HUMAN, type RunOrigin } from "@chitti/c
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import type { Leases, Permit } from "../leases/leases.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { type ScreenCall, ScreenOutcome } from "../usage/ledger.ts";
 import type { PageDialogs } from "./pageDialogs.ts";
 import type { ScreenPrompts, ScreenSurface } from "./screenPrompts.ts";
@@ -55,17 +56,18 @@ export function createScreenTools(
     });
   });
 
-  function untilLetGo(botId: string, signal: AbortSignal) {
+  function untilLetGo(botId: string, worker: string | undefined, signal: AbortSignal) {
     const { promise, resolve } = Promise.withResolvers<void>();
     let answered = false;
     const check = () => {
       const { leases, bots } = log.state();
       const bot = bots[botId];
       const holder = leases[browserResource(botId)]?.holder;
+      const working = worker ? bot?.works?.some((work) => work.worker === worker) : bot?.turn;
       if (dialogs.open(botId).length) answered = true;
-      else if (holder === HUMAN) resolve();
+      else if (holder === HUMAN || !working) resolve();
       else if (driving.get(botId)) return;
-      else if (answered || holder || dialogs.loading(botId) || (!bot?.turn && !bot?.works?.length)) resolve();
+      else if (answered || holder || dialogs.loading(botId)) resolve();
     };
     const stop = [log.subscribe(check), dialogs.onChange((changed) => changed === botId && check())];
     signal.addEventListener("abort", () => resolve(), { once: true });
@@ -78,6 +80,7 @@ export function createScreenTools(
   return {
     async guard(botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) {
       const surface = request.surface as ScreenSurface;
+      const worker = toolRun.getStore()?.worker;
       if (surface !== "browser" && surface !== "computer") return new Response("Unknown screen", { status: 400 });
       if (request.done !== undefined) {
         record({ botId, surface, ...Done.parse(request.done) });
@@ -103,7 +106,7 @@ export function createScreenTools(
             const note = (text: string) => send({ type: "note", seq: log.state().seq, text });
             let permit: Permit | undefined;
             const letGo = async () => {
-              await untilLetGo(botId, signal);
+              await untilLetGo(botId, worker, signal);
               if (signal.aborted) return;
               const { promise, resolve } = Promise.withResolvers<void>();
               const waits = lettingGo.get(botId) ?? new Set();
