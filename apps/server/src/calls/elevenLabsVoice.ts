@@ -75,6 +75,15 @@ const SPEEDS = { slower: 0.85, normal: 1, faster: 1.15 };
 
 const NAME = `Chitti calls ${Bun.hash(JSON.stringify(AGENT)).toString(36)}`;
 
+const Voices = z.object({
+  voices: z.array(
+    z.object({
+      voice_id: z.string(),
+      sharing: z.object({ live_moderation_enabled: z.boolean().nullish() }).nullish(),
+    }),
+  ),
+});
+
 const HOW = [
   `Messages that start with ${FROM_APP} come from the app, not from him. Never mention them.`,
   `"${FROM_APP} Say exactly" means say that line word for word and nothing else. "${FROM_APP} Tell him" means tell him that in your own voice, with every fact, and add nothing.`,
@@ -118,7 +127,7 @@ export function why(status: number, body: string): Blocked {
   if (/quota|credit|limit_exceeded|payment/i.test(body) || status === 402) return { why: "is out of credits" };
   if (status === 401 || status === 403) return { why: "didn't accept the key" };
   if (status === 429) return { why: "is at its limit" };
-  return { why: "isn't answering" };
+  return { why: "isn't answering", ...(body ? { detail: body.slice(0, 200) } : {}) };
 }
 
 const pick = (from: string, count: number) => {
@@ -127,8 +136,13 @@ const pick = (from: string, count: number) => {
   return hash % count;
 };
 
+function voiceFor(name: string, voices: z.infer<typeof Voices>["voices"]) {
+  const first = pick(name, voices.length);
+  return [...voices.slice(first), ...voices.slice(0, first)].find((voice) => !voice.sharing?.live_moderation_enabled);
+}
+
 export function elevenLabsVoice(key: SecretStore, api = API): Voice {
-  let ready: { key: string; agentId: string; voices: string[] } | null = null;
+  let ready: { key: string; agentId: string; voices: z.infer<typeof Voices>["voices"] } | null = null;
 
   async function request<T>(secret: string, path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
     const res = await fetch(`${api}${path}`, {
@@ -148,7 +162,7 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
         `/v1/convai/agents?search=${encodeURIComponent(NAME)}`,
         z.object({ agents: z.array(z.object({ agent_id: z.string(), name: z.string() })) }),
       ),
-      request(secret, "/v1/voices", z.object({ voices: z.array(z.object({ voice_id: z.string() })) })),
+      request(secret, "/v1/voices", Voices),
     ]);
     const agentId =
       agents.find((agent) => agent.name === NAME)?.agent_id ??
@@ -158,7 +172,7 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
           ...AGENT,
         })
       ).agent_id;
-    ready = { key: secret, agentId, voices: voices.map((voice) => voice.voice_id).sort() };
+    ready = { key: secret, agentId, voices: voices.sort((a, b) => (a.voice_id < b.voice_id ? -1 : 1)) };
     return ready;
   }
 
@@ -207,7 +221,7 @@ export function elevenLabsVoice(key: SecretStore, api = API): Voice {
             },
             tts: {
               speed: SPEEDS[speed],
-              ...(voices.length ? { voice_id: voices[pick(voice, voices.length)] } : {}),
+              voice_id: voiceFor(voice, voices)?.voice_id,
             },
           },
         });

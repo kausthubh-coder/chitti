@@ -1,6 +1,6 @@
 import type { CallSpeaker, VoiceSettings } from "@chitti/core/protocol";
 
-export type Blocked = { why: string; until?: number };
+export type Blocked = { why: string; until?: number; detail?: string };
 
 export class VoiceBlocked extends Error {
   constructor(readonly blocked: Blocked) {
