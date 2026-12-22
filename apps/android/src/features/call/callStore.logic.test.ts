@@ -29,7 +29,7 @@ test("remount and foreground recover missed native changes without starting audi
   expect(store.snapshot().phase).toBe("idle");
   state = live;
   const stop = store.subscribe(() => {});
-  expect(store.snapshot()).toMatchObject({ ...live, panel: "transcript" });
+  expect(store.snapshot()).toMatchObject({ ...live, panel: "none" });
   store.publish({ ...store.snapshot(), panel: "settings" });
   state = { ...live, muted: true, held: true };
   store.refresh();
@@ -37,7 +37,7 @@ test("remount and foreground recover missed native changes without starting audi
   stop();
   state = { ...live, generation: 3, callId: "two" };
   store.subscribe(() => {});
-  expect(store.snapshot()).toMatchObject({ ...state, panel: "transcript" });
+  expect(store.snapshot()).toMatchObject({ ...state, panel: "none" });
   state = { ...live, phase: "idle", generation: 4, callId: null, botId: null, ongoing: false };
   store.refresh();
   expect(onCall(store.snapshot())).toBe(false);

@@ -135,6 +135,7 @@ function Shell({
     return () => removeEventListener("keydown", onKey);
   }, [full, driving, phone, standalone]);
   const name = botName(s.bot);
+  const canSwitch = tabs.some(({ id }) => id !== tab);
   const what = view.screen === "tab" ? `${name}'s browser` : "The Mac";
   const face = <Avatar bot={s.bot} face={avatarFace(s)} size={24} />;
   const title = (
@@ -192,13 +193,13 @@ function Shell({
         ) : (
           size
         )}
-        {tabs.length > 1 ? (
+        {canSwitch ? (
           <div className="vtitle">
             <button type="button" aria-haspopup="menu" aria-expanded={tabsOpen} onClick={() => setTabsOpen(!tabsOpen)}>
               {title}
             </button>
             <span>
-              {tabs.length} tabs
+              {tabs.length} {tabs.length === 1 ? "tab" : "tabs"}
               <ChevronDown className="i s" aria-hidden />
             </span>
             {tabsOpen ? (
@@ -245,13 +246,15 @@ function Shell({
         </p>
         {driving ? (
           <>
-            <div className="keys" role="toolbar" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
-              {keys.map(([label, press]) => (
-                <button key={label} type="button" onClick={press}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            {keys.length ? (
+              <div className="keys" role="toolbar" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
+                {keys.map(([label, press]) => (
+                  <button key={label} type="button" onClick={press}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <Buttons
               no={view.screen === "tab" ? "I'm stuck" : undefined}
               yes="Hand back"
@@ -289,7 +292,7 @@ function BrowserScreen(props: ScreenProps) {
     else keys.current?.blur();
   });
   const kept = useRef(stream.frame);
-  if (stream.frame) kept.current = stream.frame;
+  if (stream.frame || stream.tabClosed) kept.current = stream.frame;
   const frame = kept.current;
   const page: Size = { width: frame?.width ?? 0, height: frame?.height ?? 0 };
   const fit = fitSize(page, box);
@@ -326,7 +329,7 @@ function BrowserScreen(props: ScreenProps) {
   return (
     <Shell
       {...props}
-      pending={pending}
+      pending={pending && !stream.tabClosed}
       ratio={page.height ? page.width / page.height : undefined}
       sub={host(url) || "Chrome on the Mac mini"}
       tabs={stream.tabs}
@@ -335,38 +338,44 @@ function BrowserScreen(props: ScreenProps) {
       zoomed={zoomed}
       onZoom={toggle}
       address={
-        <form
-          className="vaddr"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const field = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
-            if (!field.value.trim()) return;
-            stream.input({ type: "goto", url: addressOf(field.value) });
-            field.blur();
-          }}
-        >
-          <button type="button" aria-label="Go back a page" onClick={() => stream.input({ type: "back" })}>
-            <ArrowLeft className="i s" />
-          </button>
-          <input
-            key={url}
-            name="address"
-            aria-label="Address"
-            defaultValue={url === "about:blank" ? "" : url}
-            placeholder="Search or type an address"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </form>
+        stream.tabClosed ? null : (
+          <form
+            className="vaddr"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const field = event.currentTarget.elements.namedItem("address") as HTMLInputElement;
+              if (!field.value.trim()) return;
+              stream.input({ type: "goto", url: addressOf(field.value) });
+              field.blur();
+            }}
+          >
+            <button type="button" aria-label="Go back a page" onClick={() => stream.input({ type: "back" })}>
+              <ArrowLeft className="i s" />
+            </button>
+            <input
+              key={url}
+              name="address"
+              aria-label="Address"
+              defaultValue={url === "about:blank" ? "" : url}
+              placeholder="Search or type an address"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </form>
+        )
       }
-      keys={[
-        ["Esc", () => stream.input({ type: "key", key: "Escape" })],
-        ["Tab", () => stream.input({ type: "key", key: "Tab" })],
-        ["Enter", () => stream.input({ type: "key", key: "Enter" })],
-      ]}
+      keys={
+        stream.tabClosed
+          ? []
+          : [
+              ["Esc", () => stream.input({ type: "key", key: "Escape" })],
+              ["Tab", () => stream.input({ type: "key", key: "Tab" })],
+              ["Enter", () => stream.input({ type: "key", key: "Enter" })],
+            ]
+      }
     >
       <div
         className="vstage"
@@ -397,7 +406,7 @@ function BrowserScreen(props: ScreenProps) {
         ) : null}
         {stream.frame || stream.dialog ? null : (
           <p className="vwait">
-            <i />
+            {stream.tabClosed ? null : <i />}
             {stream.message}
           </p>
         )}

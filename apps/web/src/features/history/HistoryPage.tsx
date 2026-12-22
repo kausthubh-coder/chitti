@@ -8,6 +8,7 @@ import { useChitti, useNow } from "../../lib/store";
 import { useRestView } from "../../lib/useRestView";
 import { ActRow, EmptyPage, Group, Segments } from "../../ui/kit";
 import { ApprovalBody } from "../chat/Card";
+import { MoreFacts } from "../chat/CardFacts";
 import { WrittenAnswers } from "../chat/WrittenAnswers";
 import { RuleSheet } from "../rules/RuleSheet";
 import { Frame } from "../settings/Frame";
@@ -68,6 +69,7 @@ export function HistoryPage() {
                 {unfolded ? (
                   <div className="kept">
                     <ApprovalBody card={unfolded.card} />
+                    <MoreFacts card={unfolded.card} />
                     <WrittenAnswers card={unfolded.card} botId={unfolded.botId} written={unfolded.written} />
                     <RuleUsed card={unfolded.card} />
                   </div>

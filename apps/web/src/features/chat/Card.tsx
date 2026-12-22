@@ -694,7 +694,11 @@ export function ApprovalBody({ card, onShot }: { card: ApprovalCard; onShot?: ()
   return (
     <>
       {card.goal ? <p className="cd">{card.goal}</p> : null}
-      {card.shot ? (
+      {card.shot && card.wholeShot ? (
+        <section className="cwhole" aria-label="What becomes public">
+          <img src={card.shot} alt="The page as anyone with the link will see it" />
+        </section>
+      ) : card.shot ? (
         <button type="button" className="cshot in" onClick={onShot} disabled={!onShot}>
           <img src={card.shot} alt="The page when it asked" />
         </button>

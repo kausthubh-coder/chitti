@@ -4,6 +4,11 @@ import { TOKENS } from "@chitti/core/tokens.gen";
 export const LIVE_PAGE_POLICY =
   "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
+export const SHARED_PAGE_POLICY =
+  "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+export const goneHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Not shared</title><body style="font:17px/1.5 system-ui;display:grid;place-content:center;min-height:90vh;margin:0;padding:24px;text-align:center"><h1 style="font-size:22px;margin:0">This page isn't shared anymore</h1></body></html>`;
+
 export const PAGE_THEMES = ["light", "dark"] as const;
 export type PageTheme = (typeof PAGE_THEMES)[number];
 
@@ -38,7 +43,7 @@ export type PageFrame = {
 };
 
 export function framedPage({ title, status, color, theme, body, css, script }: PageFrame): string {
-  return `<!doctype html><html lang="en"${theme ? ` data-theme="${theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><base target="_blank"><style>${themeCss(color)}${css}</style><script>${script}</script></head><body><header id="chitti-head"><h1>${escapeHtml(title)}</h1><p id="chitti-status">${escapeHtml(status)}</p></header><main id="chitti-page">${body}</main></body></html>`;
+  return `<!doctype html><html lang="en"${theme ? ` data-theme="${theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><base target="_blank"><style>${themeCss(color)}${css}</style>${script ? `<script>${script}</script>` : ""}</head><body><header id="chitti-head"><h1>${escapeHtml(title)}</h1><p id="chitti-status">${escapeHtml(status)}</p></header><main id="chitti-page">${body}</main></body></html>`;
 }
 
 export function refreshPrompt(page: { title: string; file: string; data?: string }, how: string): string {

@@ -9,7 +9,6 @@ import { useOpenChat } from "../../lib/openChat";
 import { useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
-import { CallCard } from "./CallCard";
 import { onCall, useCall } from "./callStore";
 import type { CallState } from "./callStore.logic";
 import { Ringing } from "./Ringing";
@@ -18,19 +17,18 @@ import { callOf, useCallClock } from "./useCallItem";
 const BAR_TOP = 4;
 const BAR_HEIGHT = 40;
 
-function placeOf(state: AppState, call: CallState, path: string) {
+function awayFrom(state: AppState, call: CallState, path: string) {
   const shown = onCall(call) || (call.phase === "error" && !call.assistant);
   const s = shown && call.botId ? state.bots[call.botId] : undefined;
-  if (!s || path === "/call") return null;
-  const away = onCall(call) && !call.next && path !== `/b/${s.bot.id}`;
-  return { s, away };
+  if (!s || path === "/call") return undefined;
+  return path === `/b/${s.bot.id}` ? undefined : s;
 }
 
 export function RoomForCall({ off, children }: { off: boolean; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { state } = useChitti();
-  const place = placeOf(state, useCall(), usePathname());
-  const extra = place?.away && !off ? BAR_TOP + BAR_HEIGHT + 4 : 0;
+  const away = awayFrom(state, useCall(), usePathname());
+  const extra = away && !off ? BAR_TOP + BAR_HEIGHT + 4 : 0;
   const room = useMemo(
     () => ({ top: insets.top + extra, right: insets.right, bottom: insets.bottom, left: insets.left }),
     [insets.top, insets.right, insets.bottom, insets.left, extra],
@@ -45,21 +43,24 @@ export function CallLayer() {
   const call = useCall();
   const path = usePathname();
   const { state } = useChitti();
-  const place = placeOf(state, call, path);
-  const time = useCallClock(callOf(place?.s, call.callId));
+  const away = awayFrom(state, call, path);
+  const time = useCallClock(callOf(away, call.callId));
+  const says = onCall(call) ? `${time} · Return to call` : "The call stopped";
   const ringing = Object.values(state.bots)
     .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
     .find((r) => r.item?.from === "bot" && r.item.id !== call.callId && r.item.id !== call.next?.callId);
   return (
     <>
-      {place?.away ? (
+      {away ? (
         <Pressable
           onPress={() => {
-            if (path.startsWith(`/details/${place.s.bot.id}`)) router.dismissTo(`/b/${place.s.bot.id}`);
-            else openChat(place.s.bot.id);
+            if (path.startsWith(`/details/${away.bot.id}`)) router.dismissTo(`/b/${away.bot.id}`);
+            else openChat(away.bot.id);
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Return to call with ${botName(place.s.bot)}, ${time}`}
+          accessibilityLabel={
+            onCall(call) ? `Return to call with ${botName(away.bot)}, ${time}` : `${botName(away.bot)}: ${says}`
+          }
           style={{
             position: "absolute",
             zIndex: 30,
@@ -72,16 +73,15 @@ export function CallLayer() {
             height: BAR_HEIGHT,
             paddingHorizontal: 18,
             borderRadius: BAR_HEIGHT / 2,
-            backgroundColor: c.answer,
+            backgroundColor: onCall(call) ? c.answer : c.decline,
           }}
         >
           <Phone size={14} color="#fff" strokeWidth={2} />
           <T v="label" color="#fff" lines={1} style={{ fontSize: 14, fontVariant: ["tabular-nums"], flexShrink: 1 }}>
-            {botName(place.s.bot)} · {time} · Return to call
+            {botName(away.bot)} · {says}
           </T>
         </Pressable>
       ) : null}
-      {place && !place.away ? <CallCard key={place.s.bot.id} s={place.s} /> : null}
       {ringing?.item ? <Ringing s={ringing.s} item={ringing.item} /> : null}
     </>
   );

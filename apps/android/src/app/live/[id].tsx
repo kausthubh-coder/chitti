@@ -3,14 +3,15 @@ import { botName } from "@chitti/core/bots.logic";
 import { doingSince, pageStatus } from "@chitti/core/livePages.logic";
 import type { BotState, LivePageState, PagePart } from "@chitti/core/protocol";
 import { router, useLocalSearchParams } from "expo-router";
-import { ChevronLeft } from "lucide-react-native";
+import { ChevronLeft, Globe } from "lucide-react-native";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Composer } from "../../features/chat/Composer";
 import { LiveWeb } from "../../features/pages/LiveWeb";
 import { PageMenu } from "../../features/pages/PageMenu";
-import { useChitti, useNow } from "../../lib/store";
+import { useOpenChat } from "../../lib/openChat";
+import { useBotOnScreen, useChitti, useNow } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, Round, T, usePill } from "../../ui/kit";
@@ -69,6 +70,8 @@ const Middle = ({ children }: { children: ReactNode }) => (
 
 function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
   const { c } = useTheme();
+  useBotOnScreen(s.bot.id);
+  const openChat = useOpenChat();
   const status = pageStatus(page, useNow(60_000));
   const [shown, setShown] = useState(page.version);
   const [part, setPart] = useState<PagePart | null>(null);
@@ -80,7 +83,17 @@ function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
   return (
     <>
       <Bar>
-        <PageMenu page={page} onGone={back} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          {page.share ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Globe size={15} color={c.ink3} strokeWidth={1.75} />
+              <T v="cap" color={c.ink3}>
+                Public
+              </T>
+            </View>
+          ) : null}
+          <PageMenu page={page} onGone={back} onAsked={() => openChat(page.botId)} />
+        </View>
       </Bar>
       <Offline />
       <View style={{ flex: 1, marginBottom: composerHeight }}>
@@ -123,6 +136,7 @@ function OpenPage({ s, page }: { s: BotState; page: LivePageState }) {
         onHeight={setComposerHeight}
         replying={null}
         onCancelReply={() => {}}
+        onCall={null}
         part={part}
         onCancelPart={() => setPart(null)}
         above={<Doing s={s} />}

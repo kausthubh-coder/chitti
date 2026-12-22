@@ -9,6 +9,7 @@ import { useApiResult, useChitti, useNow } from "../../lib/store";
 import { Page } from "../../ui/Page";
 import { ActRow, EmptyPage, Group, Note, Segments } from "../../ui/rows";
 import { ApprovalBody } from "../chat/Card";
+import { MoreFacts } from "../chat/CardFacts";
 import { More } from "../chat/cardParts";
 import { WrittenAnswers } from "../chat/WrittenAnswers";
 import { RuleSheet } from "../rules/RuleSheet";
@@ -71,6 +72,7 @@ export function HistoryPage() {
                 {unfolded ? (
                   <View style={{ gap: 10, paddingHorizontal: 16, paddingBottom: 14 }}>
                     <ApprovalBody card={unfolded.card} />
+                    <MoreFacts card={unfolded.card} />
                     <WrittenAnswers card={unfolded.card} botId={unfolded.botId} written={unfolded.written} />
                     <RuleUsed card={unfolded.card} />
                   </View>

@@ -155,7 +155,8 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
       else keys.current?.blur();
     },
   });
-  const pending = isDriving && !stream.ready;
+  const pending = isDriving && !stream.ready && !stream.tabClosed;
+  const canType = isDriving && !pending && !stream.tabClosed;
   const ratio = stream.frame ? stream.frame.width / stream.frame.height : 16 / 10;
   const pip = { width: PIP_WIDTH, height: PIP_WIDTH / ratio };
   const pipTop = composerTop - pip.height - 12;
@@ -206,8 +207,10 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
     return () => clearTimeout(timer);
   }, [nothingCopied]);
   const top = insets.top + 8;
-  const stageTop = top + HEAD + (isDriving && !pending ? ADDRESS : 0);
+  const stageTop = top + HEAD + (canType ? ADDRESS : 0);
   const need = viewerNeed(s);
+  const canSwitch = stream.tabs.some(({ id }) => id !== stream.frame?.targetId);
+  const tabCount = `${stream.tabs.length} ${stream.tabs.length === 1 ? "tab" : "tabs"}`;
   const tab = stream.tabs.find((t) => t.id === stream.frame?.targetId);
   const url = tab?.url ?? stream.frame?.url ?? "";
   const title = pending ? "Connecting" : isDriving ? "You have the screen" : name;
@@ -298,10 +301,10 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />
               </Fab>
               <Pressable
-                disabled={stream.tabs.length < 2}
+                disabled={!canSwitch}
                 onPress={() => setTabsOpen(true)}
-                accessibilityRole={stream.tabs.length < 2 ? "header" : "button"}
-                accessibilityLabel={`${title}, ${sub}${stream.tabs.length < 2 ? "" : `, ${stream.tabs.length} tabs`}`}
+                accessibilityRole={canSwitch ? "button" : "header"}
+                accessibilityLabel={`${title}, ${sub}${canSwitch ? `, ${tabCount}` : ""}`}
                 accessibilityLiveRegion="polite"
                 style={{ flex: 1, alignItems: "center" }}
               >
@@ -311,14 +314,14 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 <Quiet small lines={1}>
                   {sub}
                 </Quiet>
-                {stream.tabs.length > 1 ? (
+                {canSwitch ? (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                    <Quiet small>{`${stream.tabs.length} tabs`}</Quiet>
+                    <Quiet small>{tabCount}</Quiet>
                     <ChevronDown size={14} color={c.ink3} strokeWidth={1.75} />
                   </View>
                 ) : null}
               </Pressable>
-              {isDriving && !pending ? (
+              {canType ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <Fab
                     flat
@@ -371,7 +374,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                 }}
               />
             </Sheet>
-            {isDriving && !pending ? (
+            {canType ? (
               <View
                 style={{
                   position: "absolute",
@@ -428,16 +431,22 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
               )}
               {isDriving ? (
                 <>
-                  <View accessibilityRole="toolbar" accessibilityLabel="Keys" style={{ flexDirection: "row", gap: 6 }}>
-                    {KEYS.map(([label, key]) => (
-                      <CardButton
-                        key={key}
-                        title={label}
-                        onPress={() => stream.input({ type: "key", key })}
-                        style={{ flex: 1, minHeight: 44, borderRadius: 14 }}
-                      />
-                    ))}
-                  </View>
+                  {stream.tabClosed ? null : (
+                    <View
+                      accessibilityRole="toolbar"
+                      accessibilityLabel="Keys"
+                      style={{ flexDirection: "row", gap: 6 }}
+                    >
+                      {KEYS.map(([label, key]) => (
+                        <CardButton
+                          key={key}
+                          title={label}
+                          onPress={() => stream.input({ type: "key", key })}
+                          style={{ flex: 1, minHeight: 44, borderRadius: 14 }}
+                        />
+                      ))}
+                    </View>
+                  )}
                   {typing ? null : (
                     <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
                       <CardButton

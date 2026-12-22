@@ -382,10 +382,11 @@ function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: s
       previousIds = seenPageIds(pages);
       if (!chrome || !next) {
         await detach();
-        broadcast({
-          type: "status",
-          message: cardTab ? "The tab this card is about is closed." : "Its Chrome is closed. Take over to open it.",
-        });
+        broadcast(
+          cardTab
+            ? { type: "status", message: "The tab this card is about is closed.", tabClosed: true }
+            : { type: "status", message: "Its Chrome is closed. Take over to open it." },
+        );
         return;
       }
       unwatch ??= deps.browsers.watch(botId);
@@ -535,8 +536,8 @@ function tabStream(deps: StreamDeps, botId: string, control: Control, cardTab: s
             });
             return;
           }
-          if (!viewId || event.viewId !== viewId || control.viewer !== viewer || !lease || control.lease !== lease)
-            return;
+          if (!viewId && event.type !== "tab") return;
+          if (event.viewId !== viewId || control.viewer !== viewer || !lease || control.lease !== lease) return;
           usedClaim = control.claimId;
           if (event.type === "tab") {
             invalidate();

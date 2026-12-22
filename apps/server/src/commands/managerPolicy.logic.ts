@@ -13,6 +13,11 @@ function routinePolicy(owner: string | undefined, botId: string): Policy {
   return owner === botId ? "free" : "approval";
 }
 
+function ownPage(owner: string | undefined, botId: string): Policy {
+  if (!owner) return { refuse: "That page is gone." };
+  return owner === botId ? "free" : { refuse: "Only its own bot or Kausthubh can change a page." };
+}
+
 const policies: {
   [T in Command["type"]]: (command: Extract<Command, { type: T }>, state: AppState, botId: string) => Policy;
 } = {
@@ -74,11 +79,8 @@ const policies: {
   "routine.update": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.remove": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
   "routine.run": ({ routineId }, state, botId) => routinePolicy(state.routines[routineId]?.botId, botId),
-  "page.remove": ({ pageId }, state, botId) => {
-    const owner = state.pages?.[pageId]?.botId;
-    if (!owner) return { refuse: "That page is gone." };
-    return owner === botId ? "free" : { refuse: "Only its own bot or Kausthubh can remove a page." };
-  },
+  "page.remove": ({ pageId }, state, botId) => ownPage(state.pages?.[pageId]?.botId, botId),
+  "page.unshare": ({ pageId }, state, botId) => ownPage(state.pages?.[pageId]?.botId, botId),
   "rule.save": viaChangeRule,
   "rule.remove": viaChangeRule,
   "rule.undo": () => ({ refuse: "Only Kausthubh can undo a rule." }),

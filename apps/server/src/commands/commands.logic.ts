@@ -589,6 +589,10 @@ export function decide(
           : []),
       ];
     }
+    case "page.unshare": {
+      if (!state.pages?.[command.pageId]?.share) throw new Rejected("That page isn't shared.");
+      return [{ type: "page.shared", pageId: command.pageId, share: null }];
+    }
     case "device.register": {
       const known = state.devices[command.device.id];
       if (known && sameRegistration(known, command.device, now)) return [];
