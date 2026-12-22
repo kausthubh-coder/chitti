@@ -495,6 +495,7 @@ export function createChitti(options: AppOptions) {
         log,
         cards,
         emailedCode: emailedCode({ log, permissions, accounts: options.accounts ?? null }),
+        scriptPageAt: dialogs.scriptPageAt,
       })
     : null;
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
