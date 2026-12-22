@@ -42,7 +42,7 @@ const ORDER: Record<RuleSays, number> = { does: 0, asks: 1, never: 2 };
 export const sentenceIn = (state: AppState, rule: RuleDraft) => ruleSentence(rule, (id) => nameOf(state, id));
 
 function sorted(rules: Rule[]) {
-  return rules.toSorted((a, b) => ORDER[a.says] - ORDER[b.says] || b.savedAt - a.savedAt);
+  return [...rules].sort((a, b) => ORDER[a.says] - ORDER[b.says] || b.savedAt - a.savedAt);
 }
 
 export function ruleGroups(state: AppState, botId?: string): RuleGroup[] {

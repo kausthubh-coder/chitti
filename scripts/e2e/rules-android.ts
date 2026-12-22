@@ -96,7 +96,7 @@ const steps: Record<string, () => Promise<void>> = {
     await press("Next");
     await shows("inbox can submit forms on any linkedin.com page without asking");
     assert.deepEqual(rules(), [], "Nothing is saved before he taps Save.");
-    await fill("Only if", "it's a job application");
+    await fill("Always", "it's a job application");
     await shot("2-new-rule");
     await press("Save");
     await until("the saved rule", () => rules()[0]?.when === "it's a job application");
@@ -191,7 +191,7 @@ const steps: Record<string, () => Promise<void>> = {
     await shows("A stricter rule comes first: “Every bot asks before posting anywhere”");
     await shot("11-stricter");
     log.append({ type: "rule.removed", ruleId: "asks" });
-    await fill("Only if", "it's about Chitti");
+    await fill("Always", "it's about Chitti");
     await press("Save");
     await until("the changed card rule", () => rules().some(({ when }) => when === "it's about Chitti"));
     const own = rules().filter(({ botId }) => botId === "errands");
@@ -227,6 +227,7 @@ const steps: Record<string, () => Promise<void>> = {
 };
 
 try {
+  open("settings/rules");
   phone("settings", "appearance", theme);
   for (const [name, step] of Object.entries(steps)) {
     await step();
