@@ -1,4 +1,4 @@
-import { PlacesView, type PlaceView, type Travel } from "./protocol.ts";
+import { type PlacesBlock, PlacesView, type PlaceView, type Travel } from "./protocol.ts";
 
 const SHOWN_MS = 10 * 60_000;
 const BY = { drive: "by car", walk: "walk", bike: "by bike", transit: "by transit" } as const;
@@ -18,6 +18,28 @@ export const directionsUrl = (id: string, name: string, travel: Travel) =>
     destination_place_id: id,
     travelmode: MODE[travel],
   })}`;
+
+export const placesUnread = (block: PlacesBlock): PlacesView => ({
+  map: null,
+  places: block.places.map((id) => ({
+    id,
+    name: null,
+    address: null,
+    rating: null,
+    price: null,
+    hours: null,
+    minutes: null,
+    photos: [],
+    url: placeUrl(id),
+    directions: directionsUrl(id, "place", block.travel),
+  })),
+  note: "Chitti couldn't load these places. Open this chat again to retry.",
+});
+
+export const hoursRow = (line: string): [day: string, hours: string] => {
+  const [day = "", ...hours] = line.split(": ");
+  return [day, hours.join(": ")];
+};
 
 export const placeFacts = ({ rating, price, hours }: PlaceView) =>
   [rating?.toFixed(1), price, hours?.now].filter(Boolean).join(" · ");
