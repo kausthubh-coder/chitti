@@ -1,4 +1,5 @@
 import { callOver } from "./call.logic.ts";
+import { connectTitle } from "./connections.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine, plainMarkdown } from "./markdown.logic.ts";
 import {
@@ -37,6 +38,7 @@ export function cardAsked(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
+  if (card.type === "connect") return connectTitle(card);
   if (card.type === "blocked") return card.reason;
   if (card.type === "watch") return card.note;
   if (card.type === "webhook-secret") return "Webhook setup";

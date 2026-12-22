@@ -2,6 +2,7 @@ import { type BotStatus, botName, jobLine, nameOf, orderBots } from "./bots.logi
 import { spokenItem } from "./call.logic.ts";
 import { displayedAnswer, toolFor } from "./cards.logic.ts";
 import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "./chat.logic.ts";
+import { connectTitle } from "./connections.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { routineThread, startedByHim } from "./origin.logic.ts";
@@ -48,6 +49,7 @@ export const emptyState = (): AppState => ({
   sitesOff: {},
   activity: [],
   accountHealth: {},
+  accountLabels: {},
   devices: {},
   plugins: {},
   handoffs: {},
@@ -382,11 +384,19 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           : without(state.reconnectNotices ?? {}, key),
       };
     }
+    case "account.named": {
+      const key = `${event.app}/${event.account}`;
+      return {
+        ...next,
+        accountLabels: event.label ? { ...state.accountLabels, [key]: event.label } : without(state.accountLabels, key),
+      };
+    }
     case "account.removed": {
       const key = `${event.app}/${event.account}`;
       return {
         ...next,
         accountHealth: without(state.accountHealth, key),
+        accountLabels: without(state.accountLabels, key),
         reconnectNotices: without(state.reconnectNotices ?? {}, key),
       };
     }
@@ -1252,6 +1262,7 @@ export function cardLine(card: Card): string {
   if (card.type === "question") return card.prompt;
   if (card.type === "approval") return card.title;
   if (card.type === "dynamic") return card.title;
+  if (card.type === "connect") return connectTitle(card);
   if (card.type === "blocked") return `${card.reason} Tap to take over.`;
   if (card.type === "login-permission" && card.saved) return `Which card for ${card.host}?`;
   if (card.type === "login-permission")

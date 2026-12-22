@@ -17,6 +17,7 @@ export function askKey(card: Card, waiter: CardWaiter): string | null {
     return JSON.stringify([card.type, waiter.actionKey, card.origin]);
   if (waiter.kind !== "message" || !needsHim(card)) return null;
   if (waiter.runs && card.type === "approval") return JSON.stringify([card.type, card.execution?.digest, card.origin]);
+  if (card.type === "connect") return JSON.stringify([card.type, card.target]);
   if (card.type !== "approval" && card.type !== "question" && card.type !== "dynamic") return null;
   const title = cardAsked(card).trim().replace(/\s+/g, " ").toLowerCase();
   if (card.type === "approval")
@@ -96,6 +97,8 @@ export function cardCue(card: Card): string {
       return "Choose an answer in chat.";
     case "dynamic":
       return "Check the card in chat.";
+    case "connect":
+      return "Connect it in chat.";
     case "webhook-secret":
       return "Open chat to finish webhook setup.";
     case "watch":

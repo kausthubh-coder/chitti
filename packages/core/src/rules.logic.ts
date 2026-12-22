@@ -1,4 +1,5 @@
-import { APP_NAMES } from "./brands.ts";
+import { appName } from "./brands.ts";
+import { mcpIdOf } from "./mcp.logic.ts";
 import { startedByHim } from "./origin.logic.ts";
 import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
@@ -63,6 +64,7 @@ function withoutARule({ kind, place }: OneAct): RuleSays {
   const own = kind === "pay" || kind === "merge" ? undefined : (phone ?? plugin)?.defaults?.[kind];
   if (own) return own;
   if (plugin) return "asks";
+  if (mcpIdOf(place.app)) return kind === "read" ? "does" : "asks";
   if (kind === "read" || kind === "edit") return "does";
   return kind === "delete" && !phone ? "never" : "asks";
 }
@@ -248,8 +250,7 @@ const BEFORE: Record<RuleKind, string> = {
   other: "doing other things",
 };
 
-export const appLabel = (app: string) =>
-  pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? APP_NAMES[app] ?? app;
+export const appLabel = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? appName(app);
 
 const isWeb = (site: string) => /^https?:\/\//.test(site);
 

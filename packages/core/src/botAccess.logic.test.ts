@@ -19,9 +19,10 @@ const view: ConnectionsView = {
     {
       key: "gmail",
       name: "Gmail",
-      featured: true,
+      about: null,
       accounts: ["personal", "school"].map((name) => ({
         name,
+        label: name,
         identity: null,
         health: "working",
         problem: null,
@@ -29,6 +30,7 @@ const view: ConnectionsView = {
       })),
     },
   ],
+  mcps: [],
   accountsError: null,
   onePassword: { state: "connected", problem: null, vaults: [] },
   logins: [

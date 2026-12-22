@@ -5,6 +5,7 @@ import { AVATAR_INK, AVATAR_WHITE, type AvatarFace, blobPath } from "./avatar.lo
 import { botName } from "./bots.logic.ts";
 import { cardCue } from "./cards.logic.ts";
 import { activity, andList, cardAsked, needsHim, showsAsNew } from "./chat.logic.ts";
+import { connectTitle } from "./connections.logic.ts";
 import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
 import { poseOf } from "./facePoses.ts";
 import { plainMarkdown } from "./markdown.logic.ts";
@@ -162,6 +163,8 @@ function askOf({ id, botId, card, fromThread }: CardState): Ask {
       const about = card.blocks.find((block) => block.type === "text")?.text ?? "";
       return plain(card.title, plainMarkdown(about), open("Reconnect"), notNow);
     }
+    case "connect":
+      return plain(connectTitle(card), card.why, open(card.target.kind === "mcp" ? "Review" : "Connect"), notNow);
     case "webhook-secret":
       return plain("Open Chitti to copy the signing secret for your webhook.", undefined, open("Open"));
     case "watch":
