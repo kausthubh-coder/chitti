@@ -123,8 +123,7 @@ const key = (entry: string) => {
 };
 
 function sameFrom(shown: string | undefined, sent: string | undefined): boolean {
-  if (sent === undefined) return shown === undefined;
-  return Boolean(shown && sent) && key(shown!) === key(sent);
+  return shown && sent ? key(shown) === key(sent) : !shown && !sent;
 }
 
 function shownOn(on: string | undefined, site: string | undefined): boolean {

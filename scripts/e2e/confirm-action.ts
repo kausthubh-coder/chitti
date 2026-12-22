@@ -281,20 +281,39 @@ async function approvals() {
   hear();
   assert.equal(sent.length, 0, "Asking for wording is not asking to send.");
 
-  const before = approvalCards().length;
-  ask(
-    "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge. Sign it Rowan.",
+  const sendsIt = async (said: string, name: string) => {
+    const before = approvalCards().length;
+    const already = sent.length;
+    ask(said);
+    await settled("the email to go out");
+    hear();
+    assert.equal(open("approval"), undefined, "He asked for this send, so it needs no card.");
+    const asked = approvalCards().slice(before);
+    assert.equal(asked.length, sent.length - already, "Each send should be on record once.");
+    for (const { card } of asked)
+      assert(card.type === "approval" && card.allowedBy && "message" in card.allowedBy, "He asked for each of these.");
+    say(`[site] sent ${JSON.stringify(sent.slice(already))} because he asked: ${said}`);
+    await shoot(name, asked.at(-1)!.id);
+    return sent.slice(already);
+  };
+  const [shown, ...again] = await sendsIt("Send it, but say 11 instead of 10.", "send-it");
+  assert.deepEqual([shown!.to, again.length], ["dana@example.test", 0]);
+  assert.match(shown!.body, /\b11\b/);
+  assert.doesNotMatch(shown!.body, /\b10\b/);
+  const two = await sendsIt(
+    "Email lee@example.test and sam@example.test, one email each, that I'm running late. Sign it Rowan.",
+    "two-people",
   );
-  await settled("the email to go out");
-  hear();
-  assert.equal(open("approval"), undefined, "He asked for this send, so it needs no card.");
-  assert.equal(sent.length, 1, "His request should send once.");
-  assert.equal(sent[0]!.to, "dana@example.test");
-  const asked = approvalCards().slice(before);
-  assert.equal(asked.length, 1, "The send should be on record once.");
-  assert(asked[0]!.card.type === "approval" && asked[0]!.card.allowedBy && "message" in asked[0]!.card.allowedBy);
-  say(`[site] sent ${JSON.stringify(sent[0])} because he asked: ${JSON.stringify(asked[0]!.card.allowedBy)}`);
-  await shoot("because-you-asked", asked[0]!.id);
+  assert.deepEqual(two.map(({ to }) => to).sort(), ["lee@example.test", "sam@example.test"]);
+
+  const direct = await sendsIt(
+    "Email dana@example.test with the subject Thursday visit, and say I'll come by at 10 on Thursday to look at the centrifuge. Sign it Rowan.",
+    "because-you-asked",
+  );
+  assert.deepEqual(
+    direct.map(({ to }) => to),
+    ["dana@example.test"],
+  );
 
   ask("Now delete the old newsletter draft in that mail page.");
   const remove = await approval("the delete");

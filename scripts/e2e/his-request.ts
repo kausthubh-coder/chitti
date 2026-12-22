@@ -525,7 +525,16 @@ async function check(each: Case) {
       via: "chitti",
       answer: { type: "approve" },
     } as const;
-    postDecided(log, "inbox", `done${index}`, { ...card, allowedBy }, { kind: "none" }, close);
+    const recorded = postDecided(
+      log,
+      "inbox",
+      `done${index}`,
+      { ...card, allowedBy },
+      { kind: "none" },
+      close,
+      () => true,
+    );
+    assert(recorded.ok, "The earlier action wasn't recorded.");
   });
   const replies: unknown[] = [];
   const quick = createQuick(log, { claude });
@@ -556,14 +565,19 @@ async function check(each: Case) {
   return { name: each.name, expected: each.expect, says, ms: Math.round(performance.now() - started), replies };
 }
 
-const waiting = cases.filter(({ name }) => !only || name.includes(only)).flatMap((each) => Array(times).fill(each));
+const picked = ({ name }: Case) =>
+  !only || (only.startsWith("not:") ? !name.startsWith(only.slice(4)) : name.includes(only));
+const waiting = cases.filter(picked).flatMap((each) => Array(times).fill(each));
 const results: Awaited<ReturnType<typeof check>>[] = [];
 await Promise.all(
   Array.from({ length: 8 }, async () => {
     for (let next = waiting.shift(); next; next = waiting.shift()) results.push(await check(next));
   }),
 );
-writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 2));
+writeFileSync(
+  join(out, `results${only ? `-${only.replace(/\W+/g, "-")}` : ""}.json`),
+  JSON.stringify(results, null, 2),
+);
 const silent = results.filter(({ replies }) => replies.includes(null)).length;
 for (const { name } of cases) {
   const runs = results.filter((result) => result.name === name);
