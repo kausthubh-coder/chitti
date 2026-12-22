@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import type { HarnessEvent, TurnRequest, TurnResult } from "../harness/harness.ts";
-import { CHROME_WORKS, GAVE_UP, MAX_STARTS } from "./stoppedJobs.ts";
+import { CARRY_ON } from "./runner.ts";
+import { CHROME_WORKS, MAX_STARTS, STOPPED_TRYING } from "./stoppedJobs.ts";
 
 const TEST_MS = 15;
 const JOB = "Apply to the three jobs";
@@ -16,8 +17,22 @@ afterEach(async () => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-type World = { chrome: "works" | "broken" | "only opens"; sent: string[]; heard: string[]; refusals: string[] };
-const world = (chrome: World["chrome"] = "broken"): World => ({ chrome, sent: [], heard: [], refusals: [] });
+type World = {
+  chrome: "works" | "broken" | "only opens";
+  sent: string[];
+  heard: string[];
+  refusals: string[];
+  waits: "never" | "after the refusal" | "when started";
+};
+const world = (chrome: World["chrome"] = "broken", waits: World["waits"] = "never"): World => ({
+  chrome,
+  sent: [],
+  heard: [],
+  refusals: [],
+  waits,
+});
+const cut = (signal: AbortSignal) =>
+  new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
 
 class Applicant extends FakeHarness {
   useChrome: (signal: AbortSignal) => Promise<string | null> = async () => null;
@@ -35,8 +50,13 @@ class Applicant extends FakeHarness {
       return { session, status: "completed", error: null };
     };
     if (request.text.includes("Hello")) return say("Hi.");
+    if (request.text.includes(CARRY_ON)) return say(LEFT);
     if (request.text.includes("Read this")) {
-      await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
+      await cut(request.signal);
+      return { session, status: "interrupted", error: null };
+    }
+    if (world.waits === "when started" && request.text.includes(CHROME_WORKS)) {
+      await cut(request.signal);
       return { session, status: "interrupted", error: null };
     }
     for (const job of ["Skydio", "AiDash", "Bright Machines"].filter((name) => !world.sent.includes(name))) {
@@ -44,6 +64,10 @@ class Applicant extends FakeHarness {
       if (request.signal.aborted) return { session, status: "interrupted", error: null };
       if (refusal) {
         world.refusals.push(refusal);
+        if (world.waits === "after the refusal") {
+          await cut(request.signal);
+          return { session, status: "interrupted", error: null };
+        }
         return say(`${3 - world.sent.length} applications are left. I'll go on when Chrome works.`);
       }
       world.sent.push(job);
@@ -173,7 +197,7 @@ test("small talk while Chrome is broken doesn't lose the job", async () => {
   say("Hello");
   await until(() => chat().includes("Hi."), "his answer");
   await idle();
-  expect(bot().stoppedJobs).toMatchObject([{ starts: 0, started: false }]);
+  expect(bot().stoppedJobs).toMatchObject([{ starts: 0, waiting: true }]);
   scene.chrome = "works";
   await until(() => scene.sent.length === 3, "the job to finish");
 });
@@ -215,12 +239,12 @@ test("after three starts that didn't help, the bot says so once and stops trying
   const scene = world("only opens");
   const { say, chat, bot, tests } = boot(scene);
   say(JOB);
-  await until(() => chat().includes(GAVE_UP), "the bot to give up");
+  await until(() => chat().includes(STOPPED_TRYING), "the bot to give up");
   const before = tests();
   await Bun.sleep(TEST_MS * 4);
   expect(tests()).toBe(before);
   expect(scene.heard).toHaveLength(1 + MAX_STARTS);
-  expect(chat().filter((text) => text === GAVE_UP)).toHaveLength(1);
+  expect(chat().filter((text) => text === STOPPED_TRYING)).toHaveLength(1);
   expect(bot().stoppedJobs).toBeUndefined();
 });
 
@@ -233,5 +257,67 @@ test("a job that ends with Chrome working is left alone", async () => {
   await Bun.sleep(TEST_MS * 4);
   expect(bot().stoppedJobs).toBeUndefined();
   expect(tests()).toBe(0);
+  expect(scene.heard).toHaveLength(1);
+});
+
+test("an update right after Chrome failed doesn't lose the job", async () => {
+  const scene = world("broken", "after the refusal");
+  const first = boot(scene);
+  first.say(JOB);
+  await until(() => scene.refusals.length, "Chrome to fail");
+  await first.app.close({ restarting: true });
+  scene.waits = "never";
+  const second = boot(scene, first.home);
+  await until(() => second.chat().includes(LEFT), "the bot to end its turn");
+  expect(scene.heard[1]).toContain(CARRY_ON);
+  scene.chrome = "works";
+  await until(() => scene.sent.length === 3, "the job to finish");
+  expect(second.bot().stoppedJobs).toBeUndefined();
+});
+
+test("small talk after he paused a started job doesn't lose the job", async () => {
+  const scene = world("broken", "when started");
+  const { say, send, chat, bot } = boot(scene);
+  say(JOB);
+  await until(() => chat().includes(LEFT), "the bot to stop");
+  scene.chrome = "works";
+  await until(() => scene.heard.length === 2, "the start");
+  send({ type: "bot.update", botId: "career", patch: { paused: true } });
+  await until(() => !bot().turn, "the turn to end");
+  scene.waits = "never";
+  say("Hello");
+  send({ type: "bot.update", botId: "career", patch: { paused: false } });
+  await until(() => chat().includes("Hi."), "his answer");
+  await until(() => scene.sent.length === 3, "the job to finish");
+});
+
+test("a job that is cut off each time Chitti starts it stops after three starts", async () => {
+  const scene = world("broken", "when started");
+  const { say, send, chat, bot } = boot(scene);
+  say(JOB);
+  await until(() => chat().includes(LEFT), "the bot to stop");
+  scene.chrome = "works";
+  for (let start = 1; start <= MAX_STARTS; start++) {
+    await until(() => scene.heard.length === 1 + start, `start ${start}`);
+    send({ type: "bot.update", botId: "career", patch: { paused: true } });
+    await until(() => !bot().turn, "the turn to end");
+    send({ type: "bot.update", botId: "career", patch: { paused: false } });
+  }
+  await until(() => chat().includes(STOPPED_TRYING), "the bot to give up");
+  await Bun.sleep(TEST_MS * 4);
+  expect(scene.heard).toHaveLength(1 + MAX_STARTS);
+  expect(bot().stoppedJobs).toBeUndefined();
+});
+
+test("Stop on a bot that isn't working drops the job", async () => {
+  const scene = world();
+  const { say, send, idle, bot } = boot(scene);
+  say(JOB);
+  await until(() => bot().stoppedJobs, "the job to stop");
+  await idle();
+  send({ type: "turn.stop", botId: "career" });
+  scene.chrome = "works";
+  await Bun.sleep(TEST_MS * 4);
+  expect(bot().stoppedJobs).toBeUndefined();
   expect(scene.heard).toHaveLength(1);
 });

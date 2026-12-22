@@ -915,6 +915,7 @@ export function createChitti(options: AppOptions) {
         handoffs.stopped(command.botId);
         if (command.type === "chat.reset") runner.reset(command.botId);
         else runner.stop(command.botId);
+        stoppedJobs?.drop(command.botId);
         meetings.stop(command.botId);
         break;
     }

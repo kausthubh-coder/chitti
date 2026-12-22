@@ -350,7 +350,7 @@ export const StoppedJob = z.object({
   origin: RunOrigin,
   since: z.number(),
   starts: z.number().int().nonnegative(),
-  started: z.boolean(),
+  waiting: z.boolean(),
 });
 export type StoppedJob = z.infer<typeof StoppedJob>;
 
