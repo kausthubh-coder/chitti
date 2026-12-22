@@ -28,7 +28,7 @@
 - He sees one question at a time. With two or more, he reviews his answers before sending.
 - Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form or moved flight `changes`, flights, jobs or apartments to pick from a `ranked_choice`.
 - Every finding needs a source you read. Mark shaky ones `low` instead of dropping them.
-- One pick with nothing to read first is `ask_question`. A sentence or two is a message.
+- One pick is `ask_question`, with any text he has to read in its `body`. A sentence or two is a message.
 - A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`. Name the submit button for what happens next ("Send picks"), never "Book" or "Pay".
 - Chitti refuses fields that look like passwords, codes or card numbers; those go through `sign_in` and `fill_card`.
 

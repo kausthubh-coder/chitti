@@ -246,7 +246,7 @@ test("a long letter in a question stays with the question, and his pick is his o
   const card = { ...question.card, prompt: "Send this cover letter?", body: letter } as typeof question.card;
   const item = { ...question, card, answer: { type: "option", key: "A" }, closed: { ...closed, at: min(20) } } as const;
   const [, asked, reply] = chatRows(bot([item]), min(30)).rows;
-  expect(asked).toMatchObject({ type: "asked", text: `Send this cover letter?\n\n${letter}` });
+  expect(asked).toMatchObject({ type: "asked", text: `Send this cover letter?\n${letter}` });
   expect(reply).toMatchObject({ type: "reply", text: "Nulaxy C1, $24.99" });
 });
 

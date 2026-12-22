@@ -14,7 +14,7 @@ export type Settled = { thing: boolean; reply: string | null; late: boolean };
 export function askedText({ card }: Pick<CardItem, "card">): string {
   switch (card.type) {
     case "question":
-      return [card.prompt, card.body].filter(Boolean).join("\n\n");
+      return [card.prompt, card.body].filter(Boolean).join("\n");
     case "login-permission":
       return card.saved ? `Can I use a saved card on ${card.host}?` : `Can I use your ${card.site} login?`;
     case "phone-access":
@@ -31,6 +31,12 @@ export const isThing = (card: Card): card is ApprovalCard =>
 export function thingTitle(card: ApprovalCard): string {
   if (card.about?.kind === "email") return card.about.email.subject || "No subject";
   return (card.action === "pay" ? paymentView(card).title : card.title).trim().replace(/\?$/, "");
+}
+
+export function thingLine({ about, rows, payment, preview, file }: ApprovalCard): string {
+  if (about?.kind === "email") return `To ${about.email.to.join(", ")}`;
+  if (about?.kind === "pr") return `${about.pr.repo}, pull request ${about.pr.number}`;
+  return payment?.amount || rows.map(([, value]) => value).join(" · ") || file?.name || preview || "";
 }
 
 const APPROVED: Partial<Record<ApprovalCard["action"], string>> = {

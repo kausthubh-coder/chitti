@@ -26,7 +26,7 @@ import {
   type LoginChoices,
   WebhookSecret,
 } from "@chitti/core/protocol";
-import { alwaysOffer, thingTitle } from "@chitti/core/settled.logic";
+import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
 import { Check, ChevronDown, CreditCard, Smartphone } from "lucide-react";
@@ -777,11 +777,20 @@ function Folded({ text }: { text: string }) {
     return () => observer.disconnect();
   }, [open]);
   return (
-    <button type="button" disabled={!long} aria-expanded={long ? open : undefined} onClick={() => setOpen(!open)}>
+    <>
       <span ref={body} className={open ? "fold open" : "fold"}>
         {text}
       </span>
-    </button>
+      {long ? (
+        <button
+          type="button"
+          className="unfold-all"
+          aria-label={open ? "Show less" : "Show all of it"}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -813,12 +822,6 @@ export function ReplyBubble({ row }: { row: RowOf<"reply"> }) {
       {row.newest && row.items.length === 1 ? <Always item={row.items[0]!} /> : null}
     </div>
   );
-}
-
-function thingLine({ about, rows, payment, preview, file }: ApprovalCard): string {
-  if (about?.kind === "email") return `To ${about.email.to.join(", ")}`;
-  if (about?.kind === "pr") return `${about.pr.repo}, pull request ${about.pr.number}`;
-  return payment?.amount ?? rows[0]?.[1] ?? file?.name ?? preview ?? "";
 }
 
 export function ThingCard({ row }: { row: RowOf<"thing"> }) {

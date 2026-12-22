@@ -234,7 +234,7 @@ test("a rule can't send an answer he hasn't seen: the bot asks him first, then t
   f.answer({ type: "approve", always: true });
   const cards = Object.keys(f.log.state().cards).length;
   expect(await f.confirm({ ...submit, written: [why] })).toBe(
-    'Not yet: his rule lets this go without a card, so he wouldn\'t see what you wrote for "Why do you want to work with lab instruments?". Ask him with ask_question first, with your text in body and an option like \'Send it as written\'. Then call this again without written, using his answer.',
+    "Not yet: his rule lets this go without a card, so he wouldn't see what you wrote for \"Why do you want to work with lab instruments?\". Ask him with ask_question first, with your text in body and an option like 'Send it as written'. Then call this again without written, using his answer.",
   );
   expect(Object.keys(f.log.state().cards)).toHaveLength(cards);
   expect(await f.confirm(submit)).toStartWith("His rule allows this.");

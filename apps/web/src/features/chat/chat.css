@@ -638,13 +638,14 @@
     display: block;
   }
 }
-.cx .steps.under {
+.cx .steps.did {
   width: min(78%, 520px);
   margin: 8px 0 6px 4px;
 }
-.cx .msg > button:disabled {
-  opacity: 1;
-  cursor: auto;
+.cx .unfold-all {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
 .cx .fold {
   display: -webkit-box;

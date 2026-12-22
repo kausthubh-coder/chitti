@@ -359,7 +359,7 @@ export function Message({
       ) : null}
       {files.length ? <FileCards botId={item.botId} paths={files} /> : null}
       {did && showsDid ? (
-        <div className="steps under">
+        <div className="steps did">
           <DidPanel did={did} />
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { MORE_EMOJI, myReaction, TAPBACKS, type Talk } from "@chitti/core/chat.logic";
-import { Plus, Reply } from "lucide-react-native";
+import { ListChecks, type LucideIcon, Plus, Reply } from "lucide-react-native";
 import { useState } from "react";
 import { Modal, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
@@ -11,18 +11,44 @@ import { T, useFloat } from "../../ui/kit";
 import { Bubble, type BubbleRect } from "./Message";
 
 const GAP = 10;
-const MENU_HEIGHT = 56;
+const ITEM_HEIGHT = 44;
+const MENU_PADDING = 12;
 const BAR_HEIGHT = 50;
+
+function MenuItem({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        height: ITEM_HEIGHT,
+        paddingHorizontal: 12,
+        borderRadius: 14,
+        backgroundColor: pressed ? c.select : "transparent",
+      })}
+    >
+      <Icon size={17} color={c.ink} strokeWidth={1.75} />
+      <T v="label">{label}</T>
+    </Pressable>
+  );
+}
 
 export function Tapback({
   item,
   rect,
   onReply,
+  onDid,
   onClose,
 }: {
   item: Talk;
   rect: BubbleRect;
   onReply: () => void;
+  onDid: (() => void) | null;
   onClose: () => void;
 }) {
   const { c } = useTheme();
@@ -36,7 +62,8 @@ export function Tapback({
   const current = myReaction(item);
   const roomAbove = rect.y - insets.top - 12;
   const below = roomAbove < barHeight + GAP;
-  const bubbleBottom = Math.min(rect.y + rect.height, screen.height - insets.bottom - MENU_HEIGHT - GAP * 2);
+  const menuHeight = MENU_PADDING + ITEM_HEIGHT * (onDid ? 2 : 1);
+  const bubbleBottom = Math.min(rect.y + rect.height, screen.height - insets.bottom - menuHeight - GAP * 2);
   const bubbleTop = below ? Math.max(insets.top + 12, rect.y) : rect.y;
   const side = mine ? { right: Math.max(12, screen.width - rect.x - rect.width) } : { left: Math.max(12, rect.x) };
   const pick = (emoji: string) => {
@@ -96,7 +123,7 @@ export function Tapback({
             borderRadius: 18,
           }}
         >
-          <Bubble item={item} />
+          <Bubble item={item} last />
         </View>
         <Animated.View
           entering={entering}
@@ -167,26 +194,24 @@ export function Tapback({
             float,
           ]}
         >
-          <Pressable
+          <MenuItem
+            icon={Reply}
+            label="Reply"
             onPress={() => {
               onReply();
               onClose();
             }}
-            accessibilityRole="button"
-            accessibilityLabel="Reply"
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              height: 44,
-              paddingHorizontal: 12,
-              borderRadius: 14,
-              backgroundColor: pressed ? c.select : "transparent",
-            })}
-          >
-            <Reply size={17} color={c.ink} strokeWidth={1.75} />
-            <T v="label">Reply</T>
-          </Pressable>
+          />
+          {onDid ? (
+            <MenuItem
+              icon={ListChecks}
+              label="What it did"
+              onPress={() => {
+                onDid();
+                onClose();
+              }}
+            />
+          ) : null}
         </Animated.View>
       </Animated.View>
     </Modal>
