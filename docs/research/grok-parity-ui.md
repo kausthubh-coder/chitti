@@ -38,10 +38,10 @@ Code shows what the app can do, not what every account gets. Some of it sits beh
 | --- | --- | --- | --- |
 | Bubble | 19 px corners, 8 px by 14 px padding, 15 px text on 22 px lines. Joined corners 6 px. No tail. A faint light edge along the top. [code] app-1 @743221, tokens | 18 px corners, 7 px by 13 px, 15/21 on the desktop and 17/22 on the phone. Tail on the last bubble of a group. [seen, measured] | Equal. The tail is what makes Chitti read as Messages. |
 | Width | The smaller of 80% and 560 px, always leaving 82 px free. Tables and code may grow to 760 px. [code] | 525 px at most on the desktop [seen] | Grok, for wide tables only. |
-| Colours | His: `#1c1c1c`. The bot's: 6% black. White page. Accent colours exist for his bubble, blue is `#126fd4`. [code] tokens | His: near black. The bot's: warm light grey. | Equal. Grok's own blue bubble is a shade darker than its blue buttons, so white text stays readable. Useful if Kausthubh picks Messages blue. |
-| Between groups | 12 px, with 2 px inside a group | Similar | Equal |
+| Colours | His: `#1c1c1c`. The bot's: 6% black. White page. [code] tokens. A switch the server controls gives his bubbles the **bot's colour**, one step darker so white text stays readable (orange `#d2550a`, blue `#126fd4`, green `#0d9655`); a grey bot stays black. [code] `botTint` in app-1. xAI's phone clip shows it on, the desktop clip shows black. [web] [guides](https://grok.com/guides/bot) | His: near black. The bot's: warm light grey. Kausthubh is choosing between blue and black. | His choice. Bot colours tell him at a glance who he is talking to; Messages blue is closer to what he asked for. |
+| Between groups | 12 px before a new group [code] app-1 @743221 | About 8 px [code] `app.css` | Equal |
 | Time labels | After a 15-minute gap or a new day. [code] app-1 @42271, constant `9e5` in platform code | After one hour or a new day, as in Messages (`STAMP_GAP_MS`) | Chitti. Bots write in bursts, so 15 minutes would add a line to almost every exchange. |
-| Exact time of one message | On hover | On hover on the desktop, swipe left on the phone | Chitti, on the phone. |
+| Exact time of one message | Read out to screen readers with the sender. I didn't find a visible time on hover. [code] app-1 @61999 | On hover on the desktop, swipe left on the phone | Chitti |
 | One emoji alone | 32 px in a small round bubble [code] | Normal text size | Grok. Small, and it's what Messages does (without the bubble). |
 | Long message from him | Folds past a set height with a 60 px fade and "Show more". Opens in 240 ms. [code] app-1 @708231 | Shown in full | Grok. He pastes long text; folding keeps the reply in view. |
 | New messages line | "Unread" in the middle of a thin blue line. A pill at the edge: "3 new messages", "Many new messages" past 50, with a close button. A second pill with a bell: "2 items need your attention". [code] app-2 @721799, @725649 | "3 waiting for you ↑" under the header [seen] | Equal on what needs him. Grok also takes you to the first unread message. |
@@ -72,7 +72,7 @@ Grok never shows a tool name or a bare verb. The server sends a kind of work, an
 | Changing the line | The new line slides up 4 px and fades in over 180 ms, and each line stays for a minimum time so it doesn't flicker. The row itself grows in from 92% over 180 ms and leaves in 140 ms. [code] app-1 @773499, keyframes | Text swaps | Grok |
 | Reduced motion | Every movement becomes a 120 ms fade [code] | Movement is switched off | Equal |
 | Detail on demand | The sentence. Task cards hold the rest. | The Activity panel lists steps, helpers and decisions, with Stop for each | Chitti |
-| For screen readers | Says "{name} is working", then "{name} replied", "{name} asked: {question}", "{name} stopped without replying" or "{name} finished working". Never each step. [code] app-2 @226993 | No announcement when a bot replies | Grok |
+| For screen readers | Says "{name} is working", then "{name} replied", "{name} asked: {question}", "{name} stopped without replying" or "{name} finished working". Never each step. [code] app-2 @226993 | No announcement when a bot replies: I found no live region for the chat [code] `ChatView.tsx` | Grok |
 
 ### Sending, failing and coming back
 
@@ -92,4 +92,4 @@ Grok never shows a tool name or a bare verb. The server sends a kind of work, an
 | Threads | "Reply in thread", with a branch line and a count under the message | None | Not worth copying. One bot, one conversation. |
 | Reply | Quote above the field, "Jump to replied message", the original flashes | Same, plus swipe to reply and quoting selected text [seen, code] | Equal |
 | Pictures and drawings | "Copy diagram" as a picture, mark up a picture before sending | Copy table, copy code | Grok, for mark-up (see Attachments) |
-| Edit a sent message | No sign of it in the code or the docs | None | Equal |
+| Edit a sent message | Only as a way out of a blocked message: the notice offers "Edit", which rolls the chat back to before it, or "Start fresh". Not in the normal menu. [code] app-0 @566327 | None | Equal |
