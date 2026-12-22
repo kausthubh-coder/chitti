@@ -623,7 +623,7 @@ test("a tracked thread is one card in its bot's chat that updates in place as th
     tone: "busy",
     status: "Running",
     line: "Running tests, 2 of 3 pass.",
-    meta: ["Last reply just now", "Opus 5.5", "worktree flaky-login"],
+    ago: "Last reply just now",
     link: "https://app.t3.codes/threads/env/mcp%3At1",
     canStop: true,
   });

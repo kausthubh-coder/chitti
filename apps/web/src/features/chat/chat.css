@@ -530,6 +530,18 @@
   font: 400 13px / 18px var(--font);
   color: var(--ink3);
 }
+.cx :is(.live-line, .wk, .ev, .cit > button, .cmore) {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
+  }
+  &.cmore::after {
+    inset: 0 0 -14px;
+  }
+}
 .cx :is(.live-line, .wk, .ev) svg.i.s {
   color: var(--ink3);
   transition: transform 240ms var(--out);

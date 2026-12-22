@@ -321,8 +321,3 @@
   min-width: 32px;
   height: 32px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .cx .vwait i {
-    animation: none;
-  }
-}

@@ -36,7 +36,7 @@ export const step = (action: string, from: any) =>
       LoginPermissionRevoked: "login permission is revoked",
       YouPressStop: "you press Stop",
       TakeOver: "take over",
-      GiveBack: "press I'm done",
+      GiveBack: "press Hand back",
       YouCloseTakeOver: "close the screen",
       ChittiRestarts: "restart",
       RecordAnswer: "Chitti records the answer as received",
