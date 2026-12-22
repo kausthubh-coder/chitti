@@ -20,12 +20,23 @@ const labels = (card: Parameters<typeof askOf>[0], state?: AppState) => ask(card
 test("a payment says who gets it and what pays, and yes needs his fingerprint like in the chat", () => {
   expect(ask(pay)).toEqual({
     title: "Renew kausthubh.dev?",
-    facts: "$12.20 · Visa ending 4242 · www.namecheap.com · For 1 year",
+    facts: "$12.20 · Visa 4242\nwww.namecheap.com",
+    detail: "For 1 year",
     answers: [
       { key: "no", label: "Don't pay", yes: false, answer: { type: "decline" }, fingerprint: false },
       { key: "yes", label: "Pay $12.20", yes: true, answer: { type: "approve" }, fingerprint: true },
     ],
   });
+});
+
+test("a payment he didn't ask for keeps the line that says where it came from out of the part that may be cut", () => {
+  const emailed = ask({
+    ...pay,
+    origin: { type: "signal", kind: "gmail", signalId: "s1" },
+    goal: "Keep the domain another year",
+  });
+  expect(emailed.facts).toBe("$12.20 · Visa 4242\nwww.namecheap.com\nFrom an email");
+  expect(emailed.detail).toBe("For 1 year · Keep the domain another year");
 });
 
 test("a payment whose page total differs says both amounts and can only be answered in the chat", () => {
@@ -38,8 +49,9 @@ test("a payment from before cards had payment facts still says what pays and war
   const old = ask({ ...pay, payment: undefined, rows: [["Card", "Visa ending 4242"]] });
   expect(old.title).toBe("Pay $12.20 to renew kausthubh.dev?");
   expect(old.facts).toBe(
-    "The bot didn't give the amount. Check the details before you pay.\nwww.namecheap.com · Visa ending 4242",
+    "The bot didn't give the amount. Check the details before you pay.\nVisa 4242\nwww.namecheap.com",
   );
+  expect(old.detail).toBe("");
   expect(old.answers.map(({ label, fingerprint }) => [label, fingerprint])).toEqual([
     ["Don't pay", false],
     ["Pay", true],

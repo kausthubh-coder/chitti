@@ -5,7 +5,7 @@ import { cardLine } from "./state.logic.ts";
 import { screenHolder } from "./today.logic.ts";
 
 export type AskAnswer = { key: string; label: string; yes: boolean; answer: CardAnswer; fingerprint: boolean };
-export type Ask = { title: string; facts: string; answers: AskAnswer[] };
+export type Ask = { title: string; facts: string; detail: string; answers: AskAnswer[] };
 
 const PLAIN_ROWS = new Set(["Card", "Change", "Checks", "Site", "When", "Where"]);
 
@@ -20,28 +20,42 @@ export function acceptLabel(card: ApprovalCard): string {
   return card.payment ? `Pay ${card.payment.amount}` : card.confirm;
 }
 
+const rowText = ([name, value]: [string, string]) => (PLAIN_ROWS.has(name) ? value : `${name} ${value}`);
+const lines = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join("\n");
+
+function paymentText(card: ApprovalCard, state: AppState): Pick<Ask, "facts" | "detail"> {
+  const paysWith = card.payment?.card ?? card.rows.find(([name]) => name === "Card")?.[1] ?? "";
+  const shortCard = paysWith.replace(/ ending (?:in )?(?=\d{4}$)/, " ");
+  return {
+    facts: lines(
+      paymentView(card).warning,
+      [card.payment?.amount, shortCard].filter(Boolean).join(" · "),
+      card.site && siteLabel(card.site),
+      approvalOrigin(card.origin, state),
+    ),
+    detail: [...card.rows.filter(([, value]) => value !== paysWith).map(rowText), card.goal, card.preview]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
 function approvalFacts(card: ApprovalCard, state: AppState): string {
   const email = card.about?.kind === "email" ? card.about.email : null;
   const short = [
-    card.payment?.amount ?? "",
-    card.payment?.card ?? "",
     card.site ? siteLabel(card.site) : "",
     email ? `To ${email.to.join(", ")}` : "",
     email?.cc.length ? `Cc ${email.cc.join(", ")}` : "",
     email?.bcc?.length ? `Bcc ${email.bcc.join(", ")}` : "",
     email?.subject ?? "",
-    ...card.rows.map(([name, value]) => (PLAIN_ROWS.has(name) ? value : `${name} ${value}`)),
+    ...card.rows.map(rowText),
   ];
-  return [
-    (card.action === "pay" && paymentView(card).warning) || "",
+  return lines(
     short.filter(Boolean).join(" · "),
-    approvalOrigin(card.origin, state) ?? "",
-    card.goal ?? "",
-    email?.body ?? "",
-    card.preview ?? "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+    approvalOrigin(card.origin, state),
+    card.goal,
+    email?.body,
+    card.preview,
+  );
 }
 
 function onlyInChat(card: ApprovalCard, botId: string, state: AppState, now: number): boolean {
@@ -65,6 +79,7 @@ export function askOf(card: Card, botId: string, state: AppState, now: number): 
     return {
       title,
       facts: "",
+      detail: "",
       answers: card.options.map(({ key, label }) => ({
         key,
         label,
@@ -73,10 +88,10 @@ export function askOf(card: Card, botId: string, state: AppState, now: number): 
         fingerprint: false,
       })),
     };
-  if (card.type !== "approval") return { title, facts: "", answers: [] };
+  if (card.type !== "approval") return { title, facts: "", detail: "", answers: [] };
   return {
     title: card.action === "pay" ? paymentView(card).title : title,
-    facts: approvalFacts(card, state),
+    ...(card.action === "pay" ? paymentText(card, state) : { facts: approvalFacts(card, state), detail: "" }),
     answers: onlyInChat(card, botId, state, now)
       ? []
       : [

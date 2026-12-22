@@ -55,12 +55,29 @@ for (const engine of process.argv[2] === "firefox" ? [firefox] : [chromium]) {
         await shot("spot");
         const line = await waiting.evaluateAll((all) => all.map((el) => el.dataset.chat));
         const first = await spot.getAttribute("data-row");
+        let paid = false;
+        const narrow = width === 1440 ? await page.addStyleTag({ content: ".cx { --list: 220px !important; }" }) : null;
         for (const next of [...line, null]) {
+          if ((await spot.getAttribute("data-row")) === "infra") {
+            await page.waitForTimeout(150);
+            assert.deepEqual(await spot.locator(".answers button").allTextContents(), ["Don't pay", "Pay $12.20"]);
+            assert.deepEqual((await spot.locator(".facts").textContent()).split("\n"), [
+              "$12.20 · Visa 4242",
+              "dash.cloudflare.com",
+              "Started by routine Renewals",
+            ]);
+            assert.equal((await spot.locator(".facts").boundingBox()).height, 3 * 19);
+            if (narrow) assert.equal((await list.boundingBox()).width, 220);
+            await shot("payment");
+            paid = true;
+          }
           await spot.getByRole("button", { name: /^Skip / }).click();
           await (next
             ? list.locator(`[data-kind="spot"][data-row="${next}"]`).waitFor()
             : spot.waitFor({ state: "detached" }));
         }
+        assert(paid, "the plain payment was never at the top");
+        await narrow?.evaluate((style) => style.remove());
         assert.deepEqual(
           (await waiting.evaluateAll((all) => all.map((el) => el.dataset.chat))).toSorted(),
           [first, ...line].toSorted(),
