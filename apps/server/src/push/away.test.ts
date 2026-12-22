@@ -99,9 +99,8 @@ test("a chat read on the web never buzzes the phone; away, the phone gets the wo
 
   web.client.onChat("inbox");
   web.client.chatSeen("inbox");
-  await Bun.sleep(150);
+  await web.until(() => synced.at(-1)?.bots.length === 0);
   expect(await tray()).toEqual([]);
-  expect(synced.at(-1)?.bots).toEqual([]);
   expect(pushed).toHaveLength(1);
 });
 

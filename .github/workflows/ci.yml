@@ -29,3 +29,5 @@ jobs:
           restore-keys: |
             types-${{ runner.os }}-${{ hashFiles('bun.lock', 'tsconfig.base.json', 'apps/*/tsconfig.json', 'packages/*/tsconfig.json') }}-
       - run: bun run check
+        env:
+          TMPDIR: /dev/shm

@@ -2,6 +2,8 @@ import type { HarnessName } from "@chitti/core/protocol";
 import { NOT_RUN } from "../restart/safePoint.ts";
 import type { Account, Harness, HarnessEvent, Limits, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
+const HOLDS_MS = 60_000;
+
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) return resolve();
@@ -174,6 +176,8 @@ export class FakeHarness implements Harness {
           : `Sorry about that. Tell me what to change.`;
     } else if (handoff) {
       reply = await callTool(request, "ask_bot", { bot: handoff[1], task: handoff[2] });
+    } else if (handedTo && /^holding:/.test(handedTo[3]!)) {
+      await pause(HOLDS_MS, request.signal);
     } else if (handedTo && /^(silent|late):/.test(handedTo[3]!)) {
       reply = `Looking into it.`;
     } else if (nudged && /^silent:/.test(nudged[3]!)) {
