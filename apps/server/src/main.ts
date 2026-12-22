@@ -109,7 +109,7 @@ const chitti: Chitti = createChitti({
   watchGmail: config.seed !== "lab",
   mcpKey:
     process.platform === "darwin" && config.seed !== "lab"
-      ? keychainKey("chitti-mcp", "Chitti MCP servers")
+      ? keychainKey(config.mcpItem, "Chitti MCP servers")
       : undefined,
   webhookOrigin: config.publicOrigin ?? undefined,
   webhookKey: config.publicOrigin ? keychainKey("chitti-routine-webhooks") : undefined,
