@@ -128,7 +128,7 @@ test("BoundReturn: another browser's sequence cannot release a lease or answer a
 
 test("SameRun: taking over leaves the bot's turn, its worker and his messages running", async () => {
   const { app, take, send, chat, state } = fixture();
-  await app.runner.work(botId, { task: "Compare the course books", workType: "computer" });
+  await app.runner.work(botId, { brief: "Compare the course books" });
   const work = state().bots.school!.works![0]!.id;
   chat("What's due this week?");
   const turn = state().bots.school!.turn!.id;

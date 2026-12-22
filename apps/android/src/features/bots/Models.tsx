@@ -40,11 +40,6 @@ export function Models({ bot }: { bot: Bot }) {
           </T>
           {choices.map((field) => (
             <View key={field.key} style={{ gap: 6 }}>
-              {field.key === "computer" && (
-                <T v="cap" color={c.ink3}>
-                  Workers
-                </T>
-              )}
               <T v="label">{field.label}</T>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                 {field.options.map(({ value, label }) => {

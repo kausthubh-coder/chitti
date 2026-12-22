@@ -3,6 +3,7 @@ import { nameOf } from "@chitti/core/bots.logic";
 import {
   type Bot,
   CHAT_ORIGIN,
+  DESKTOP,
   type EventBody,
   type HarnessName,
   type Live,
@@ -32,11 +33,13 @@ import {
   type Access,
   BLOCKED_RETRY_MS,
   blockedAt,
+  type Crew,
   failureFrom,
   limitEndsAt,
   readyAt,
+  selectCoder,
   selectCrew,
-  selectWorker,
+  selectHelper,
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
 import { managerInstructions, workerInstructions } from "./instructions.logic.ts";
@@ -59,9 +62,9 @@ import {
   freeWorker,
   MAIN_WORKER,
   MANAGER_THREAD,
+  pagesIn,
   WORKER_HARNESS,
   type WorkerKind,
-  type WorkType,
   workerKind,
   workerLabel,
   workerTag,
@@ -107,7 +110,7 @@ type Manager = {
   session: string | null;
   controller: AbortController;
   reports: Set<{ text: string; reportId?: string; accepted?: boolean }>;
-  computer?: boolean;
+  claims: Set<string>;
   updates?: Set<QueuedMessage>;
   steering?: Promise<void>;
   reportId?: string;
@@ -127,7 +130,7 @@ type Worker = {
   quiet: boolean;
   moved?: true;
   revision: number;
-  resources: Set<string>;
+  claims: Set<string>;
   briefs: Set<string>;
 };
 
@@ -141,7 +144,7 @@ type Busy = {
   tokens: number;
   manager: Manager | null;
   workers: Map<string, Worker>;
-  workerResources: Map<string, Set<string>>;
+  workerClaims: Map<string, Set<string>>;
   shown: boolean;
   routineRunIds: Set<string>;
   ranRoutine?: true;
@@ -165,15 +168,7 @@ export type SignalTurn = {
 
 export type Message = string | SignalTurn;
 
-export type WorkRequest = {
-  task: string;
-  label?: string;
-  worker?: string;
-  model?: WorkerKind;
-  workType?: WorkType;
-  independent?: boolean;
-  resources?: string[];
-};
+export type WorkRequest = { brief: string; helper?: string; label?: string };
 
 type Context = { usedTokens: number; windowTokens: number | null };
 
@@ -239,15 +234,16 @@ export function createRunner(deps: RunnerDeps) {
     const preferred = botId ? log.state().bots[botId]?.bot.models?.manager : undefined;
     return selectCrew(available, current, now, preferred ?? deps.manager);
   };
-  const chooseWorker = (botId: string, type?: WorkType, requested?: WorkerKind, able?: readonly WorkerKind[]) => {
-    const { workers, logins } = crew(botId);
-    const limits = {
-      claude: logins.claude && accessOf(logins.claude.id).limits,
-      codex: logins.codex && accessOf(logins.codex.id).limits,
-    };
-    const preference = type && log.state().bots[botId]?.bot.models?.[type];
-    return selectWorker(able ?? workers, requested, type, limits, Date.now(), preference);
-  };
+  const usageOf = ({ logins }: Pick<Crew, "logins">) => ({
+    claude: logins.claude && accessOf(logins.claude.id).limits,
+    codex: logins.codex && accessOf(logins.codex.id).limits,
+  });
+  const modelsOf = (botId: string) => log.state().bots[botId]?.bot.models;
+  function codingModel(botId: string, requested?: "astra") {
+    const ready = crew(botId);
+    if (requested && ready.logins.codex) return requested;
+    return selectCoder(ready.workers, usageOf(ready), Date.now(), modelsOf(botId)?.engineering);
+  }
   const managerComputer = (subscription: string, bot: Bot) =>
     harnesses[subscription]?.computerUse === true && bot.screenAccess?.mac !== false;
   const sessions = deps.sessions ?? sessionsInMemory();
@@ -766,7 +762,7 @@ export function createRunner(deps: RunnerDeps) {
       tokens: 0,
       manager: null,
       workers: new Map(),
-      workerResources: new Map(),
+      workerClaims: new Map(),
       shown: false,
       routineRunIds: new Set(),
       postedForRuns: new Set(),
@@ -1062,6 +1058,7 @@ export function createRunner(deps: RunnerDeps) {
       session,
       controller: reserved?.controller ?? new AbortController(),
       reports: new Set(),
+      claims: reserved?.claims ?? new Set(),
       routineRunIds,
     };
     b.manager = manager;
@@ -1112,9 +1109,7 @@ export function createRunner(deps: RunnerDeps) {
     let firstStream: { id: string; timing: ReplyTiming } | null = null;
 
     const browser = signalTurn ? signalBrowser : openBrowser ? await openBrowser() : null;
-    const computer =
-      managerComputer(login, s.bot) && ![...b.workers.values()].some((worker) => worker.resources.has("desktop"));
-    manager.computer = computer;
+    const computer = managerComputer(login, s.bot);
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
@@ -1294,6 +1289,7 @@ export function createRunner(deps: RunnerDeps) {
         controller: manager.controller,
         privateToChat: manager.privateToChat,
         reports: new Set(),
+        claims: manager.claims,
       };
       b.manager = reservation;
       return runManager(
@@ -1449,79 +1445,67 @@ export function createRunner(deps: RunnerDeps) {
     return { subscription: codex[0].id, sessions: Object.fromEntries(codex.map(({ id, session }) => [id, session])) };
   }
 
-  async function work(botId: string, request: WorkRequest): Promise<string> {
-    const { task } = request;
-    const named = request.worker?.trim().toLowerCase() || null;
+  function claim(botId: string, helper: string | undefined, thing: string): string | null {
+    const b = busy.get(botId);
+    if (!b) return null;
+    const mine = helper ? b.workers.get(helper) : b.manager;
+    const owner = [...b.workers.values()].find((worker) => worker !== mine && worker.claims.has(thing));
+    if (owner) return workerLabel(owner.name);
+    if (helper && b.manager?.claims.has(thing)) return "The manager";
+    mine?.claims.add(thing);
+    return null;
+  }
+
+  async function work(botId: string, { brief, helper, label }: WorkRequest): Promise<string> {
+    const named = helper?.trim().toLowerCase() || null;
     const b0 = busy.get(botId);
     if (closed || b0?.stopped || isPaused(botId)) return "This turn is stopped or paused. No work started.";
     const running = b0?.workers.get(named ?? "");
-    const resources = new Set(request.resources?.map((value) => value.trim().toLowerCase()).filter(Boolean));
-    if (named && !running) {
-      for (const key of b0?.workerResources.get(named) ?? []) resources.add(key);
-    }
-    const desktop = resources.has("desktop") || running?.resources.has("desktop");
-    if (desktop && log.state().bots[botId]?.bot.screenAccess?.mac === false)
-      return "Mac app access is off for this bot. No desktop work started. Continue any independent steps.";
-    if (desktop && b0?.manager?.computer)
-      return "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.";
-    const controlsMac = (kind: WorkerKind) => {
-      const login = crew(botId).logins[WORKER_HARNESS[kind]];
-      return login !== undefined && harnesses[login.id]?.computerUse === true;
-    };
-    if (desktop && running && !controlsMac(running.kind))
-      return "That worker has no Mac controls. Its assignment is unchanged. Give the desktop step to a separate worker.";
+    const claims = new Set(pagesIn(brief));
+    if (named && !running) for (const thing of b0?.workerClaims.get(named) ?? []) claims.add(thing);
     for (const worker of b0?.workers.values() ?? []) {
       if (worker === running) continue;
       if (
-        (!running && worker.briefs.has(task.trim())) ||
-        worker.task.trim() === task.trim() ||
-        [...resources].some((key) => worker.resources.has(key))
-      ) {
-        return `${worker.name} already has this assignment or a shared resource. No new work started. Send changes to that worker or wait for its report.`;
-      }
+        (!running && worker.briefs.has(brief.trim())) ||
+        worker.task.trim() === brief.trim() ||
+        [...claims].some((thing) => worker.claims.has(thing))
+      )
+        return `${workerLabel(worker.name)} is already on this. No new work started. Continue with helper "${worker.name}" or wait for its report.`;
     }
+    for (const thing of [...claims, DESKTOP]) b0?.manager?.claims.delete(thing);
     if (named && running) {
       if (running.controller.signal.aborted) return `${named} is stopping. Wait for it to finish before reassigning.`;
-      log.append({ type: "work.updated", botId, workId: running.id, update: task });
-      for (const key of resources) running.resources.add(key);
-      running.briefs.add(task.trim());
-      running.task += `\nUpdate: ${task}`;
+      log.append({ type: "work.updated", botId, workId: running.id, update: brief });
+      for (const thing of claims) running.claims.add(thing);
+      running.briefs.add(brief.trim());
+      running.task += `\nUpdate: ${brief}`;
       running.revision++;
       const previous = running.controller;
       running.controller = new AbortController();
       previous.abort();
-      running.trail.add({ kind: "think", title: `Updated: ${clip(task, 70)}` });
+      running.trail.add({ kind: "think", title: `Updated: ${clip(brief, 70)}` });
       return `Updated ${workerLabel(named)}'s assignment to revision ${running.revision}. It will continue after the previous attempt exits.`;
     }
-    const requested = named ? workerKind(named) : request.model;
-    if (requested === null) return `There's no worker named "${named}". Use the name returned by work.`;
-    if (request.model && request.model !== requested)
-      return `${named} is a ${requested} worker. Leave out model to follow up with it.`;
+    const kept = named ? workerKind(named) : null;
+    if (named && !kept) return `There's no helper named "${named}". Use the name returned by work.`;
     const selected = crew(botId);
-    const workers = desktop ? selected.workers.filter(controlsMac) : selected.workers;
-    if (desktop && selected.workers.length && !workers.length)
-      return "No available worker has Mac controls. No desktop work started. Continue any independent steps.";
-    const kind = chooseWorker(botId, request.workType, requested, workers);
+    if (kept && !selected.logins[WORKER_HARNESS[kept]])
+      return `${workerLabel(named!)} is unavailable. Give the full remaining brief without a helper name.`;
+    const kind = kept ?? selectHelper(selected.workers, usageOf(selected), Date.now(), modelsOf(botId)?.helpers);
     if (!kind) return unavailable(selected.retryAt);
-    if (named && kind !== requested)
-      return `${workerLabel(named)} is unavailable. To change workers, give the full remaining brief without a worker name.`;
     const busyNames = [...(b0?.workers.keys() ?? [])];
-    const reserved = new Set(b0?.workerResources.keys());
+    const reserved = new Set(b0?.workerClaims.keys());
     for (const card of Object.values(log.state().cards)) {
       if (card.botId === botId && card.status === "open" && card.waiter.kind === "message" && card.waiter.worker)
         reserved.add(card.waiter.worker);
     }
-    const name = freeWorker(kind, busyNames, request.independent, named, reserved);
-    if (!name) {
-      const list = busyNames.map((n) => `${n} (${clip(b0!.workers.get(n)!.task, 60)})`).join(", ");
-      return `You already have ${busyNames.length} workers running: ${list}. If this is independent, retry with independent=true. Otherwise steer a worker or wait for its report.`;
-    }
+    const name = freeWorker(kind, busyNames, named, reserved);
     const b = b0 ?? enter(botId, selected.manager!, CHAT_ORIGIN);
-    startWorker(botId, b, name, kind, task, Boolean(named), resources, request.label);
+    startWorker(botId, b, name, kind, brief, Boolean(named), claims, label);
     const others = busyNames.length
       ? ` ${busyNames.length === 1 ? `${workerLabel(busyNames[0]!)} is` : `${busyNames.map(workerLabel).join(" and ")} are`} still working too.`
       : "";
-    return `${workerLabel(name)} is on it. Its report comes back to you automatically as ${workerTag(name)}.${others} To revise this assignment call work with worker "${name}". If only waiting, end this turn now with [quiet]. Never poll or restart it.`;
+    return `${workerLabel(name)} is on it. Its report comes back to you automatically as ${workerTag(name)}.${others} To change or continue this job call work with helper "${name}". If only waiting, end this turn now with [quiet]. Never poll or restart it.`;
   }
 
   function startWorker(
@@ -1531,7 +1515,7 @@ export function createRunner(deps: RunnerDeps) {
     kind: WorkerKind,
     task: string,
     followUp: boolean,
-    resources: Set<string>,
+    claims: Set<string>,
     label?: string,
   ) {
     if (followUp) {
@@ -1555,12 +1539,12 @@ export function createRunner(deps: RunnerDeps) {
       controller: new AbortController(),
       trail: stepTrail(botId, "worker", routineRunIds, id),
       quiet: false,
-      resources,
+      claims,
       briefs: new Set([task.trim()]),
       revision: 0,
     };
     b.workers.set(name, worker);
-    b.workerResources.set(name, resources);
+    b.workerClaims.set(name, claims);
     worker.trail.add({ kind: "tool", title: `Delegated: ${clip(task, 44)}` });
     log.append({
       type: "work.started",
@@ -1920,7 +1904,8 @@ export function createRunner(deps: RunnerDeps) {
       const worker = [...(busy.get(botId)?.workers.values() ?? [])].find((w) => w.id === id && w.revision === revision);
       return worker?.name;
     },
-    engineeringModel: (botId: string, requested?: "astra") => chooseWorker(botId, "engineering", requested),
+    claim,
+    codingModel,
     trail: (botId: string) => stepTrail(botId, "worker"),
     forget(botId: string) {
       privateNextTurn.delete(botId);

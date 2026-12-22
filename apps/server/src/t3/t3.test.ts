@@ -91,7 +91,7 @@ afterAll(() => {
   for (const stop of servers) stop();
 });
 
-function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opus" | "astra" | null) {
+function setup(overrides: Partial<T3Options> = {}, codingModel?: () => "opus" | "astra" | null) {
   const dir = mkdtempSync(join(tmpdir(), "chitti-t3-"));
   const bin = join(dir, "t3");
   writeFileSync(join(dir, "fake.ts"), FAKE_T3);
@@ -128,7 +128,7 @@ function setup(overrides: Partial<T3Options> = {}, engineeringModel?: () => "opu
     createT3(options, {
       log,
       tell: (botId, text) => told.push({ botId, text }),
-      ...(engineeringModel ? { engineeringModel } : {}),
+      ...(codingModel ? { codingModel } : {}),
     });
   const t3 = boot();
   const made = t3Tools({ log, gate: pluginGate(log, cards, newId), t3: () => t3 });

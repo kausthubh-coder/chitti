@@ -278,7 +278,7 @@ test("a successful chat clears its failed turn while a successful job clears the
   c.send({ type: "bot.create", id: "infra", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.infra));
   const failures = () => Object.values(c.state().failedRuns ?? {});
-  const work = () => managerRpc(chitti, "infra", { task }, "manager", "work");
+  const work = () => managerRpc(chitti, "infra", { brief: task }, "manager", "work");
   expect(await work()).toMatchObject({ error: false });
   await c.until(() => failures().length === 1 && !c.state().bots.infra?.turn);
   expect(failures()).toMatchObject([{ kind: "work", botId: "infra", title: task }]);
@@ -303,16 +303,16 @@ test("live work uses a manager's chip label or the first three words of the task
   c.send({ type: "bot.create", id: "research", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.research));
   const tasks = [
-    { task: "Find the best laptop stands for a narrow desk", label: "  Laptop   stands  " },
-    { task: "Compare three monitors with USB-C and DisplayPort" },
+    { brief: "Find the best laptop stands for a narrow desk", label: "  Laptop   stands  " },
+    { brief: "Compare three monitors with USB-C and DisplayPort" },
   ];
   for (const args of tasks) {
     expect(await managerRpc(chitti, "research", args, "manager", "work")).toMatchObject({ error: false });
   }
   await c.until((s) => s.bots.research?.works?.length === 2);
   expect(c.state().bots.research?.works?.map(({ task, label }) => [task, label])).toEqual([
-    [tasks[0]!.task, "Laptop stands"],
-    [tasks[1]!.task, "Compare three monitors"],
+    [tasks[0]!.brief, "Laptop stands"],
+    [tasks[1]!.brief, "Compare three monitors"],
   ]);
   await c.until((s) => s.bots.research?.works?.length === 0);
 }, 10_000);
@@ -438,22 +438,22 @@ test("writing work goes to an Opus worker in its own session, apart from the man
   c.close();
 });
 
-test("a bot runs at most three workers at once, and stop_work can stop one by name", async () => {
+test("a bot runs as many helpers as it has jobs, and stop_work can stop one by name", async () => {
   const { port, chitti } = boot(0, 2000);
   const c = await client(port);
   c.send({ type: "bot.create", id: "research", about: "", apps: [] });
   await c.until((s) => Boolean(s.bots.research));
   c.send({ type: "chat.send", botId: "research", text: "split: desk A | desk B | desk C | desk D" });
   await c.until((s) => s.bots.research!.items.some((i) => i.kind === "bot"));
-  const first = c.state().bots.research!.items.find((i) => i.kind === "bot");
-  expect(first?.kind === "bot" && first.text.split("\n").at(-1)).toBe("All three workers are busy.");
+  expect(c.state().bots.research!.works?.map((job) => job.worker)).toEqual(["sol", "sol-2", "sol-3", "sol-4"]);
   expect(chitti.runner.stopWork("research", "sol-2")).toBe("Stopped Sol 2.");
   expect(chitti.runner.stopWork("research", "opus")).toBe(
-    "Opus worker isn't working on anything. Running: sol, sol-3.",
+    "Opus worker isn't working on anything. Running: sol, sol-3, sol-4.",
   );
-  expect(chitti.runner.stopWork("research")).toBe("Stopped Sol and Sol 3.");
+  expect(chitti.runner.stopWork("research")).toBe("Stopped Sol and Sol 3 and Sol 4.");
   await c.until((s) => !s.bots.research!.turn);
   expect(chitti.log.ofTypes(["work.ended"], 0).map((e) => e.type === "work.ended" && e.status)).toEqual([
+    "interrupted",
     "interrupted",
     "interrupted",
     "interrupted",
@@ -3789,7 +3789,7 @@ test("the manager can give independent work to more than three workers, address 
           method: "tools/call",
           params: {
             name: "work",
-            arguments: { task: `Check project ${n}`, workType: "engineering", independent: true, model: "astra" },
+            arguments: { brief: `Check project ${n}` },
           },
         }),
       }),
@@ -3797,9 +3797,9 @@ test("the manager can give independent work to more than three workers, address 
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
   try {
-    for (let i = 1; i <= 10; i++) expect(await delegate(i)).toContain(`worker "astra${i === 1 ? "" : `-${i}`}"`);
+    for (let i = 1; i <= 10; i++) expect(await delegate(i)).toContain(`helper "sol${i === 1 ? "" : `-${i}`}"`);
     expect(chitti.log.state().bots.engineering!.works).toHaveLength(10);
-    expect(chitti.runner.stopWork("engineering", "astra-10")).toBe("Stopped Astra worker 10.");
+    expect(chitti.runner.stopWork("engineering", "sol-10")).toBe("Stopped Sol 10.");
   } finally {
     chitti.runner.stopWork("engineering");
   }

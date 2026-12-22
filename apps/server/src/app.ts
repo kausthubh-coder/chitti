@@ -8,6 +8,7 @@ import {
   browserResource,
   CHAT_ORIGIN,
   type Command,
+  DESKTOP,
   type EventBody,
   HUMAN,
   type Live,
@@ -96,7 +97,7 @@ import { createT3, type T3Options } from "./t3/t3.ts";
 import { t3Routes } from "./t3/t3Routes.ts";
 import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
-import { toolOrigin } from "./tools/runContext.ts";
+import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
@@ -269,6 +270,7 @@ export function createChitti(options: AppOptions) {
       const chrome = await browsers.peek(botId);
       return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, address) : null;
     },
+    claim: (botId, page) => runner.claim(botId, toolRun.getStore()?.worker, page),
   });
   const prompts = screenPrompts(log, approvals, options.hostName ?? "This Mac");
   const screenTools = createScreenTools(
@@ -282,6 +284,7 @@ export function createChitti(options: AppOptions) {
     },
     dialogs,
     browserUse?.socketFor,
+    (botId) => runner.claim(botId, toolRun.getStore()?.worker, DESKTOP),
   );
   for (const [resource, lease] of Object.entries(log.state().leases))
     if (lease.holder !== HUMAN) leases.release(resource, lease.holder);
@@ -443,7 +446,7 @@ export function createChitti(options: AppOptions) {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
   const t3 = options.t3
-    ? createT3(options.t3, { log, tell: tellBot, report: options.report, engineeringModel: runner.engineeringModel })
+    ? createT3(options.t3, { log, tell: tellBot, report: options.report, codingModel: runner.codingModel })
     : null;
   const deliverToThread = async (threadId: string, text: string) => {
     if (!t3) throw new Error("T3 Code isn't set up on this Mac");

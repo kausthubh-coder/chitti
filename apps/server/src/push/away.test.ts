@@ -319,7 +319,7 @@ test("failed chat, worker and scheduled runs each alert once and point at their 
 
   web.client.onChat("inbox");
   await web.until(() => chitti.presence.watching("inbox"));
-  chitti.runner.work("inbox", { task: "Worker task", model: "opus" });
+  chitti.runner.work("inbox", { brief: "Worker task", helper: "opus" });
   await web.until(() => failures().length === 2);
   const trail = chitti.log.state().bots.inbox!.items.find(({ kind }) => kind === "steps")!;
   expect(failures()[1]).toMatchObject({

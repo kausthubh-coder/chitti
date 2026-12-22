@@ -22,10 +22,9 @@ async function callTool(request: TurnRequest, name: string, args: unknown) {
   return body.result.content[0]?.text ?? "";
 }
 
-async function startWork(request: TurnRequest, args: { task: string; model?: "opus" }) {
+async function startWork(request: TurnRequest, args: { brief: string; helper?: string }) {
   const result = await callTool(request, "work", args);
   if (result.includes("Its report comes back to you")) return "I'm on it.";
-  if (result.startsWith("You already have 3 workers running")) return "All three workers are busy.";
   return result;
 }
 
@@ -204,12 +203,12 @@ export class FakeHarness implements Harness {
       });
     } else if (split) {
       const said: string[] = [];
-      for (const task of split[1]!.split(/\s*\|\s*/)) said.push(await startWork(request, { task }));
+      for (const task of split[1]!.split(/\s*\|\s*/)) said.push(await startWork(request, { brief: task }));
       reply = said.join("\n");
     } else if (draft) {
-      reply = await startWork(request, { task: draft[1]!, model: "opus" });
+      reply = await startWork(request, { brief: draft[1]!, helper: "opus" });
     } else if (work) {
-      reply = await startWork(request, { task: work[1]! });
+      reply = await startWork(request, { brief: work[1]! });
     } else if (callMe) {
       reply = await callTool(request, "call_me", { reason: callMe[1] });
     } else if (email) {

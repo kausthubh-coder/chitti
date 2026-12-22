@@ -35,6 +35,7 @@ export function createScreenTools(
   record: (call: ScreenCall) => void,
   dialogs: PageDialogs,
   connectBrowser?: (botId: string) => Promise<unknown>,
+  claimMac?: (botId: string) => string | null,
 ) {
   const givenBack = new Map<string, { seq: number; text: string }>();
   const driving = new Map<string, number>();
@@ -117,6 +118,11 @@ export function createScreenTools(
             };
             const run = async () => {
               drive(1);
+              const owner = surface === "computer" ? claimMac?.(botId) : null;
+              if (owner)
+                throw new Error(
+                  `${owner} is using the Mac's apps for this bot, so this call did not run. Leave those steps to them, or wait for the report.`,
+                );
               const since = typeof request.since === "number" ? request.since : log.state().seq;
               permit = await leases.waitForScreen(resource, botId, signal);
               const used = usedSince(since);

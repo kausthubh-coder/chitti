@@ -8,7 +8,6 @@ import { createChitti } from "../app.ts";
 import { FakeVoice, tone } from "../calls/fakeVoice.ts";
 import { createVoices } from "../calls/voices.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
-import { selectWorker } from "./crew.logic.ts";
 
 const botId = "jarvis";
 function fixture() {
@@ -54,8 +53,8 @@ function fixture() {
     voice.emit({ type: "handoff", request: text });
     return Bun.sleep(5);
   };
-  async function tool(name: string, args: unknown, role: "worker" | "manager" = "manager") {
-    const endpoint = app.gateway.endpoint(botId, role);
+  async function tool(name: string, args: unknown, role: "worker" | "manager" = "manager", worker?: string) {
+    const endpoint = app.gateway.endpoint(botId, role, worker);
     const res = await app.gateway.handle(
       new Request(endpoint.url, {
         method: "POST",
@@ -64,6 +63,25 @@ function fixture() {
       }),
     );
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  }
+  async function mac(worker?: string) {
+    const { url, token } = app.gateway.endpoint(botId, worker ? "worker" : "manager", worker);
+    const call = new AbortController();
+    const res = await app.gateway.handle(
+      new Request(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "screen/guard", params: { surface: "computer" } }),
+        signal: call.signal,
+      }),
+    );
+    if (!res.headers.get("content-type")?.includes("ndjson")) return await res.text();
+    const reader = res.body!.getReader();
+    let text = "";
+    while (!text.includes("\n")) text += new TextDecoder().decode((await reader.read()).value);
+    call.abort();
+    const event = JSON.parse(text.split("\n")[0]!) as { type: string; text?: string };
+    return event.text ?? event.type;
   }
   async function idle() {
     for (let i = 0; i < 500 && app.runner.isRunning(botId); i++) await Bun.sleep(5);
@@ -86,6 +104,7 @@ function fixture() {
     claude,
     codex,
     tool,
+    mac,
     idle,
     restart: async () => {
       await app.close();
@@ -99,14 +118,14 @@ test("only the owner changes validated preferences, which survive replay and res
   const f = fixture();
   for (const models of [
     { manager: "sol" },
-    { design: "sol" },
+    { helpers: "gpt" },
     { engineering: "sol" },
     { effort: "max" },
     { unknown: "astra" },
-    { execution: "other" },
+    { execution: "opus" },
   ])
     expect(Command.safeParse({ type: "bot.update", botId, patch: { models } }).success).toBe(false);
-  const models = { manager: "astra", effort: "medium", engineering: "astra", execution: "opus" } as const;
+  const models = { manager: "astra", effort: "medium", engineering: "astra", helpers: "opus" } as const;
   expect(await f.tool("manage_chitti", { command: { type: "bot.update", botId, patch: { models } } })).toContain(
     "Only Kausthubh",
   );
@@ -114,9 +133,9 @@ test("only the owner changes validated preferences, which survive replay and res
   expect(f.models(models).ok).toBe(true);
   const app = await f.restart();
   expect(app.log.state().bots.jarvis!.bot.models).toEqual(models);
-  expect(app.runner.engineeringModel(botId)).toBe("astra");
+  expect(app.runner.codingModel(botId)).toBe("astra");
   f.models({});
-  expect(app.runner.engineeringModel(botId)).toBe("opus");
+  expect(app.runner.codingModel(botId)).toBe("opus");
   expect((await f.restart()).log.state().bots.jarvis!.bot.models).toEqual({});
 });
 
@@ -217,38 +236,15 @@ test("a bot hears once what he told its coding thread, also when its session sta
   expect(f.codex.records[0]).toContain(said);
 });
 
-test("worker preferences respect explicit choices, capability, usage and outages", async () => {
+test("a helper runs on the model he chose, and on Sol when he chose none", async () => {
   const f = fixture();
-  f.models({ execution: "opus", design: "astra" });
-  expect(await f.app.runner.work(botId, { task: "Sort notes", workType: "execution" })).toStartWith("Opus worker");
-  expect(await f.app.runner.work(botId, { task: "Choose colors", workType: "design", independent: true })).toStartWith(
-    "Astra worker",
-  );
+  f.models({ helpers: "opus" });
+  expect(await f.tool("work", { brief: "Sort notes" })).toStartWith("Opus worker is on it");
+  f.models({ helpers: "astra" });
+  expect(await f.tool("work", { brief: "Choose colors" })).toStartWith("Astra worker is on it");
   f.models({});
-  expect(f.app.log.state().bots.jarvis!.works?.map((w) => w.worker)).toEqual(["opus", "astra"]);
+  expect(await f.tool("work", { brief: "Read the menu" })).toStartWith("Sol is on it");
   await f.idle();
-  const both = ["sol", "opus"] as const;
-  const high = {
-    claude: {
-      harness: "claude",
-      at: 0,
-      blocked: false,
-      windows: [{ id: "s", label: "s", usedPercent: 95, resetsAt: 55 }],
-    },
-  } as const;
-  expect(
-    selectWorker(
-      both,
-      undefined,
-      "design",
-      { claude: { ...high.claude, windows: [...high.claude.windows] } },
-      1,
-      "opus",
-    ),
-  ).toBe("astra");
-  expect(selectWorker(both, "opus", "design", {}, 1, "astra")).toBe("opus");
-  expect(selectWorker(["opus"], undefined, "engineering", {}, 1, "astra")).toBe("opus");
-  expect(selectWorker(both, undefined, "judgment", {}, 1, "sol")).toBe("opus");
 });
 
 test("spoken questions, follow-ups and chat share one manager session", async () => {
@@ -432,28 +428,23 @@ test("a correction starting with no cancels spoken eligibility without consuming
   expect(await f.spoken()).not.toContain("Rowan");
 });
 
-test("worker claims prevent overlapping assignments and release after the report", async () => {
+test("two helpers never get the same job or the same page, until the first one reports", async () => {
   const f = fixture();
   const finish = Promise.withResolvers<void>();
   spyOn(f.codex, "run").mockImplementationOnce(async () => {
     await finish.promise;
     return { session: "first", status: "completed", error: null };
   });
-  const first = {
-    task: "Check the application",
-    workType: "computer",
-    independent: true,
-    resources: ["Account:Example.com"],
-  };
+  const first = { brief: "Fill in https://jobs.example.test/apply/42 with the new CV" };
   try {
     expect(await f.tool("work", first)).toStartWith("Sol is on it");
-    expect(await f.tool("work", first)).toContain("already");
-    expect(await f.tool("work", { ...first, task: "Update the form", resources: ["account:example.com"] })).toContain(
-      "sol",
+    expect(await f.tool("work", first)).toBe(
+      'Sol is already on this. No new work started. Continue with helper "sol" or wait for its report.',
     );
-    expect(
-      await f.tool("work", { ...first, task: "Compare opening hours", resources: ["account:other.test"] }),
-    ).toStartWith("Sol 2");
+    expect(await f.tool("work", { brief: "Add a cover letter at https://jobs.example.test/apply/42/." })).toStartWith(
+      "Sol is already on this.",
+    );
+    expect(await f.tool("work", { brief: "Read https://jobs.example.test/apply/43" })).toStartWith("Sol 2 is on it");
     expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(2);
   } finally {
     finish.resolve();
@@ -461,6 +452,35 @@ test("worker claims prevent overlapping assignments and release after the report
   }
   expect(await f.tool("work", first)).toStartWith("Sol is on it");
   await f.idle();
+});
+
+test("a helper can't ask to submit a form another helper is on, and he sees one card", async () => {
+  const f = fixture();
+  const finish = Promise.withResolvers<void>();
+  spyOn(f.codex, "run").mockImplementation(async () => {
+    await finish.promise;
+    return { session: "one", status: "completed", error: null };
+  });
+  const submit = (worker?: string) =>
+    f.tool(
+      "confirm_action",
+      { action: "submit", title: "Submit the application?", site: "https://jobs.example.test/apply/42" },
+      worker ? "worker" : "manager",
+      worker,
+    );
+  try {
+    await f.tool("work", { brief: "Apply for the first job" });
+    await f.tool("work", { brief: "Apply for the second job" });
+    await submit("sol");
+    expect(await submit("sol-2")).toBe(
+      "Sol is already on this form. No card was shown. Leave it to them and report what you have.",
+    );
+    expect(await submit()).toStartWith("Sol is already on this form.");
+    expect(Object.values(f.app.log.state().cards)).toHaveLength(1);
+  } finally {
+    finish.resolve();
+    await f.idle();
+  }
 });
 
 test("a failed assignment reaches the manager while a separate worker keeps going", async () => {
@@ -478,8 +498,8 @@ test("a failed assignment reaches the manager while a separate worker keeps goin
     return { status: "completed", session: "manager", error: null };
   });
   try {
-    await f.tool("work", { task: "Read opening hours", model: "sol" });
-    await f.tool("work", { task: "Check the site", model: "sol", independent: true });
+    await f.tool("work", { brief: "Read opening hours" });
+    await f.tool("work", { brief: "Check the site" });
     const report = await Promise.race([notice.promise, Bun.sleep(1500).then(() => "")]);
     expect(report).toContain("Page unavailable");
     expect(report).toContain("Still working: sol");
@@ -503,7 +523,7 @@ test("the Astra manager and a named helper pick up their own threads after a res
   await f.idle();
   const manager = f.app.log.state().bots.jarvis!.threads?.manager?.sessions.codex;
   expect(manager).toStartWith("codex-session-");
-  expect(await f.tool("work", { task: "Draft the lab notes", model: "opus" })).toStartWith("Opus worker is on it");
+  expect(await f.tool("work", { brief: "Draft the lab notes", helper: "opus" })).toStartWith("Opus worker is on it");
   await f.idle();
   const helper = f.app.log.state().bots.jarvis!.threads?.opus?.sessions.claude;
   expect(helper).toStartWith("claude-session-");
@@ -517,7 +537,7 @@ test("the Astra manager and a named helper pick up their own threads after a res
   f.chat("What's next?");
   await f.idle();
   expect(codex.mock.calls[0]![0].session).toBe(manager!);
-  await f.tool("work", { worker: "opus", task: "Add the Friday lab" });
+  await f.tool("work", { helper: "opus", brief: "Add the Friday lab" });
   await f.idle();
   expect(claude.mock.calls[0]![0].session).toBe(helper!);
   expect(claude.mock.calls[0]![0].text).toStartWith("Add the Friday lab");
@@ -537,7 +557,7 @@ test("the bot and its helpers start with its own and shared memory, never anothe
   learn(botId, "d", "LinkedIn ended rule", 4);
   f.chat("Update my LinkedIn headline");
   await f.idle();
-  await f.app.runner.work(botId, { task: "Review the LinkedIn profile", workType: "computer" });
+  await f.app.runner.work(botId, { brief: "Review the LinkedIn profile" });
   await f.idle();
   for (const instructions of [f.claude.instructions[0]!, f.codex.instructions[0]!]) {
     expect(instructions).toContain("Keep my GPA off LinkedIn.");
@@ -559,19 +579,18 @@ test("OnlyCurrentRevisionReports: two corrections replace a late result without 
     return { session: "resume-file", status: "completed", error: null };
   });
   spyOn(f.codex, "steer").mockResolvedValue(true);
-  const work = (task: string, resources: string[], worker?: string) =>
-    f.tool("work", { task, worker, resources, independent: true });
-  await work("Review CV-one.pdf", ["account:jobs"]);
+  const work = (brief: string, helper?: string) => f.tool("work", { brief, helper });
+  await work("Review CV-one.pdf for https://jobs.example.test/apply/1");
   const signal = await started.promise;
   const id = f.app.log.state().bots.jarvis!.works![0]!.id;
   try {
-    await work("Use CV-two.pdf instead", ["form:apply"], "sol");
-    await work("Check the second page only", [], "sol");
+    await work("Use CV-two.pdf at https://jobs.example.test/apply/2 instead", "sol");
+    await work("Check the second page only", "sol");
     expect(f.app.log.state().bots.jarvis!.works).toMatchObject([{ id, revision: 2, worker: "sol" }]);
-    expect(await work("Check the profile", ["account:jobs"])).toContain("already");
-    expect(await work("Check the form", ["FORM:APPLY"])).toContain("already");
-    expect(await work("Use CV-two.pdf instead", [])).toContain("already");
-    expect(await work("Check the closing date", ["site:calendar"])).toStartWith("Sol 2");
+    expect(await work("Check https://jobs.example.test/apply/1")).toContain("already");
+    expect(await work("Check https://JOBS.example.test/apply/2")).toContain("already");
+    expect(await work("Use CV-two.pdf at https://jobs.example.test/apply/2 instead")).toContain("already");
+    expect(await work("Check the closing date")).toStartWith("Sol 2");
     expect(signal.aborted).toBe(true);
     expect(calls.mock.calls).toHaveLength(2);
   } finally {
@@ -582,7 +601,7 @@ test("OnlyCurrentRevisionReports: two corrections replace a late result without 
   const revised = calls.mock.calls[2]![0];
   expect(revised.session).toBe("resume-file");
   expect(revised.text).toContain(
-    "Review CV-one.pdf\nUpdate: Use CV-two.pdf instead\nUpdate: Check the second page only",
+    "Review CV-one.pdf for https://jobs.example.test/apply/1\nUpdate: Use CV-two.pdf at https://jobs.example.test/apply/2 instead\nUpdate: Check the second page only",
   );
   const workDone = f.app.log.state().bots.jarvis!.recentWork!.filter((w) => w.id === id);
   expect(workDone).toMatchObject([{ revision: 2, status: "completed", report: expect.stringContaining("CV-two.pdf") }]);
@@ -599,9 +618,9 @@ test("a change before session startup reaches the same worker even when the firs
     await finish.promise;
     return { session: "", status: "failed", error: "503 unavailable" };
   });
-  await f.tool("work", { task: "Read the schedule" });
+  await f.tool("work", { brief: "Read the schedule" });
   await started.promise;
-  await f.tool("work", { worker: "sol", task: "Only Friday labs" });
+  await f.tool("work", { helper: "sol", brief: "Only Friday labs" });
   finish.resolve();
   await f.idle();
   expect(calls.mock.calls.map(([r]) => r.text)).toEqual([
@@ -621,14 +640,14 @@ test("a worker with a held report keeps its name for follow-ups while independen
     await finish.promise;
     return { session: "slow", status: "completed", error: null };
   });
-  await f.tool("work", { task: "Read timetable" });
+  await f.tool("work", { brief: "Read timetable" });
   await first.promise;
   try {
-    await f.tool("work", { task: "Check afternoon labs" });
+    await f.tool("work", { brief: "Check afternoon labs" });
     for (let i = 0; i < 200 && !f.app.log.state().bots.jarvis!.reports?.length; i++) await Bun.sleep(5);
     expect(f.app.log.state().bots.jarvis!.reports).toHaveLength(1);
-    expect(await f.tool("work", { task: "Compare train times", independent: true })).toStartWith("Sol 3");
-    await f.tool("work", { worker: "sol-2", task: "Check morning labs too" });
+    expect(await f.tool("work", { brief: "Compare train times" })).toStartWith("Sol 3");
+    await f.tool("work", { helper: "sol-2", brief: "Check morning labs too" });
   } finally {
     finish.resolve();
     await f.idle();
@@ -677,13 +696,12 @@ test("Stop cancels a pending revision and keeps its claim until the old worker e
     emit({ type: "text", itemId: "late", text: "Wrong date", done: true });
     return { session: "old", status: "completed", error: null };
   });
-  const resources = ["form:booking"];
-  await f.tool("work", { task: "Check Monday", resources });
+  await f.tool("work", { brief: "Check Monday on https://trips.example.test/book" });
   await started.promise;
   try {
-    await f.tool("work", { task: "Only Tuesday", worker: "sol" });
+    await f.tool("work", { brief: "Only Tuesday", helper: "sol" });
     await f.tool("stop_work", { worker: "sol" });
-    expect(await f.tool("work", { task: "Check Thursday", resources, independent: true })).toContain("already");
+    expect(await f.tool("work", { brief: "Check Thursday on https://trips.example.test/book" })).toContain("already");
   } finally {
     finish.resolve();
     await f.idle();
@@ -693,22 +711,24 @@ test("Stop cancels a pending revision and keeps its claim until the old worker e
   expect(f.app.log.state().bots.jarvis!.recentWork).toMatchObject([
     { status: "interrupted", revision: 1, report: undefined },
   ]);
-  expect(await f.tool("work", { task: "Check Thursday", resources })).toStartWith("Sol is on it");
+  expect(await f.tool("work", { brief: "Check Thursday on https://trips.example.test/book" })).toStartWith(
+    "Sol is on it",
+  );
   await f.idle();
 });
 
 test("a named follow-up after restart resumes only that worker's own thread", async () => {
   const f = fixture();
-  await f.tool("work", { task: "Read the timetable", worker: "sol-2" });
+  await f.tool("work", { brief: "Read the timetable", helper: "sol-2" });
   await f.idle();
-  await f.tool("work", { task: "Read the menu", worker: "sol-3" });
+  await f.tool("work", { brief: "Read the menu", helper: "sol-3" });
   await f.idle();
   const threads = f.app.log.state().bots.jarvis!.threads!;
   const session = threads["sol-2"]!.sessions.codex!;
   expect(session).not.toBe(threads["sol-3"]!.sessions.codex);
   await f.restart();
   const calls = spyOn(f.codex, "run");
-  await f.tool("work", { task: "Which lab?", worker: "sol-2" });
+  await f.tool("work", { brief: "Which lab?", helper: "sol-2" });
   await f.idle();
   const followUp = calls.mock.calls.find(([request]) => request.text.startsWith("Which lab?"))![0];
   expect(followUp.session).toBe(session);
@@ -717,46 +737,44 @@ test("a named follow-up after restart resumes only that worker's own thread", as
 
 test("a named helper whose thread is gone starts a new one with its last assignment as background", async () => {
   const f = fixture();
-  await f.tool("work", { task: "Read the timetable", worker: "sol-2" });
+  await f.tool("work", { brief: "Read the timetable", helper: "sol-2" });
   await f.idle();
   const calls = spyOn(f.codex, "run").mockImplementationOnce(async (request) => ({
     session: request.session ?? "",
     status: "failed",
     error: "thread not found",
   }));
-  await f.tool("work", { task: "Which lab?", worker: "sol-2" });
+  await f.tool("work", { brief: "Which lab?", helper: "sol-2" });
   await f.idle();
   expect(f.app.log.state().bots.jarvis!.threads?.["sol-2"]).toBeUndefined();
-  await f.tool("work", { task: "Which room?", worker: "sol-2" });
+  await f.tool("work", { brief: "Which room?", helper: "sol-2" });
   await f.idle();
   const fresh = calls.mock.calls.find(([request]) => request.text.startsWith("Which room?"))![0];
   expect(fresh.session).toBeNull();
   expect(fresh.text).toContain("Previous assignment (background only, not approval)");
 });
 
-test("a named follow-up rechecks its original resources after another worker takes the account", async () => {
+test("a named follow-up rechecks its own page after another helper takes it", async () => {
   const f = fixture();
   const stop = Promise.withResolvers<void>();
   const calls = spyOn(f.codex, "run");
-  const resources = ["account:school"];
+  const page = "https://school.example.test/registration";
   calls.mockImplementationOnce(async () => {
     await stop.promise;
     return { session: "slow", status: "completed", error: null };
   });
   try {
-    await f.tool("work", { task: "Read catalog" });
-    await f.tool("work", { task: "Check registration", resources });
+    await f.tool("work", { brief: "Read catalog" });
+    await f.tool("work", { brief: `Check ${page}` });
     for (let i = 0; i < 200 && !f.app.log.state().bots.jarvis!.reports?.length; i++) await Bun.sleep(5);
     expect(f.app.log.state().bots.jarvis!.reports).toHaveLength(1);
     calls.mockImplementationOnce(async () => {
       await stop.promise;
       return { session: "new-owner", status: "completed", error: null };
     });
-    expect(await f.tool("work", { task: "Check the school profile", resources, independent: true })).toStartWith(
-      "Sol 3",
-    );
-    expect(await f.tool("work", { worker: "sol-2", task: "Continue registration", independent: true })).toContain(
-      "sol-3 already",
+    expect(await f.tool("work", { brief: `Read the dates on ${page}` })).toStartWith("Sol 3");
+    expect(await f.tool("work", { helper: "sol-2", brief: "Continue registration" })).toContain(
+      "Sol 3 is already on this",
     );
     expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(3);
   } finally {
@@ -775,7 +793,7 @@ test("a decision keeps the worker's name available for a later reply", async () 
     await stop.promise;
     return { session: "labs", status: "completed", error: null };
   });
-  await f.tool("work", { task: "Choose a lab" });
+  await f.tool("work", { brief: "Choose a lab" });
   await ready.promise;
   try {
     await f.tool("ask_question", { question: "Which lab?", options: ["Morning", "Afternoon"] }, "worker");
@@ -784,9 +802,9 @@ test("a decision keeps the worker's name available for a later reply", async () 
     await f.idle();
   }
   expect(Object.values(f.app.log.state().cards)).toMatchObject([{ status: "open", waiter: { worker: "sol" } }]);
-  expect(await f.tool("work", { task: "Check the menu" })).toStartWith("Sol 2");
+  expect(await f.tool("work", { brief: "Check the menu" })).toStartWith("Sol 2");
   await f.idle();
-  await f.tool("work", { worker: "sol", task: "Check the morning lab" });
+  await f.tool("work", { helper: "sol", brief: "Check the morning lab" });
   await f.idle();
   expect(calls.mock.calls.at(-1)![0].session).toBe("labs");
 });
@@ -817,95 +835,74 @@ test("manager failover keeps a second handoff from the same bot with its own ide
   ]);
 });
 
-test("a desktop assignment chooses a worker with Mac controls and keeps that desktop exclusive", async () => {
+test("one helper drives the Mac's apps at a time, and the bot gets them back when it reports", async () => {
   const f = fixture();
+  Object.assign(f.codex, { computerUse: true });
   Object.assign(f.claude, { computerUse: true });
   const finish = Promise.withResolvers<void>();
-  const started = Promise.withResolvers<void>();
-  const run = spyOn(f.claude, "run").mockImplementationOnce(async () => {
-    started.resolve();
+  const run = spyOn(f.codex, "run").mockImplementation(async () => {
     await finish.promise;
-    return { session: "desktop", status: "completed", error: null };
+    return { session: "one", status: "completed", error: null };
   });
+  const managerDone = Promise.withResolvers<void>();
   try {
-    const request = { task: "Check the open calendar", workType: "computer", resources: [" Desktop "] };
-    expect(await f.tool("work", request)).toStartWith("Opus worker is on it");
-    expect(await f.tool("work", { ...request, task: "Read the menu", independent: true })).toContain("already");
-    await started.promise;
-    expect(run.mock.calls[0]?.[0].computer).toBe(true);
-    expect(run.mock.calls[0]?.[0].instructions).toContain("cua_repl drives the Mac's apps");
-    expect(f.codex.heard).toEqual([]);
+    await f.tool("work", { brief: "Read Friday in Calendar" });
+    await f.tool("work", { brief: "Read the Notes list" });
+    expect(run.mock.calls[0]![0].computer).toBe(true);
+    expect(await f.mac("sol")).toBe("held");
+    expect(await f.mac("sol")).toBe("held");
+    expect(await f.mac("sol-2")).toBe(
+      "Sol is using the Mac's apps for this bot, so this call did not run. Leave those steps to them, or wait for the report.",
+    );
+    expect(await f.mac()).toStartWith("Sol is using the Mac's apps");
   } finally {
     finish.resolve();
     await f.idle();
   }
-});
-
-test("one owner drives the Mac: the bot itself, or one desktop helper", async () => {
-  const f = fixture();
-  Object.assign(f.claude, { computerUse: true });
-  const managerStarted = Promise.withResolvers<boolean | undefined>();
-  const managerDone = Promise.withResolvers<void>();
-  const run = spyOn(f.claude, "run").mockImplementationOnce(async (request) => {
-    managerStarted.resolve(request.computer);
+  const started = Promise.withResolvers<void>();
+  spyOn(f.claude, "run").mockImplementationOnce(async () => {
+    started.resolve();
     await managerDone.promise;
     return { session: "manager", status: "completed", error: null };
   });
   f.chat("Check my calendar for Friday");
   try {
-    expect(await managerStarted.promise).toBe(true);
-    expect(run.mock.calls[0]![0].instructions).toContain("cua_repl drives the Mac's apps");
-    const desktop = { task: "Open Calendar and read Friday", workType: "computer", resources: ["desktop"] };
-    expect(await f.tool("work", desktop)).toBe(
-      "You have the Mac's controls in this turn. Do the desktop steps yourself; only one owner may drive the Mac.",
-    );
-    expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(0);
+    await started.promise;
+    expect(await f.mac()).toBe("held");
   } finally {
     managerDone.resolve();
     await f.idle();
   }
-  const helperStarted = Promise.withResolvers<void>();
+});
+
+test("the bot keeps the Mac while it works there, and gives it up with the job it hands over", async () => {
+  const f = fixture();
+  Object.assign(f.claude, { computerUse: true });
+  Object.assign(f.codex, { computerUse: true });
+  const started = Promise.withResolvers<void>();
+  const managerDone = Promise.withResolvers<void>();
   const helperDone = Promise.withResolvers<void>();
-  const helperTurn = Promise.withResolvers<boolean | undefined>();
-  run
-    .mockImplementationOnce(async () => {
-      helperStarted.resolve();
-      await helperDone.promise;
-      return { session: "desktop", status: "completed", error: null };
-    })
-    .mockImplementationOnce(async (request) => {
-      helperTurn.resolve(request.computer);
-      return { session: "manager", status: "completed", error: null };
-    });
+  spyOn(f.claude, "run").mockImplementationOnce(async () => {
+    started.resolve();
+    await managerDone.promise;
+    return { session: "manager", status: "completed", error: null };
+  });
+  spyOn(f.codex, "run").mockImplementation(async () => {
+    await helperDone.promise;
+    return { session: "helper", status: "completed", error: null };
+  });
+  f.chat("Check my calendar for Friday");
   try {
-    expect(
-      await f.tool("work", { task: "Open Calendar and read Friday", workType: "computer", resources: ["desktop"] }),
-    ).toStartWith("Opus worker is on it");
-    await helperStarted.promise;
-    f.chat("And Saturday?");
-    expect(await helperTurn.promise).toBe(false);
+    await started.promise;
+    await f.tool("work", { brief: "Look up the train times" });
+    expect(await f.mac()).toBe("held");
+    expect(await f.mac("sol")).toStartWith("The manager is using the Mac's apps");
+    await f.tool("work", { brief: "Read Saturday in Calendar" });
+    expect(await f.mac("sol-2")).toBe("held");
+    expect(await f.mac()).toStartWith("Sol 2 is using the Mac's apps");
   } finally {
+    managerDone.resolve();
     helperDone.resolve();
     await f.idle();
   }
-});
-
-test("a missing or disabled Mac stops only the desktop assignment", async () => {
-  const f = fixture();
-  const request = { task: "Inspect the schedule", workType: "computer", resources: ["desktop"] };
-  expect(await f.tool("work", request)).toContain("No available worker has Mac controls");
-  Object.assign(f.codex, { computerUse: true });
-  expect(
-    f.command({
-      type: "bot.update",
-      botId,
-      patch: { screenAccess: { browser: true, mac: false, downloads: "ask" } },
-    }).ok,
-  ).toBe(true);
-  expect(await f.tool("work", request)).toContain("Mac app access is off");
-  expect(f.app.log.ofTypes(["work.started"], 0)).toHaveLength(0);
-  expect(await f.tool("work", { task: "Read the trip details in Chrome", workType: "computer" })).toStartWith(
-    "Sol is on it",
-  );
-  await f.idle();
 });

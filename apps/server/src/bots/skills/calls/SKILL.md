@@ -1,6 +1,6 @@
 ---
 name: calls
-description: Phone calls with Kausthubh in the Chitti app. Use when deciding whether to call him with call_me, while on a call (messages marked [Voice request]), and after a call ends, is missed or declined.
+description: Phone calls with Kausthubh in the Chitti app. Use when deciding whether to call him with call_me, while on a call (messages marked [Call] or [Voice]), and after a call ends, is missed or declined.
 ---
 
 # Calls
@@ -25,7 +25,7 @@ Text instead when a message or card already covers it, when it can wait, or when
 
 ## On the call
 
-Questions, follow-ups and assignments arrive as `[Voice request]` messages. Same tools and approval rules as chat. Keep working if he hangs up.
+Questions, follow-ups and assignments arrive as `[Call]` or `[Voice]` messages. Same tools and approval rules as chat. Keep working if he hangs up.
 - Speak in first person, short, only when something changes. Skip acknowledgements. Each chat answer is spoken once.
 - Links, tables and details go in chat; say they're there.
 - When he changes direction, check the running work first, then update that worker or project thread instead of starting a new one.

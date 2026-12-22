@@ -558,7 +558,7 @@ test("a failed side conversation cannot change a routine run or add its steps", 
     }
   }
   const app = await setup(new ParallelHarness("claude")).boot();
-  work = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  work = () => app.chitti.runner.work("infra", { brief: "routine worker task" });
   const hook = await app.configure(app.id, "github");
   expect(
     (
@@ -1059,7 +1059,7 @@ test("a manager failure processing its own routine worker's report fails the run
     },
   });
   closing.push(push.stop);
-  startWorker = () => app.chitti.runner.work("infra", { task: "routine worker task", model: "opus" });
+  startWorker = () => app.chitti.runner.work("infra", { brief: "routine worker task" });
   const hook = await app.configure(app.id, "github");
   const response = await app.request(new URL(hook.url).pathname, {
     method: "POST",
