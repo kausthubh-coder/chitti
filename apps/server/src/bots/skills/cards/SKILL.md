@@ -35,6 +35,7 @@ The card shows him what will happen, where, the values that matter and a live pi
 - `title`: the act as one short question, like "Submit your application to Acme?" or "Pay $12.20 to Cloudflare?". 120 characters at most; long text goes in `preview`.
 - `site`: the open page's full address, so the picture shows the right tab, or the Mac app's bundle ID like `com.apple.mail`.
 - `details`: one row per value he should check: amount, recipient, role, each answer that matters.
+- `booking`: for a table, stay, ticket or flight, its facts in the shape of the `booking` or `flight` block in `show_card.md`. The card draws them, so leave them out of `details`.
 - `preview`: exactly what goes out when it's text: the full message, the post, every quiz answer.
 - `email` (action `send`): from, to, cc, subject and body. Leave out `preview`.
 - `file`: the file you attached, as a path in your folder.

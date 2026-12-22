@@ -46,6 +46,7 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { useTypingBar, useTypingInCard } from "../../ui/TypingBar";
+import { BookedFace } from "../bookings/BookedFace";
 import { RuleSheet } from "../rules/RuleSheet";
 import { LivePicture } from "../screen/LivePicture";
 import { screens } from "../screen/screenStore";
@@ -797,6 +798,7 @@ export function ApprovalBody({
           {`\n${about.pr.title}\n${about.pr.head} into ${about.pr.base}. ${about.pr.files} ${about.pr.files === 1 ? "file" : "files"}, +${about.pr.additions} −${about.pr.deletions}. ${checksSummary(about.pr.checks).text}.`}
         </Quiet>
       ) : null}
+      {card.booking ? <BookedFace block={card.booking} /> : null}
       <ShownFacts card={card} open={Boolean(onShot)} />
       <EmailBody card={card} editor={email} />
       {card.file ? (

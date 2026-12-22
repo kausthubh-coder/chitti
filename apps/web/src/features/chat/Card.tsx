@@ -37,6 +37,7 @@ import { useRestView } from "../../lib/useRestView";
 import { useSave } from "../../lib/useSave";
 import { Brand } from "../../ui/Brand";
 import { Markdown } from "../../ui/Markdown";
+import { BookedFace } from "../bookings/BookedFace";
 import { ConnectApp } from "../connections/ConnectApp";
 import { OwnServer } from "../connections/OwnServer";
 import { postPrivate } from "../connections/useConnections";
@@ -806,6 +807,7 @@ export function ApprovalBody({
           {about.pr.additions} −{about.pr.deletions}. {checksSummary(about.pr.checks).text}.
         </p>
       ) : null}
+      {card.booking ? <BookedFace block={card.booking} /> : null}
       <ShownFacts card={card} open={Boolean(onShot)} />
       <EmailBody card={card} editor={email} />
       {card.file ? (

@@ -1,3 +1,5 @@
+import { bookedProblem, bookedText, isBooked } from "./bookings.logic.ts";
+import { dateText, dayNumber, isRealDate, minutesOf, TIME, timeText } from "./dates.logic.ts";
 import { pageOf } from "./markdown.logic.ts";
 import { placeUrl } from "./places.logic.ts";
 import { type CardBlock, type CardValues, ConnectionLinkPath, type DynamicCard } from "./protocol.ts";
@@ -42,9 +44,14 @@ export const fieldsOf = (card: DynamicCard): CardField[] => card.blocks.filter(i
 
 export const hasFields = (card: DynamicCard): boolean => card.blocks.some(isField);
 
-const NEW_BLOCKS: ReadonlySet<CardBlock["type"]> = new Set(["places"]);
+const NEW_BLOCKS: ReadonlySet<CardBlock["type"]> = new Set(["places", "booking", "flight"]);
 
 export const drawnBlocks = (card: DynamicCard): CardBlock[] => card.drawn ?? card.blocks;
+
+export const namesItself = (card: DynamicCard): boolean => {
+  const blocks = drawnBlocks(card);
+  return blocks.every((block) => block.type === "places") || (blocks.length === 1 && isBooked(blocks[0]!));
+};
 
 export const forEveryApp = (card: DynamicCard): DynamicCard =>
   card.blocks.some((block) => NEW_BLOCKS.has(block.type))
@@ -91,6 +98,10 @@ export function cardProblem(card: DynamicCard): string | null {
       return `"${field.label}" has no time between its min and max.`;
   }
   for (const block of card.blocks) {
+    if (isBooked(block)) {
+      const problem = bookedProblem(block);
+      if (problem) return problem;
+    }
     if (block.type === "places" && new Set(block.places).size !== block.places.length)
       return "The same place is on the card twice.";
     if (block.type === "table" && block.rows.some((row) => row.length !== block.columns.length))
@@ -113,14 +124,6 @@ export function cardProblem(card: DynamicCard): string | null {
     if (url.startsWith("page:") && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
   return null;
 }
-
-const isRealDate = (text: string) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(year, month - 1, day);
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
-};
 
 const isBlank = (value: CardValues[string] | undefined) =>
   value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
@@ -187,19 +190,8 @@ export function stepProblem(field: CardField, values: CardValues) {
   return fieldProblem(field, value!);
 }
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-
 const timeOf = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-
-export function timeText(time: string): string {
-  const minutes = minutesOf(time);
-  const hour = Math.floor(minutes / 60);
-  const twelve = hour % 12 === 0 ? 12 : hour % 12;
-  return `${twelve}:${String(minutes % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
-}
 
 export function timeChoices(field: Extract<CardField, { type: "time_input" }>): string[] {
   const first = field.min ? minutesOf(field.min) : 0;
@@ -209,11 +201,6 @@ export function timeChoices(field: Extract<CardField, { type: "time_input" }>): 
   for (let m = start; m <= last; m += field.step) times.push(timeOf(m));
   return times;
 }
-
-const dayNumber = (iso: string) => {
-  const [year, month, day] = iso.split("-").map(Number);
-  return Math.round(Date.UTC(year!, month! - 1, day!) / 86_400_000);
-};
 
 export const rangeLength = (start: string, end: string, count: "days" | "nights") =>
   dayNumber(end) - dayNumber(start) + (count === "days" ? 1 : 0);
@@ -267,6 +254,9 @@ export function blockText(block: CardDisplay): string {
       return block.text;
     case "places":
       return block.places.map((id, i) => `[Place ${i + 1} in Google Maps](${placeUrl(id)})`).join("\n\n");
+    case "booking":
+    case "flight":
+      return bookedText(block);
     case "facts":
       return block.rows.map((r) => `${r.label}: ${r.value}`).join("\n");
     case "table":
@@ -364,16 +354,6 @@ export function typedAnswers(card: DynamicCard, values: CardValues): string[] {
     const value = Object.hasOwn(values, f.id) ? values[f.id] : undefined;
     if (f.type !== "text_input" && f.type !== "number_input") return [];
     return value === undefined ? [] : [String(value)];
-  });
-}
-
-function dateText(iso: string): string {
-  const [year, month, day] = iso.split("-").map(Number);
-  return new Date(year!, month! - 1, day!).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
   });
 }
 

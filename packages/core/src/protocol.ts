@@ -364,6 +364,70 @@ export const WrittenAnswer = z.object({
 });
 export type WrittenAnswer = z.infer<typeof WrittenAnswer>;
 
+export const CardDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .describe("YYYY-MM-DD");
+
+const BookedText = (max: number) => z.string().trim().min(1).max(max);
+
+const AirportTime = z
+  .string()
+  .regex(
+    /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d([+-](0\d|1[0-4]):[0-5]\d)?$/,
+    "The time on the clock at this airport, like 2027-01-09T08:05-05:00",
+  )
+  .describe(
+    "The time on the clock at this airport, with its offset from UTC when you know it: 2027-01-09T08:05-05:00. Never your own time zone",
+  );
+
+const FlightEnd = z.strictObject({
+  code: z
+    .string()
+    .regex(/^[A-Z]{3}$/, "Use the airport's three letter code.")
+    .describe("Three letters: RDU"),
+  city: BookedText(60).optional(),
+  at: AirportTime,
+  terminal: BookedText(12).optional(),
+  gate: BookedText(12).optional(),
+});
+export type FlightEnd = z.infer<typeof FlightEnd>;
+
+export const BookingBlock = z.strictObject({
+  type: z.literal("booking"),
+  place: BookedText(120),
+  date: CardDate,
+  end_date: CardDate.optional().describe("The last day of a stay or an event over several days"),
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM, 24 hours")
+    .optional()
+    .describe("HH:MM, 24 hours, local to the place"),
+  people: z.number().int().min(1).max(99).optional(),
+  details: BookedText(120).optional().describe("What is booked, as the place names it: the room, table or ticket"),
+  address: BookedText(200).optional(),
+  confirmation: BookedText(40).optional().describe("The confirmation number"),
+  price: BookedText(40).optional().describe("With its currency: $412.60"),
+  status: z.enum(["confirmed", "pending", "changed", "cancelled"]).optional(),
+});
+export type BookingBlock = z.infer<typeof BookingBlock>;
+
+export const FlightBlock = z.strictObject({
+  type: z.literal("flight"),
+  airline: BookedText(60),
+  number: BookedText(10).describe("DL 1234"),
+  from: FlightEnd,
+  to: FlightEnd,
+  seat: BookedText(12).optional(),
+  status: z.enum(["on_time", "boarding", "departed", "landed", "delayed", "gate_changed", "cancelled"]).optional(),
+  confirmation: BookedText(40).optional().describe("The confirmation number"),
+  price: BookedText(40).optional().describe("With its currency: $412.60"),
+});
+export type FlightBlock = z.infer<typeof FlightBlock>;
+
+export const Booked = z.discriminatedUnion("type", [BookingBlock, FlightBlock]);
+export type Booked = z.infer<typeof Booked>;
+
 export const ApprovalCard = z.object({
   goal: z.string().optional(),
   phoneStep: PhoneStep.optional(),
@@ -393,6 +457,7 @@ export const ApprovalCard = z.object({
   wholeShot: z.literal(true).optional(),
   answerOnCard: z.literal(true).optional(),
   about: ApprovalAbout.optional(),
+  booking: Booked.optional().catch(undefined),
   execution: ApprovalBinding.optional(),
   reviewInChat: z.literal(true).optional(),
   scriptAccess: z
@@ -517,11 +582,6 @@ const CardTime = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "24-hour HH:MM")
   .describe("24-hour HH:MM, e.g. '18:30'");
 
-export const CardDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
-  .describe("YYYY-MM-DD");
-
 export const Travel = z.enum(["drive", "walk", "bike", "transit"]);
 export type Travel = z.infer<typeof Travel>;
 
@@ -573,6 +633,8 @@ export type PlacesView = z.infer<typeof PlacesView>;
 
 export const CardBlock = z.discriminatedUnion("type", [
   PlacesBlock,
+  BookingBlock,
+  FlightBlock,
   z.object({ type: z.literal("text"), text: z.string().min(1).max(4000).describe("Markdown") }),
   z.object({
     type: z.literal("facts"),
@@ -754,7 +816,7 @@ export const DynamicCard = z.object({
   type: z.literal("dynamic"),
   title: z.string().min(1).max(200),
   blocks: z.array(CardBlock).min(1).max(12),
-  drawn: z.array(CardBlock).min(1).max(12).optional(),
+  drawn: z.array(CardBlock).min(1).max(12).optional().catch(undefined),
   presentation: z.enum(["steps"]).optional(),
   submit: z.string().max(40).default("Send").describe("Button text that sends his answers"),
   dismiss: z.string().max(40).default("Not now").describe("Button text that closes the card without answering"),
