@@ -10,6 +10,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { OnSheet, useTheme } from "../lib/theme";
 import { Round, T } from "./kit";
 
+export const SHEET_SLIDE_MS = 260;
 const CLOSE_DISTANCE = 120;
 const CLOSE_VELOCITY = 900;
 
@@ -18,16 +19,17 @@ type SheetProps = {
   action?: { label: string; ready: boolean; run: () => void };
   file?: { meta: string; tools: ReactNode };
   onClose?: () => void;
+  tall?: boolean;
   children: ReactNode;
 };
 
-export function Sheet({ title, action, file, onClose = () => router.back(), children }: SheetProps) {
+export function Sheet({ title, action, file, onClose = () => router.back(), tall, children }: SheetProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const drag = useSharedValue(height);
   useEffect(() => {
-    drag.value = withTiming(0, { duration: 260 });
+    drag.value = withTiming(0, { duration: SHEET_SLIDE_MS });
   }, [drag]);
   const pull = Gesture.Pan()
     .activeOffsetY(8)
@@ -54,7 +56,7 @@ export function Sheet({ title, action, file, onClose = () => router.back(), chil
         accessibilityViewIsModal
         style={[
           {
-            [file ? "height" : "maxHeight"]: "92%",
+            [file || tall ? "height" : "maxHeight"]: "92%",
             flexShrink: 1,
             backgroundColor: dark ? c.field : c.bg,
             borderTopLeftRadius: 30,

@@ -2,8 +2,9 @@ import { expect, onTestFinished, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MCP_CALLBACK } from "@chitti/core/mcp.logic";
 import { LAB_CLIENT, LAB_KEY, startLabMcp } from "../seed/labMcp.ts";
-import { createMcpServers, MCP_CALLBACK } from "./mcpServers.ts";
+import { createMcpServers } from "./mcpServers.ts";
 
 const ORIGIN = "https://chitti.example.test";
 const COMMAND = join(import.meta.dir, "../seed/labMcpCommand.ts");

@@ -3,6 +3,7 @@ import { connect, type Socket as TcpSocket } from "node:net";
 import { join, normalize } from "node:path";
 import { displayedAnswer } from "@chitti/core/cards.logic";
 import { isTestDevice } from "@chitti/core/devices.logic";
+import { MCP_CALLBACK } from "@chitti/core/mcp.logic";
 import {
   AddAccountRequest,
   type AppSearch,
@@ -60,7 +61,6 @@ import type { DeviceStore } from "../devices/deviceStore.ts";
 import { nativeDeviceAuth } from "../devices/nativeDeviceAuth.ts";
 import { authenticationRateLimited, type DeviceRequestLimit, deviceIp, deviceRateLimit } from "../devices/rateLimit.ts";
 import { forgetPasskey, signInsView, signOut } from "../logins/sitesView.ts";
-import { MCP_CALLBACK } from "../mcp/mcpServers.ts";
 import { FileLinkRequest, type FileView, THUMB_CACHE } from "../pages/files.ts";
 import { readVncCredential, SCREEN_SHARING, snapshot } from "../screen/screen.ts";
 import { WEBHOOK_PATH } from "../signals/webhooks.ts";

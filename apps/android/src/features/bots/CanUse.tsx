@@ -1,3 +1,4 @@
+import { accountsOn, defaultAccount } from "@chitti/core/access.logic";
 import { type AccessRow, accessCommand, botAccess, brandOf, hasAccess, siteLetter } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { accountRows } from "@chitti/core/connections.logic";
@@ -47,6 +48,7 @@ export function useUses(bot: Bot): string[] {
 
 const lookOf = (row: AccessRow): RowLook => ({
   brand: brandOf(row.key),
+  fetchLogo: row.key.includes("/"),
   title: row.title,
   sub: row.key.startsWith("plugin.") || row.key.startsWith("phone.") ? row.detail : row.subtitle,
 });
@@ -79,11 +81,22 @@ export function MacAccess({ bot }: { bot: Bot }) {
 
 export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
   const { state, view, accounts, plugins, phone } = useAccess(bot);
+  const { off, problem, save } = useSave();
   const [giving, setGiving] = useState(false);
   const mine = (rows: AccessRow[]) => rows.filter((row) => hasAccess(state, bot, row));
   const known = accountRows(view?.apps ?? []);
   const logins = (view?.logins ?? []).filter(({ id }) => loginAccessFor(state, bot.id, id) === "allow");
   const things = [...mine(plugins), ...mine(phone)];
+  const several = (view?.apps ?? [])
+    .map((app) => ({
+      app,
+      on: accountsOn(
+        bot.apps,
+        app.key,
+        app.accounts.map(({ name }) => name),
+      ),
+    }))
+    .filter(({ on }) => on.length > 1);
   const others = Object.values(state.bots).filter((s) => s.bot.id !== bot.id);
   const askable = others.length > 0 && (pluginOn(state, "handoff") || bot.handoffFrom !== undefined);
   const thing = (row: AccessRow) => (
@@ -112,9 +125,31 @@ export function CanUse({ bot, open }: { bot: Bot; open: OpenPlace }) {
               onOpen={() => openSettings("passwords")}
             />
           ))}
+          {several.map(({ app, on }) => (
+            <PickRow
+              key={app.key}
+              title={`${app.name} it uses first`}
+              sub="Unless you name another one"
+              name={`${app.name} it uses first`}
+              options={on.map((name) => {
+                const account = app.accounts.find((one) => one.name === name)!;
+                return { value: name, label: account.label ?? account.identity ?? name };
+              })}
+              picked={defaultAccount(bot, app.key, on) ?? on[0]!}
+              disabled={off}
+              onPick={(name) =>
+                save({
+                  type: "bot.update",
+                  botId: bot.id,
+                  patch: { defaultAccounts: { ...bot.defaultAccounts, [app.key]: name } },
+                })
+              }
+            />
+          ))}
           {view?.accountsError ? <Row title="Accounts" bad={view.accountsError} /> : null}
         </Group>
       ) : null}
+      <Problem>{problem}</Problem>
       <MacAccess bot={bot} />
       {things.length ? <Group label="Apps and tools">{things.map(thing)}</Group> : null}
       {askable ? (
@@ -209,7 +244,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
-        <Brand name={app} />
+        <Brand name={app} fetchLogo={row.key.includes("/")} />
         <T style={{ flex: 1, fontSize: 15, lineHeight: 21 }}>{lookOf(row).sub}</T>
       </View>
       {thing === "plugin.t3" ? <CodeRows bot={bot} /> : null}
@@ -219,7 +254,7 @@ export function ThingPage({ bot, thing, onGone }: { bot: Bot; thing: string; onG
       </Group>
       {asking ? (
         <Alert
-          art={<Brand name={app} size={44} />}
+          art={<Brand name={app} size={44} fetchLogo={row.key.includes("/")} />}
           title={`Take ${row.title} away?`}
           act="Take away"
           busy={busy}

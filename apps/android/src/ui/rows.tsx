@@ -2,7 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import type { Bot, BotState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Check, ChevronRight, ChevronsUpDown, type LucideIcon } from "lucide-react-native";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, type TextInputProps, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { feel } from "../lib/haptics";
@@ -10,7 +10,7 @@ import { FONTS, TYPE, useTheme } from "../lib/theme";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
 import { SwitchMark, T, useFloat, usePill, usePress } from "./kit";
-import { ModalSheet } from "./Sheet";
+import { ModalSheet, SHEET_SLIDE_MS } from "./Sheet";
 
 const SquishPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -100,6 +100,7 @@ export function TextButton({ title, onPress, off = false }: { title: string; onP
 export type RowLook = {
   icon?: LucideIcon;
   brand?: string;
+  fetchLogo?: boolean;
   bot?: BotState;
   title: string;
   sub?: ReactNode;
@@ -111,12 +112,12 @@ const insetOf = ({ icon, brand, bot }: RowLook) => (brand || bot ? 62 : icon ? 5
 
 function RowBody({ look, danger = false }: { look: RowLook; danger?: boolean }) {
   const { c } = useTheme();
-  const { icon: Icon, brand, bot, title, sub, bad, value } = look;
+  const { icon: Icon, brand, fetchLogo, bot, title, sub, bad, value } = look;
   return (
     <>
       <Line inset={insetOf(look)} />
       {Icon ? <Icon size={20} color={c.ink2} strokeWidth={1.75} /> : null}
-      {brand ? <Brand name={brand} /> : null}
+      {brand ? <Brand name={brand} fetchLogo={fetchLogo} /> : null}
       {bot ? <Avatar bot={bot.bot} face={avatarFace(bot, summarize(bot))} size={32} /> : null}
       <View style={{ flex: 1 }}>
         <T v="label" color={danger ? c.bad : c.ink}>
@@ -368,15 +369,26 @@ export function DoneChip({ children }: { children: string }) {
   );
 }
 
-export function Field({ label, style, ...input }: { label: string } & TextInputProps) {
+export function Field({ label, style, autoFocus, ...input }: { label: string } & TextInputProps) {
   const { c } = useTheme();
+  const box = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!autoFocus) return;
+    const slidIn = setTimeout(() => box.current?.focus(), SHEET_SLIDE_MS + 60);
+    return () => clearTimeout(slidIn);
+  }, [autoFocus]);
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}>
+    <Pressable
+      accessible={false}
+      onPress={() => box.current?.focus()}
+      style={{ paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}
+    >
       <Line />
       <T v="cap" color={c.ink3}>
         {label}
       </T>
       <TextInput
+        ref={box}
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect={false}
@@ -387,7 +399,7 @@ export function Field({ label, style, ...input }: { label: string } & TextInputP
         {...input}
         style={[TYPE.body, { color: c.ink, minHeight: 36, paddingVertical: 4, paddingHorizontal: 0 }, style]}
       />
-    </View>
+    </Pressable>
   );
 }
 
@@ -489,6 +501,7 @@ export function Big({
       onPressOut={squish.onPressOut}
       disabled={off}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled: off, busy }}
       style={[
         {

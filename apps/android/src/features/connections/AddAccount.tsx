@@ -1,95 +1,111 @@
-import type { AppSearch, ConnectionsView } from "@chitti/core/protocol";
+import type { ConnectionAccount, ConnectionsView } from "@chitti/core/protocol";
 import { useDeferredValue, useState } from "react";
-import { useApi } from "../../lib/store";
-import { Group, Help, Note, Problem, Row, Small } from "../../ui/rows";
+import { View } from "react-native";
+import { Brand } from "../../ui/Brand";
+import { Big, Group, Help, ItemHead, Note, OpenRow, Problem, QuietButton } from "../../ui/rows";
 import { SearchBox } from "../../ui/SearchBox";
 import { ModalSheet } from "../../ui/Sheet";
-import { addAccount } from "./connectionsApi";
-import { PageAgain, SIGN_IN_NOTICE, useSignIn } from "./SignIn";
+import { useAppSearch } from "./connectionsApi";
+import { useAccountName } from "./NameAccount";
+import { PageAgain } from "./SignIn";
+import { useConnect } from "./useConnect";
 import { WhoMayUse } from "./WhoMayUse";
 
-type FoundApp = AppSearch["apps"][number];
-type Target = { app: FoundApp; account?: string; url?: string };
+export type NewApp = { key: string; name: string; about: string | null; connected: number };
 
-export function AddAccount({ view, onClose }: { view: ConnectionsView; onClose: () => void }) {
+export function AddApp({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<NewApp | null>(null);
   const asked = useDeferredValue(query.trim());
-  const search = useApi<AppSearch>(`/api/connections/apps?q=${encodeURIComponent(asked)}`);
-  const [target, setTarget] = useState<Target | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const { opening, open, cancel } = useSignIn();
-  const app = view.apps.find(({ key }) => key === target?.app.key);
-  const connected = app?.accounts.find(({ name, health }) => name === target?.account && health === "working");
-  const start = async (picked: FoundApp) => {
-    setProblem(null);
-    setTarget({ app: picked });
-    const result = await open(() => addAccount(picked.key));
-    if (!result) return;
-    if (result.url) return setTarget({ app: picked, account: result.account, url: result.url });
-    setTarget(null);
-    setProblem(result.error ?? "That didn't work. Try again.");
-  };
-
-  if (target?.account && connected)
-    return (
-      <ModalSheet
-        title={`${target.app.name} is connected`}
-        action={{ label: "Done", ready: true, run: onClose }}
-        onClose={onClose}
-      >
-        <WhoMayUse item={`${target.app.key}/${target.account}`} view={view} />
-        <Help>A bot asks before it sends or posts, unless a rule says otherwise. Payments always ask.</Help>
-      </ModalSheet>
-    );
-
-  if (target)
-    return (
-      <ModalSheet title={target.app.name} onClose={onClose}>
-        <Group help={target.url ? SIGN_IN_NOTICE : undefined}>
-          <Row
-            brand={target.app.key}
-            title={opening ? "Opening the sign-in page…" : "Finish signing in"}
-            sub={opening ? undefined : `In your browser. This changes by itself when ${target.app.name} says yes.`}
-            end={
-              <Small
-                title="Cancel"
-                onPress={() => {
-                  cancel();
-                  setTarget(null);
-                }}
-              />
-            }
-          />
-          {target.url ? <PageAgain url={target.url} /> : null}
-        </Group>
-      </ModalSheet>
-    );
-
+  const { data, failed, loading } = useAppSearch(asked);
+  if (picked) return <AddAccount app={picked} onClose={onClose} />;
+  const problem = data?.problem ?? (failed ? "Couldn't load the apps. Try again." : null);
   return (
-    <ModalSheet title="Add an app" onClose={onClose}>
+    <ModalSheet title="Add an app" tall onClose={onClose}>
       <SearchBox label="Search apps" query={query} onQuery={setQuery} />
-      <Problem>{problem ?? search?.problem ?? null}</Problem>
-      <Group>
-        {search?.apps.length ? (
-          search.apps.map((one) => (
-            <Row
-              key={one.key}
-              brand={one.key}
-              title={one.name}
-              sub={one.about ?? undefined}
-              end={
-                <Small
-                  title={one.connected ? "Add another" : "Add"}
-                  label={`Add ${one.connected ? "another " : ""}${one.name}`}
-                  onPress={() => void start(one)}
-                />
-              }
+      <Problem>{problem}</Problem>
+      {data?.apps.length ? (
+        <Group>
+          {data.apps.map((app) => (
+            <OpenRow
+              key={app.key}
+              brand={app.key}
+              fetchLogo
+              title={app.name}
+              sub={app.about ?? undefined}
+              value={app.connected ? "Add another" : undefined}
+              onOpen={() => setPicked(app)}
             />
-          ))
-        ) : (
-          <Note>{search ? `No app called "${asked}".` : "Looking…"}</Note>
-        )}
-      </Group>
+          ))}
+        </Group>
+      ) : problem ? null : (
+        <Group>
+          <Note>{loading || !data ? "Looking…" : `No app called "${asked}".`}</Note>
+        </Group>
+      )}
+    </ModalSheet>
+  );
+}
+
+export function AddAccount({ app, onClose }: { app: NewApp; onClose: () => void }) {
+  const { view, connected, url, waiting, problem, start, cancel } = useConnect({ app: app.key, name: app.name });
+  if (connected && view) return <Added app={app} account={connected} view={view} onClose={onClose} />;
+  const another = app.connected > 0;
+  return (
+    <ModalSheet title={another ? `Another ${app.name}` : `Add ${app.name}`} onClose={onClose}>
+      <ItemHead
+        art={<Brand name={app.key} size={60} fetchLogo />}
+        title={app.name}
+        sub={another ? `Pick the other account on ${app.name}'s page.` : (app.about ?? undefined)}
+      />
+      <Problem>{problem}</Problem>
+      <Big
+        title={waiting ? "Waiting for you to sign in" : problem ? "Try again" : `Sign in to ${app.name}`}
+        busy={waiting}
+        onPress={start}
+      />
+      {url ? (
+        <View style={{ alignItems: "center" }}>
+          <PageAgain url={url} />
+        </View>
+      ) : null}
+      {waiting ? (
+        <QuietButton title="Cancel" onPress={cancel} />
+      ) : (
+        <Help>You sign in on its own page. Your bots never see the password.</Help>
+      )}
+    </ModalSheet>
+  );
+}
+
+function Added({
+  app,
+  account,
+  view,
+  onClose,
+}: {
+  app: NewApp;
+  account: ConnectionAccount;
+  view: ConnectionsView;
+  onClose: () => void;
+}) {
+  const { field, off, problem, store } = useAccountName({ app: app.key, account });
+  return (
+    <ModalSheet
+      title={`${app.name} is connected`}
+      action={{ label: "Done", ready: !off, run: async () => void ((await store()) && onClose()) }}
+      onClose={onClose}
+    >
+      <ItemHead
+        art={<Brand name={app.key} size={60} fetchLogo />}
+        title={app.name}
+        sub={account.identity ?? undefined}
+        done="Connected"
+      />
+      <Group help="So you and your bots can tell it from another one.">{field}</Group>
+      <Problem>{problem}</Problem>
+      <WhoMayUse item={`${app.key}/${account.name}`} view={view} />
+      <Help>A bot asks before it sends or posts, unless a rule says otherwise. Payments always ask.</Help>
     </ModalSheet>
   );
 }

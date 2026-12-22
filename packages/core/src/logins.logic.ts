@@ -1,4 +1,3 @@
-import { botName } from "./bots.logic.ts";
 import type { AppState, Bot, ConnectionsView, LoginAccess, OnePasswordStatus, VaultLogin } from "./protocol.ts";
 import { loginAccessFor } from "./rules.logic.ts";
 

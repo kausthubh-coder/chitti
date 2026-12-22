@@ -3,7 +3,7 @@ import type { ConnectResult } from "@chitti/core/protocol";
 import { useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { Help, Row, type RowLook, Small, TextButton } from "../../ui/rows";
-import { openSignIn, reconnectAccount } from "./connectionsApi";
+import { addAccount, openSignIn } from "./connectionsApi";
 
 export const SIGN_IN_NOTICE =
   "Cancel stops waiting here. The browser can still finish signing in, and any access you gave stays.";
@@ -15,7 +15,7 @@ export function useSignIn() {
     attempt.current++;
     setOpening(false);
   };
-  const open = async (start: () => Promise<ConnectResult>) => {
+  const open = async <R extends { url?: string; error?: string }>(start: () => Promise<R>) => {
     const mine = ++attempt.current;
     setOpening(true);
     const result = await openSignIn(start(), () => attempt.current === mine);
@@ -80,11 +80,12 @@ export function BrokenAccount({ row, main }: { row: AccountRow; main?: boolean }
     <SignInRow
       key={account.health}
       brand={app.key}
+      fetchLogo
       title={accountTitle(row)}
       bad={account.problem ?? HEALTH_LABEL[account.health]}
       name={app.name}
       main={main}
-      start={() => reconnectAccount(app.key, account.name)}
+      start={() => addAccount({ app: app.key, reconnect: account.name })}
     />
   );
 }
