@@ -44,19 +44,26 @@ const wordsOf = ({ address, name }: Person) => nameWords(`${name} ${local(addres
 const sharedWith = (said: ReadonlySet<string>, words: ReadonlySet<string>) =>
   [...words].filter((word) => said.has(word));
 
-export function whoIsUnclear(said: string, recipients: readonly Person[], known: readonly Person[]): boolean {
+export function whoIsUnclear(
+  said: string,
+  recipients: readonly Person[],
+  met: readonly Person[],
+  contacts: readonly Person[],
+): boolean {
   const words = nameWords(said);
+  const known = [...contacts, ...met];
   const plain = said.toLowerCase();
   return recipients.some((person) => {
     if (person.address.includes("@") && plain.includes(person.address.toLowerCase())) return false;
-    const contacts = known.filter(({ address }) => sameAddress(address) === sameAddress(person.address));
-    const proven = sharedWith(words, new Set([...nameWords(local(person.address))]));
+    const atTheirAddress = ({ address }: Person) => sameAddress(address) === sameAddress(person.address);
+    const inHisContacts = contacts.filter(atTheirAddress).flatMap((each) => [...wordsOf(each)]);
+    const proven = sharedWith(words, new Set([...nameWords(local(person.address)), ...inHisContacts]));
     if (person.name && !proven.length && sharedWith(words, nameWords(person.name)).length) return true;
-    const names = sharedWith(words, new Set([person, ...contacts].flatMap((each) => [...wordsOf(each)])));
-    if (!names.length) return false;
-    return known.some(
-      (other) =>
-        sameAddress(other.address) !== sameAddress(person.address) && names.every((name) => wordsOf(other).has(name)),
+    const names = sharedWith(
+      words,
+      new Set([person, ...known.filter(atTheirAddress)].flatMap((each) => [...wordsOf(each)])),
     );
+    if (!names.length) return false;
+    return known.some((other) => !atTheirAddress(other) && names.every((name) => wordsOf(other).has(name)));
   });
 }
