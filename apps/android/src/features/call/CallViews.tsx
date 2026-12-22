@@ -1,5 +1,5 @@
 import { botName, nameOf } from "@chitti/core/bots.logic";
-import { callPlace, callTitle, captionLines } from "@chitti/core/call.logic";
+import { callPlace, callTitle, callVoiceLabel, transcript } from "@chitti/core/call.logic";
 import type { BotState, ChatItemOf } from "@chitti/core/protocol";
 import { openCard } from "@chitti/core/state.logic";
 import { router, useFocusEffect, usePathname } from "expo-router";
@@ -7,6 +7,7 @@ import {
   AudioLines,
   Check,
   ChevronDown,
+  Hand,
   Maximize2,
   MessageCircle,
   Mic,
@@ -71,7 +72,17 @@ function Wash({ color }: { color: string }) {
   );
 }
 
-function Talking({ s, talking, size }: { s: BotState; talking: boolean; size: number }) {
+function Talking({
+  s,
+  talking,
+  thinking = false,
+  size,
+}: {
+  s: BotState;
+  talking: boolean;
+  thinking?: boolean;
+  size: number;
+}) {
   const scale = useSharedValue(1);
   useEffect(() => {
     scale.value = talking
@@ -81,7 +92,7 @@ function Talking({ s, talking, size }: { s: BotState; talking: boolean; size: nu
   const style = useAnimatedStyle(() => ({ transform: [{ scaleX: scale.value }, { scaleY: 2 - scale.value }] }));
   return (
     <Animated.View style={style}>
-      <Avatar bot={s.bot} face={talking ? "speaking" : "listening"} size={size} dot={false} />
+      <Avatar bot={s.bot} face={talking ? "speaking" : thinking ? "thinking" : "listening"} size={size} dot={false} />
     </Animated.View>
   );
 }
@@ -207,12 +218,29 @@ function useStatus(item: Call | null) {
   return time ?? "On a call";
 }
 
-function Captions({ s, item }: { s: BotState; item: Call | null }) {
+function VoiceState() {
   const { c } = useTheme();
-  const { captions } = useChitti();
+  const call = useCall();
+  const detail = call.notice ?? (call.voice === "thinking" ? call.activity : null);
+  return (
+    <View accessibilityLiveRegion="polite" style={{ alignItems: "center", gap: 2, paddingBottom: 10 }}>
+      <T style={{ fontSize: 22, lineHeight: 28, fontWeight: "600" }} color={call.voice === "thinking" ? c.ink2 : c.ink}>
+        {callVoiceLabel(call.voice, call.muted)}
+      </T>
+      <T v="meta" color={c.ink3} lines={1}>
+        {detail ?? " "}
+      </T>
+    </View>
+  );
+}
+
+function Transcript({ s, item }: { s: BotState; item: Call | null }) {
+  const { c } = useTheme();
+  const call = useCall();
   const scroll = useRef<ScrollView>(null);
   const follow = () => requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
-  const { earlier, now } = captionLines(item?.lines ?? [], item ? (captions[item.id] ?? {}) : {});
+  const lines = transcript(item?.lines ?? [], { you: call.heard, bot: call.saying });
+  const last = lines.length - 1;
   return (
     <ScrollView
       style={{ flex: 1 }}
@@ -221,21 +249,22 @@ function Captions({ s, item }: { s: BotState; item: Call | null }) {
       onLayout={follow}
       onContentSizeChange={follow}
     >
-      {[earlier, now].map((line, i) =>
-        line ? (
-          <View key={line.role} style={{ gap: 4 }}>
+      {lines.map((line, i) => {
+        const now = i === last;
+        return (
+          <View key={line.live ? line.role : i} style={{ gap: 4 }}>
             <T v="cap" color={c.ink3}>
               {line.role === "you" ? "You" : botName(s.bot)}
             </T>
             <T
-              style={i === 1 ? { fontSize: 20, lineHeight: 27 } : { fontSize: 17, lineHeight: 24 }}
-              color={i === 1 ? c.ink : c.ink3}
+              style={now ? { fontSize: 20, lineHeight: 27 } : { fontSize: 17, lineHeight: 24 }}
+              color={now ? c.ink : c.ink3}
             >
               {line.text}
             </T>
           </View>
-        ) : null,
-      )}
+        );
+      })}
     </ScrollView>
   );
 }
@@ -245,7 +274,6 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
   const insets = useSafeAreaInsets();
   const screen = useWindowDimensions();
   const call = useCall();
-  const { captions } = useChitti();
   const still = useReducedMotion();
   const item = callOf(s, call.callId);
   const status = useStatus(item);
@@ -320,10 +348,11 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
           </View>
           {!pending && !call.resumeRequired && screen.height > 720 && (
             <View style={{ alignItems: "center", paddingVertical: 18 }}>
-              <Talking s={s} talking={Boolean(item && captions[item.id]?.bot)} size={120} />
+              <Talking s={s} talking={call.voice === "speaking"} thinking={call.voice === "thinking"} size={120} />
             </View>
           )}
-          <Captions s={s} item={item} />
+          <VoiceState />
+          <Transcript s={s} item={item} />
           {call.resumeRequired ? (
             <Pressable
               accessibilityRole="button"
@@ -346,6 +375,7 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             <CallActivity
               key={item.id}
               call={item}
+              running={call.running}
               compact={!!pending || !!call.resumeRequired || screen.height <= 720}
             />
           ) : null}
@@ -366,6 +396,9 @@ export function CallFull({ s, stripTop }: { s: BotState; stripTop: number }) {
             </Control>
             <Control label="Speaker" on={call.speaker} onPress={() => calls.speaker(call.generation, !call.speaker)}>
               <Volume2 size={22} color={call.speaker ? c.onInk : c.ink} strokeWidth={1.75} />
+            </Control>
+            <Control label="Interrupt" onPress={() => calls.interrupt(call.generation)}>
+              <Hand size={22} color={call.voice === "speaking" ? c.ink : c.ink3} strokeWidth={1.75} />
             </Control>
             <Control label="Chat" onPress={minimize}>
               <MessageCircle size={22} color={c.ink} strokeWidth={1.75} />
@@ -456,10 +489,9 @@ function StripButton({
 export function CallStrip({ s, top }: { s?: BotState; top: number }) {
   const { c } = useTheme();
   const call = useCall();
-  const { captions } = useChitti();
   const item = callOf(s, call.callId);
   const status = useStatus(item);
-  const talking = Boolean(item && captions[item.id]?.bot);
+  const talking = call.voice === "speaking";
   const name = s ? botName(s.bot) : call.botId;
   const color = c[s?.bot.color ?? "blue"];
   const ink = call.muted ? c.onInk : c.ink;
@@ -488,7 +520,7 @@ export function CallStrip({ s, top }: { s?: BotState; top: number }) {
             {name}
           </T>
           <T v="meta" color={c.ink2}>
-            {status}
+            {callVoiceLabel(call.voice, call.muted)} · {status}
           </T>
         </View>
         <Wave color={color} talking={talking} />
@@ -533,12 +565,11 @@ export function CallStrip({ s, top }: { s?: BotState; top: number }) {
 export function CallSaying({ s, width }: { s: BotState; width: number }) {
   const { c } = useTheme();
   const call = useCall();
-  const { captions } = useChitti();
   const item = callOf(s, call.callId);
   if (!item) return null;
-  const { now } = captionLines(item.lines, captions[item.id] ?? {});
-  if (!now) return null;
-  const mine = now.role === "you";
+  const mine = !!call.heard;
+  const text = call.heard ?? call.saying;
+  if (!text) return null;
   const ink = mine ? c.onMe : c.ink;
   const Icon = mine ? Mic : AudioLines;
   return (
@@ -550,7 +581,7 @@ export function CallSaying({ s, width }: { s: BotState; width: number }) {
         paddingVertical: 7,
         borderRadius: 18,
         backgroundColor: mine ? c.me : c.bubble,
-        borderWidth: now.live ? 1.5 : 0,
+        borderWidth: 1.5,
         borderColor: `${c[s.bot.color]}99`,
         marginTop: 6,
       }}
@@ -558,11 +589,11 @@ export function CallSaying({ s, width }: { s: BotState; width: number }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, opacity: 0.7, marginBottom: 2 }}>
         <Icon size={12} color={ink} strokeWidth={2} />
         <T v="meta" color={ink} style={{ fontSize: 11, lineHeight: 14 }}>
-          {now.live ? (mine ? "You're saying" : "Saying") : "Said"}
+          {mine ? "You're saying" : "Saying"}
         </T>
       </View>
       <T color={ink} style={{ fontSize: 17, lineHeight: 22 }}>
-        {now.text}
+        {text}
       </T>
     </View>
   );

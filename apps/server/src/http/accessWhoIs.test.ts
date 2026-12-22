@@ -1371,7 +1371,7 @@ test("API writes reject foreign origins and unmarked uploads or non-JSON bodies 
   }
 });
 
-test("the web Composer upload and bodyless call-connected POST pass the write guard", async () => {
+test("the web Composer upload and a bodyless call answer pass the write guard", async () => {
   const app = await boot({ useAccess: false });
   const headers = await app.publicHeaders();
   const file = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
@@ -1384,12 +1384,12 @@ test("the web Composer upload and bodyless call-connected POST pass the write gu
   const { path } = await uploaded.json();
   expect(path).toMatch(/browser\.png$/);
 
-  const connected = await app.request("/api/calls/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa/connected", {
+  const answered = await app.request("/api/calls/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa/answer", {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
   });
-  expect(connected.status).toBe(200);
-  expect(await connected.json()).toEqual({ ok: false });
+  expect(answered.status).toBe(409);
+  expect(await answered.json()).toEqual({ ok: false, error: "That call isn't ringing anymore." });
 });
 
 test("public account sign-in stays on the hosted page and Kriyan still consumes state once", async () => {

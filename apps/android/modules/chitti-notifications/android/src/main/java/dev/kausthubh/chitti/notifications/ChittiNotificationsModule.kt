@@ -45,8 +45,8 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("assistantStartsInText") {
-      val activity = appContext.currentActivity ?: return@Function true
-      val audio = activity.getSystemService(android.media.AudioManager::class.java)
+      val context = appContext.reactContext ?: return@Function true
+      val audio = context.getSystemService(android.media.AudioManager::class.java)
       val headphones = audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
         it.type in setOf(
           android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -81,7 +81,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     AsyncFunction("assistantCalendarOpen") { id: String ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction false
+      val activity = ChittiAssistantActivity.open ?: return@AsyncFunction false
       val eventId = id.toLongOrNull() ?: return@AsyncFunction false
       val uri = android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, eventId)
       try {
@@ -94,34 +94,34 @@ class ChittiNotificationsModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantClose") { botId: String? ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      val activity = ChittiAssistantActivity.open ?: return@AsyncFunction
       if (botId == null) activity.finish() else activity.openChat(botId)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantVoice") { requestId: String, botId: String?, context: String? ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      val activity = ChittiAssistantActivity.open ?: return@AsyncFunction
       if (activity.speech.requestId != requestId) return@AsyncFunction
       if (botId == null) activity.speech.endBriefVoice(activity) else activity.speech.arm(activity, botId, context)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantKeepTalking") { generation: Int ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity
+      val activity = ChittiAssistantActivity.open
         ?: return@AsyncFunction "Open the assistant again to keep talking."
       activity.speech.keepTalking(activity, generation)
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantSay") { text: String, promise: expo.modules.kotlin.Promise ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity
+      val activity = ChittiAssistantActivity.open
       if (activity == null) promise.resolve(false)
       else activity.say(text) { spoken -> promise.resolve(spoken) }
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantSilence") {
-      (appContext.currentActivity as? ChittiAssistantActivity)?.silence()
+      ChittiAssistantActivity.open?.silence()
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("assistantFeedback") { action: String, strength: Double ->
-      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@AsyncFunction
+      val activity = ChittiAssistantActivity.open ?: return@AsyncFunction
       activity.feedback.play(activity.window.decorView, action, strength.toFloat().coerceIn(0f, 1f))
     }.runOnQueue(Queues.MAIN)
 
@@ -131,7 +131,7 @@ class ChittiNotificationsModule : Module() {
     }
 
     Function("takeAssistRequest") {
-      val activity = appContext.currentActivity as? ChittiAssistantActivity ?: return@Function null
+      val activity = ChittiAssistantActivity.open ?: return@Function null
       if (activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return@Function null
       ChittiAssistCapture.take()?.also { activity.speech.requestId = it["id"] as String }
     }
@@ -199,6 +199,7 @@ class ChittiNotificationsModule : Module() {
 
     Function("resumeCallAudio") { generation: Int -> ChittiCalls.resumeAudio(generation) }
 
+    Function("interruptCall") { generation: Int -> ChittiCalls.interruptSpeech(generation) }
     Function("setCallMuted") { generation: Int, muted: Boolean ->
       ChittiCalls.setMuted(generation, muted)
     }

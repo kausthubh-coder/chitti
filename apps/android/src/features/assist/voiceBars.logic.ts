@@ -1,3 +1,4 @@
+import type { CallVoiceState } from "@chitti/core/call.logic";
 import type { NativeCallState } from "../../../modules/chitti-notifications";
 
 const ATTACK_MS = [60, 45, 30, 50, 70] as const;
@@ -95,7 +96,13 @@ export function pillSweep(sweep: number, position: number) {
   return Math.max(0, 1 - Math.abs(center - position) / 1.6);
 }
 
-export function voiceDisplay(activity: VoiceActivity, name: string, phase: NativeCallState["phase"], delayed: boolean) {
+export function voiceDisplay(
+  activity: VoiceActivity,
+  name: string,
+  phase: NativeCallState["phase"],
+  delayed: boolean,
+  voice: CallVoiceState = "listening",
+) {
   if (activity === "starting") {
     const startup = voiceStartup(phase, delayed);
     if (startup.retry) return { mode: "retry", label: "Retry voice", description: startup.label } as const;
@@ -107,6 +114,8 @@ export function voiceDisplay(activity: VoiceActivity, name: string, phase: Nativ
       } as const;
     return { mode: "pending", label: name, description: startup.label } as const;
   }
+  if (activity === "ready" && voice === "thinking")
+    return { mode: "thinking", label: "Thinking", description: `${name} is thinking` } as const;
   return {
     mode: activity,
     label: activity === "ready" ? "Listening" : activity === "hearing" ? "You" : name,

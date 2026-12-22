@@ -10,9 +10,10 @@ import {
   AddAccountRequest,
   BrowserClientMessage,
   type BrowserMessage,
-  CallAnswer,
-  CallConnected,
+  CALL_POSITION_BYTES,
+  type CallEvent,
   CallOffer,
+  CallSignal,
   type ChittiEvent,
   ClientMessage,
   Command,
@@ -20,6 +21,7 @@ import {
   DEVICE_SIGN_IN_PATH,
   DeviceEnrollmentCodeRequest,
   type DeviceRoute,
+  ElevenLabsKey,
   ForgetPasskeyRequest,
   NATIVE_DEVICE_HEADER,
   NewLogin,
@@ -38,6 +40,8 @@ import {
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { Chitti } from "../app.ts";
+import type { CallClient } from "../calls/calls.ts";
+import { fromBytes, toBytes } from "../calls/pcm.logic.ts";
 import {
   addAccount,
   addLogin,
@@ -70,6 +74,7 @@ const MINT_FILE_LINK_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/file-link$/;
 const FILE_LINK_PREFIX = "/api/file-links/";
 const FILE_LINK_PATH = /^\/api\/file-links\/([A-Za-z0-9_-]{43})\/(.+)$/;
 const OAUTH_STATE_MS = 10 * 60_000;
+const CALL_BACKLOG_BYTES = 24_000;
 
 type ChittiData = {
   nativeDeviceId?: string;
@@ -88,7 +93,8 @@ type BrowserData = {
   latest?: Extract<BrowserMessage, { type: "frame" }>;
   inFlight?: number;
 };
-type SocketData = (ChittiData | VncData | BrowserData) & {
+type CallData = { kind: "call"; callId: string; line: ReturnType<Chitti["joinCall"]> };
+type SocketData = (ChittiData | VncData | BrowserData | CallData) & {
   deviceId?: string;
   authorizationExpiresAt?: number;
   authorizationTimer?: ReturnType<typeof setTimeout>;
@@ -105,6 +111,22 @@ function flushBrowserFrame(ws: Socket) {
     viewer.inFlight++;
     ws.send(JSON.stringify({ ...frame, acknowledge: true }));
   }
+}
+
+function callClient(ws: Socket): CallClient {
+  return {
+    audio(pcm, position) {
+      if (ws.getBufferedAmount() > CALL_BACKLOG_BYTES) return;
+      const frame = new Uint8Array(CALL_POSITION_BYTES + pcm.byteLength);
+      new DataView(frame.buffer).setUint32(0, position, true);
+      frame.set(toBytes(pcm), CALL_POSITION_BYTES);
+      ws.sendBinary(frame, false);
+    },
+    event(event) {
+      ws.send(JSON.stringify(event), false);
+      if (event.type === "ended") ws.close(1000, "The call ended");
+    },
+  };
 }
 
 type Identity = NonNullable<Awaited<ReturnType<WhoIs>>>;
@@ -325,7 +347,6 @@ export function startHttp(opts: {
           send(ws, { type: "event", event: parsed.cardLedger ? event : legacyClose(event) });
         }),
         chitti.onLive((live) => send(ws, { type: "live", live })),
-        chitti.onCaption((caption) => send(ws, { type: "caption", caption })),
         chitti.onViewsChanged((views) => send(ws, { type: "changed", views })),
         chitti.phone.onWake(() => send(ws, { type: "phone" })),
         chitti.presence.onNotify((notice, deviceId) => {
@@ -548,6 +569,13 @@ export function startHttp(opts: {
         return undefined;
       return new Response("expected a websocket", { status: 400 });
     }
+    const callSocket = /^\/api\/calls\/([0-9a-f-]{8,64})\/audio$/.exec(url.pathname);
+    if (callSocket) {
+      if (!sameOrigin(req, publicSession?.origin)) return new Response("Forbidden", { status: 403 });
+      const data = { kind: "call" as const, callId: callSocket[1]!, line: null, ...socketAuth };
+      if (server.upgrade(req, { data, headers: socketHeaders })) return undefined;
+      return new Response("expected a websocket", { status: 400 });
+    }
     if (url.pathname === "/vnc") {
       if (!sameOrigin(req, publicSession?.origin)) return new Response("Forbidden", { status: 403 });
       if (server.upgrade(req, { data: { kind: "vnc", tcp: null, queue: [], ...socketAuth }, headers: socketHeaders }))
@@ -708,6 +736,39 @@ export function startHttp(opts: {
       const result = await disconnectOnePassword(chitti.connectionServices);
       return Response.json(result, { status: result.ok ? 200 : 409, headers: NO_STORE });
     }
+    if (url.pathname === "/api/calls/key" && chitti.callKey) {
+      if (req.method === "GET")
+        return Response.json(
+          { ...(await chitti.callKey.view()), voices: await chitti.callVoices() },
+          { headers: NO_STORE },
+        );
+      if (req.method === "POST") {
+        const form = await privateForm(req, publicSession?.origin);
+        if (form instanceof Response) return form;
+        const input = ElevenLabsKey.safeParse(form);
+        if (!input.success)
+          return Response.json(
+            { ok: false, error: "That doesn't look like an ElevenLabs API key." },
+            { status: 400, headers: NO_STORE },
+          );
+        const error = await chitti.callKey.save(input.data.key);
+        if (!error) chitti.viewsChanged("callKey");
+        return Response.json(error ? { ok: false, error } : { ok: true }, {
+          status: error ? 409 : 200,
+          headers: NO_STORE,
+        });
+      }
+    }
+    if (url.pathname === "/api/calls/key/forget" && req.method === "POST" && chitti.callKey) {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const error = await chitti.callKey.forget();
+      if (!error) chitti.viewsChanged("callKey");
+      return Response.json(error ? { ok: false, error } : { ok: true }, {
+        status: error ? 409 : 200,
+        headers: NO_STORE,
+      });
+    }
     if (url.pathname === "/api/subscriptions" && req.method === "GET")
       return Response.json(await chitti.subscriptions.view(), { headers: NO_STORE });
     if (url.pathname === "/api/subscriptions" && req.method === "POST") {
@@ -737,23 +798,18 @@ export function startHttp(opts: {
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
       const offer = CallOffer.safeParse(await req.json().catch(() => null));
       if (!offer.success) return Response.json({ ok: false, error: "bad call offer" }, { status: 400 });
-      const reply = await chitti.call(offer.data.botId, offer.data.sdp, offer.data.assistant);
-      return Response.json(reply, { status: reply.ok ? 200 : 409 });
+      const reply = await chitti.call(
+        offer.data.botId,
+        offer.data.assistant ? offer.data.assistant.context : undefined,
+      );
+      return Response.json(reply, { status: reply.ok ? 200 : 409, headers: NO_STORE });
     }
-    const callAction = /^\/api\/calls\/([0-9a-f-]{8,64})\/(answer|connected)$/.exec(url.pathname);
-    if (callAction && req.method === "POST") {
+    const answered = /^\/api\/calls\/([0-9a-f-]{8,64})\/answer$/.exec(url.pathname);
+    if (answered && req.method === "POST") {
       if (!sameOrigin(req, publicSession?.origin))
         return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
-      const callId = callAction[1]!;
-      if (callAction[2] === "connected") {
-        const input = CallConnected.safeParse(await req.json().catch(() => ({})));
-        if (!input.success) return Response.json({ ok: false }, { status: 400 });
-        return Response.json({ ok: await chitti.callConnected(callId) });
-      }
-      const answer = CallAnswer.safeParse(await req.json().catch(() => null));
-      if (!answer.success) return Response.json({ ok: false, error: "bad call answer" }, { status: 400 });
-      const reply = await chitti.answerCall(callId, answer.data.sdp);
-      return Response.json(reply, { status: reply.ok ? 200 : 409 });
+      const reply = await chitti.answerCall(answered[1]!);
+      return Response.json(reply, { status: reply.ok ? 200 : 409, headers: NO_STORE });
     }
     const secretCard = /^\/api\/routines\/webhook-secret\/([a-f0-9-]+)$/.exec(url.pathname);
     if (secretCard && req.method === "POST") {
@@ -1163,6 +1219,12 @@ export function startHttp(opts: {
           });
           return;
         }
+        if (ws.data.kind === "call") {
+          ws.data.line = chitti.joinCall(ws.data.callId, callClient(ws));
+          if (ws.data.line) return;
+          ws.send(JSON.stringify({ type: "ended", status: "ended" } satisfies CallEvent));
+          return ws.close(1000, "The call ended");
+        }
         if (ws.data.kind !== "vnc") return;
         const data = ws.data;
         data.stopWatching = chitti.watchMac();
@@ -1198,6 +1260,14 @@ export function startHttp(opts: {
           ws.data.stream?.input(parsed.data);
           return;
         }
+        if (ws.data.kind === "call") {
+          if (typeof raw !== "string") return ws.data.line?.hear(fromBytes(raw));
+          const signal = CallSignal.safeParse(JSON.parse(raw));
+          if (!signal.success) return;
+          if (signal.data.type === "cut") return ws.data.line?.cut();
+          if (signal.data.type === "hold") return ws.data.line?.hold(signal.data.on);
+          return ws.data.line?.played(signal.data.ms);
+        }
         if (ws.data.kind === "chitti") return onChittiMessage(ws as ServerWebSocket<ChittiData>, raw);
         const data = Buffer.from(raw as string | Uint8Array);
         if (ws.data.tcp?.connecting) ws.data.queue.push(data);
@@ -1218,7 +1288,8 @@ export function startHttp(opts: {
         else if (ws.data.kind === "vnc") {
           ws.data.stopWatching?.();
           ws.data.tcp?.destroy();
-        } else {
+        } else if (ws.data.kind === "call") ws.data.line?.leave();
+        else {
           chitti.presence.set(ws.data, null);
           for (const off of ws.data.unsubscribe) off();
         }

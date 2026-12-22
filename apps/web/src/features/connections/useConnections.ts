@@ -71,7 +71,7 @@ export function useSignInTab() {
   return { opening, open, cancel };
 }
 
-async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {
+export async function postPrivate(path: string, body: unknown, failed: string): Promise<string | null> {
   try {
     const response = await fetch(path, {
       method: "POST",

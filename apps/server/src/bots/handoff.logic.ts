@@ -31,13 +31,15 @@ export function clipMiddle(text: string, max: number) {
   return `${text.slice(0, head)} … [${text.length - max} characters left out] … ${text.slice(head - max)}`;
 }
 
+const inHistory = (item: ChatItem) =>
+  item.kind === "call" && item.status === "ended" && item.lines.length > 0 && !item.assistant;
+
 function chatLine(item: ChatItem, titles: boolean): string | null {
   if (item.kind === "user") return `Kausthubh: ${item.text}${attachedPaths(item.attachments)}`;
   if (item.kind === "bot") return relayOnly(item.text) ? null : `You: ${item.text}`;
   if (item.kind === "steps")
     return titles && item.steps.length ? `(${item.steps.map((step) => step.title).join("; ")})` : null;
-  if (item.kind === "call")
-    return item.status === "ended" && item.lines.length && !item.assistant ? callNote(item) : null;
+  if (item.kind === "call") return inHistory(item) ? callNote(item) : null;
   if (item.kind === "card" && item.card.type !== "watch")
     return `(card: ${cardAsked(item.card)}, ${cardOutcome(item.card, item.answer)})`;
   return null;
@@ -54,9 +56,13 @@ function stepLine(step: PastStep, resultChars: number): string {
 function timeline(from: Handoff, budget: number): string {
   const { items, steps = [], since = 0 } = from;
   const posted = new Set(items.flatMap((item) => (item.kind === "bot" ? [item.text.trim()] : [])));
+  const onCalls = new Set(
+    items.flatMap((item) => (item.kind === "call" && inHistory(item) ? item.lines.map((line) => line.text) : [])),
+  );
   const firstStep = steps[0]?.at ?? Number.POSITIVE_INFINITY;
   const lines: Line[] = [
     ...items.flatMap((item) => {
+      if ((item.kind === "user" || item.kind === "bot") && item.spoken && onCalls.has(item.text)) return [];
       const text = item.at >= since ? chatLine(item, item.at < firstStep) : null;
       return text === null ? [] : [{ at: item.at, text: stripSecrets(text), his: item.kind === "user" }];
     }),

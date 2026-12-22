@@ -19,7 +19,8 @@ import { chromium, firefox, type Locator, type Page } from "playwright-core";
 import { attachmentUpload } from "../../apps/android/src/features/chat/upload.logic.ts";
 import { withDeviceSession } from "../../apps/android/src/lib/deviceSession.logic.ts";
 import { createChitti } from "../../apps/server/src/app.ts";
-import { FAKE_ANSWER, FakeVoice } from "../../apps/server/src/calls/fakeVoice.ts";
+import { FakeVoice } from "../../apps/server/src/calls/fakeVoice.ts";
+import { createVoices } from "../../apps/server/src/calls/voices.ts";
 import { loadConfig } from "../../apps/server/src/config.ts";
 import { openDeviceStore } from "../../apps/server/src/devices/deviceStore.ts";
 import { FakeHarness } from "../../apps/server/src/harness/fakeHarness.ts";
@@ -420,7 +421,7 @@ async function driveNative() {
     home,
     toolsBaseUrl: "http://127.0.0.1:1",
     harnesses: { codex: new FakeHarness("codex"), claude: new FakeHarness("claude") },
-    voice,
+    voices: createVoices(() => [voice]),
   });
   seedLab(chitti.log);
   let now = Date.now();
@@ -582,17 +583,23 @@ async function driveNative() {
       screen.close();
       console.log("ok authenticated screen page, script and browser WebSocket upgrade");
 
-      const sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Android offer\r\n";
-      const offered = await request("/api/calls", write({ botId: "errands", sdp }));
-      assert.equal(offered.status, 200);
-      const call = (await offered.json()) as { ok: boolean; callId: string; sdp: string };
+      const started = await request("/api/calls", write({ botId: "errands" }));
+      assert.equal(started.status, 200);
+      const call = (await started.json()) as { ok: boolean; callId: string };
       assert.equal(call.ok, true);
-      assert.equal(call.sdp, FAKE_ANSWER);
-      const connected = await request(`/api/calls/${call.callId}/connected`, write({}));
-      assert.equal(connected.status, 200);
-      assert.deepEqual(await connected.json(), { ok: true });
+      const line = publicSocket(`/api/calls/${call.callId}/audio`, session.token);
+      line.binaryType = "arraybuffer";
+      const sound = new Promise<number>((resolve) => {
+        line.onmessage = ({ data }) => typeof data !== "string" && resolve(data.byteLength);
+      });
+      await openSocket(line);
+      assert((await sound) > 4);
+      line.send(new Int16Array(480));
+      while (voice.heard === 0) await Bun.sleep(10);
+      assert.deepEqual(voice.said, ["Hey, it's errands."]);
+      line.close();
       assert.equal((await chat.send({ type: "call.end", botId: "errands", callId: call.callId })).ok, true);
-      console.log("ok authenticated call offer and connected signaling with fake voice");
+      console.log("ok authenticated call, spoken words and the bot's audio with a fake voice");
     } finally {
       chat.close();
     }

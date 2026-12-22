@@ -33,9 +33,6 @@ for await (const chunk of process.stdin) {
       send({ id: m.id, result: { turn: { id: "turn-1" } } });
       const error = existsSync(host) ? null : { message: "failed to spawn code-mode host " + host };
       send({ method: "turn/completed", params: { threadId: m.params.threadId, turn: { status: error ? "failed" : "completed", error } } });
-    } else if (m.method === "thread/realtime/start") {
-      send({ id: m.id, result: {} });
-      send({ method: "thread/realtime/sdp", params: { threadId: m.params.threadId, sdp: "fixture answer" } });
     } else if (m.method === "model/list") {
       const data = ["gpt-6.1-sol", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-luna"].map((model) => ({ model }));
       send({ id: m.id, result: { data } });
@@ -116,41 +113,6 @@ test("Codex starts Astra managers and keeps the default worker on Sol", async ()
     "gpt-6.3-astra",
     "gpt-6.2-sol",
   ]);
-});
-
-test("voice uses the Codex Live default over two-way WebRTC independently of the relay model", async () => {
-  const root = mkdtempSync(join(tmpdir(), "chitti-live-"));
-  dirs.push(root);
-  install(root, "test");
-  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
-  harnesses.push(harness);
-  const voice = harness.voice();
-  const result = await voice.start(
-    {
-      thread: { session: null, cwd: root, instructions: "Relay work." },
-      prompt: "Answer briefly.",
-      context: [{ role: "user", text: "Is the train on time?" }],
-      callId: "fixture",
-      voice: "cove",
-      sdp: "fixture offer",
-      coordinate: async () => false,
-    },
-    () => {},
-  );
-  expect(result.sdp).toBe("fixture answer");
-  await voice.stop(result.session);
-  const calls = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  const live = calls.find((call) => call.method === "thread/realtime/start").params;
-  expect(live).toMatchObject({
-    outputModality: "audio",
-    transport: { type: "webrtc", sdp: "fixture offer" },
-    version: "v3",
-    initialItems: [{ role: "user", text: "Is the train on time?" }],
-  });
-  expect(live.model).toBeUndefined();
 });
 
 test("Astra gets high reasoning on both new and resumed Chitti threads", async () => {

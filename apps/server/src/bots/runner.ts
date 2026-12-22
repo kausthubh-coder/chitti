@@ -19,7 +19,6 @@ import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { relayOnly } from "../calls/calls.logic.ts";
-import type { VoiceThread } from "../calls/voice.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
@@ -2017,17 +2016,6 @@ export function createRunner(deps: RunnerDeps) {
     return `Stopped ${chosen.map((w) => workerLabel(w.name)).join(" and ")}.`;
   }
 
-  function voiceThread(botId: string): VoiceThread {
-    const s = log.state().bots[botId];
-    if (!s) throw new Error(`There's no bot named ${botId}.`);
-    const cwd = ensureBotFolder(deps.home, s.bot, deps.sharedSkills);
-    return {
-      session: null,
-      cwd,
-      instructions: `You are "${botId}" on a call. For each realtime_delegation, call coordinate once and wait. Only its returned answer is evidence for the current request. Do not use local files, previous answers, your own tools or estimates. If the result is empty, stay silent. Never announce receipt or repeat an answer.`,
-    };
-  }
-
   return {
     send,
     markPrivateTurn(botId: string) {
@@ -2036,14 +2024,6 @@ export function createRunner(deps: RunnerDeps) {
     },
     postSaidSoFar: (botId: string) => busy.get(botId)?.manager?.postSaidSoFar?.(),
     privateTurn: (botId: string) => busy.get(botId)?.manager?.privateToChat === true,
-    voiceSource(botId: string) {
-      const manager = busy.get(botId)?.manager;
-      if (!manager?.voiceRequestId) return;
-      return {
-        requestId: manager.voiceRequestId,
-        report: !!manager.reportId || [...manager.reports].some((report) => report.accepted),
-      };
-    },
     managerHarness(botId: string): HarnessName | null {
       const active = busy.get(botId)?.manager;
       return (active?.subscription ?? crew(botId).manager)?.harness ?? null;
@@ -2053,12 +2033,6 @@ export function createRunner(deps: RunnerDeps) {
     access: (id: string) => ({ ...accessOf(id) }),
     using: (id: string) =>
       [...busy.values()].some((b) => b.subscription.id === id || b.workers.size > 0) || compacting.size > 0,
-    workerNotice(botId: string) {
-      const manager = busy.get(botId)?.manager;
-      if (!manager?.messageId || manager.controller.signal.aborted || !manager.voiceRequestId) return null;
-      manager.replayVoiceRequestId = undefined;
-      return { requestId: manager.voiceRequestId, messageId: manager.messageId };
-    },
     origin: (botId: string) => busy.get(botId)?.origin ?? CHAT_ORIGIN,
     runRoutine(botId: string, routine: RunRequest, text: string) {
       return send(botId, text, null, [], false, routine, routineOrigin(routine));
@@ -2069,7 +2043,6 @@ export function createRunner(deps: RunnerDeps) {
       const worker = [...(busy.get(botId)?.workers.values() ?? [])].find((w) => w.id === id && w.revision === revision);
       return worker?.name;
     },
-    voiceThread,
     engineeringModel: (botId: string, requested?: "astra") => chooseWorker(botId, "engineering", requested),
     trail: (botId: string) => stepTrail(botId, "worker"),
     forget(botId: string) {

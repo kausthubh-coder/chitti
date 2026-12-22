@@ -126,7 +126,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <p class="meta">Written 7 Nov 2026 from <code>main</code> at <code>afe04bb</code>. Paths start at <code>apps/server/src/</code> unless they start with <code>packages/</code> or <code>apps/</code>. Section numbers let you reply "7.2: change X".</p>
 
 <div class="fig"><svg class="dia" viewBox="0 0 820 476" role="img" aria-labelledby="f-map">
-<title id="f-map">System map: apps reach the server over Tailscale; the server runs a manager and independent workers per bot, each bot has its own Chrome, calls run on Sol's thread; accounts sit behind Chitti's MCP</title>
+<title id="f-map">System map: apps reach the server over Tailscale; the server runs a manager and independent workers per bot, each bot has its own Chrome, calls run on a live voice that hands work to the bot; accounts sit behind Chitti's MCP</title>
 <defs>
 <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker>
 <marker id="a1o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--opus)"/></marker>
@@ -161,12 +161,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <path d="M548 212C582 212 582 319 594 319" class="ln" marker-end="url(#a1)"/>
 <path d="M548 257H568V420H76V176" class="ln" stroke-dasharray="4 4" marker-end="url(#a1)"/>
 <text x="280" y="440" class="m" font-size="12" text-anchor="middle">push goes through Google (FCM); call audio goes</text>
-<text x="280" y="458" class="m" font-size="12" text-anchor="middle">straight between the device and OpenAI</text>
+<text x="280" y="458" class="m" font-size="12" text-anchor="middle">through the server to a live voice</text>
 <text x="705" y="384" class="m" font-size="12" text-anchor="middle">Opus and workers call every Chitti</text>
 <text x="705" y="400" class="m" font-size="12" text-anchor="middle">tool through /mcp with</text>
 <text x="705" y="416" class="m" font-size="12" text-anchor="middle">their bot's token</text>
 </svg></div>
-<p class="meta">The apps never talk to a model. They send commands to the server. The server writes events, runs each bot's manager and workers, and gives each bot its own Chrome. Calls are the one exception: once a call is set up, audio goes straight between your device and OpenAI.</p>
+<p class="meta">The apps never talk to a model. They send commands to the server. The server writes events, runs each bot's manager and workers, and gives each bot its own Chrome. On a call, your audio goes to the server, which passes it to a live voice at OpenAI or ElevenLabs.</p>
 
 <h2 id="status"><span class="n">0</span>Status</h2>
 <div class="wrap"><table class="board">
@@ -406,7 +406,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Chitti tools</td><td>All</td><td>All but the manager-only ones</td><td>Same as Sol</td></tr>
 <tr><td>Chrome</td><td>Only in a Claude-only checkout</td><td>Every task</td><td>Every task</td></tr>
 <tr><td>Mac apps</td><td>Codex when available</td><td>With the computer use plugin</td><td>With the same plugin</td></tr>
-<tr><td>Voice calls</td><td>Receives assignments and relays updates</td><td>Works independently of the call</td><td>Same as Codex</td></tr>
+<tr><td>Voice calls</td><td>Hears you and answers out loud</td><td>Works independently of the call</td><td>Same as Codex</td></tr>
 <tr><td>Manager-only tools</td><td><code>work</code>, <code>stop_work</code>, <code>react</code>, <code>reply</code>, <code>call_me</code>, <code>ask_bot</code>, T3 tools</td><td>No</td><td>No</td></tr>
 </tbody></table></div>
 <p class="change"><b>Change it:</b> <code>bots/runner.ts</code> (turns, workers, reports, pauses), <code>bots/workers.logic.ts</code>, <code>bots/session.logic.ts</code>, <code>bots/botTools.ts</code>, <code>harness/claude/claudeHarness.ts</code>, <code>harness/codex/codexHarness.ts</code>.</p>
@@ -433,7 +433,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Before adding a shared skill on the web, review its text filenames. The server checks the list and file metadata again when you confirm. The bot gets a link to the whole live folder, including files omitted from the preview and future edits. Adding a skill neither runs it nor changes its app permissions.</li>
 <li>Adding or removing a skill from this view changes just that entry. A display name belongs to one bot. The server rejects a rename if another tab changed the same name first. Search accepts the chosen display name or the original command. Only the original command runs the skill.</li>
 <li>Start a chat message with <code>/skill-name</code> or <code>$skill-name</code> to ask the manager to read and follow an installed skill. The web composer lists these skills when you type <code>/</code>. Unknown names go through as ordinary chat.</li>
-<li>Each resumed turn ends with a catch-up: new memory, changed instructions, changed assignments and open decisions, call transcripts. The first turn after a restart also gets the current standing instructions, so a deploy reaches old sessions.</li>
+<li>Each resumed turn ends with a catch-up: new memory, changed instructions, changed assignments and open decisions. The first turn after a restart also gets the current standing instructions, so a deploy reaches old sessions.</li>
 <li>Bots never see your own setup. Codex runs in its own home with no plugins. Claude loads only the bot folder's own files and skills.</li>
 </ul>
 <div class="warn"><b>Good to know.</b> A resumed Claude session keeps its first system prompt until it compacts, even if Chitti sends a new one. This keeps the prompt cache warm. So anything that changes must go in the message (<code>catchUp</code>), never only in the system prompt.</div>
@@ -925,33 +925,37 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 12 -->
 <h2 id="s12"><span class="n">12</span>Calls</h2>
-<p class="what">You can call a bot, and a manager can call you with <code>call_me</code>. Codex realtime voice has its own temporary thread. You can keep talking while the manager works.</p>
+<p class="what">You can call a bot, and a manager can call you with <code>call_me</code>. A live voice talks and listens as the bot. The bot's manager does the work, in the same session and chat as always.</p>
 <ol class="steps">
-<li>Your device makes a WebRTC offer and posts it to the server.</li>
-<li>A temporary read-only voice thread handles WebRTC audio, greetings and short conversational replies. It receives filtered recent chat and memory. Codex uses realtime protocol v3 and the default Live model.</li>
-<li>The server routes substantive final transcripts to the same manager queue as chat. Transcript IDs suppress retries. The audio service’s coordinate callback cannot start work. Each message gets recent live context as untrusted background. Typed messages go to voice silently. The bot speaks each new result once and skips routing acknowledgements.</li>
-<li>The full call screen shows the current bot’s work, including work already underway. <code>callActivity.logic.ts</code> reads turn, queue, worker and card events. Step kinds describe actions. Task text and step titles stay out of the display. Results expire after 15 seconds and hangup clears the call view.</li>
-<li>The call view shows no T3 rows. A T3 thread's result reaches the bot as a <code>[T3]</code> message, and the bot speaks it like any other result.</li>
-<li>The manager can assign workers, ask another bot or start T3 threads. Queued voice assignments keep their call ID. When a manager handles the assignment, its first <code>work.started</code> event can send a fixed “Work has started.” notice to that same live call. A retry inherits an unused notice only for the input it replays. A request accepted mid-run can trigger a notice only in that run. The notice contains no chat or task text. All manager text waits for the full message privacy check. Chat stores one message and voice skips an exact duplicate of the notice. While a caller caption is open, Chitti holds the latest three updates and relays them together when the caption ends. It skips consecutive duplicates. Links stay in chat and sensitive updates get a private notice.</li>
-<li>Hanging up closes voice. Accepted work continues and the result stays in chat.</li>
+<li>The server picks the first voice that is ready: Codex, then ElevenLabs (<code>calls/voices.ts</code>). A voice at its limit is skipped until the limit resets.</li>
+<li>Your device opens one WebSocket, <code>/api/calls/:id/audio</code>. Sound goes both ways on it all the time, so you can talk over the bot.</li>
+<li>The voice gets the bot's name, rules, persona, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
+<li>Small talk stays with the voice. For anything else it calls its one tool, a handoff. <code>calls/calls.ts</code> sends your own words to the manager as a spoken chat message.</li>
+<li>The manager's reply is written in chat and the voice says it. Until then the voice may not say that something is done.</li>
+<li>Hanging up ends the sound. Work the bot accepted continues, and the result stays in chat.</li>
 </ol>
 <ul class="rules">
-<li>A clear yes or no settles a send or small approval. “Yes, but wait” leaves it open. With multiple open approvals, choose on screen. Decisions return to the manager with the card ID. Pay and submit still need the card and your fingerprint.</li>
+<li>IF you talk over the bot or tap the sound bars, THEN it stops. The full text stays in chat.</li>
+<li>IF a result arrives while you are talking, THEN the voice waits until you pause.</li>
+<li>IF a voice drops in the middle of a call, THEN the next one takes over. It says one short line, and your words reach the bot once.</li>
+<li>IF no voice is ready, THEN the call doesn't start. The card says so and opens Settings → Calls, which shows why for each voice.</li>
+<li>IF your device puts the call on hold for a phone call, THEN the voice hangs up. When you're back it says "I'm back" and anything you missed.</li>
+<li>IF your device is gone for 30 seconds, THEN the call ends. It keeps trying to rejoin until then.</li>
+<li>A message the bot sends for something else, such as a routine, stays in chat. The voice only says replies to what you asked on the call or typed during it.</li>
+<li>A spoken yes or no settles a single send or small approval. The voice must have asked the question, and you must have started talking after your device had played all of it. A second card, a typed message or any other spoken reply cancels the question. With several open approvals, choose on screen. Pay and submit still need the card and your fingerprint.</li>
+<li>Passwords and codes you say out loud are removed before the text reaches the bot or the chat. The voice tells you to use the private form. Private messages stay in chat, and the voice says "I put that in chat."</li>
 <li>IF nobody answers in 35 s, THEN the call is missed, and the bot texts you instead.</li>
-<li>On Android the ring screen can appear over the lock screen. Starting or answering a call requires microphone permission and a foreground service. Chitti supplies an ongoing notification with Hang Up. Android can hide it if notifications are off. In-app controls remain available. The first answer claims the ring before the Mac opens the voice session. The app prepares WebRTC while the foreground service starts. The service keeps the CPU awake with the display off. It requests focus before ordinary calls start. A mode that manages its own focus can opt out of session focus and call tones. WebRTC adapts its output buffer to shorten playback delay and increases it if audio runs out. The greeting waits for focus and the connected cue, independently of screen updates.</li>
-<li>During a temporary interruption WebRTC replaces microphone and speaker samples with silence. The audio devices stay open. When focus returns, the call resumes with the same mute setting. After permanent focus loss the call stays silent until you tap Resume call audio and Android grants focus again. Losing the foreground service ends the call. A peer that disconnects has 30 seconds to reconnect.</li>
-<li>On the web, the browser handles WebRTC and audio playback. Chitti requests two-way audio where supported. A browser or OS can still suspend a background tab. Ending a call cancels pending microphone access even if you grant permission later.</li>
-<li>A call opens full screen. On the web, <b>Minimize</b> puts the call controls just above the message box. <b>Full screen</b> returns to the call.</li>
-<li>If the microphone starts with four seconds of digital silence or missing samples, the web app tries to reopen it once. It keeps the mute setting and stops a replacement that arrives after hangup. Silence after speech does not trigger a retry.</li>
-<li><b>Calls and assistant</b> stores a voice and speaking style for each bot. The history reads older calls and assistant sessions from <code>GET /api/bots/:id/calls</code> using the bot’s creation sequence and an optional cursor. A new bot with the same ID cannot inherit this history. Private answers stay out of voice.</li>
-<li>On Android, a foreground service owns the audio. After you leave the app, the notification can return you to the call or hang up. The assistant offers <b>Keep talking in the background</b> for that session.</li>
-<li>The Android assistant gesture warms WebRTC and the sheet renders before fonts load. With no shared screen it can start voice while suggestions load. With screen content it waits for the Mac to choose a bot. Once the bot is known, there's no ring or greeting, and opening the sheet warms a separate voice thread on the Mac. A session he never spoke in leaves nothing in the chat. One he spoke in shows as one voice card: his last ask and the answer, tap to see every line (<code>voiceSession</code> in <code>call.logic.ts</code>, <code>VoiceItem</code> on web and Android). The reducer still turns each <code>call.said</code> of an assistant session into a <code>user</code> or <code>bot</code> item with <code>spoken: true</code>, so models read them as chat; the clients hide those items. Lines he typed into the chat during it carry <code>typed: true</code>, stay one message, and stay off the card.</li>
-<li>The voice service prewarms WebRTC without opening the microphone. Offer setup and hangup run on separate queues. A cancelled offer cannot start the next call. During setup, <code>VoiceStrip</code> shows the bot’s name and a pulse moving across the pills. After five seconds, it distinguishes a slow connection from a live session waiting for mic samples. A failed session offers “Retry voice”. Fresh mic samples enable “Listening”. Input shows “You” with a green mic. Playback shows the bot’s name, color and a speaker icon. The seven pills grow taller and the bar’s tint deepens as the voice gets louder. Each peak starts at the middle pill and travels outward. Each channel keeps a separate peak between frames. Stale peaks expire. Silence settles the pills back to dots. Reduced motion keeps the text, icons and color changes while the pills stay still. WebRTC hands the phone its mic samples and the bot's incoming audio; <code>VoiceLevel.kt</code> turns each 10 ms chunk into a 0 to 1 level, <code>ChittiCalls</code> sends <code>onVoiceLevel</code> about 30 times a second during an assistant session, and the sheet eases each bar toward it every frame (<code>voiceBars.logic.ts</code>).</li>
-<li>Audio only goes over WebRTC. Codex 0.174 refuses audio appended through the Mac (<code>input_audio.append</code>). <code>bun run e2e:voice</code> checks a live session; a test fails when the installed Codex differs from the last version that passed it.</li>
+<li>On the web a call is one card. On a phone it drops from under the chat header and the transcript grows below it. On a laptop it floats, and you can drag it and use other chats. The header button turns green and shows the time. Calling a second bot asks first. After the call the chat keeps one <b>Voice call</b> card with the length, what was done and the transcript.</li>
+<li>Settings in the card change the bot's voice, speed and language during the call. <b>How it's running</b> is folded there: who speaks, who does the work, and why the first voice isn't used.</li>
+<li>Your sound goes to the company that runs the voice. The ElevenLabs key is saved in the keychain from Settings → Calls. It never reaches a browser, a phone, a log or a model.</li>
+<li><b>Calls and assistant</b> stores a voice, speed, language and speaking style for each bot. The history reads older calls and assistant sessions from <code>GET /api/bots/:id/calls</code> using the bot’s creation sequence and an optional cursor. A new bot with the same ID cannot inherit this history.</li>
+<li>On Android the ring screen can appear over the lock screen. A foreground service owns the audio, keeps the CPU awake with the display off and shows a notification with Hang Up. Losing the service ends the call.</li>
+<li>During a temporary interruption, such as an alarm, Android pauses the bot and ignores the microphone. After permanent focus loss the call stays silent until you tap Resume call audio.</li>
+<li>The Android assistant sheet uses the same call with no ring and no greeting. It sends the screen's text with the first thing you say. A session you never spoke in leaves nothing in the chat. One you spoke in shows as one voice card: your last ask and the answer, tap to see every line (<code>voiceSession</code> in <code>call.logic.ts</code>, <code>VoiceItem</code> on web and Android). Lines you typed during it carry <code>typed: true</code> and stay off the card.</li>
+<li>In the sheet, <code>VoiceStrip</code> shows the bot’s name while the voice connects, "Listening" once microphone samples arrive, "You" with green pills while you talk, and the bot's name while it speaks. <code>VoiceLevel.kt</code> turns the audio into a 0 to 1 level and <code>ChittiCalls</code> sends <code>onVoiceLevel</code> about 30 times a second. A failed session offers “Retry voice”.</li>
 <li>Android can set Chitti as its default digital assistant. The gesture opens the assistant sheet after unlock. If Android still points to <code>ChittiAssistActivity</code> after an upgrade, that name opens the same sheet without screen context. Reselect Chitti in Android's assistant picker to enable screen context through <code>ChittiVoiceService</code>.</li>
-<li>The strip keeps Mute and End one tap away, and the words being spoken show as a bubble at the end of the chat.</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>calls/calls.ts</code>, <code>calls/calls.logic.ts</code> (prompt, voices), <code>calls/callTools.ts</code>, <code>harness/codex/codexHarness.ts</code>, <code>apps/android/modules/chitti-notifications/</code>, the call screens in <code>apps/web/src/features/call/</code> and <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code> (full, in the chat, or elsewhere).</p>
+<p class="change"><b>Change it:</b> <code>calls/calls.ts</code> (the call), <code>calls/voices.ts</code> (the order), <code>calls/codexVoice.ts</code> and <code>calls/elevenLabsVoice.ts</code> (one file per voice, behind <code>calls/voice.ts</code>), <code>calls/calls.logic.ts</code> (what is said out loud), <code>calls/callTools.ts</code>, <code>apps/web/src/features/call/</code> (the card), <code>ChittiCalls.kt</code> in <code>apps/android/modules/chitti-notifications/</code>, <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code>.</p>
 
 <h3 id="meet">Google Meet notes</h3>
 <p>The manager calls <code>take_meeting_notes</code> when you ask in chat or a routine gives it a Meet link. The approval card must be answered in chat. After approval, the server takes the bot's browser lease and opens a signed-out Chrome session with camera and microphone access denied.</p>

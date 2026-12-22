@@ -1,3 +1,4 @@
+import type { CallVoiceState } from "@chitti/core/call.logic";
 import { type EventSubscription, requireNativeViewManager, requireOptionalNativeModule } from "expo-modules-core";
 import type { ViewProps } from "react-native";
 import type { AssistScreen } from "../../src/features/assist/assist.logic";
@@ -14,6 +15,12 @@ export type NativeCallState = {
   ongoing: boolean;
   reconnecting?: boolean;
   resumeRequired?: boolean;
+  voice: CallVoiceState;
+  activity: string | null;
+  heard: string | null;
+  saying: string | null;
+  running: string | null;
+  notice: string | null;
 };
 
 export type EnrolResult = "connected" | "pending" | "invalid" | "limited" | "unavailable" | "no-key";
@@ -47,6 +54,7 @@ type Native = {
   endCall(generation: number): void;
   resumeCallAudio(generation: number): void;
   setCallMuted(generation: number, muted: boolean): void;
+  interruptCall(generation: number): void;
   setCallSpeaker(generation: number, speaker: boolean): void;
   callState(): NativeCallState;
   setScreenPip(width: number, height: number): Promise<void>;

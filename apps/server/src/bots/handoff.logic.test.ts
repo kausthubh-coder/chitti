@@ -149,3 +149,31 @@ test("shortening keeps both ends of a long result", () => {
   expect(clipped).toEndWith("END");
   expect(clipped).toContain("408 characters left out");
 });
+
+test("what he and the bot said on a call reaches a new session once", () => {
+  const text = handoff({
+    items: [
+      {
+        ...base,
+        id: "call",
+        at: 1,
+        kind: "call",
+        from: "you",
+        reason: null,
+        status: "ended",
+        answeredAt: 1,
+        endedAt: 9,
+        endedSeq: 9,
+        lines: [
+          { role: "you", text: "Move my lab to Tuesday.", at: 2 },
+          { role: "bot", text: "Your lab is on Tuesday now.", at: 3 },
+        ],
+        done: [],
+      },
+      { ...his(2, "Move my lab to Tuesday."), spoken: true } as ChatItem,
+      { ...said(3, "Your lab is on Tuesday now."), spoken: true } as ChatItem,
+    ],
+  });
+  expect(text.split("Move my lab to Tuesday.")).toHaveLength(2);
+  expect(text.split("Your lab is on Tuesday now.")).toHaveLength(2);
+});

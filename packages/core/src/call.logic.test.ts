@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { callPlace, callTitle, captionLines, voiceSession } from "./call.logic.ts";
+import { callPlace, callTitle, callVoiceLabel, transcript, voiceSession } from "./call.logic.ts";
 import type { ChatItemOf } from "./protocol.ts";
 
 test("a call fills the screen in its own chat, sits in the chat when minimized, and is a bar anywhere else", () => {
@@ -12,21 +12,12 @@ test("a call fills the screen in its own chat, sits in the chat when minimized, 
   expect(callPlace({ onCall: true, botId: null, full: true }, "school")).toBe("none");
 });
 
-test("captions show the words being spoken now under the other side's last line", () => {
-  const lines = [
-    { role: "bot" as const, text: "Deadline moved to Friday. Submit now?", at: 1 },
-    { role: "you" as const, text: "Submit it now.", at: 2 },
-  ];
-  expect(captionLines(lines, { bot: "Got it, adding" })).toEqual({
-    earlier: { role: "you", text: "Submit it now.", live: false },
-    now: { role: "bot", text: "Got it, adding", live: true },
-  });
-  expect(captionLines(lines, {})).toEqual({
-    earlier: { role: "bot", text: "Deadline moved to Friday. Submit now?", live: false },
-    now: { role: "you", text: "Submit it now.", live: false },
-  });
-  expect(captionLines([], { you: "Hi" })).toEqual({ earlier: null, now: { role: "you", text: "Hi", live: true } });
-  expect(captionLines([], {})).toEqual({ earlier: null, now: null });
+test("the call screen names one state, with mute first", () => {
+  expect(callVoiceLabel("speaking", true)).toBe("Muted");
+  expect(callVoiceLabel("listening", false)).toBe("Listening");
+  expect(callVoiceLabel("hearing", false)).toBe("Listening to you");
+  expect(callVoiceLabel("thinking", false)).toBe("Thinking");
+  expect(callVoiceLabel("speaking", false)).toBe("Speaking");
 });
 
 test("call rows say what happened to the call", () => {
@@ -44,7 +35,7 @@ test("call rows say what happened to the call", () => {
     lines: [],
     done: [],
   };
-  expect(callTitle(item, "School")).toBe("Call · 8 s");
+  expect(callTitle(item, "School")).toBe("Voice call · 0:08");
   expect(callTitle({ ...item, status: "live" }, "School")).toBe("On a call");
   expect(callTitle({ ...item, status: "missed", from: "bot" }, "School")).toBe("Missed call");
 });
@@ -93,4 +84,16 @@ test("a voice session shows his last ask and the answer after it, skips typed li
     answer: "Got it, Saher.",
   });
   expect(voiceSession({ ...answered, assistant: undefined })).toBeNull();
+});
+
+test("the transcript ends with the words being said right now, and leaves out what he typed", () => {
+  const lines = [
+    { role: "bot" as const, text: "Hey, it's school.", at: 1 },
+    { role: "you" as const, text: "a typed note", at: 2, typed: true as const },
+  ];
+  expect(transcript(lines, { you: "What's due", bot: "" })).toEqual([
+    { role: "bot", text: "Hey, it's school.", live: false },
+    { role: "you", text: "What's due", live: true },
+  ]);
+  expect(transcript(lines, {})).toHaveLength(1);
 });

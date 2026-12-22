@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { messageNotice, PRIVATE_MESSAGE } from "@chitti/core/notify.logic";
 import { Command, type ModelSettings } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
-import { FakeVoice } from "../calls/fakeVoice.ts";
+import { FakeVoice, tone } from "../calls/fakeVoice.ts";
+import { createVoices } from "../calls/voices.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { selectWorker } from "./crew.logic.ts";
 
@@ -19,7 +20,7 @@ function fixture() {
     createChitti({
       home,
       toolsBaseUrl: "http://127.0.0.1:1",
-      voice,
+      voices: createVoices(() => [voice]),
       harnesses: { claude, codex },
     });
   let app = boot();
@@ -28,6 +29,31 @@ function fixture() {
   const chat = (text: string, id?: ReturnType<typeof crypto.randomUUID>) =>
     command({ type: "chat.send", botId, text }, id);
   const models = (models: ModelSettings) => command({ type: "bot.update", botId, patch: { models } });
+  let phone: ReturnType<typeof app.joinCall> = null;
+  let state = "";
+  const call = async () => {
+    const reply = await app.call(botId);
+    if (!reply.ok) throw new Error(reply.error);
+    phone = app.joinCall(reply.callId, {
+      audio: (_pcm, position) => phone?.played(position),
+      event: (event) => {
+        if (event.type === "state") state = event.state;
+      },
+    });
+    await spoken();
+  };
+  const spoken = async () => {
+    await Bun.sleep(900);
+    for (let i = 0; i < 500 && state !== "listening"; i++) await Bun.sleep(10);
+    expect(state).toBe("listening");
+    return voice.said.join(" ");
+  };
+  const speak = (text: string) => {
+    phone!.hear(tone(60));
+    voice.hears(text);
+    voice.emit({ type: "handoff", request: text });
+    return Bun.sleep(5);
+  };
   async function tool(name: string, args: unknown, role: "worker" | "manager" = "manager") {
     const endpoint = app.gateway.endpoint(botId, role);
     const res = await app.gateway.handle(
@@ -54,6 +80,9 @@ function fixture() {
     models,
     command,
     voice,
+    call,
+    speak,
+    spoken,
     claude,
     codex,
     tool,
@@ -229,38 +258,30 @@ test("worker preferences respect explicit choices, capability, usage and outages
   expect(selectWorker(both, undefined, "judgment", {}, 1, "sol")).toBe("opus");
 });
 
-test("spoken questions, follow-ups and chat share one session and ignore duplicate transcripts and relay text", async () => {
+test("spoken questions, follow-ups and chat share one manager session", async () => {
   const f = fixture();
   const runs = spyOn(f.claude, "run");
-  await f.app.call(botId, "offer");
-  const speak = (text: string, id: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text, id });
-  speak("Hello", "hello");
-  speak("When is practice?", "one");
-  speak("When is practice?", "one");
-  await f.voice.started[0]!.coordinate("Check practice");
+  await f.call();
+  await f.speak("When is practice?");
   await f.idle();
-  f.voice.emit("fake-thread-1", { type: "said", role: "bot", text: "Passing that along." });
-  f.voice.emit("fake-thread-1", { type: "said", role: "bot", text: "On Friday." });
   const id = crypto.randomUUID();
   f.chat("What about swimming?", id);
   f.chat("What about swimming?", id);
   await f.idle();
-  speak("And next week?", "two");
+  await f.speak("And next week?");
   await f.idle();
   expect(runs.mock.calls).toHaveLength(3);
   expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1", "claude-session-1"]);
-  expect(runs.mock.calls[1]![0].text).toContain("On Friday.");
-  expect(runs.mock.calls[2]![0].text).toContain("What about swimming?");
-  expect(JSON.stringify(f.app.log.state().bots.jarvis!.items)).not.toContain("Passing that along");
-  expect(f.voice.started[0]!.prompt).not.toMatch(/manager|handoff|relay/i);
+  expect(runs.mock.calls[0]![0].text).toContain("When is practice?");
+  expect(runs.mock.calls[1]![0].text).toContain("What about swimming?");
+  expect(runs.mock.calls[2]![0].text).toContain("And next week?");
 });
 
 test("private speech never becomes a task or a saved value, and approvals go back to the conversation", async () => {
   const f = fixture();
   const runs = spyOn(f.claude, "run");
-  await f.app.call(botId, "offer");
-  const speak = (text: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text });
-  speak("My password is placeholder");
+  await f.call();
+  await f.speak("My password is placeholder");
   expect(JSON.stringify(f.app.log.state().bots.jarvis!.items)).not.toContain("placeholder");
   expect(runs.mock.calls).toHaveLength(0);
   const ask = (title: string) =>
@@ -275,25 +296,26 @@ test("private speech never becomes a task or a saved value, and approvals go bac
       "worker",
     );
   await ask("Send the draft?");
-  speak("Yes.");
+  expect(await f.spoken()).toContain("Say yes or no.");
+  await f.speak("Yes.");
   await f.idle();
   expect(runs.mock.calls).toHaveLength(1);
   expect(runs.mock.calls[0]![0].text).toContain("Send the draft?");
-  expect(f.voice.notes.join(" ")).not.toMatch(/confirm_action|hand it back|placeholder/i);
+  expect(await f.spoken()).not.toMatch(/confirm_action|hand it back|placeholder/i);
   await ask("Send the reminder?");
   await ask("Send the invitation?");
-  speak("Yes, go ahead.");
+  await f.spoken();
+  await f.speak("Yes, go ahead.");
   await f.idle();
   expect(Object.values(f.app.log.state().cards).filter((c) => c.status === "open")).toHaveLength(2);
-  expect(runs.mock.calls).toHaveLength(1);
+  expect(runs.mock.calls.at(-1)![0].text).toContain("Yes, go ahead.");
 });
 
 for (const channel of ["typed", "spoken"] as const) {
   test(`NoStaleYes: a ${channel} correction interrupts a send and reaches the same manager once`, async () => {
     const f = fixture();
     const runs = spyOn(f.claude, "run");
-    await f.app.call(botId, "offer");
-    const say = (text: string, id: string) => f.voice.emit("fake-thread-1", { type: "said", role: "you", text, id });
+    await f.call();
     f.chat("Which guide is ready?");
     await f.idle();
     await f.tool("confirm_action", {
@@ -305,19 +327,17 @@ for (const channel of ["typed", "spoken"] as const) {
     });
     const card = Object.values(f.app.log.state().cards)[0]!;
     expect(card.status).toBe("open");
-    expect(f.voice.notes.at(-1)).toContain("Do you approve it?");
+    expect(await f.spoken()).toContain("Should I go ahead? Say yes or no.");
     const correction = "Check the date first instead.";
     if (channel === "typed") f.chat(correction);
-    else {
-      say(correction, "correction");
-      say(correction, "correction");
-    }
+    else await f.speak(correction);
     await f.idle();
-    say("Yes.", "late");
+    await f.speak("Yes.");
     await f.idle();
     expect(f.app.log.state().cards[card.id]?.status).toBe("open");
-    expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1"]);
+    expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1", "claude-session-1"]);
     expect(runs.mock.calls[1]![0].text).toContain(correction);
+    expect(runs.mock.calls[2]![0].text).toContain("Yes.");
     expect(
       f.command({ type: "card.answer", botId, itemId: card.id, answer: { type: "approve" }, via: "call" }).ok,
     ).toBe(false);
@@ -326,22 +346,18 @@ for (const channel of ["typed", "spoken"] as const) {
       true,
     );
     await f.idle();
-    expect(runs.mock.calls[2]![0].text).toContain("Send the Juniper guide to Rowan?");
-    expect(runs.mock.calls[2]![0].session).toBe("claude-session-1");
-    expect(f.voice.notes.join(" ")).not.toMatch(/Juniper|Rowan|trail opens/);
-    expect(f.voice.notes.at(-1)).toContain("A private update is in chat.");
-    f.command({ type: "call.end", botId, callId: f.app.log.state().bots.jarvis!.call!.id });
-    await f.idle();
-    await f.app.call(botId, "offer");
-    expect(f.voice.started).toHaveLength(2);
-    expect(JSON.stringify(f.voice.started[1]!.context)).not.toMatch(/Juniper|Rowan|trail opens/);
+    expect(runs.mock.calls[3]![0].text).toContain("Send the Juniper guide to Rowan?");
+    expect(runs.mock.calls[3]![0].session).toBe("claude-session-1");
+    const said = await f.spoken();
+    expect(said).not.toMatch(/Juniper|Rowan|trail opens/);
+    expect(said).toEndWith("I put that in chat.");
   });
 }
 
 test("a typed answer to a private question stays in the manager session across the next spoken follow-up", async () => {
   const f = fixture();
   const runs = spyOn(f.claude, "run");
-  await f.app.call(botId, "offer");
+  await f.call();
   await f.tool("ask_question", { question: "Which trail guide should Rowan receive?", options: ["Juniper", "Birch"] });
   const card = Object.values(f.app.log.state().cards)[0]!;
   f.chat("The Juniper guide, please.");
@@ -349,21 +365,16 @@ test("a typed answer to a private question stays in the manager session across t
   expect(f.app.log.state().cards[card.id]!.status).toBe("answered");
   expect(runs.mock.calls[0]![0].text).toContain("Which trail guide should Rowan receive?");
   expect(runs.mock.calls[0]![0].text).toContain("The Juniper guide, please.");
-  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Is it ready?", id: "ready" });
+  await f.speak("Is it ready?");
   await f.idle();
   expect(runs.mock.calls.map(([r]) => r.session)).toEqual([null, "claude-session-1"]);
   expect(runs.mock.calls[1]![0].text).toContain("Is it ready?");
-  expect(f.voice.notes.join(" ")).not.toMatch(/Rowan|Juniper|Birch|trail guide/);
-  f.command({ type: "call.end", botId, callId: f.app.log.state().bots.jarvis!.call!.id });
-  await f.idle();
-  await f.app.call(botId, "offer");
-  expect(f.voice.started).toHaveLength(2);
-  expect(JSON.stringify(f.voice.started[1]!.context)).not.toMatch(/Rowan|Juniper|Birch|trail guide/);
+  expect(await f.spoken()).not.toMatch(/Rowan|Juniper|Birch|trail guide/);
 });
 
 test("declining phone access keeps the recipient in the private reply and out of the call and notification", async () => {
   const f = fixture();
-  await f.app.call(botId, "offer");
+  await f.call();
   f.app.log.append({
     type: "device.registered",
     device: { id: "fixture", name: "Fixture", platform: "android", plugins: ["contacts"], pushToken: null, at: 1 },
@@ -386,57 +397,46 @@ test("declining phone access keeps the recipient in the private reply and out of
   const state = f.app.log.state();
   const reply = state.bots.jarvis!.items.findLast((i) => i.kind === "bot")!;
   expect(messageNotice(state, botId, reply.id)?.body).toBe(PRIVATE_MESSAGE);
-  expect(f.voice.notes.join(" ")).not.toMatch(/Juniper|Rowan/);
-  expect(f.voice.notes.at(-1)).toContain("A private update is in chat.");
+  const said = await f.spoken();
+  expect(said).not.toMatch(/Juniper|Rowan/);
+  expect(said).toEndWith("I put that in chat.");
   expect(f.app.phone.pull("fixture")).toEqual([]);
 });
 
-test("NoStaleYes: speech before the cue is accepted cannot approve, and late delivery cannot rearm it", async () => {
+test("NoStaleYes: a yes before he could hear the question cannot approve, and the cut-off question is never armed", async () => {
   const f = fixture();
-  const sent = Promise.withResolvers<void>();
-  await f.app.call(botId, "offer");
-  spyOn(f.voice, "note").mockImplementationOnce(() => sent.promise);
+  f.voice.soundMs = 1_500;
+  await f.call();
   await f.tool("confirm_action", {
     action: "send",
     title: "Send the Juniper guide?",
     site: "https://mail.example.test",
   });
   const card = Object.values(f.app.log.state().cards)[0]!;
-  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "too-soon" });
-  sent.resolve();
-  await Promise.resolve();
-  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "too-late" });
+  await Bun.sleep(1_000);
+  await f.speak("Yes");
+  await f.idle();
+  await f.spoken();
+  await f.speak("Yes");
   await f.idle();
   expect(f.app.log.state().cards[card.id]?.status).toBe("open");
-  expect(f.claude.heard).toEqual([]);
-});
+  expect(f.claude.heard.map((h) => h.endsWith("\n\nYes"))).toEqual([true, true]);
+}, 15_000);
 
 test("a correction starting with no cancels spoken eligibility without consuming the correction as a card answer", async () => {
   const f = fixture();
-  await f.app.call(botId, "offer");
-  await f.tool("confirm_action", {
-    action: "send",
-    title: "Send Rowan the guide?",
-    site: "https://mail.example.test",
-  });
+  await f.call();
+  await f.tool("confirm_action", { action: "send", title: "Send Rowan the guide?", site: "https://mail.example.test" });
   const card = Object.values(f.app.log.state().cards)[0]!;
-  f.voice.emit("fake-thread-1", {
-    type: "said",
-    role: "you",
-    text: "No, I'm talking about Jaal.",
-    id: "other-project",
-  });
+  await f.spoken();
+  await f.speak("No, I'm talking about Jaal.");
   await f.idle();
-  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Yes", id: "late-yes" });
+  await f.speak("Yes");
   await f.idle();
   expect(f.app.log.state().cards[card.id]?.status).toBe("open");
-  expect(f.claude.heard).toHaveLength(1);
-  expect(f.claude.heard[0]).toContain("No, I'm talking about Jaal.");
-  expect(f.voice.notes.join(" ")).not.toContain("Rowan");
-  f.voice.emit("fake-thread-1", { type: "said", role: "you", text: "Wait, what's in it?", id: "question" });
-  await f.idle();
   expect(f.claude.heard).toHaveLength(2);
-  expect(f.claude.heard[1]).toContain("Wait, what's in it?");
+  expect(f.claude.heard[0]).toContain("No, I'm talking about Jaal.");
+  expect(await f.spoken()).not.toContain("Rowan");
 });
 
 test("worker claims prevent overlapping assignments and release after the report", async () => {

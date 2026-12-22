@@ -1,45 +1,75 @@
-import type { Voice, VoiceEvent, VoiceStart, VoiceThread } from "./voice.ts";
+import { samplesIn } from "./pcm.logic.ts";
+import { type Blocked, type Voice, VoiceBlocked, type VoiceBrief, type VoiceEvent, type VoiceLine } from "./voice.ts";
 
-export const FAKE_ANSWER = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=chitti fake call\r\n";
+export function tone(ms: number, level = 9_000): Int16Array {
+  return Int16Array.from({ length: samplesIn(ms) }, (_, i) => Math.round(level * Math.sin(i * 0.115)));
+}
 
 export class FakeVoice implements Voice {
-  prepared: VoiceThread[] = [];
-  started: VoiceStart[] = [];
-  spoken: string[] = [];
-  notes: string[] = [];
-  stopped: string[] = [];
-  failWith: string | null = null;
-  private listeners = new Map<string, (event: VoiceEvent) => void>();
+  readonly cost = null;
+  readonly briefs: VoiceBrief[] = [];
+  readonly said: string[] = [];
+  readonly notes: string[] = [];
+  heard = 0;
+  lines = 0;
+  out: Blocked | null = null;
+  failing: Blocked | null = null;
+  soundMs = 60;
+  onSay: ((text: string) => string | null) | null = null;
+  private on: ((event: VoiceEvent) => void) | null = null;
 
-  async start(start: VoiceStart, on: (event: VoiceEvent) => void) {
-    if (this.failWith) throw new Error(this.failWith);
-    this.started.push(start);
-    const session = start.thread.session ?? `fake-thread-${this.started.length}`;
-    this.listeners.set(session, on);
-    if (!start.thread.session) on({ type: "session", session });
-    return { sdp: FAKE_ANSWER, session };
+  constructor(
+    readonly name = "codex",
+    readonly label = "Codex",
+  ) {}
+
+  async blocked() {
+    return this.out;
   }
 
-  async prepare(thread: VoiceThread) {
-    this.prepared.push(thread);
-    return thread.session ?? `fake-thread-prepared-${this.prepared.length}`;
+  async open(brief: VoiceBrief, on: (event: VoiceEvent) => void): Promise<VoiceLine> {
+    this.briefs.push(brief);
+    if (this.failing) throw new VoiceBlocked(this.failing);
+    this.on = on;
+    this.lines++;
+    return {
+      hear: (pcm) => {
+        this.heard += pcm.length;
+      },
+      say: (text) => {
+        this.said.push(text);
+        const spoken = this.onSay ? this.onSay(text) : text;
+        if (spoken !== null) queueMicrotask(() => this.speaks(spoken));
+      },
+      note: (text) => {
+        this.notes.push(text);
+      },
+      close: () => {
+        this.lines--;
+        if (this.on === on) this.on = null;
+      },
+    };
   }
 
-  async speak(_session: string, text: string) {
-    this.spoken.push(text);
+  emit(event: VoiceEvent) {
+    this.on?.(event);
   }
 
-  async note(_session: string, text: string) {
-    this.notes.push(text);
+  speaks(text: string) {
+    this.emit({ type: "caption", role: "bot", text });
+    this.emit({ type: "audio", pcm: tone(this.soundMs) });
+    this.emit({ type: "said", role: "bot", text });
   }
 
-  async stop(session: string) {
-    this.stopped.push(session);
-    this.listeners.get(session)?.({ type: "closed", error: null });
-    this.listeners.delete(session);
+  hears(text: string) {
+    this.emit({ type: "caption", role: "you", text });
+    this.emit({ type: "said", role: "you", text });
   }
 
-  emit(session: string, event: VoiceEvent) {
-    this.listeners.get(session)?.(event);
+  dies(why = "stopped answering", until?: number) {
+    this.lines--;
+    const { on } = this;
+    this.on = null;
+    on?.({ type: "closed", blocked: { why, ...(until ? { until } : {}) } });
   }
 }

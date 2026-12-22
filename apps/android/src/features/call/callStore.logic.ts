@@ -12,6 +12,12 @@ export const IDLE: CallState = {
   assistant: false,
   generation: 0,
   ongoing: false,
+  voice: "listening",
+  activity: null,
+  heard: null,
+  saying: null,
+  running: null,
+  notice: null,
   full: true,
   animateOpen: true,
 };

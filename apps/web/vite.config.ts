@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     host: "127.0.0.1",
     proxy: {
-      "/api": { target: server, changeOrigin: false },
+      "/api": { target: server, changeOrigin: false, ws: true },
       "/webhooks": { target: server, changeOrigin: false },
       "/browser": { target: server, ws: true },
       "/ws": { target: server, ws: true },

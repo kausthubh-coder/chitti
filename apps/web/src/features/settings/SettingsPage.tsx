@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { setBubbles, useBubbles } from "../../lib/glass";
 import { navigate, type Route } from "../../lib/router";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
+import { CallKey } from "../call/CallKey";
 import { PAGES } from "../pages";
 import { isTab } from "../phone/Dock";
 import "./settings.css";
@@ -96,6 +97,7 @@ export function SettingsPage({ phone }: { phone: boolean }) {
           </div>
         </div>
       </section>
+      <CallKey />
     </div>
   );
 }

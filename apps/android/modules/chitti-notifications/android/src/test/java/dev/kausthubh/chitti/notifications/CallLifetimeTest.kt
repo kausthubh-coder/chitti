@@ -13,7 +13,7 @@ class CallLifetimeTest {
   fun ordinaryCallAttachesOnceAndIgnoresSheetCleanup() {
     val id = calls.begin(assistant = false)
     assertTrue(calls.awaitingService(id))
-    assertEquals(CallLifetime.Attach.OPEN_PEER, calls.serviceReady(id))
+    assertEquals(CallLifetime.Attach.OPEN_LINK, calls.serviceReady(id))
     assertNull(calls.serviceReady(id))
     assertFalse(calls.finish(id, sheetOnly = true))
     assertTrue(calls.finish(id))
@@ -40,7 +40,7 @@ class CallLifetimeTest {
     assertTrue(calls.usesService)
     assertFalse(calls.keepTalking(id))
     assertFalse(calls.finish(id, sheetOnly = true))
-    assertEquals(CallLifetime.Attach.KEEP_PEER, calls.serviceReady(id))
+    assertEquals(CallLifetime.Attach.KEEP_LINK, calls.serviceReady(id))
     assertFalse(calls.finish(id, sheetOnly = true))
     assertNull(calls.serviceReady(id))
     assertTrue(calls.finish(id))
@@ -71,35 +71,14 @@ class CallLifetimeTest {
   }
 
   @Test
-  fun peerCannotPostToTheAudioThreadAfterHangupOrRedial() {
-    val first = calls.begin(assistant = false)
-    assertEquals(CallLifetime.Attach.OPEN_PEER, calls.serviceReady(first))
-    val posted = mutableListOf<String>()
-    calls.postPeerChange(first) { posted.add("connected") }
-    assertTrue(calls.finish(first))
-    calls.postPeerChange(first) { posted.add("closed after hangup") }
-    val next = calls.begin(assistant = false)
-    assertEquals(CallLifetime.Attach.OPEN_PEER, calls.serviceReady(next))
-    calls.postPeerChange(first) { posted.add("failed after redial") }
-    calls.postPeerChange(next) { posted.add("connected again") }
-    assertEquals(listOf("connected", "connected again"), posted)
-  }
-
-  @Test
-  fun assistantPeerKeepsPostingThroughServiceHandoffAndReconnect() {
+  fun assistantKeepsItsLinkThroughServiceHandoffAndReconnect() {
     val id = calls.begin(assistant = true)
-    val posted = mutableListOf<String>()
-    calls.postPeerChange(id) { posted.add("connected") }
     calls.connected(id)
     assertTrue(calls.keepTalking(id))
     assertFalse(calls.finish(id, sheetOnly = true))
-    calls.postPeerChange(id) { posted.add("disconnected") }
     assertTrue(calls.disconnected(id))
-    assertEquals(CallLifetime.Attach.KEEP_PEER, calls.serviceReady(id))
-    calls.postPeerChange(id) { posted.add("reconnected") }
+    assertEquals(CallLifetime.Attach.KEEP_LINK, calls.serviceReady(id))
     assertTrue(calls.finish(id))
-    calls.postPeerChange(id) { posted.add("closed") }
-    assertEquals(listOf("connected", "disconnected", "reconnected"), posted)
   }
 
   @Test
@@ -108,7 +87,7 @@ class CallLifetimeTest {
     assertTrue(calls.finish(first))
     val second = calls.begin(assistant = false)
     assertNull(calls.serviceReady(first))
-    assertEquals(CallLifetime.Attach.OPEN_PEER, calls.serviceReady(second))
+    assertEquals(CallLifetime.Attach.OPEN_LINK, calls.serviceReady(second))
     calls.connected(first)
     assertEquals(60_000L, calls.deadline!!.ms)
     calls.connected(second)

@@ -1,109 +1,70 @@
-import type { CallReply } from "@chitti/core/protocol";
+import type { CallCaptions, CallVoiceState } from "@chitti/core/call.logic";
+import { CallEvent, CallReply, type CallRunning, type CallSignal } from "@chitti/core/protocol";
 import { client } from "../../lib/store";
-import { callMicrophone, openMicrophone } from "./microphone";
+import { type CallAudio, type CallLevels, openCallAudio } from "./callAudio";
 
 export type CallPhase = "idle" | "connecting" | "live" | "error";
+
+export type CallPanel = "transcript" | "settings" | "none";
 
 export type CallSession = {
   phase: CallPhase;
   botId: string | null;
   callId: string | null;
   muted: boolean;
-  minimized: boolean;
+  panel: CallPanel | null;
+  next: { botId: string; callId: string | null } | null;
   error: string | null;
+  noVoice: boolean;
+  voice: CallVoiceState;
+  activity: string | null;
+  captions: CallCaptions;
+  running: CallRunning | null;
+  reconnecting: boolean;
+  notice: string | null;
 };
 
-const IDLE: CallSession = { phase: "idle", botId: null, callId: null, muted: false, minimized: false, error: null };
+const IDLE: CallSession = {
+  phase: "idle",
+  botId: null,
+  callId: null,
+  muted: false,
+  panel: null,
+  next: null,
+  error: null,
+  noVoice: false,
+  voice: "listening",
+  activity: null,
+  captions: {},
+  running: null,
+  reconnecting: false,
+  notice: null,
+};
+
+const REJOIN_MS = 1000;
+const NOTICE_MS = 8000;
+const SILENT: CallLevels = { bot: 0, you: 0 };
 
 let session: CallSession = IDLE;
 const listeners = new Set<() => void>();
-let pc: RTCPeerConnection | null = null;
-let mic: ReturnType<typeof callMicrophone> | null = null;
-let audio: HTMLAudioElement | null = null;
-let meter: { ctx: AudioContext; analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null = null;
-let told = false;
-let answered = false;
 let generation = 0;
-let restoreAudio: (() => void) | null = null;
+let audio: CallAudio | null = null;
+let line: WebSocket | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function set(next: Partial<CallSession>) {
   session = { ...session, ...next };
   for (const listener of listeners) listener();
 }
 
-async function postJson(path: string, body: unknown): Promise<CallReply> {
+async function post(path: string, body: unknown): Promise<CallReply> {
   const res = await fetch(path, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-chitti": "1" },
     body: JSON.stringify(body),
-  });
-  return (await res.json().catch(() => ({ ok: false, error: `The Mac answered ${res.status}.` }))) as CallReply;
-}
-
-function gathered(peer: RTCPeerConnection, ms: number) {
-  if (peer.iceGatheringState === "complete") return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    peer.addEventListener("icegatheringstatechange", () => {
-      if (peer.iceGatheringState !== "complete") return;
-      clearTimeout(timer);
-      resolve();
-    });
-  });
-}
-
-function resumeAudio() {
-  if (audio?.paused) audio.play().catch(() => {});
-}
-
-function callAudio() {
-  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
-  if (audioSession) {
-    const previous = audioSession.type;
-    try {
-      audioSession.type = "play-and-record";
-      restoreAudio = () => {
-        if (audioSession.type === "play-and-record") audioSession.type = previous;
-      };
-    } catch {}
-  }
-  document.addEventListener("visibilitychange", resumeAudio);
-}
-
-function listen(stream: MediaStream) {
-  audio ??= new Audio();
-  audio.autoplay = true;
-  audio.srcObject = stream;
-  resumeAudio();
-  meter?.ctx.close().catch(() => {});
-  try {
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    meter = { ctx, analyser, data: new Uint8Array(new ArrayBuffer(analyser.fftSize)) };
-  } catch {
-    meter = null;
-  }
-}
-
-function cleanup() {
-  generation++;
-  const old = pc;
-  pc = null;
-  old?.close();
-  mic?.close();
-  mic = null;
-  if (audio) audio.srcObject = null;
-  meter?.ctx.close().catch(() => {});
-  meter = null;
-  told = false;
-  answered = false;
-  document.removeEventListener("visibilitychange", resumeAudio);
-  try {
-    restoreAudio?.();
-  } catch {}
-  restoreAudio = null;
+  }).catch(() => null);
+  if (!res) return { ok: false, error: "Can't reach the Mac." };
+  return CallReply.parse(await res.json().catch(() => ({ ok: false, error: `The Mac answered ${res.status}.` })));
 }
 
 function friendly(error: unknown) {
@@ -112,77 +73,112 @@ function friendly(error: unknown) {
   if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError"))
     return "Chitti needs your microphone for calls. Allow it in the browser and try again.";
   if (error instanceof DOMException && error.name === "NotFoundError") return "No microphone found.";
-  if (error instanceof TypeError) return "Can't reach the Mac.";
   return error instanceof Error ? error.message : String(error);
 }
 
-async function connect(botId: string, callId: string | null, post: (sdp: string) => Promise<CallReply>) {
+function send(data: ArrayBuffer | CallSignal) {
+  if (line?.readyState !== WebSocket.OPEN) return;
+  line.send(data instanceof ArrayBuffer ? data : JSON.stringify(data));
+}
+
+function notice(text: string) {
+  clearTimeout(noticeTimer);
+  set({ notice: text });
+  noticeTimer = setTimeout(() => session.notice === text && set({ notice: null }), NOTICE_MS);
+}
+
+function cleanup() {
+  generation++;
+  clearTimeout(noticeTimer);
+  line?.close();
+  line = null;
+  audio?.close();
+  audio = null;
+}
+
+function failed(botId: string, error: string, noVoice = false) {
+  cleanup();
+  set({ ...IDLE, phase: "error", botId, error, noVoice });
+}
+
+function onEvent(event: CallEvent) {
+  switch (event.type) {
+    case "state":
+      return set({ voice: event.state, activity: event.activity ?? null });
+    case "caption":
+      return set({ captions: { ...session.captions, [event.role]: event.text } });
+    case "flush":
+      return audio?.flush();
+    case "running":
+      return set({ running: event.running });
+    case "switched":
+      return notice(event.text);
+    case "ended":
+      if (event.error && session.botId) return failed(session.botId, event.error, event.noVoice);
+      cleanup();
+      set(IDLE);
+  }
+}
+
+function join(callId: string) {
+  const mine = generation;
+  const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/calls/${callId}/audio`);
+  ws.binaryType = "arraybuffer";
+  line = ws;
+  ws.onopen = () => set({ reconnecting: false });
+  ws.onmessage = ({ data }) => {
+    if (generation !== mine || line !== ws) return;
+    if (typeof data === "string") onEvent(CallEvent.parse(JSON.parse(data)));
+    else audio?.play(data);
+  };
+  ws.onclose = () => {
+    if (generation !== mine || line !== ws) return;
+    set({ reconnecting: true, captions: {} });
+    setTimeout(() => generation === mine && join(callId), REJOIN_MS);
+  };
+}
+
+async function connect(botId: string, callId: string | null) {
   cleanup();
   const mine = generation;
   set({ ...IDLE, phase: "connecting", botId, callId });
   try {
-    const stream = await openMicrophone();
-    const input = callMicrophone(stream, calls.end);
-    if (generation !== mine) {
-      input.close();
+    const opened = await openCallAudio({
+      wanted: () => generation === mine,
+      heard: send,
+      played: (ms) => send({ type: "played", ms }),
+      lost: () => {
+        hangUp();
+        failed(botId, "Your microphone stopped, so the call ended.");
+      },
+    });
+    if (!opened) return;
+    if (generation !== mine) return opened.close();
+    audio = opened;
+    audio.mute(session.muted);
+    const reply = callId ? await post(`/api/calls/${callId}/answer`, {}) : await post("/api/calls", { botId });
+    if (!reply.ok) {
+      if (generation === mine) failed(botId, reply.error, reply.noVoice);
       return;
     }
-    mic = input;
-    callAudio();
-    const peer = new RTCPeerConnection();
-    pc = peer;
-    input.attach(peer, session.muted);
-    peer.createDataChannel("oai-events");
-    peer.ontrack = (e) => {
-      if (pc !== peer) return;
-      e.track.onunmute = () => {
-        if (pc === peer) resumeAudio();
-      };
-      listen(e.streams[0] ?? new MediaStream([e.track]));
-    };
-    peer.onconnectionstatechange = () => {
-      if (pc !== peer) return;
-      input.connectionChanged();
-      if (peer.connectionState === "connected") {
-        set({ phase: "live" });
-        if (!told && session.callId) {
-          told = true;
-          fetch(`/api/calls/${session.callId}/connected`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-          }).catch(() => {});
-        }
-      }
-      if (peer.connectionState === "failed") {
-        hangUp();
-        set({ phase: "error", error: "The call dropped." });
-      }
-    };
-    await peer.setLocalDescription(await peer.createOffer());
-    await gathered(peer, 1500);
-    if (pc !== peer) return;
-    const reply = await post(peer.localDescription?.sdp ?? "");
-    if (!reply.ok) throw new Error(reply.error);
-    if (pc !== peer) {
+    if (generation !== mine) {
       client.send({ type: "call.end", botId, callId: reply.callId }).catch(() => {});
       return;
     }
-    answered = true;
-    set({ callId: reply.callId });
-    await peer.setRemoteDescription({ type: "answer", sdp: reply.sdp });
+    set({ callId: reply.callId, phase: "live" });
+    join(reply.callId);
   } catch (error) {
-    if (generation !== mine) return;
-    hangUp();
-    set({ ...IDLE, phase: "error", botId, error: friendly(error) });
+    if (generation === mine) failed(botId, friendly(error));
   }
 }
 
 function hangUp() {
-  const botId = session.botId;
-  const callId = answered ? session.callId : null;
+  const { botId, callId } = session;
   cleanup();
   if (botId && callId) client.send({ type: "call.end", botId, callId }).catch(() => {});
 }
+
+const onCall = () => session.phase === "connecting" || session.phase === "live";
 
 export const calls = {
   subscribe(listener: () => void) {
@@ -193,37 +189,47 @@ export const calls = {
   },
   get: () => session,
   start(botId: string) {
-    if (session.phase === "connecting" || session.phase === "live") return;
-    connect(botId, null, (sdp) => postJson("/api/calls", { botId, sdp }));
+    if (!onCall()) connect(botId, null);
+    else if (session.botId !== botId) set({ next: { botId, callId: null } });
   },
   answer(botId: string, callId: string) {
-    if (session.phase === "live" || session.phase === "connecting") hangUp();
-    connect(botId, callId, (sdp) => postJson(`/api/calls/${callId}/answer`, { sdp }));
+    if (onCall()) set({ next: { botId, callId } });
+    else connect(botId, callId);
+  },
+  takeNext() {
+    const { next } = session;
+    if (!next) return;
+    hangUp();
+    set(IDLE);
+    if (next.callId) calls.answer(next.botId, next.callId);
+    else calls.start(next.botId);
+  },
+  keepCall() {
+    set({ next: null });
   },
   end() {
     hangUp();
     set(IDLE);
   },
   ended() {
+    if (session.phase !== "live") return;
     cleanup();
     set(IDLE);
   },
   dismiss() {
     if (session.phase === "error") set(IDLE);
   },
+  interrupt() {
+    audio?.flush();
+    send({ type: "cut" });
+  },
   toggleMute() {
     const muted = !session.muted;
-    mic?.mute(muted);
+    audio?.mute(muted);
     set({ muted });
   },
-  minimize(minimized: boolean) {
-    set({ minimized });
+  show(panel: CallPanel) {
+    set({ panel });
   },
-  level() {
-    if (!meter) return 0;
-    meter.analyser.getByteTimeDomainData(meter.data);
-    let sum = 0;
-    for (const v of meter.data) sum += ((v - 128) / 128) ** 2;
-    return Math.min(1, Math.sqrt(sum / meter.data.length) * 4);
-  },
+  levels: () => audio?.levels() ?? SILENT,
 };

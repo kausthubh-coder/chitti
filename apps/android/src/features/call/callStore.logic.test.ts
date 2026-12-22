@@ -12,6 +12,12 @@ const live: NativeCallState = {
   muted: false,
   speaker: false,
   error: null,
+  voice: "listening",
+  activity: null,
+  heard: null,
+  saying: null,
+  running: null,
+  notice: null,
 };
 
 test("remount and foreground recover missed native changes without starting audio", () => {

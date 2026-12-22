@@ -1,0 +1,418 @@
+.cx .callscrim {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  background: var(--scrim);
+  animation: cx-fade 200ms var(--out);
+}
+.cx .callplace {
+  position: absolute;
+  z-index: 29;
+}
+.cx .callplace.phone {
+  top: calc(env(safe-area-inset-top, 0px) + 92px);
+  left: 12px;
+  right: 12px;
+}
+.cx .callplace.desk {
+  top: 84px;
+  right: 20px;
+  width: 320px;
+}
+.cx .callcard {
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--pop);
+  outline: none;
+  animation: call-drop 280ms var(--out);
+}
+@keyframes call-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.97);
+  }
+}
+.cx .callrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+}
+.cx .desk .callrow {
+  justify-content: space-between;
+  padding: 14px;
+}
+.cx .callpill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 14px 0;
+  padding: 10px 12px;
+  border-radius: 32px;
+  background: var(--sunken);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.cx .callpill:active {
+  cursor: grabbing;
+}
+.cx .callface {
+  flex: none;
+  display: grid;
+  --bg: var(--field);
+  transform: scale(calc(1 + var(--level, 0) * 0.1), calc(1 - var(--level, 0) * 0.05));
+}
+.cx .callyou {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bubble);
+  color: var(--ink2);
+  font: var(--t-sub);
+}
+.cx .callsound,
+.cx .callwait {
+  flex: 1;
+  min-width: 0;
+}
+.cx .callsound {
+  height: 44px;
+  border-radius: 14px;
+}
+.cx .callsound:disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+.cx .callbars {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin: 0 6px;
+}
+.cx .callbars i {
+  width: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c);
+  transition:
+    height 80ms linear,
+    background 200ms;
+}
+.cx .callbars i.you {
+  background: var(--ink3);
+}
+.cx .callbars.thinking i {
+  animation: call-think 1.4s calc(var(--i) * 45ms) infinite ease-in-out;
+}
+@keyframes call-think {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+.cx .callwait {
+  padding-left: 4px;
+  font: var(--t-body);
+  color: var(--ink2);
+}
+.cx .callround {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+  color: var(--ink);
+  transition:
+    background 150ms,
+    transform 150ms var(--out);
+}
+.cx .desk .callrow .callround {
+  width: 52px;
+  height: 52px;
+}
+.cx .callround:active {
+  transform: scale(0.94);
+}
+.cx .callround.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .callround.end {
+  background: var(--decline);
+  color: #fff;
+}
+.cx .callfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--out);
+}
+.cx .callfold.open {
+  grid-template-rows: 1fr;
+}
+.cx .callbody {
+  min-height: 0;
+  max-height: min(56dvh, 520px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cx .calllines,
+.cx .callsettings {
+  border-top: 1px solid var(--line);
+}
+.cx .calllines {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+  font: 400 17px / 24px var(--font-msg);
+}
+.cx .phone .calllines {
+  padding-bottom: 4px;
+}
+.cx .calllines .mine {
+  justify-self: end;
+  max-width: 84%;
+  text-align: right;
+  color: var(--ink3);
+}
+.cx .calllines .theirs {
+  max-width: 92%;
+}
+.cx .calllines .calldoing {
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .calllines .msg {
+  width: 100%;
+  max-width: none;
+}
+.cx .callhandle {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 24px;
+  touch-action: none;
+}
+.cx .callhandle::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0 0;
+}
+.cx .callhandle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+.cx .callsettings {
+  padding: 4px 18px 8px;
+}
+.cx .callpick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  font: var(--t-body);
+  color: var(--ink);
+}
+.cx .callpick > .i {
+  color: var(--ink3);
+  pointer-events: none;
+  transition: transform 200ms var(--out);
+}
+.cx .callpick[aria-expanded="true"] > .i {
+  transform: rotate(180deg);
+}
+.cx .callpick select {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  margin-right: -32px;
+  padding-right: 32px;
+  border: 0;
+  background: none;
+  appearance: none;
+  font: inherit;
+  color: var(--ink2);
+  text-align: right;
+  text-align-last: right;
+}
+.cx .callpick option {
+  background: var(--field);
+  color: var(--ink);
+}
+.cx .callpick + .callpick,
+.cx .callproblem {
+  border-top: 1px solid var(--line);
+}
+.cx .callproblem {
+  padding: 8px 0;
+  font: var(--t-meta);
+  color: var(--bad);
+}
+.cx .callrunning {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  font: var(--t-meta);
+  color: var(--ink2);
+}
+.cx .callsoundnote {
+  padding: 8px 16px 0;
+  font: var(--t-meta);
+  color: var(--ink3);
+}
+.cx .callask {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  font: var(--t-body);
+}
+.cx .callacts {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.cx .callacts button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--bubble);
+  font: var(--t-label);
+}
+.cx .callacts .main {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.cx .calltime {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 6px 0;
+  padding: 0 12px 0 10px;
+  border-radius: 16px;
+  background: var(--answer);
+  color: #fff;
+  font: var(--t-label);
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.cx .calltime::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.cx .callitem {
+  align-self: flex-start;
+  width: min(82%, 340px);
+  padding: 12px 16px;
+  border-radius: 24px;
+  background: var(--bubble);
+  font: var(--t-body);
+}
+.cx .callitem header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx .callitem header b {
+  flex: 1;
+  font-weight: 600;
+}
+.cx .callitem header span,
+.cx .callitem header > .i {
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx .callitem.missed header > .i {
+  color: var(--bad);
+}
+.cx .callitem p {
+  margin-top: 2px;
+  color: var(--ink2);
+}
+.cx .callmore {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 2px 0 -10px;
+  color: var(--ink3);
+  font: var(--t-meta);
+}
+.cx .callmore .i {
+  transition: transform 200ms var(--out);
+}
+.cx .callmore[aria-expanded="true"] .i {
+  transform: rotate(180deg);
+}
+.cx .callitem ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px -6px 0;
+  padding: 0;
+  list-style: none;
+  font: var(--t-msg);
+}
+.cx .callitem li {
+  max-width: 88%;
+  padding: 7px 13px;
+  border-radius: 18px;
+  background: var(--bubble-2);
+}
+.cx .callitem li.mine {
+  justify-self: end;
+  background: var(--me);
+  color: var(--on-me);
+}
+.cx .callagain {
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--bubble-2);
+  font: var(--t-label);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx .callcard {
+    animation-name: cx-fade;
+  }
+  .cx .callface {
+    transform: none;
+  }
+  .cx .callfold,
+  .cx .callbars i {
+    transition: none;
+  }
+  .cx .callbars.thinking i {
+    animation: none;
+    opacity: 0.5;
+  }
+}

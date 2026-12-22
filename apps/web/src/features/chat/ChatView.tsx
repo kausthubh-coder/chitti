@@ -2,6 +2,7 @@ import { type ChatApprovalGroup, chatApprovalGroups } from "@chitti/core/approva
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { firstReplyState } from "@chitti/core/botSetup.logic";
 import { botName } from "@chitti/core/bots.logic";
+import { callOver } from "@chitti/core/call.logic";
 import {
   activity,
   firstUnread,
@@ -17,7 +18,7 @@ import {
 import { sameBotPair } from "@chitti/core/handoffs.logic";
 import type { BotState, ChatItem, Live, NoteHandoff } from "@chitti/core/protocol";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Phone, Search } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Code2, Monitor, Search } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useVisibleTiming } from "../../lib/paint";
@@ -27,9 +28,9 @@ import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Bubble, Film } from "../../ui/bubbles";
 import { Markdown } from "../../ui/Markdown";
+import { CallButton } from "../call/CallButton";
 import { CallItem } from "../call/CallItem";
-import { CallFull, CallSaying, CallStrip, useCallHere, useCallSession } from "../call/CallLayer";
-import { calls } from "../call/callSession";
+import { onCall, useCallSession } from "../call/useCall";
 import { VoiceItem } from "../call/VoiceItem";
 import { MeetingStrip } from "../meeting/MeetingStrip";
 import { watch } from "../screen/screenStore";
@@ -227,7 +228,7 @@ function ChatItems({
   const sent = receipt(s);
   let above: string | null = null;
   for (const [index, item] of transcript.entries()) {
-    if (isTalk(item) && item.spoken) continue;
+    if ((isTalk(item) && item.spoken) || (item.kind === "call" && !item.assistant && !callOver(item))) continue;
     const place = placed[index]!;
     if (place.stamp) {
       above = null;
@@ -474,9 +475,7 @@ export function ChatView({
     () => draft?.read().current.reply ?? null,
   );
   const call = useCallSession();
-  const onCall = call.phase === "connecting" || call.phase === "live";
-  const here = useCallHere(botId);
-  const inCall = here === "full" || here === "chat";
+  const inCall = onCall(call) && call.botId === botId;
   const [finding, setFinding] = useState(false);
   const focusReply = replyTo && !replyTo.selection && !finding;
   const searchRef = useRef<HTMLButtonElement>(null);
@@ -548,7 +547,7 @@ export function ChatView({
               aria-expanded={infoOpen}
               aria-label={`${name}: details`}
             >
-              {inCall ? null : <Avatar bot={s.bot} face={face} size={52} dot={false} />}
+              <Avatar bot={s.bot} face={face} size={52} dot={false} />
               <span className="names">
                 <Film />
                 <span className="display-name">{name}</span>
@@ -585,18 +584,7 @@ export function ChatView({
               <Search className="i" />
             </Bubble>
           )}
-          {inCall ? null : (
-            <Bubble
-              type="button"
-              className="fab"
-              aria-label={`Call ${name}`}
-              title={onCall ? "You're on a call" : `Call ${name}`}
-              disabled={onCall}
-              onClick={() => calls.start(botId)}
-            >
-              <Phone className="i" />
-            </Bubble>
-          )}
+          <CallButton botId={botId} name={name} />
           <Bubble
             type="button"
             className="fab"
@@ -617,7 +605,7 @@ export function ChatView({
   );
   return (
     <div
-      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${focusReply ? " replying" : ""}${inCall ? " incall" : s.meeting ? " inmeeting" : ""}`}
+      className={`${phone ? "pscreen" : "col"} bot-${s.bot.color}${focusReply ? " replying" : ""}${!inCall && s.meeting ? " inmeeting" : ""}`}
     >
       {phone ? <div className="sbar-space" /> : null}
       {head}
@@ -630,8 +618,7 @@ export function ChatView({
         }}
       >
         <div className="chat">
-          <ChatItems s={s} live={live} unread={unread} draft={draft} inCall={onCall} />
-          {inCall ? <CallSaying s={s} /> : null}
+          <ChatItems s={s} live={live} unread={unread} draft={draft} inCall={onCall(call)} />
         </div>
       </div>
       {scroller.away ? (
@@ -650,7 +637,6 @@ export function ChatView({
       <Composer
         ref={scroller.composer}
         skillTitles={s.bot.skillTitles}
-        callBar={inCall ? <CallStrip s={s} /> : null}
         onFind={phone ? () => setFinding(true) : undefined}
         botId={botId}
         name={name}
@@ -658,7 +644,6 @@ export function ChatView({
         activityBar={inCall ? null : <WorkActivity key={`${s.bot.id}-${s.bot.createdAt}`} bot={s} />}
         draft={draft}
       />
-      {here === "full" ? <CallFull s={s} phone={phone} /> : null}
     </div>
   );
 }

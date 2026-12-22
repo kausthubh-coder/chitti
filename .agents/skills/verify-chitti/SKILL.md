@@ -75,7 +75,7 @@ Run `bun run build` and `bun run e2e:devices`. The script starts two isolated la
 
 ## Mac and Windows
 
-The verify flow runs on the Mac mini. These checks need it: real harness turns, Mac apps and Screen Sharing take-over, bot Chrome (`e2e:browser`, `e2e:sessions`, `confirm-action.ts`), `e2e:call` and `e2e:voice` (they record questions with macOS `say` and ffmpeg), 1Password (`scripts/e2e/passwords.mjs`), the doctor's Tailscale tag check, and the Android emulator. On the Windows laptop, only look at the web app in Zen or Firefox. Don't report a Mac check from Windows.
+The verify flow runs on the Mac mini. These checks need it: real harness turns, Mac apps and Screen Sharing take-over, bot Chrome (`e2e:browser`, `e2e:sessions`, `confirm-action.ts`), `e2e:call` (it records questions with macOS `say` and ffmpeg), 1Password (`scripts/e2e/passwords.mjs`), the doctor's Tailscale tag check, and the Android emulator. On the Windows laptop, only look at the web app in Zen or Firefox. Don't report a Mac check from Windows.
 
 ## Flow models
 

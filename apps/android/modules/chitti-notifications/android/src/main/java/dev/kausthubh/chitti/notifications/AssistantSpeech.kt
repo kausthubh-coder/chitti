@@ -2,6 +2,7 @@ package dev.kausthubh.chitti.notifications
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -22,6 +23,7 @@ internal class AssistantSpeech {
     Log.i(ChittiCalls.TIMING, "voice armed for $botId")
     val screen = context?.let { runCatching { JSONObject(it) }.getOrNull() }
     owner = ChittiCalls.start(activity, botId, JSONObject().put("context", screen ?: JSONObject.NULL))
+    activity.keepScreenOn(owner != null)
   }
 
   fun keepTalking(activity: ChittiAssistantActivity, generation: Int): String? {
@@ -31,12 +33,23 @@ internal class AssistantSpeech {
       return "Allow ongoing call notifications so you can hang up from the lock screen."
     if (!ChittiCalls.keepTalking(activity, generation)) return "Couldn't keep voice open. Try again."
     owner = null
+    activity.keepScreenOn(false)
     return null
+  }
+
+  fun sheetHidden(activity: ChittiAssistantActivity) {
+    val generation = owner ?: return
+    val screenOff = !activity.getSystemService(PowerManager::class.java).isInteractive
+    if (screenOff && ChittiCallService.canNotify(activity) && ChittiCalls.keepTalking(activity, generation)) {
+      Log.i(ChittiCalls.TIMING, "screen off, call kept")
+      owner = null
+    } else endBriefVoice(activity)
   }
 
   fun endBriefVoice(activity: ChittiAssistantActivity) {
     val generation = owner ?: return
     owner = null
+    activity.keepScreenOn(false)
     ChittiCalls.end(activity, generation, sheetOnly = true)
   }
 }
