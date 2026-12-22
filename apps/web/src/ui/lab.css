@@ -345,11 +345,11 @@
   display: grid;
   grid-template-columns: minmax(88px, 1fr) minmax(0, auto) minmax(88px, 1fr);
   align-items: start;
-  padding: 8px 12px 14px;
+  padding: 16px 12px 14px;
   pointer-events: none;
 }
 .cx.phone .chatbar {
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 6px 14px;
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) 6px 14px;
 }
 .cx .chatbar > * {
   pointer-events: auto;
