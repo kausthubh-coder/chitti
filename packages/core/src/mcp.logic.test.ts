@@ -37,3 +37,17 @@ test("a custom server's reads run, everything else asks", () => {
     ).says;
   expect([says("read"), says("edit"), says("send"), says("delete")]).toEqual(["does", "asks", "asks", "asks"]);
 });
+
+test("an empty or half-typed link is refused instead of throwing", () => {
+  for (const url of [
+    "",
+    "h",
+    "mcp.linear.app",
+    "https://",
+    "http://mcp.linear.app/mcp",
+    "https://me:pw@mcp.linear.app",
+  ])
+    expect(McpLink.safeParse({ type: "url", url }).success).toBe(false);
+  for (const url of ["https://mcp.linear.app/mcp", "http://localhost:3000/mcp"])
+    expect(McpLink.safeParse({ type: "url", url }).success).toBe(true);
+});

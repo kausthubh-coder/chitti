@@ -689,7 +689,7 @@ export const McpLink = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("url"),
     url: z
-      .url({ protocol: /^https?$/ })
+      .url({ protocol: /^https?$/, abort: true })
       .max(2000)
       .refine((value) => {
         const { protocol, hostname, username, password } = new URL(value);
