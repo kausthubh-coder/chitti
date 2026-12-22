@@ -59,6 +59,46 @@ export function pagePoint(at: Point, zoom: Zoom, page: Size, box: Size): Point |
   return { x, y };
 }
 
+export function boxPoint(at: Point, zoom: Zoom, page: Size, box: Size): Point {
+  const fit = fitSize(page, box);
+  return {
+    x: (at.x - 0.5) * fit.width * zoom.scale + zoom.x + box.width / 2,
+    y: (at.y - 0.5) * fit.height * zoom.scale + zoom.y + box.height / 2,
+  };
+}
+
+const EDGE = 24;
+
+function nudge(at: number, box: number) {
+  if (at < EDGE) return EDGE - at;
+  return at > box - EDGE ? box - EDGE - at : 0;
+}
+
+export function movePointer(pointer: Point, delta: Point, zoom: Zoom, page: Size, box: Size) {
+  const fit = fitSize(page, box);
+  if (!fit.width || !fit.height) return { pointer, zoom };
+  const clamp = (n: number) => Math.max(0, Math.min(1, n));
+  const next = {
+    x: clamp(pointer.x + delta.x / (fit.width * zoom.scale)),
+    y: clamp(pointer.y + delta.y / (fit.height * zoom.scale)),
+  };
+  const shown = boxPoint(next, zoom, page, box);
+  return { pointer: next, zoom: panBy(zoom, nudge(shown.x, box.width), nudge(shown.y, box.height), page, box) };
+}
+
+export function centerPointer(zoom: Zoom, page: Size, box: Size): Point {
+  return pagePoint({ x: box.width / 2, y: box.height / 2 }, zoom, page, box) ?? { x: 0.5, y: 0.5 };
+}
+
+const PASTE_CHARS = 2000;
+
+export function pasteParts(text: string): string[] {
+  const chars = [...text];
+  return Array.from({ length: Math.ceil(chars.length / PASTE_CHARS) }, (_, i) =>
+    chars.slice(i * PASTE_CHARS, (i + 1) * PASTE_CHARS).join(""),
+  );
+}
+
 export function swipePage(current: Zoom, delta: Point, page: Size, box: Size) {
   const next = panBy(current, delta.x, delta.y, page, box);
   const fit = fitSize(page, box);
