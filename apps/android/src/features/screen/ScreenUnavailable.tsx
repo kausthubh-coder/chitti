@@ -16,7 +16,7 @@ function Unavailable({ botId, onRetry }: { botId: string; onRetry: () => void })
   const bot = state.bots[botId]?.bot;
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/"));
   return (
-    <View style={{ flex: 1, backgroundColor: "#141210" }}>
+    <View style={{ flex: 1, backgroundColor: "#131313" }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 12 }}>
         <Fab label="Back" onPress={leave}>
           <ChevronLeft size={22} color={c.ink} strokeWidth={1.75} />

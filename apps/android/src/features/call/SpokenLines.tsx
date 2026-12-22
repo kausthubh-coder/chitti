@@ -6,7 +6,7 @@ import { T } from "../../ui/kit";
 export function SpokenLines({ lines, name }: { lines: { role: CallSpeaker; text: string }[]; name: string }) {
   const { c } = useTheme();
   return (
-    <View style={{ padding: 8, gap: 4, borderRadius: 14, backgroundColor: c.bubble2 }}>
+    <View style={{ padding: 8, gap: 4, borderRadius: 14, backgroundColor: c.card }}>
       {lines.map((line, i) => {
         const mine = line.role === "you";
         return (

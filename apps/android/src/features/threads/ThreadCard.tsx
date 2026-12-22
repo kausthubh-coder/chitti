@@ -7,7 +7,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { useChitti, useNow } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
-import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet } from "../chat/cardParts";
+import { ButtonRow, Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet } from "../chat/cardParts";
 import { ThreadFacts, ThreadStatus } from "./ThreadFacts";
 import { useThreadAct } from "./threadApi";
 
@@ -115,7 +115,11 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
           onYes={() => act(next.action, {})}
         />
       );
-    return mayReply ? <CardButton title="Reply" onPress={() => setReplying(true)} style={{ marginTop: 6 }} /> : null;
+    return mayReply ? (
+      <ButtonRow>
+        <CardButton title="Reply" onPress={() => setReplying(true)} />
+      </ButtonRow>
+    ) : null;
   };
   return (
     <Frame label={`Coding thread ${view.title}: ${view.status}`}>

@@ -95,7 +95,15 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
       </Pressable>
       {open && record ? (
         <View
-          style={{ gap: 10, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 20, backgroundColor: c.card }}
+          style={{
+            gap: 10,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            borderRadius: 20,
+            backgroundColor: c.card,
+            borderWidth: 1,
+            borderColor: c.line,
+          }}
         >
           <Markdown text={record.task} color={c.ink} botId={record.from} />
           <View style={{ height: 1, backgroundColor: c.line }} />
@@ -104,7 +112,7 @@ function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
           ) : (
             <Quiet small>{wait}</Quiet>
           )}
-          {other ? <SmallButton raised label={`Open ${name}`} onPress={() => openChat(handoff.with)} /> : null}
+          {other ? <SmallButton label={`Open ${name}`} onPress={() => openChat(handoff.with)} /> : null}
         </View>
       ) : null}
     </>

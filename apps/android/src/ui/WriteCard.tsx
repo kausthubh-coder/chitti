@@ -41,6 +41,8 @@ export function WriteCard({
   const card = {
     borderRadius: 20,
     backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.line,
     paddingHorizontal: 16,
     paddingTop: 11,
     paddingBottom: 12,

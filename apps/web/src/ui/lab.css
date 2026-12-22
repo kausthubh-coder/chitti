@@ -1,7 +1,6 @@
 .cx {
-  --font: "Figtree Variable", "Figtree", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-msg: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --t-msg: 400 15px / 21px var(--font-msg);
+  --font: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --t-msg: 400 15px / 21px var(--font);
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
   --t-meta: 400 13px / 18px var(--font);
   --t-cap: 500 13px / 18px var(--font);
@@ -13,6 +12,7 @@
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   font: var(--t-body);
   color: var(--ink);
+  letter-spacing: -0.011em;
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   position: relative;
@@ -352,8 +352,8 @@
   height: 32px;
   padding: 0 12px;
   border-radius: 16px;
-  background: oklch(14% 0.004 70 / 0.82);
-  color: oklch(97% 0.004 85);
+  background: oklch(14% 0 0 / 0.82);
+  color: oklch(97% 0 0);
   font: var(--t-cap);
   font-size: 13px;
   backdrop-filter: blur(8px);
@@ -368,8 +368,8 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 12px;
-  background: oklch(14% 0.004 70 / 0.78);
-  color: oklch(97% 0.004 85);
+  background: oklch(14% 0 0 / 0.78);
+  color: oklch(97% 0 0);
   font: var(--t-cap);
 }
 .cx .screen .live i {
@@ -667,7 +667,7 @@
 .cx.phone {
   height: 100%;
   --t-body: 400 16px / 23px var(--font);
-  --t-msg: 400 17px / 22px var(--font-msg);
+  --t-msg: 400 17px / 22px var(--font);
   --t-label: 500 16px / 22px var(--font);
   --t-meta: 400 14px / 19px var(--font);
   --t-cap: 500 14px / 19px var(--font);

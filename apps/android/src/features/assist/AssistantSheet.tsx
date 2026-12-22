@@ -568,7 +568,7 @@ export function AssistantSheet({
             pointerEvents={showWheel ? "none" : "auto"}
             importantForAccessibility={showWheel ? "no-hide-descendants" : "auto"}
           >
-            <View style={[styles.context, { backgroundColor: dark ? "#ffffff0f" : "#1816130f" }]}>
+            <View style={[styles.context, { backgroundColor: dark ? "#ffffff0f" : "#0000000f" }]}>
               <Scan size={16} color={c.ink2} strokeWidth={1.75} />
               <Text style={[styles.contextText, { color: c.ink2 }]} numberOfLines={1}>
                 {contextLabel ? (
@@ -656,7 +656,7 @@ export function AssistantSheet({
                   ? `${accent}${activity === "ready" ? "14" : "24"}`
                   : dark
                     ? "#ffffff0d"
-                    : "#1816130d",
+                    : "#0000000d",
             },
           ]}
         >

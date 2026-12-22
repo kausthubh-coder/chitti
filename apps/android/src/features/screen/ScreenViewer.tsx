@@ -439,12 +439,19 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
                     ))}
                   </View>
                   {typing ? null : (
-                    <Buttons
-                      no="I'm stuck"
-                      yes="Hand back"
-                      onNo={() => void screens.give(false, bot.id, "stuck", view.control)}
-                      onYes={() => void screens.give(false, bot.id, undefined, view.control)}
-                    />
+                    <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                      <CardButton
+                        title="I'm stuck"
+                        onPress={() => void screens.give(false, bot.id, "stuck", view.control)}
+                        style={{ flex: 1, minHeight: 46, borderRadius: 23 }}
+                      />
+                      <CardButton
+                        yes
+                        title="Hand back"
+                        onPress={() => void screens.give(false, bot.id, undefined, view.control)}
+                        style={{ flex: 1.35, minHeight: 46, borderRadius: 23 }}
+                      />
+                    </View>
                   )}
                 </>
               ) : (

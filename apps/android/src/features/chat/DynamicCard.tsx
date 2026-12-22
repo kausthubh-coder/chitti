@@ -36,7 +36,19 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { IconButton, Switch, T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { openFile } from "../files/files";
-import { Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, Rows, useAnswer } from "./cardParts";
+import {
+  ButtonRow,
+  Buttons,
+  CardButton,
+  Choice,
+  Choices,
+  Frame,
+  More,
+  Problem,
+  Quiet,
+  Rows,
+  useAnswer,
+} from "./cardParts";
 
 const STATE_WORD: Record<string, string> = {
   doing: "In progress",
@@ -108,7 +120,7 @@ function Display({ block, botId }: { block: CardDisplay; botId: string }) {
         <ScrollView
           horizontal
           nestedScrollEnabled
-          style={{ marginHorizontal: -16 }}
+          style={{ marginHorizontal: -14 }}
           contentContainerStyle={{ minWidth: "100%", paddingHorizontal: 16 }}
         >
           <View style={{ flexGrow: 1 }}>
@@ -420,7 +432,7 @@ function Control({
       );
     case "time_input":
       return (
-        <ScrollView nestedScrollEnabled style={{ maxHeight: 240, marginHorizontal: -16 }}>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 240, marginHorizontal: -14 }}>
           <View accessibilityLabel={field.label}>
             {timeChoices(field).map((time, i) => (
               <Choice
@@ -451,7 +463,7 @@ function Control({
                 title={String(n)}
                 yes={value === n}
                 onPress={() => onChange(n)}
-                style={{ flexGrow: 1, flexBasis: 36, borderRadius: 14, paddingHorizontal: 0 }}
+                style={{ flexGrow: 1, flexBasis: 36, minHeight: 44, borderRadius: 14, paddingHorizontal: 0 }}
               />
             ))}
           </View>
@@ -614,23 +626,12 @@ export function DynamicForm({ asked, card, wide }: { asked: CardState; card: Dyn
           onYes={next}
         />
       ) : (
-        <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-          <CardButton
-            title={card.dismiss}
-            busy={busy}
-            onPress={() => answer({ type: "dismissed" })}
-            style={{ flex: 1 }}
-          />
+        <ButtonRow>
+          <CardButton title={card.dismiss} busy={busy} onPress={() => answer({ type: "dismissed" })} />
           {connect.map((link) => (
-            <CardButton
-              key={link.url}
-              yes
-              title={link.label}
-              onPress={() => openLink(asked.botId, link.url)}
-              style={{ flex: 1.35 }}
-            />
+            <CardButton key={link.url} yes title={link.label} onPress={() => openLink(asked.botId, link.url)} />
           ))}
-        </View>
+        </ButtonRow>
       )}
     </Frame>
   );

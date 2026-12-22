@@ -5,7 +5,7 @@ import { createContext, useContext } from "react";
 import { Linking, Pressable, ScrollView, Text, type TextStyle, useWindowDimensions, View } from "react-native";
 import { openFile } from "../features/files/files";
 import { getServer } from "../lib/store";
-import { BUBBLE_PADDING, bubbleWidth, FONTS, MSG_FONTS, TYPE, useTheme } from "../lib/theme";
+import { BUBBLE_PADDING, bubbleWidth, FONTS, TYPE, useTheme } from "../lib/theme";
 
 const FITTED_COLUMNS = 4;
 const BotContext = createContext<string | null>(null);
@@ -46,7 +46,7 @@ function Inlines({ parts, color }: { parts: Inline[]; color: string }) {
       );
     if (p.t === "code")
       return (
-        <Text key={i} style={{ fontFamily: "monospace", fontSize: 14, backgroundColor: c.bubble2 }}>
+        <Text key={i} style={{ fontFamily: "monospace", fontSize: 14, backgroundColor: c.select }}>
           {p.v}
         </Text>
       );
@@ -86,7 +86,7 @@ export function Markdown({
       <TypeContext.Provider
         value={
           chat
-            ? { body: TYPE.msg, bold: MSG_FONTS.semibold, room: bubbleWidth(width) - 2 * BUBBLE_PADDING }
+            ? { body: TYPE.msg, bold: FONTS.semibold, room: bubbleWidth(width) - 2 * BUBBLE_PADDING }
             : { body: TYPE.body, bold: FONTS.semibold }
         }
       >
@@ -113,7 +113,7 @@ function PageChip({ text, href }: { text: string; href: string }) {
         paddingLeft: 10,
         paddingRight: 14,
         borderRadius: 17,
-        backgroundColor: c.bubble2,
+        backgroundColor: c.card,
         borderWidth: 1,
         borderColor: pressed ? c.line2 : c.line,
       })}

@@ -30,17 +30,7 @@ export function Turn({ open }: { open: boolean }) {
   );
 }
 
-export function SmallButton({
-  label,
-  name,
-  raised = false,
-  onPress,
-}: {
-  label: string;
-  name?: string;
-  raised?: boolean;
-  onPress: () => void;
-}) {
+export function SmallButton({ label, name, onPress }: { label: string; name?: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable
@@ -54,7 +44,7 @@ export function SmallButton({
         justifyContent: "center",
         paddingHorizontal: 14,
         borderRadius: 17,
-        backgroundColor: pressed ? c.select : raised ? c.bubble2 : c.card,
+        backgroundColor: pressed ? c.select : c.bubble2,
       })}
     >
       <T v="cap" style={{ fontSize: 14, lineHeight: 20 }}>

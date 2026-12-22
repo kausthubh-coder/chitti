@@ -1,11 +1,10 @@
 import {
-  Figtree_400Regular,
-  Figtree_500Medium,
-  Figtree_600SemiBold,
-  Figtree_700Bold,
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
   useFonts,
-} from "@expo-google-fonts/figtree";
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from "@expo-google-fonts/inter";
+} from "@expo-google-fonts/inter";
 import * as Linking from "expo-linking";
 import { router, Stack } from "expo-router";
 import * as SecureStore from "expo-secure-store";
@@ -111,13 +110,10 @@ function Shell() {
 
 export default function Layout() {
   const [loaded, fontError] = useFonts({
-    Figtree_400Regular,
-    Figtree_500Medium,
-    Figtree_600SemiBold,
-    Figtree_700Bold,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
+    Inter_700Bold,
   });
   const [choice, setChoiceState] = useState<ThemeChoice>(
     () => (SecureStore.getItem("chitti-theme") as ThemeChoice | null) ?? "light",

@@ -77,7 +77,7 @@ export function MeetingStrip({ s }: { s: BotState }) {
           {live ? `Captions on, ${minutes(now - meeting.at)}` : "Waiting for the host to let it in"}
         </small>
       </p>
-      <div className={code ? "cbtns" : "cbtns one"}>
+      <div className="cbtns">
         {code ? <CopyMeetingId key={meeting.id} code={code} /> : null}
         <button
           type="button"
