@@ -35,6 +35,7 @@ import {
   NO_WORK,
   nameOf,
   newJob,
+  rightNow,
   type Stop,
   sameJob,
   saysStop,
@@ -957,7 +958,7 @@ function watchJobs(s: Step) {
     const names = late.map(({ name }) => name).join(" and ");
     talk.owed.push(owe({ text: `Still working on ${names}. No result yet.`, exact: true }, w.now));
   }
-  const lines = board(talk.jobs, talk.work);
+  const lines = rightNow(talk.jobs, talk.work);
   const shown = JSON.stringify(lines);
   if (shown === c.shown.board || !voiceOf(s)) return;
   c.shown.board = shown;

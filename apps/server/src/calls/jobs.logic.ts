@@ -7,6 +7,7 @@ export type Work = {
   helpers: Helper[];
   waiting: number;
   finished: string[];
+  counts: string[];
 };
 
 export type Job = {
@@ -18,7 +19,7 @@ export type Job = {
   lateTold: boolean;
 };
 
-export const NO_WORK: Work = { turnId: null, step: null, helpers: [], waiting: 0, finished: [] };
+export const NO_WORK: Work = { turnId: null, step: null, helpers: [], waiting: 0, finished: [], counts: [] };
 
 const COMMON = new Set(
   "the and for with from that this your his her about into check find get send look make job".split(" "),
@@ -85,3 +86,5 @@ export function board(jobs: Job[], work: Work): string[] {
     return `${job.name}: ${now}.`;
   });
 }
+
+export const rightNow = (jobs: Job[], work: Work): string[] => [...board(jobs, work), ...work.counts];

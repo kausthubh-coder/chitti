@@ -1,6 +1,18 @@
 import { afterEach, expect, test } from "bun:test";
 import type { FakeHarness } from "../harness/fakeHarness.ts";
-import { boot, calling, callOf, closeAll, post, says, settle, solAsks, until, withBot } from "./callAppFixture.ts";
+import {
+  boot,
+  calling,
+  callOf,
+  closeAll,
+  extensionEmail,
+  post,
+  says,
+  settle,
+  solAsks,
+  until,
+  withBot,
+} from "./callAppFixture.ts";
 import { phoneOn } from "./callFixture.ts";
 import type { FakeVoice } from "./fakeVoice.ts";
 import type { JobKind } from "./jobs.logic.ts";
@@ -166,3 +178,28 @@ test("a voice that says its own opening line is heard once, even when his device
   expect(voice.briefs[0]!.opener).toBe("Hey, it's school.");
   expect(voice.said).toEqual([]);
 });
+
+test("how far a long job is reaches the voice as it changes, from the same count his bot answers with", async () => {
+  const { port, chitti, voice } = boot();
+  await withBot(port);
+  const tool = (name: string, args: object) => solAsks(port, chitti, "school", args, name, "manager");
+  const count = async () => {
+    const { result } = await tool("work_status", {});
+    const [{ title, standing }] = JSON.parse(result.content[0].text).lists;
+    return `${title}: ${standing}`;
+  };
+  const items = ["Serval", "Goaly", "Ibotta", "FUTO", "Kira"];
+  await tool("job_list", { title: "Applications", verb: "sent", items, now: "Serval" });
+  await calling(port, voice);
+  const told = () => voice.notes.at(-1)?.replace(/^.*how it's going: /, "");
+  await until(() => told()?.includes("0 of 5 sent. On Serval now."), "the count when the call starts");
+  expect(told()).toBe(await count());
+
+  await tool("job_list", { done: { item: "Serval", proof: "Thanks page" }, now: "Goaly" });
+  await until(() => told()?.includes("1 of 5 sent. On Goaly now."), "the new count");
+  expect(told()).toBe(await count());
+
+  void solAsks(port, chitti, "school", extensionEmail("Send to Goaly?"), "confirm_action", "manager");
+  await until(() => told()?.includes("Waiting for him: Goaly."), "the item that waits for him");
+  expect(told()).toBe(await count());
+}, 15_000);

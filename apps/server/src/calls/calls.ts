@@ -12,6 +12,7 @@ import {
 } from "@chitti/core/protocol";
 import { voiceSettingsOf } from "@chitti/core/voice.logic";
 import type { AskQuick } from "../approvals/quick.ts";
+import { listStanding } from "../bots/jobList.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { voicePrompt } from "./brief.logic.ts";
 import {
@@ -204,6 +205,7 @@ export function createCalls(deps: CallsDeps) {
     const { label, thinks } = opened.voice;
     const { saysOpener } = opened.line;
     send(r, { type: "line-opened", attempt, voice: { label, thinks }, saysOpener, skipped: opened.skipped });
+    activity(facts.botId);
   }
 
   function briefFor(call: Call): VoiceBrief {
@@ -302,7 +304,8 @@ export function createCalls(deps: CallsDeps) {
     }));
     const finished = recentWork.flatMap(({ id, status }) => (status === "completed" ? [id] : []));
     const turnId = turn && !turn.stopped && answering(botId) ? turn.id : null;
-    send(r, { type: "work", work: { turnId, step, helpers, waiting: queue.length, finished } });
+    const counts = listStanding(log.state(), botId).map(({ title, standing }) => `${title}: ${standing}`);
+    send(r, { type: "work", work: { turnId, step, helpers, waiting: queue.length, finished, counts } });
   }
 
   return {

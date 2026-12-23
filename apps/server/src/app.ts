@@ -192,6 +192,9 @@ const WORK_EVENTS = new Set([
   "work.started",
   "work.updated",
   "work.ended",
+  "list.changed",
+  "list.marked",
+  "card.closed",
 ]);
 
 export function createChitti(options: AppOptions) {
@@ -730,6 +733,7 @@ export function createChitti(options: AppOptions) {
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) {
       if (needsHim(event.item.card)) runner.markPrivateTurn(event.item.botId);
       calls.cardShown(event.item);
+      calls.activity(event.item.botId);
     }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);

@@ -126,8 +126,9 @@ export async function solAsks(
   botId: string,
   args: unknown,
   name = "confirm_action",
+  agent: "worker" | "manager" = "worker",
 ) {
-  const { url, token } = chitti.gateway.endpoint(botId, "worker");
+  const { url, token } = chitti.gateway.endpoint(botId, agent);
   const res = await fetch(url.replace(/^http:\/\/127\.0\.0\.1:\d+/, `http://127.0.0.1:${port}`), {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },

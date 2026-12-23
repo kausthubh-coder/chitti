@@ -207,6 +207,7 @@ const happens: ((w: Walk, roll: (sides: number) => number) => void)[] = [
         helpers: w.asks.slice(-roll(3)).map((about, revision) => ({ workId: about, revision, about })),
         waiting: roll(2),
         finished: [],
+        counts: [],
       },
     }),
   (w) => {
@@ -256,6 +257,7 @@ const working = (...helpers: string[]): Work => ({
   helpers: helpers.map(helper),
   waiting: 0,
   finished: [],
+  counts: [],
 });
 
 function talking() {
