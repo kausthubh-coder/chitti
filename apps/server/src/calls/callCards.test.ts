@@ -254,7 +254,7 @@ test.each(["before the call", "during the call"])(
     const asked: { words: string; question: string }[] = [];
     harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = (text) => {
       asked.push(JSON.parse(text));
-      return JSON.stringify({ forAssistant: "yes" });
+      return JSON.stringify({ answersQuestion: true, saidTo: "assistant", kind: "talk", done: true });
     };
     const c = await withBot(port);
     const asks = () =>

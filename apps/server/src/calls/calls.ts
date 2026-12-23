@@ -38,7 +38,7 @@ import {
 } from "./callMachine.logic.ts";
 import { fromTheCall, RING_MS, screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
 import { board, type Stop } from "./jobs.logic.ts";
-import { leftover, saidToBot } from "./leftover.logic.ts";
+import { CROSSED, HUNG_UP, saidToBot } from "./leftover.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
 import { levelOf, pcmMs } from "./pcm.logic.ts";
 import type { VoiceBrief, VoiceEvent, VoiceLine } from "./voice.ts";
@@ -185,7 +185,9 @@ export function createCalls(deps: CallsDeps) {
     const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
     const until = AbortSignal.any([limit.signal, AbortSignal.timeout(LEFTOVER_MS)]);
     const answer = await Promise.race([
-      deps.quick(leftover(hungUp), { lines, words, question }, until),
+      question || !hungUp
+        ? deps.quick(CROSSED, { lines, words, question }, until)
+        : deps.quick(HUNG_UP, { lines, words }, until),
       new Promise<null>((done) => until.addEventListener("abort", () => done(null))),
     ]).catch(() => null);
     if (saidToBot(answer) !== "no") return judging.get(limit)?.();

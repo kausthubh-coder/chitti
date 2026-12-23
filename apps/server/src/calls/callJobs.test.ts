@@ -282,10 +282,11 @@ test("two jobs whose names share a word stay two jobs", async () => {
   expect(saidAbout(voice, "Stopped")).toEqual([]);
 }, 15_000);
 
-async function crossedByAResult(verdict: "yes" | "no") {
+async function crossedByAResult(saidTo: "assistant" | "other") {
   const app = await twoJobs();
   const { voice, phone, helpers, harnesses } = app;
-  harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = () => JSON.stringify({ forAssistant: verdict });
+  harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = () =>
+    JSON.stringify({ answersQuestion: false, saidTo, kind: "work", done: false });
   voice.soundMs = 1_000;
   helpers.finish("check the lab report");
   await until(
@@ -298,7 +299,7 @@ async function crossedByAResult(verdict: "yes" | "no") {
 }
 
 test("a request he makes while a result is being said reaches the bot once, and he hears that it did", async () => {
-  const { voice, reached, c, callId, phone } = await crossedByAResult("yes");
+  const { voice, reached, c, callId, phone } = await crossedByAResult("assistant");
   await until(() => reached().length === 1, "his request");
   expect(voice.said.filter((line) => line === "I got that, I'm on it.")).toHaveLength(1);
   c.send({ type: "call.end", botId: "school", callId });
@@ -308,14 +309,14 @@ test("a request he makes while a result is being said reaches the bot once, and 
 }, 20_000);
 
 test("talk with someone near him while a result is being said starts nothing", async () => {
-  const { voice, reached } = await crossedByAResult("no");
+  const { voice, reached } = await crossedByAResult("other");
   await settle(5_000);
   expect(reached()).toEqual([]);
   expect(voice.said).not.toContain("I got that, I'm on it.");
 }, 20_000);
 
 test("a request he makes while a result is being said is kept when he hangs up at once", async () => {
-  const { reached, c, callId, phone } = await crossedByAResult("yes");
+  const { reached, c, callId, phone } = await crossedByAResult("assistant");
   c.send({ type: "call.end", botId: "school", callId });
   await phone.closed;
   await until(() => reached().length === 1, "his request after the call");
@@ -323,7 +324,7 @@ test("a request he makes while a result is being said is kept when he hangs up a
 }, 20_000);
 
 test("a request still being judged when Chitti restarts reaches the bot once", async () => {
-  const { reached, harnesses, restart } = await crossedByAResult("yes");
+  const { reached, harnesses, restart } = await crossedByAResult("assistant");
   let judging = false;
   harnesses.claude.quick = harnesses.codex.quick = () => {
     judging = true;
