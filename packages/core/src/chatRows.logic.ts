@@ -11,7 +11,8 @@ import {
   stampLabel,
   type Talk,
 } from "./chat.logic.ts";
-import type { AppState, BotState, CardState, ChatItem, ChatItemOf, NoteHandoff, Step } from "./protocol.ts";
+import { addUpLists } from "./jobList.logic.ts";
+import type { AppState, BotState, CardState, ChatItem, ChatItemOf, JobList, NoteHandoff, Step } from "./protocol.ts";
 import { askedText, replyToAll, settled } from "./settled.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
@@ -25,6 +26,7 @@ export type ChatRow =
   | { type: "asked"; id: string; item: CardItem; text: string; first: boolean; last: boolean; late: boolean }
   | { type: "thing"; id: string; items: CardItem[]; late: boolean }
   | { type: "reply"; id: string; items: CardItem[]; text: string; first: boolean; last: boolean; newest: boolean }
+  | { type: "list"; id: string; list: JobList }
   | { type: "item"; id: string; item: Quiet };
 
 const MINUTE = 60_000;
@@ -92,7 +94,18 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
     did = { steps: [], handoffs: [] };
     return taken;
   };
-  for (const item of inChatOrder(s.items)) {
+  const ordered = inChatOrder(s.items);
+  const ended = addUpLists(s.lists ?? [])
+    .filter(({ endedAt }) => endedAt && ordered[0] && endedAt >= placedAt(ordered[0]))
+    .sort((a, b) => a.endedAt! - b.endedAt!);
+  const showLists = (before: number) => {
+    while (ended[0] && ended[0].endedAt! < before) {
+      const list = ended.shift()!;
+      rows.push({ type: "list", id: `list-${list.id}`, list });
+    }
+  };
+  for (const item of ordered) {
+    showLists(placedAt(item));
     if (item.kind === "steps")
       did.steps.push(
         ...item.steps
@@ -145,6 +158,7 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
     } else rows.push({ type: "item", id, item });
     previous = item;
   }
+  showLists(Number.POSITIVE_INFINITY);
   const newest = rows.findLast((row) => speaker(row) === "user");
   if (newest?.type === "reply") newest.newest = true;
   if (s.turn) {
