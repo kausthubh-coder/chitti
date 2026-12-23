@@ -11,6 +11,7 @@ import {
   HUMAN,
   type RunOrigin,
 } from "@chitti/core/protocol";
+import { askersOf, openQuestions, questionOf, sameQuestion, waitingOn, withNames } from "@chitti/core/questions.logic";
 import { applyEvent } from "@chitti/core/state.logic";
 import type { EventLog } from "../events/eventLog.ts";
 import { THREAD_CALLER } from "../tools/gateway.ts";
@@ -21,6 +22,34 @@ type Close = Omit<CardClose, "commandId">;
 
 export function postCard(log: EventLog, botId: string, id: string, card: Card, waiter: CardWaiter, at = Date.now()) {
   log.append(cardPosted(log.state(), botId, id, card, waiter, at));
+}
+
+export function postQuestion(log: EventLog, botId: string, id: string, card: Card, waiter: CardWaiter) {
+  const state = log.state();
+  const origin = toolOrigin(botId) ?? state.bots[botId]?.turn?.origin;
+  const open = sameQuestion(state, botId, card, waiter, origin && routineOf(origin));
+  if (!open) return postCard(log, botId, id, card, waiter);
+  const [asker] = askersOf(waiter);
+  log.append({
+    type: "card.joined",
+    botId,
+    itemId: open.id,
+    waiting: waitingOn(waiter),
+    ...(asker ? { asker } : {}),
+  });
+}
+
+function beside(state: AppState, botId: string, card: Card, waiter: CardWaiter, supersedes: string[]): CardWaiter {
+  if (waiter.kind !== "message" || !questionOf(card)) return waiter;
+  const waiting = supersedes.reduceRight(
+    (names, id) => withNames(waitingOn(state.cards[id]!.waiter), names),
+    waitingOn(waiter),
+  );
+  return {
+    ...waiter,
+    ...(waiting.length ? { waiting } : {}),
+    ...(openQuestions(state, botId).length ? { quiet: true as const } : {}),
+  };
 }
 
 export function cardPosted(
@@ -45,7 +74,7 @@ export function cardPosted(
       at,
       card,
       answer: null,
-      waiter,
+      waiter: beside(state, botId, card, waiter, supersedes),
       ...(fromThread ? { fromThread } : {}),
       ...(routineId ? { routineId } : {}),
       ...(waiter.kind === "tool" ? { waits: true } : {}),
@@ -81,10 +110,10 @@ export function postDecided(
   });
 }
 
-export function assignmentLabel(waiter: CardWaiter) {
-  if (waiter.kind !== "message" || !waiter.worker || !waiter.workId) return "";
-  return `[Assignment ${waiter.workId}, revision ${waiter.revision ?? 0}, worker ${waiter.worker}] `;
-}
+export const assignmentLabel = (waiter: CardWaiter) =>
+  askersOf(waiter)
+    .map(({ worker, workId, revision = 0 }) => `[Assignment ${workId}, revision ${revision}, worker ${worker}] `)
+    .join("");
 
 export function answerTo({ id, routineId }: CardState) {
   return {
@@ -113,7 +142,7 @@ export function routeClose(card: CardState, close: CardClose) {
           : ({ kind: "phone", requestId: card.id, answer } as const);
       return {
         kind: "queue",
-        text: assignmentLabel(card.waiter) + answerForModel(card.card, answer),
+        text: assignmentLabel(card.waiter) + answerForModel(card.card, answer, waitingOn(card.waiter)),
       } as const;
     }
   }

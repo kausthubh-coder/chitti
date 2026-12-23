@@ -7,7 +7,7 @@ import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { LargePage } from "../../ui/LargePage";
 import { Offline } from "../../ui/Offline";
-import { ListCard, OpenCard } from "../chat/Card";
+import { AskCard } from "../chat/AskCard";
 import "../chat/chat.css";
 import "./pages.css";
 
@@ -53,9 +53,9 @@ export function NeedsYou({ phone }: { phone: boolean }) {
                 <span className="ell">{botName(s.bot)}</span>
                 <ChevronRight className="i s" aria-hidden />
               </button>
-              {asks.map(({ id, key, cards }) =>
-                key ? <ListCard key={id} ask={{ id, key, cards }} /> : <OpenCard key={id} card={cards[0]!} />,
-              )}
+              {asks.map((ask) => (
+                <AskCard key={ask.id} ask={ask} />
+              ))}
             </section>
           ))}
           {bots.length ? null : <p className="none">Nothing needs you right now.</p>}

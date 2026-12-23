@@ -45,6 +45,9 @@ export const step = (action: string, from: any) =>
       ManagerReceivesAnswer: "the model receives the answer",
       ManagerFailsOverBeforeAccept: "the first manager fails before taking the answer",
       ManagerFailsAfterAccept: "the manager received the answer but could not finish",
+      RunningTurnHearsAnswer: "the bot hears it while it works",
+      RunningTurnCompletes: "the turn ends",
+      RunningTurnFails: "the turn fails, so a question's answer is told again",
       Done: null,
     }) as Record<string, string | null>
   )[action] ?? null;

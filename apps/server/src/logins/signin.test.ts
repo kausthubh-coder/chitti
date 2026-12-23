@@ -46,7 +46,8 @@ const SIGNED_IN = "No sign-in fields on account.cengage.com, so this tab looks s
 const DECLINED = "Login permission declined.";
 const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
-const BOX_CLOSED = "He closed the card without typing it. Stop here. Don't ask again unless he brings it up.";
+const BOX_CLOSED =
+  "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
 const NOT_WAITING = { ok: false as const, error: "This card is no longer waiting." };
 
 function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token") {
@@ -939,6 +940,26 @@ test("a code he typed himself and the page rejected is not typed again from the 
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await waiting;
   expect(f.typed).toEqual([{ code: "482913" }]);
+});
+
+test("a code Chitti already used is not typed again, and the box says so and stays open", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, { fields: ["code"], text: "Enter the new code." }]);
+  f.openPage(Date.now() - 58_000);
+  f.mailTo("school", "482913", { messageTimestamp: Date.now() - 6_000 });
+  await f.fill();
+  const waiting = f.fill("school", { ask_him: { account: null } });
+  const { id } = await f.waitCard();
+  expect(await f.service.enter(id, " 482913 ")).toEqual({
+    ok: false,
+    error: "This code was already used. Type a newer one, or close this if you didn't get one.",
+  });
+  expect(f.card()?.id).toBe(id);
+  await f.service.enter(id, "551902");
+  await waiting;
+  expect(f.typed).toEqual([{ code: "482913" }, { code: "551902" }]);
+  expect(f.written()).not.toContain("482913");
 });
 
 test("ask_him goes straight to the box, and taking over stops the look", async () => {

@@ -126,7 +126,7 @@ await checkChat("pages", async ({ chitti, page, home, base, shot, touch }) => {
   await shot("6-needs-you");
   const asked = Object.values(log.state().cards).find((c) => c.status === "open" && c.card.type === "question")!;
   assert(asked.card.type === "question");
-  const answer = page.locator(`#request-${asked.id}`).getByRole("button").first();
+  const answer = page.locator(`#request-${asked.id}`).locator(".cop").first();
   await answer.click();
   await page.locator(`#request-${asked.id}`).waitFor({ state: "detached" });
   assert.equal(log.state().cards[asked.id]!.status, "answered");

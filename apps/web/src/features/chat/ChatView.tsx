@@ -29,7 +29,8 @@ import { RuleSheet } from "../rules/RuleSheet";
 import { seeScreen } from "../screen/screenStore";
 import { ThreadCard } from "../threads/ThreadCard";
 import { AddSelection } from "./AddSelection";
-import { AskedBubble, ListCard, OpenCard, ReplyBubble, ThingCard, WebhookCard } from "./Card";
+import { AskCard } from "./AskCard";
+import { AskedBubble, ReplyBubble, ThingCard, WebhookCard } from "./Card";
 import { Composer } from "./Composer";
 import { ResultCard } from "./DynamicCard";
 import type { Delivery } from "./delivery";
@@ -250,9 +251,9 @@ function ChatItems({
       {unsent.map((row) => (
         <UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />
       ))}
-      {openAsks(state, s.bot.id).map(({ id, key, cards }) =>
-        key ? <ListCard key={id} ask={{ id, key, cards }} /> : <OpenCard key={id} card={cards[0]!} />,
-      )}
+      {openAsks(state, s.bot.id).map((ask) => (
+        <AskCard key={ask.id} ask={ask} />
+      ))}
       {first ? (
         <p className="ev" role="status">
           {first}

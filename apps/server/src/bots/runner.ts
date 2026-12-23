@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { nameOf } from "@chitti/core/bots.logic";
+import { andList } from "@chitti/core/chat.logic";
 import { routineOf, routineThread, startedByHim } from "@chitti/core/origin.logic";
 import {
   type Bot,
@@ -16,13 +17,21 @@ import {
   type ThreadState,
   type WorkerReport,
 } from "@chitti/core/protocol";
+import { askersOf } from "@chitti/core/questions.logic";
 import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { relayOnly } from "../calls/calls.logic.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import type { Harness, Limits, ToolServer, TurnFailure, TurnResult } from "../harness/harness.ts";
+import {
+  answerInput,
+  type Harness,
+  type Limits,
+  type ToolServer,
+  type TurnFailure,
+  type TurnResult,
+} from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { memoryText } from "../memory/botMemory.logic.ts";
 import type { SafePoint, Session } from "../restart/safePoint.ts";
@@ -55,6 +64,7 @@ import {
   fingerprint,
   IDLE_COMPACT_MS,
   jobOpen,
+  leftOpen,
   nearlyFull,
   othersWorking,
   type Sessions,
@@ -136,6 +146,8 @@ type Manager = {
   claims: Set<string>;
   updates?: Set<QueuedMessage>;
   steering?: Promise<void>;
+  told: Set<string>;
+  telling?: true;
   reportId?: string;
   steppedAside?: true;
   routineRunIds?: readonly string[];
@@ -159,6 +171,10 @@ type Worker = {
   revision: number;
   claims: Set<string>;
   briefs: Set<string>;
+  login?: string;
+  told: Set<string>;
+  answers: { id: string; text: string }[];
+  telling?: true;
   routineRunIds: readonly string[];
   carriesOn?: boolean;
   leave?: () => void;
@@ -486,7 +502,7 @@ export function createRunner(deps: RunnerDeps) {
         !manager.controller.signal.aborted &&
         manager.session &&
         readyAt(accessOf(manager.subscription.id), Date.now()) <= Date.now() &&
-        !(source?.kind === "user" && installedSkillInvocation(botFolder(deps.home, botId), source.text));
+        !isSkill(botId, itemId);
       const report = workerReport && canSteer ? { text, reportId, accepted: false } : null;
       if (report) manager.reports.add(report);
       if (
@@ -543,11 +559,107 @@ export function createRunner(deps: RunnerDeps) {
     startManager(botId, message, itemId, images, undefined, false, workerReport, routine, undefined, origin);
   }
 
+  function isSkill(botId: string, itemId: string | null) {
+    const source = itemId ? log.state().bots[botId]?.items.findLast(({ id }) => id === itemId) : null;
+    return source?.kind === "user" && !!installedSkillInvocation(botFolder(deps.home, botId), source.text);
+  }
+
   function acknowledgeAnswer(botId: string, answerId: string) {
     const waiting = queued(botId);
     if (!waiting.some((message) => message.answerId === answerId)) return;
     const queue = waiting.filter((message) => message.answerId !== answerId);
     setQueue(botId, queue);
+  }
+
+  async function tellManager(botId: string, manager: Manager) {
+    if (manager.telling) return;
+    manager.telling = true;
+    try {
+      while (!closed && manager.session && !manager.controller.signal.aborted) {
+        const b = busy.get(botId);
+        if (b?.manager !== manager || readyAt(accessOf(manager.subscription.id), Date.now()) > Date.now()) return;
+        const next = queued(botId).find((entry) => {
+          const origin = queuedOrigin(entry);
+          return (
+            entry.answerId &&
+            entry.answerId !== manager.answerId &&
+            !manager.told.has(entry.answerId) &&
+            threadFor(origin) === manager.thread &&
+            (manager.thread !== MANAGER_THREAD || canContinue(botId, b, origin)) &&
+            !isSkill(botId, entry.itemId)
+          );
+        });
+        if (!next?.answerId) return;
+        if (manager.steering) {
+          await manager.steering;
+          continue;
+        }
+        const delivery = Promise.withResolvers<void>();
+        manager.steering = delivery.promise;
+        const text = answerInput({ answerId: next.answerId, text: next.text + helpersTold(botId, next.answerId) });
+        const accepted = await harnesses[manager.subscription.id]!.steer(manager.session, text, next.images).catch(
+          () => false,
+        );
+        if (accepted) {
+          manager.told.add(next.answerId);
+          manager.privateToChat = true;
+        }
+        delivery.resolve();
+        if (manager.steering === delivery.promise) manager.steering = undefined;
+        if (!accepted) return;
+      }
+    } finally {
+      manager.telling = undefined;
+    }
+  }
+
+  const answeredCard = (answerId: string) =>
+    answerId.startsWith("card:") ? log.state().cards[answerId.slice(5)] : undefined;
+
+  function helpersAsking(botId: string, answerId: string): Worker[] {
+    const card = answeredCard(answerId);
+    if (!card || card.type === "approval") return [];
+    const workers = busy.get(botId)?.workers;
+    return askersOf(card.waiter).flatMap(({ worker, workId }) => {
+      const helper = workers?.get(worker);
+      return helper?.id === workId && !helper.quiet ? [helper] : [];
+    });
+  }
+
+  function helpersTold(botId: string, answerId: string): string {
+    const names = helpersAsking(botId, answerId).map(({ name }) => workerLabel(name));
+    return names.length
+      ? ` ${andList(names)} asked this, ${names.length === 1 ? "is" : "are"} still working and got the answer too. Leave that work there, and pass the answer on only if a report says it's missing.`
+      : "";
+  }
+
+  function giveHelpers(botId: string) {
+    for (const { answerId, text } of queued(botId)) {
+      if (!answerId) continue;
+      for (const helper of helpersAsking(botId, answerId)) {
+        if (helper.told.has(answerId)) continue;
+        helper.told.add(answerId);
+        helper.answers.push({ id: answerId, text });
+        void tellHelper(botId, helper);
+      }
+    }
+  }
+
+  async function tellHelper(botId: string, helper: Worker) {
+    if (helper.telling) return;
+    helper.telling = true;
+    try {
+      while (helper.answers.length && helper.session && helper.login && !closed) {
+        if (helper.controller.signal.aborted || busy.get(botId)?.workers.get(helper.name) !== helper) return;
+        const { id, text } = helper.answers[0]!;
+        const input = answerInput({ answerId: id, text });
+        if (!(await harnesses[helper.login]!.steer(helper.session, input, []).catch(() => false))) return;
+        helper.answers.shift();
+        helper.task += `\n${input}`;
+      }
+    } finally {
+      helper.telling = undefined;
+    }
   }
 
   function managerSession(
@@ -660,7 +772,9 @@ export function createRunner(deps: RunnerDeps) {
     const his = ready.find((message) => forMainSession(queuedOrigin(message, b?.origin)));
     const next = pausedNow ? undefined : (his ?? ready[0]);
     const answerId = next?.answerId;
+    giveHelpers(botId);
     if (b?.manager) {
+      void tellManager(botId, b.manager);
       if (next && next === his && b.manager.thread !== MANAGER_THREAD) stepAside(botId, b.manager);
       return;
     }
@@ -719,7 +833,7 @@ export function createRunner(deps: RunnerDeps) {
       if (corrections.some((entry) => entry.privateToChat)) privateNextTurn.add(botId);
       startManager(
         botId,
-        withUpdates(next.text, corrections),
+        withUpdates(next.text, corrections) + (answerId ? helpersTold(botId, answerId) : ""),
         next.itemId,
         [...next.images, ...corrections.flatMap((entry) => entry.images)],
         answerId,
@@ -1172,6 +1286,7 @@ export function createRunner(deps: RunnerDeps) {
       subscription,
       session,
       controller: reserved?.controller ?? new AbortController(),
+      told: new Set(),
       reports: new Set(),
       claims: reserved?.claims ?? new Set(),
       routineRunIds,
@@ -1269,6 +1384,7 @@ export function createRunner(deps: RunnerDeps) {
           (itemId ? "" : `\n[Now: ${fullTime(nowAtStart)}]`) +
           (routineId ? "" : staleCards(stateAtStart, botId)) +
           listNote(stateAtStart, botId) +
+          (source?.kind === "user" && !source.spoken ? leftOpen(stateAtStart, botId) : "") +
           othersWorking(stateAtStart, botId) +
           background +
           (session ? changedInstructions(told, standing, role) : "") +
@@ -1301,9 +1417,11 @@ export function createRunner(deps: RunnerDeps) {
         switch (event.type) {
           case "accepted":
             acceptAnswer();
+            void tellManager(botId, manager);
             return;
           case "session": {
             manager.session = event.session;
+            void tellManager(botId, manager);
             if (harness === "codex" || routineId) {
               keepThread(botId, thread, login, event.session);
               return;
@@ -1349,6 +1467,7 @@ export function createRunner(deps: RunnerDeps) {
           }
           case "step":
             trail.add(event.step, event.browserPending ? event.itemId : undefined);
+            void tellManager(botId, manager);
             return;
           case "browser.step.finished":
             trail.browserFinished(event.itemId);
@@ -1380,6 +1499,9 @@ export function createRunner(deps: RunnerDeps) {
     else if (startedWork) outagesInARow.delete(botId);
     const usedSession = result.session || manager.session;
     if (result.status === "completed") acceptAnswer();
+    for (const id of manager.told)
+      if (result.status === "completed" || (result.status === "failed" && answeredCard(id)?.type === "approval"))
+        acknowledgeAnswer(botId, id);
     b.status = b.stopped ? "interrupted" : result.status;
     if (b.reset) said.splice(0);
     else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
@@ -1451,6 +1573,7 @@ export function createRunner(deps: RunnerDeps) {
         session: null,
         controller: manager.controller,
         privateToChat: manager.privateToChat,
+        told: new Set(),
         reports: new Set(),
         claims: manager.claims,
       };
@@ -1657,8 +1780,8 @@ export function createRunner(deps: RunnerDeps) {
     const busyNames = [...(b0?.workers.keys() ?? [])];
     const reserved = new Set(b0?.workerClaims.keys());
     for (const card of Object.values(log.state().cards)) {
-      if (card.botId === botId && card.status === "open" && card.waiter.kind === "message" && card.waiter.worker)
-        reserved.add(card.waiter.worker);
+      if (card.botId === botId && card.status === "open")
+        for (const { worker } of askersOf(card.waiter)) reserved.add(worker);
     }
     const name = freeWorker(kind, busyNames, named, reserved);
     const b = b0 ?? enter(botId, selected.manager!, CHAT_ORIGIN);
@@ -1704,6 +1827,8 @@ export function createRunner(deps: RunnerDeps) {
       quiet: false,
       claims,
       briefs: new Set([task.trim()]),
+      told: new Set(),
+      answers: [],
       revision: before?.revision ?? 0,
       routineRunIds,
       carriesOn: Boolean(before),
@@ -1896,6 +2021,7 @@ export function createRunner(deps: RunnerDeps) {
         tokens: 0,
         login: null,
       };
+    worker.login = login;
     const thread = threadOf(botId, worker.name);
     worker.session = thread?.sessions[login] ?? null;
     if (worker.session) rememberThread(botId, worker, login, worker.session);
@@ -1958,12 +2084,14 @@ export function createRunner(deps: RunnerDeps) {
             switch (event.type) {
               case "session":
                 rememberThread(botId, worker, login, event.session);
+                void tellHelper(botId, worker);
                 return;
               case "text":
                 if (event.done) final = event.text.trim();
                 return;
               case "step":
                 worker.trail.add(event.step, event.browserPending ? event.itemId : undefined);
+                void tellHelper(botId, worker);
                 return;
               case "browser.step.finished":
                 worker.trail.browserFinished(event.itemId);

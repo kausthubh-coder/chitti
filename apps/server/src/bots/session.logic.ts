@@ -1,6 +1,7 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { cardAsked } from "@chitti/core/chat.logic";
-import type { AppState, BotState, SessionState } from "@chitti/core/protocol";
+import { andList, cardAsked } from "@chitti/core/chat.logic";
+import type { AppState, BotState, ChatItemOf, SessionState } from "@chitti/core/protocol";
+import { questionOf, waitingOn } from "@chitti/core/questions.logic";
 import { callsSince } from "../calls/calls.logic.ts";
 import { toldThreads } from "../t3/t3.logic.ts";
 import { clip, dayAndTime } from "../text.logic.ts";
@@ -120,6 +121,33 @@ export function staleCards(state: AppState, botId: string, now = Date.now()): st
         `\n[He still sees your card from ${dayAndTime(card.postedAt ?? now)}: "${clip(cardAsked(card.card), 120)}". If any of it is no longer true, call close_card with ${card.id}.]`,
     )
     .join("");
+}
+
+const LEFT_OPEN_MS = 14 * 24 * 60 * 60_000;
+const LEFT_OPEN_SHOWN = 5;
+
+function stepAsked({ card, waiter }: ChatItemOf<"card">): string | null {
+  if (card.type === "blocked") return `step ${card.target ?? card.reason}`;
+  if (!questionOf(card)) return null;
+  const decision = waiter?.kind === "message" ? waiter.decisionId : undefined;
+  return decision ? `decision ${decision}` : `question ${cardAsked(card).trim().toLowerCase()}`;
+}
+
+export function leftOpen(state: AppState, botId: string, now = Date.now()): string {
+  const open = new Map<string, string>();
+  for (const item of state.bots[botId]?.items ?? []) {
+    if (item.kind !== "card" || now - item.at > LEFT_OPEN_MS) continue;
+    const step = stepAsked(item);
+    if (!step) continue;
+    open.delete(step);
+    if (item.answer?.type !== "dismissed" || item.closed?.by !== "you" || item.closed.why !== "answer") continue;
+    const names = item.waiter ? waitingOn(item.waiter) : [];
+    open.set(step, `"${clip(cardAsked(item.card), 120)}"${names.length ? ` (${andList(names)})` : ""}`);
+  }
+  const lines = [...open.values()].slice(-LEFT_OPEN_SHOWN);
+  return lines.length
+    ? `\n[Left open: ${lines.join("; ")}. He closed ${lines.length === 1 ? "this" : "these"} without answering. If his message is about that work and nothing settled it since, offer it once, in one line. Otherwise leave it out.]`
+    : "";
 }
 
 const OTHERS_SHOWN = 3;

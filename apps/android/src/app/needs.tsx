@@ -3,7 +3,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { waitingBots } from "@chitti/core/chatRows.logic";
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
-import { ListCard, OpenCard } from "../features/chat/Card";
+import { AskCard } from "../features/chat/AskCard";
 import { openChat } from "../lib/openChat";
 import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -31,9 +31,9 @@ export default function NeedsYou() {
             </T>
             <ChevronRight size={16} color={c.ink3} strokeWidth={1.75} />
           </Pressable>
-          {asks.map(({ id, key, cards }) =>
-            key ? <ListCard key={id} ask={{ id, key, cards }} /> : <OpenCard key={id} card={cards[0]!} />,
-          )}
+          {asks.map((ask) => (
+            <AskCard key={ask.id} ask={ask} />
+          ))}
         </View>
       ))}
       {bots.length ? null : <T color={c.ink3}>Nothing needs you right now.</T>}

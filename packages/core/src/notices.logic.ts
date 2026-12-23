@@ -26,6 +26,7 @@ import {
   type NoticeFace,
   type NoticesMessage,
 } from "./protocol.ts";
+import { openQuestions, questionOf } from "./questions.logic.ts";
 import { threadAskLabel } from "./t3Card.logic.ts";
 import { TOKENS } from "./tokens.gen.ts";
 
@@ -160,6 +161,8 @@ function askOf(asked: CardState): Ask {
         answer("No", { type: "access", decision: "no" }),
       );
     case "dynamic": {
+      const question = questionOf(card);
+      if (question) return ask(question.prompt, open("Answer"), notNow);
       if (hasFields(card))
         return ask(
           [card.title, ...fieldsOf(card).map(({ label }) => label)].join("\n"),
@@ -184,8 +187,15 @@ const REMINDER = {
   blocked: "I'm still stuck.",
 };
 
-export const wantsReminder = (card: CardState): card is CardState & { type: keyof typeof REMINDER } =>
-  card.status === "open" && card.remindedAt === undefined && card.type in REMINDER;
+const isQuiet = ({ waiter }: CardState) => waiter?.kind === "message" && waiter.quiet === true;
+
+function reminderOf(asked: CardState): string | null {
+  if (questionOf(asked.card)) return REMINDER.question;
+  return asked.type in REMINDER ? REMINDER[asked.type as keyof typeof REMINDER] : null;
+}
+
+export const wantsReminder = (card: CardState) =>
+  card.status === "open" && card.remindedAt === undefined && !isQuiet(card) && reminderOf(card) !== null;
 
 function failuresOf(state: AppState, botId: string) {
   const runs = Object.values(state.failedRuns ?? {}).filter((run) => run.botId === botId);
@@ -201,13 +211,14 @@ function newsOf(state: AppState, s: BotState, through: number) {
     .map(({ card }) => state.cards[card.id]!)
     .reverse();
   const failures = failuresOf(state, s.bot.id).filter(({ at }) => fresh(at));
-  const times = [
-    ...cards.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]),
+  const timesOf = (asked: CardState[]) => [
+    ...asked.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]),
     ...failures.map(({ at }) => at),
   ];
   const mayAlert = (at: number) => fresh(at) && !state.notificationsOff && at > (state.notificationsOnAt ?? 0);
-  const loudAt = Math.max(0, ...[...times, s.finished?.loud ? s.finished.at : 0].filter(mayAlert));
-  const at = Math.max(0, ...[...times, s.finished?.at ?? 0].filter(fresh));
+  const loud = [...timesOf(cards.filter((card) => !isQuiet(card))), s.finished?.loud ? s.finished.at : 0];
+  const loudAt = Math.max(0, ...loud.filter(mayAlert));
+  const at = Math.max(0, ...[...timesOf(cards), s.finished?.at ?? 0].filter(fresh));
   return { at, loudAt, failures, cards: cards.filter(({ postedAt = 0 }) => postedAt <= through) };
 }
 
@@ -240,25 +251,24 @@ function botNotice(state: AppState, s: BotState, through: number): BotNotice | n
     before?.kind === "user" && !before.privateToChat && before.text && !looksSecret(before.text)
       ? [{ from: "you", text: clip(before.text, 160), at: before.at }]
       : [];
-  const card = cards.at(-1);
-  const others = cards.slice(0, -1).map(
-    ({ card, postedAt = 0 }): Line => ({
-      from: "bot",
-      text: told(cardAsked(card)),
-      at: postedAt,
-    }),
-  );
+  const newest = cards.at(-1);
+  const leading = newest && questionOf(newest.card) ? openQuestions(state, botId)[0] : undefined;
+  const card = cards.find(({ id }) => id === leading?.id) ?? newest;
+  const others = cards
+    .filter((other) => other !== card)
+    .map(
+      ({ card, postedAt = 0 }): Line => ({
+        from: "bot",
+        text: told(cardAsked(card)),
+        at: postedAt,
+      }),
+    );
   const ask = card && askOf(card);
   const from = card?.fromThread ? `${threadAskLabel(card.fromThread.title, name)}.\n` : "";
+  const still = card && reminderOf(card);
   const reminder: Line[] =
-    card?.remindedAt && card.remindedAt <= through && card.type in REMINDER
-      ? [
-          {
-            from: "bot",
-            text: `${REMINDER[card.type as keyof typeof REMINDER]} It's been an hour.`,
-            at: card.remindedAt,
-          },
-        ]
+    still && card.remindedAt && card.remindedAt <= through
+      ? [{ from: "bot", text: `${still} It's been an hour.`, at: card.remindedAt }]
       : [];
   const lines = [
     ...news.slice(-MOST_LINES),

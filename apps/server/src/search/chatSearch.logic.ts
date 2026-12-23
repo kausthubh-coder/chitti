@@ -3,6 +3,7 @@ import { cardAsked, needsHim, pickedText, talkText } from "@chitti/core/chat.log
 import { cardText } from "@chitti/core/dynamicCard.logic";
 import { plainMarkdown } from "@chitti/core/markdown.logic";
 import type { Card, ChatHits, SearchHit } from "@chitti/core/protocol";
+import { ownWords } from "@chitti/core/questions.logic";
 import { excerpt, type Searchable } from "@chitti/core/search.logic";
 import type { HistoryEntry } from "../bots/history.logic.ts";
 import { relayOnly, withoutScreen } from "../calls/calls.logic.ts";
@@ -44,7 +45,7 @@ function outcomeOf(card: Card, answer: HistoryEntry["answer"]): string {
 
 function cardWords(card: Card, answer: HistoryEntry["answer"]): string {
   if (card.type === "dynamic") return cardText(card, answer?.type === "values" ? answer.values : undefined);
-  if (card.type !== "approval") return cardAsked(card);
+  if (card.type !== "approval") return [cardAsked(card), answer && ownWords(card, answer)].filter(Boolean).join(" · ");
   const email = card.about?.kind === "email" ? [card.about.email.subject, card.about.email.body] : [];
   return [card.title, ...card.rows.map((row) => row.join(": ")), ...email].join(" · ");
 }

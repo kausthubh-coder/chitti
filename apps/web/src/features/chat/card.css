@@ -430,6 +430,89 @@
   outline-offset: -2px;
 }
 
+.cx .cqline {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 3px;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .cqask {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+}
+.cx .cnot {
+  position: relative;
+  flex: none;
+  font: 500 13px / 18px var(--font);
+  color: var(--ink2);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -13px -14px;
+  }
+  &:hover {
+    color: var(--ink);
+  }
+}
+.cx .cop.else > span {
+  color: var(--ink3);
+}
+.cx .cqown {
+  margin-top: 12px;
+
+  .in {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    max-height: 220px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--line2);
+    font: 400 16px / 22px var(--font);
+    field-sizing: content;
+    resize: none;
+  }
+}
+.cx .cqs {
+  margin: 14px -14px -14px;
+  border-radius: 0 0 18px 18px;
+  overflow: hidden;
+}
+.cx .cq {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  font: 400 14px / 19px var(--font);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--hover);
+  }
+  b {
+    flex: 1;
+    font-weight: 500;
+  }
+  span,
+  &.more {
+    color: var(--ink3);
+  }
+  span {
+    flex: none;
+    font-size: 13px;
+  }
+}
+
 .cx .cits {
   margin: 10px -14px 0;
 }

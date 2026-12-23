@@ -29,6 +29,7 @@ import {
   TEAM,
   type Trigger,
 } from "@chitti/core/protocol";
+import { ownWords } from "@chitti/core/questions.logic";
 import { canUndo, replacedBy, sameScope, winsOver } from "@chitti/core/rules.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { alwaysOffer } from "@chitti/core/settled.logic";
@@ -101,6 +102,7 @@ function checkEdit({ card, waiter }: CardState, edit: EmailEdit, via: CloseSurfa
     throw new Rejected("The bot types this one, so it can't hold codes, passwords or card numbers.");
 }
 
+const NO_SECRETS = "This goes to the bot, so it can't hold codes, passwords or card numbers.";
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function decide(
@@ -401,6 +403,7 @@ export function decide(
       if (
         c.type === "question" &&
         a.type !== "dismissed" &&
+        !ownWords(c, a) &&
         (a.type !== "option" || !c.options.some((o) => o.key === a.key))
       )
         throw new Rejected("Choose an option on this question.");
@@ -427,14 +430,14 @@ export function decide(
             ? a.type === "access" || a.type === "dismissed"
             : c.type === "dynamic"
               ? (hasFields(c) && a.type === "values") || (needsHim(c) && a.type === "dismissed")
-              : a.type !== "login-permission" && a.type !== "access" && a.type !== "values";
+              : a.type !== "login-permission" && a.type !== "access" && (a.type !== "values" || c.type === "question");
       if (!valid) throw new Rejected("That answer does not belong to this card.");
       if (c.type === "dynamic" && a.type === "values") {
         const problem = answerProblem(c, a.values);
         if (problem) throw new Rejected(problem);
-        if (typedAnswers(c, a.values).some(sensitiveText))
-          throw new Rejected("This goes to the bot, so it can't hold codes, passwords or card numbers.");
+        if (typedAnswers(c, a.values).some(sensitiveText)) throw new Rejected(NO_SECRETS);
       }
+      if (c.type === "question" && sensitiveText(ownWords(c, a) ?? "")) throw new Rejected(NO_SECRETS);
       const echo = answerItem(cardAsSent(c, a), a, command.botId, newId(), now);
       return [
         ...decideClose(

@@ -13,6 +13,7 @@ import {
 } from "./chat.logic.ts";
 import { addUpLists } from "./jobList.logic.ts";
 import type { AppState, BotState, CardState, ChatItem, ChatItemOf, JobList, NoteHandoff, Step } from "./protocol.ts";
+import { openQuestions } from "./questions.logic.ts";
 import { askedText, replyToAll, settled } from "./settled.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
@@ -178,19 +179,24 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
   return { rows, working };
 }
 
-export type OpenAsk = { id: string; key: string | null; cards: CardState[] };
+export type OpenAsk = { id: string; key: string | null; cards: CardState[]; questions?: true };
+
+const newestIn = ({ cards }: OpenAsk) => Math.max(...cards.map(({ postedSeq }) => postedSeq));
 
 export function openAsks(state: AppState, botId: string): OpenAsk[] {
   const groups = approvalGroups(state, botId);
   const grouped = new Set(groups.flatMap((group) => group.cards.map((card) => card.id)));
+  const questions = openQuestions(state, botId);
+  for (const { id } of questions) grouped.add(id);
   const single = openRequests(state.cards, botId).filter((card) => !grouped.has(card.id));
   return [
     ...groups.map(({ key, part, cards }) => ({ id: `${key}:${part}`, key, cards })),
+    ...(questions.length ? [{ id: "questions", key: null, cards: questions, questions: true as const }] : []),
     ...single.map((card) => ({ id: card.id, key: null, cards: [card] })),
-  ].sort((a, b) => a.cards.at(-1)!.postedSeq - b.cards.at(-1)!.postedSeq);
+  ].sort((a, b) => newestIn(a) - newestIn(b));
 }
 
-const newestAsk = ({ asks }: { asks: OpenAsk[] }) => asks.at(-1)?.cards.at(-1)?.postedSeq ?? 0;
+const newestAsk = ({ asks }: { asks: OpenAsk[] }) => Math.max(0, ...asks.map(newestIn));
 
 export function waitingBots(state: AppState): { s: BotState; asks: OpenAsk[] }[] {
   return Object.values(state.bots)
