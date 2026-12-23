@@ -3,4 +3,4 @@ linker = "hoisted"
 
 [test]
 root = "."
-preload = ["./scripts/testTemp.ts"]
+preload = ["./scripts/testTemp.ts", "./scripts/testMatchers.ts"]

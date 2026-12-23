@@ -131,9 +131,9 @@ test("school's second turn also ends without reply_bot: the handoff closes as di
 });
 
 test("he presses Stop on school: no reminder, the handoff closes at once, and errands hears he stopped school", async () => {
-  const { port, heard } = boot(300);
+  const { port, heard } = boot();
   const c = await team(port);
-  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | when is the quiz?" });
+  c.send({ type: "chat.send", botId: "errands", text: "handoff: school | holding: when is the quiz?" });
   await c.until((s) => Object.keys(s.handoffs).length === 1 && Boolean(s.bots.school!.turn), "school working");
   c.send({ type: "turn.stop", botId: "school" });
   await c.until((s) => Object.values(s.handoffs)[0]!.closed === "stopped", "closed");
@@ -144,16 +144,20 @@ test("he presses Stop on school: no reminder, the handoff closes at once, and er
   expect(heard().some((t) => t.includes(`You haven't answered handoff ${h.id}`))).toBe(false);
   expect(saidBy(c.state(), "errands")).toContain(closedText(h, "stopped"));
   expect(lines(c.state(), "errands")).toEqual([
-    expect.objectContaining({ role: "asked", closed: "stopped", text: "school didn't answer: when is the quiz?" }),
+    expect.objectContaining({
+      role: "asked",
+      closed: "stopped",
+      text: "school didn't answer: holding: when is the quiz?",
+    }),
   ]);
   c.close();
 });
 
 test("BotCanStillAsk: three closed questions don't use up the limit, so a fourth ask goes through", async () => {
-  const { port } = boot(150);
+  const { port } = boot();
   const c = await team(port);
   for (let n = 1; n <= 3; n++) {
-    c.send({ type: "chat.send", botId: "errands", text: `handoff: school | question ${n}` });
+    c.send({ type: "chat.send", botId: "errands", text: `handoff: school | holding: question ${n}` });
     await c.until((s) => Object.keys(s.handoffs).length === n && Boolean(s.bots.school!.turn), `asked ${n}`);
     c.send({ type: "turn.stop", botId: "school" });
     await c.until((s) => Object.values(s.handoffs).every((h) => h.closed === "stopped"), `closed ${n}`);
