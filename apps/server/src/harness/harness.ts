@@ -3,7 +3,7 @@ import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 import type { WorkerKind } from "../bots/workers.logic.ts";
 import type { CallGate } from "../restart/safePoint.ts";
 
-export type ToolServer = { url: string; token: string; agent: string };
+export type ToolServer = { url: string; token: string; agent: string; waiting?: () => number };
 
 export type TurnRequest = {
   model?: WorkerKind;

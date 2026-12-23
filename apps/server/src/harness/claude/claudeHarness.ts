@@ -128,26 +128,64 @@ async function beforeCall(calls: TurnRequest["calls"], input: HookInput, id: str
 
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
+  private corrections: SDKUserMessage[] = [];
+  private readonly calls = new Set<string>();
+  private watching: ReturnType<typeof setInterval> | undefined;
   private wake: (() => void) | null = null;
   private closed = false;
   steered = false;
   dispatched = false;
+  pushed = 0;
+  readonly unanswered = new Set<string>();
+
+  constructor(private readonly waiting: () => number = () => 0) {}
+
+  callStarted(id: string) {
+    this.calls.add(id);
+  }
+
+  callEnded(id: string) {
+    if (this.calls.delete(id)) this.deliverCorrections();
+  }
+
+  allCallsEnded() {
+    this.calls.clear();
+    this.deliverCorrections();
+  }
+
+  private deliverCorrections() {
+    if (!this.corrections.length) return;
+    if (this.calls.size > this.waiting()) {
+      this.watching ??= setInterval(() => this.deliverCorrections(), 200);
+      return;
+    }
+    clearInterval(this.watching);
+    this.watching = undefined;
+    this.queue.push(...this.corrections.splice(0));
+    this.wake?.();
+  }
 
   push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
     if (priority) this.steered = true;
-    this.queue.push({
+    this.pushed++;
+    const uuid = crypto.randomUUID();
+    this.unanswered.add(uuid);
+    (priority ? this.corrections : this.queue).push({
       type: "user",
+      uuid,
       message: { role: "user", content },
       parent_tool_use_id: null,
       ...(priority ? { priority } : {}),
     });
-    this.wake?.();
+    if (priority) this.deliverCorrections();
+    else this.wake?.();
     return true;
   }
 
   close() {
     this.closed = true;
+    clearInterval(this.watching);
     this.wake?.();
   }
 
@@ -217,7 +255,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
-    const inbox = new Inbox();
+    const inbox = new Inbox(request.tools.waiting);
     const content = await userContent(answerInput(request), request.images);
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     inbox.push(content);
@@ -239,6 +277,10 @@ export class ClaudeHarness implements Harness {
     let startupFailure: ClaudeFailure | null = null;
     let failure: ClaudeFailure | null = null;
     let status: TurnResult["status"] = "failed";
+    const isHelper = request.tools.agent !== "manager";
+    let stillRunning: string[] = [];
+    let reported = false;
+    let idle = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -276,8 +318,11 @@ export class ClaudeHarness implements Harness {
                     name.startsWith(`mcp__${server}__`) &&
                     (!context.mcpServer || context.mcpServer.name === server),
                 ))
-            )
+            ) {
+              if (name.startsWith("mcp__") || (name === "Bash" && request.scripts?.internet))
+                inbox.callStarted(context.toolUseID);
               return { behavior: "allow", updatedInput: input };
+            }
             return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
           },
           sandbox: claudeSandbox(request.scripts, this.denyRead()),
@@ -331,6 +376,7 @@ export class ClaudeHarness implements Harness {
             MCP_TIMEOUT: "120000",
             CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(FULL_SHARE * 100),
             CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
+            CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
             ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
           },
           stderr: (line) => {
@@ -341,7 +387,34 @@ export class ClaudeHarness implements Harness {
         },
       });
 
+      const finish = async () => {
+        if (isHelper) {
+          reported = true;
+          await Promise.all(
+            stillRunning.map((task) =>
+              run
+                .stopTask(task)
+                .catch((error: unknown) => this.log(`Couldn't stop a finished helper's command: ${error}`)),
+            ),
+          );
+        }
+        inbox.close();
+      };
+      const finishIfNothingFollows = async () => {
+        let pushed: number;
+        do {
+          pushed = inbox.pushed;
+          await Bun.sleep(0);
+          await run.mcpServerStatus().catch(() => {});
+          await Bun.sleep(0);
+          if (!idle || !inbox.unanswered.size) return;
+        } while (pushed !== inbox.pushed);
+        this.log(`Claude went idle with ${inbox.unanswered.size} messages it never matched to a result`);
+        await finish();
+      };
+
       for await (const message of run as AsyncIterable<SDKMessage>) {
+        if (reported) continue;
         const m = message as Record<string, unknown> & SDKMessage;
         if (m.session_id && m.session_id !== session) {
           session = m.session_id;
@@ -350,6 +423,7 @@ export class ClaudeHarness implements Harness {
         }
         if (m.type === "assistant") {
           hint = m.error;
+          if (m.aborted && !request.signal.aborted) blocks.clear();
           if (!m.error || m.message.content.some((block) => block.type === "tool_use")) markStarted();
         }
         if (
@@ -366,6 +440,7 @@ export class ClaudeHarness implements Harness {
             if (block.type === "tool_result") {
               markStarted();
               request.calls?.ended(block.tool_use_id);
+              inbox.callEnded(block.tool_use_id);
             }
             if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
               emit({ type: "browser.step.finished", itemId: block.tool_use_id });
@@ -400,7 +475,13 @@ export class ClaudeHarness implements Harness {
             itemId: `compact:${m.uuid}`,
             step: { kind: "think", title: "Tidied its notes to free up memory" },
           });
+        } else if (m.type === "system" && m.subtype === "background_tasks_changed") {
+          stillRunning = m.tasks.map((task) => task.task_id);
+        } else if (m.type === "system" && m.subtype === "session_state_changed") {
+          idle = m.state === "idle";
+          if (idle && inbox.unanswered.size) void finishIfNothingFollows();
         } else if (m.type === "result") {
+          inbox.allCallsEnded();
           failure = resultFailure(m, hint);
           const resumedRejection =
             request.session &&
@@ -427,7 +508,9 @@ export class ClaudeHarness implements Harness {
             status = "interrupted";
           else status = failure ? "failed" : "completed";
           if (status === "completed") markStarted();
-          inbox.close();
+          for (const uuid of m.user_message_uuids ?? []) inbox.unanswered.delete(uuid);
+          const parked = m.terminal_reason === "hook_stopped";
+          if (!inbox.unanswered.size || failure || parked) await finish();
         }
       }
     } catch (caught) {

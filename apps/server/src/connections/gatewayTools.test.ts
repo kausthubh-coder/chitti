@@ -767,6 +767,23 @@ test("an email he asked for goes out once from his account, and neither a retry 
   expect(calls).toHaveLength(1);
 });
 
+test("a send his rule allows doesn't go out when he writes to the bot before it leaves", async () => {
+  for (const writes of [true, false]) {
+    const { call, calls, log } = setup(["gmail"], undefined, undefined, async () => {
+      if (writes)
+        log.append({
+          type: "item.added",
+          item: { kind: "user", id: "m1", botId: "inbox", at: Date.now(), text: "Wait, don't send it" },
+        });
+      return { 1: "yes" };
+    });
+    log.append(saved({ ...appRule("gmail", "send", "does"), when: "it's a short update" }));
+    const response = await call(`${S}/GMAIL_SEND_EMAIL`, undefined, sendArgs);
+    expect(response.isError).toBe(writes);
+    expect(calls).toEqual(writes ? [] : ["gmail/school/GMAIL_SEND_EMAIL"]);
+  }
+});
+
 test("Stop during a draft lookup cancels the pending read and never opens an approval", async () => {
   const abort = new AbortController();
   const requests: string[] = [];
