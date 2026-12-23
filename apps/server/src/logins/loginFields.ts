@@ -432,10 +432,31 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
     read: () => readFields(cdp, documentsOf, FIELD_TYPES, signal, typedSecrets),
     readCardForm: () => readFields(cdp, documentsOf, CARD_FIELD_TYPES, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
+    async loadedAt() {
+      const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string } } }>(
+        "Page.getFrameTree",
+        {},
+        undefined,
+        signal,
+      );
+      const { executionContextId: contextId } = await cdp.send<{ executionContextId: number }>(
+        "Page.createIsolatedWorld",
+        { frameId: frameTree.frame.id, worldName: "chitti" },
+        undefined,
+        signal,
+      );
+      const { result } = await cdp.send<{ result: { value?: string } }>(
+        "Runtime.evaluate",
+        { expression: "performance.getEntriesByType('navigation')[0]?.name", contextId, returnByValue: true },
+        undefined,
+        signal,
+      );
+      return result.value ?? null;
+    },
     async codePage({ sessionId, objectId, host, address }: FoundControl, ownHost: string) {
       const hints = await readFrom<CodeHints>(cdp, sessionId, objectId, withHelpers(codeHints, codeBoxes), [], signal);
       if (!hints) throw new Error("The code field is gone.");
-      return codePage({ host, address, ownTab: host === ownHost }, hints);
+      return codePage({ host, address, loadedAt: await this.loadedAt(), ownTab: host === ownHost }, hints);
     },
     async passwordRules({ sessionId, objectId }: FoundControl) {
       const hints = await readFrom(cdp, sessionId, objectId, passwordHints, [], signal);

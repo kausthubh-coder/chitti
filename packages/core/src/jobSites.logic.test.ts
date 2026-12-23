@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addressOf, employerIn, isJobSite, mailedFrom, sharedByEmployers } from "./jobSites.logic.ts";
+import { addressOf, careerSiteName, employerIn, isJobSite, mailedFrom, sharedByEmployers } from "./jobSites.logic.ts";
 import type { Rule, RunOrigin } from "./protocol.ts";
 import { type Act, decide } from "./rules.logic.ts";
 
@@ -78,4 +78,23 @@ test("no saved rule widens it, and a Never on that site still stops it", () => {
   expect(says(HALDEN, { jobAccounts: false }, [rule("does", "")]).says).toBe("asks");
   expect(says(HALDEN, {}, [rule("asks", "")]).says).toBe("does");
   expect(says(HALDEN, {}, [rule("never", "")]).says).toBe("never");
+});
+
+test("a career site's name comes from its host or its path, by each system's own layout", () => {
+  for (const [address, name] of [
+    ["https://qvzk.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/HaldenCareers/job/1", "HaldenCareers"],
+    ["https://qvzk.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/sites/HaldenCareers", "HaldenCareers"],
+    ["https://qvzk.fa.em2.oraclecloud.com/x/sites/HaldenCareers/job/1", null],
+    ["https://qvzk.fa.em2.oraclecloud.com/?at=/hcmUI/CandidateExperience/en/sites/HaldenCareers/", null],
+    ["https://halden.taleo.net/careersection/2/jobapply.ftl", "halden"],
+    ["https://halden.wd5.myworkdayjobs.com/en-US/careers", "halden"],
+    ["https://wd5.myworkdaysite.com/en-US/recruiting/halden/careers", "halden"],
+    ["https://careers-halden.icims.com/jobs/1", "halden"],
+    ["https://uscareers-halden-labs.icims.com/jobs/1", "halden-labs"],
+    ["https://halden.icims.com/jobs/1", "halden"],
+    ["https://career8.successfactors.com/career?company=halden", null],
+    ["https://halden.example.com/", null],
+    ["http://halden.taleo.net/", null],
+  ] as const)
+    expect([address, careerSiteName(address)]).toEqual([address, name]);
 });

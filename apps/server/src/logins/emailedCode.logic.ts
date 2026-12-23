@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type CodePage, fits, plainCode } from "./codePage.logic.ts";
-import { domainOf, type Letter, servesManyEmployers, type Tie, tieOf } from "./codeSenders.logic.ts";
+import { domainOf, type Letter, type Refusal, servesManyEmployers, type Tie, tieOf } from "./codeSenders.logic.ts";
 
 type Part = { mimeType?: string | null; body?: { data?: string | null } | null; parts?: Part[] | null };
 const Part: z.ZodType<Part> = z.lazy(() =>
@@ -88,9 +88,9 @@ function checkedByGmail({ payload }: Mail): Letter["checked"] {
   const result = payload?.headers?.find(
     ({ name, value }) => /^authentication-results$/i.test(name) && /^\s*mx\.google\.com\s*;/i.test(value),
   )?.value;
-  const dmarc = result && /\bdmarc=(\w+)/i.exec(result)?.[1]?.toLowerCase();
-  if (dmarc === "pass" || dmarc === "fail") return dmarc;
-  return null;
+  if (!result) return "no_check";
+  const dmarc = /\bdmarc=(\w+)/i.exec(result)?.[1]?.toLowerCase();
+  return dmarc === "pass" || dmarc === "fail" ? dmarc : "no_dmarc";
 }
 
 const letterOf = (mail: Mail): Letter => ({
@@ -153,12 +153,12 @@ function codesInText(subject: string, body: string, page: CodePage): { fitting: 
   return { fitting: [...(pointedAt.size ? pointedAt : mentioned)], doubtful };
 }
 
-type Read = { from: string; tie: Tie; codes: string[]; doubtful: boolean; at: number };
+type Read = { from: string; tie: Tie; refusals: Refusal[]; codes: string[]; doubtful: boolean; at: number };
 
 function readMail(mail: Mail, page: CodePage): Read {
   const read = {
     from: domainOf(mail.sender ?? "") ?? "an address it can't read",
-    tie: tieOf(letterOf(mail), page),
+    ...tieOf(letterOf(mail), page),
     at: arrivedAt(mail),
   };
   let doubtful = false;
@@ -239,7 +239,8 @@ export function counts(mails: readonly Mail[], page: CodePage, starts: Starts): 
   };
   const grouped = [...new Set(withCode.map(outcome))].map((name) => {
     const those = withCode.filter((read) => outcome(read) === name);
-    return `${name}=${those.length}(${[...new Set(those.map(({ from }) => from))].join()})`;
+    const senders = those.map(({ from, refusals }) => (name === "unexpected" ? `${from}:${refusals.join("+")}` : from));
+    return `${name}=${those.length}(${[...new Set(senders)].join()})`;
   });
   return [`read=${mails.length}`, `without_code=${mails.length - withCode.length}`, ...grouped].join(" ");
 }

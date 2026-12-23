@@ -1352,7 +1352,7 @@ test("a look that finds no code says why to the bot's card and in one line of co
   expect(card.card).toMatchObject({ reason: `account.cengage.com wants a code. ${why}` });
   expect(await waiting).toBe(`${why} ${UNANSWERED}`);
   expect(f.reports.map((line) => line.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"))).toEqual([
-    "<time> emailed_code bot=school host=account.cengage.com outcome=unexpected_sender page_opened=<time> wants=up to 8 read=3 without_code=1 unexpected=1(mail.halden.example) too_early=1(quill.example)",
+    "<time> emailed_code bot=school host=account.cengage.com outcome=unexpected_sender page_opened=<time> wants=up to 8 read=3 without_code=1 unexpected=1(mail.halden.example:gmail_no_check+doesnt_name_page) too_early=1(quill.example)",
   ]);
   expect(f.reports.join() + f.written()).not.toMatch(/482913|771204|Rowan|Lunch/);
 });

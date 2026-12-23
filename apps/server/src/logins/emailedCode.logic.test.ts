@@ -13,7 +13,7 @@ const mail = (extra: Partial<Mail> = {}): Mail => ({
 });
 const UNSAID = { boxes: 1, maxLength: -1, pattern: "", inputMode: "", type: "text", near: "", title: "" };
 function codeFrom(mails: Mail[], host: string, since: number) {
-  const page = codePage({ host, address: `https://${host}/`, ownTab: true }, UNSAID);
+  const page = codePage({ host, address: `https://${host}/`, loadedAt: null, ownTab: true }, UNSAID);
   const found = judge(mails, page, { opened: since, step: since, recent: since, used: new Set() });
   if ("code" in found) return found.code;
   return ["several_codes", "unclear"].includes(found.why) ? "unsure" : "none";
@@ -115,6 +115,7 @@ for (const each of FAMILIES)
 test("no family's code is ever taken by another family's page", () => {
   const companyOf = ({ address }: Family) => {
     const site = new URL(address).hostname.split(".").slice(-2).join(".");
+    if (site === "myworkdaysite.com") return "myworkdayjobs.com";
     return ["lifeattiktok.com", "joinbytedance.com", "bytedance.com"].includes(site) ? "ByteDance" : site;
   };
   for (const page of FAMILIES)
@@ -124,7 +125,7 @@ test("no family's code is ever taken by another family's page", () => {
         expect([page.name, mailed.name, look(pageFor(page, field), mailFor(mailed, SINCE + 5_000))]).toMatchObject([
           page.name,
           mailed.name,
-          { why: expect.stringMatching(/^(?:unexpected_sender|no_mail)$/) },
+          { why: expect.stringMatching(/^(?:unexpected_sender|other_employer|no_mail)$/) },
         ]);
     }
 });
@@ -179,7 +180,7 @@ test("a year or an address that is in both the page and the mail doesn't make an
 test("a page that names a bank, Google or any other company never gets that company's code", () => {
   const evil = (words: string) =>
     codePage(
-      { host: "jobs.lure.example", address: `https://jobs.lure.example/${words}`, ownTab: true },
+      { host: "jobs.lure.example", address: `https://jobs.lure.example/${words}`, loadedAt: null, ownTab: true },
       { ...UNSAID, boxes: 6, maxLength: 1, near: `Enter the 6-digit code ${words} sent you`, title: words },
     );
   for (const [words, sender, text] of [
@@ -251,6 +252,109 @@ test("a planted mail gets nowhere: two sites named, a failed or missing check, a
   });
 });
 
+const byAddress = family("Oracle, mailed by an employer only");
+const onSite = (name: string, extra: Partial<CodePage> = {}) => {
+  const address = byAddress.address.replace("BrindlemoorStudentCareers", name);
+  return { ...pageFor({ ...byAddress, address }, "split boxes"), ...extra };
+};
+const mailedBy = (sender: string) => mailFor({ ...byAddress, sender }, SINCE + 5_000);
+
+test("a career site's address names the employer only by its leading words, with career words after them", () => {
+  const taken = (site: string, sender: string) => "code" in look(onSite(site), mailedBy(sender));
+  for (const [site, sender] of [
+    ["BrindlemoorStudentCareers", "a@brindlemoor.com"],
+    ["Brindlemoor", "a@brindlemoor.com"],
+    ["BrindleMoorUSCareers", "a@brindle-moor.com"],
+    ["BRINDLECareers", "a@brindle.com"],
+    ["brindlemoor-careers_2027", "a@brindlemoor.com"],
+    ["7BrindleCareers", "a@7brindle.com"],
+  ] as const)
+    expect([site, sender, taken(site, sender)]).toEqual([site, sender, true]);
+  for (const [site, sender] of [
+    ["BrindlemoorStudentCareers", "a@student.com"],
+    ["BrindlemoorStudentCareers", "a@studentcareers.com"],
+    ["BrindlemoorStudentCareers", "a@moor.com"],
+    ["BrindlemoorStudentCareers", "a@brindle.com"],
+    ["BrindleMoorCareers", "a@brindle.com"],
+    ["BrindleMoorCareers", "a@moor.com"],
+    ["7BrindleCareers", "a@brindle.com"],
+    ["StudentCareers", "a@student.com"],
+    ["CareersBrindlemoor", "a@brindlemoor.com"],
+    ["BriCareers", "a@bri.com"],
+    ["CX_1001", "a@brindlemoor.com"],
+    ["Brindl%C3%A9Careers", "a@brindl.com"],
+    ["ChaseCareers", "a@chase.com"],
+    ["LinkedInCareers", "a@linkedin.com"],
+  ] as const)
+    expect([site, sender, taken(site, sender)]).toEqual([site, sender, false]);
+});
+
+test("the address the page was loaded from names the employer, never its query, hash or a later address", () => {
+  const mail = mailedBy("a@brindlemoor.com");
+  const CX = onSite("CX").address;
+  const rewritten = onSite("BrindlemoorCareers");
+  const refused = [
+    { ...rewritten, loadedAt: CX },
+    { ...rewritten, loadedAt: null },
+    { ...rewritten, loadedAt: "https://qvzkjb.fa.ocs.oraclecloud.com/?next=/sites/BrindlemoorCareers/" },
+    { ...rewritten, loadedAt: `${CX}?site=/hcmUI/CandidateExperience/en/sites/BrindlemoorCareers/` },
+    { ...rewritten, loadedAt: `${CX}#/hcmUI/CandidateExperience/en/sites/BrindlemoorCareers/` },
+    { ...rewritten, loadedAt: rewritten.loadedAt!.replace("qvzkjb", "tessel") },
+    { ...rewritten, ownTab: false },
+    pageFor({ ...family("SuccessFactors, mailed"), title: "Career Opportunities" }, "one box"),
+    codePage(
+      {
+        host: "jobs.lure.example",
+        address: "https://jobs.lure.example/",
+        loadedAt: "https://jobs.lure.example/hcmUI/CandidateExperience/en/sites/BrindlemoorCareers/",
+        ownTab: true,
+      },
+      { ...UNSAID, boxes: 6 },
+    ),
+  ];
+  for (const page of refused) expect(look(page, mail)).toMatchObject({ why: "unexpected_sender" });
+  expect(look({ ...rewritten, address: CX }, mail)).toEqual({ code: byAddress.code, sure: false });
+});
+
+test("an employer's own mail still needs Gmail's check, one code, and no other company in it", () => {
+  const page = onSite("BrindlemoorCareers");
+  const mail = mailedBy("a@brindlemoor.com");
+  const header = (value: string) => ({
+    ...mail,
+    payload: { headers: [{ name: "Authentication-Results", value }] },
+  });
+  expect(look(page, { ...mail, payload: null })).toMatchObject({ why: "unexpected_sender" });
+  expect(look(page, header("mx.google.com; dkim=pass header.i=@brindlemoor.com"))).toMatchObject({
+    why: "unexpected_sender",
+  });
+  expect(look(page, header("mx.google.com; dmarc=fail"))).toMatchObject({ why: "not_real" });
+  const second = mailFor({ ...byAddress, text: "Your code is 111222." }, SINCE + 5_000);
+  expect(look(page, mail, second)).toMatchObject({ why: "several_codes" });
+});
+
+test("the log says every reason a sender was refused", () => {
+  const { sender: _, ...nameless } = byAddress;
+  const page = onSite("CX");
+  const refusals = (on: CodePage, mail: Mail) => /unexpected=1\((.*)\)$/.exec(counts([mail], on, starts))?.[1];
+  const from = (extra: Partial<Family>, on = page) => refusals(on, mailFor({ ...byAddress, ...extra }, SINCE + 5_000));
+  const domain = "notifications.brindlemoor.com";
+  expect(from({})).toBe(`${domain}:not_this_employer`);
+  expect(refusals(onSite("BrindlemoorCareers"), { ...mailFor(byAddress, SINCE + 5_000), payload: null })).toBe(
+    `${domain}:gmail_no_check`,
+  );
+  const unchecked = { headers: [{ name: "Authentication-Results", value: "mx.google.com; spf=pass" }] };
+  expect(refusals(page, { ...mailFor(byAddress, SINCE + 5_000), payload: unchecked })).toBe(
+    `${domain}:gmail_no_dmarc+not_this_employer`,
+  );
+  expect(from({}, onSite("BrindlemoorCareers", { ownTab: false }))).toBe(`${domain}:not_own_tab`);
+  expect(from({ text: "Your Google code is 482913. See login.example.com." }, onSite("BrindlemoorCareers"))).toBe(
+    `${domain}:names_a_service+names_another_site`,
+  );
+  expect(from({ sender: "a@chase.com" })).toBe("chase.com:private_service+not_this_employer");
+  expect(from({ ...nameless, sender: "someone" })).toBe("an address it can't read:no_sender");
+  expect(from({}, pageFor(unseen, "one box"))).toBe(`${domain}:doesnt_name_page`);
+});
+
 test("what the page says it needs decides which number is the code", () => {
   const text =
     "Your code for order 77120455 and job 25011 is ready. Use code 482913 or call 9195550142. Code 1234 is old.";
@@ -258,7 +362,7 @@ test("what the page says it needs decides which number is the code", () => {
   const wants = (hints: Partial<typeof UNSAID>) =>
     look(
       codePage(
-        { host: "account.cengage.com", address: "https://account.cengage.com/", ownTab: true },
+        { host: "account.cengage.com", address: "https://account.cengage.com/", loadedAt: null, ownTab: true },
         { ...UNSAID, ...hints },
       ),
       mail({ messageText: text, messageTimestamp: at }),
@@ -302,7 +406,8 @@ test("a code cut off at the end of a preview is not read, and a link is never a 
 });
 
 test("the page names the mailbox and its button for a new code", () => {
-  const sentTo = (near: string) => codePage({ host: "x.test", address: "", ownTab: true }, { ...UNSAID, near }).sentTo;
+  const sentTo = (near: string) =>
+    codePage({ host: "x.test", address: "", loadedAt: null, ownTab: true }, { ...UNSAID, near }).sentTo;
   expect(sentTo(oracle.near)).toBe("rowan.vale@example.test");
   expect(sentTo("We emailed a code to r•••e@example.test")).toBeNull();
   expect(sentTo("We emailed a code to r***e@example.test")).toBeNull();
@@ -333,7 +438,7 @@ test("giving up says why in plain words, and the log keeps counts and sender dom
     "The code from workflow.email.us-ashburn-1.ocs.oraclecloud.com is older than this step, so it has probably expired.",
   );
   expect(counts(mails, page, starts)).toBe(
-    "read=3 without_code=1 unexpected=1(mail.quill.example) too_early=1(workflow.email.us-ashburn-1.ocs.oraclecloud.com)",
+    "read=3 without_code=1 unexpected=1(mail.quill.example:not_this_employer) too_early=1(workflow.email.us-ashburn-1.ocs.oraclecloud.com)",
   );
 });
 

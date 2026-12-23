@@ -30,8 +30,10 @@ import {
   QUILL_STATUS,
   type SentMail,
   startCodeSites,
+  TESSEL_JOB,
 } from "../../apps/server/src/logins/codeSiteFixture.ts";
 import { fakeOp, fakeToken } from "../../apps/server/src/logins/fakeOp.ts";
+import { signInPage } from "../../apps/server/src/logins/loginFields.ts";
 import { passkeyStore } from "../../apps/server/src/logins/passkeys.ts";
 import { onePassword } from "../../apps/server/src/logins/vault.ts";
 import { browserProfile } from "../../apps/server/src/screen/browsers.logic.ts";
@@ -339,6 +341,33 @@ async function byHand(chitti: Chitti, dispatch: (command: Command) => void) {
   const onOracle = await signIn(await named(ORACLE, "Enter verification code digit 1", "Submit"));
   check(onOracle.startsWith("Chitti filled the emailed code"), "Oracle: the code mailed 6 s before the call is typed");
   check(sites.tried.at(-1)?.site === "oracle" && sites.tried.at(-1)!.ok, "Oracle: all six boxes were right");
+
+  const tessel = await openTab(TESSEL_JOB);
+  await tessel(
+    `(async () => { email.value = "${email}"; next.click(); await new Promise((resolve) => setTimeout(resolve, 400)); })()`,
+  );
+  const onTessel = await signIn(await named(TESSEL_JOB, "Enter verification code digit 1", "Submit"));
+  check(
+    onTessel.startsWith("Chitti filled the emailed code"),
+    "Oracle, mailed by the employer: the career site's name in the address is enough",
+  );
+  check(sites.tried.at(-1)?.site === "oracle" && sites.tried.at(-1)!.ok, "and that code was right");
+  const loadedAt = await tessel<string>(
+    `(() => {
+      history.pushState(null, "", "/hcmUI/CandidateExperience/en/sites/OtherCareers/job/1");
+      performance.getEntriesByType = () => [{ name: location.href }];
+      return performance.getEntriesByType("navigation")[0].name;
+    })()`,
+  ).then(async (claimed) => {
+    const tab = (await chrome.pages()).find(({ url }) => url === claimed);
+    const cdp = await chrome.connect(tab!);
+    try {
+      return await (await signInPage(cdp, new AbortController().signal)).loadedAt();
+    } finally {
+      cdp.close();
+    }
+  });
+  check(loadedAt === TESSEL_JOB, "a page that rewrites its address still counts as the one Chrome loaded");
 
   const quill = await openTab(QUILL_STATUS);
   await quill(
