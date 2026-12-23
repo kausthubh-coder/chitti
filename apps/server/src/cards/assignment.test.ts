@@ -3,14 +3,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_ORIGIN } from "@chitti/core/protocol";
+import { z } from "zod";
 import { createApprovals } from "../approvals/approvals.ts";
 import { testPermissions } from "../approvals/testPermissions.ts";
 import { openWork } from "../bots/record.logic.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
-import { createToolGateway } from "../tools/gateway.ts";
+import { createToolGateway, defineTool, type ToolRole } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
-import { createCards } from "./cards.ts";
+import { APPROVAL_ASKED, APPROVAL_SHOWN, ASKED, CARD_ASKED, createCards, HELPER_ASKED } from "./cards.ts";
 
 const botId = "school";
 function fixture() {
@@ -20,9 +21,35 @@ function fixture() {
   log.append(
     ...decide(log.state(), { type: "bot.create", id: botId, job: "", apps: [] }, Date.now(), () => crypto.randomUUID()),
   );
-  const gateway = createToolGateway("http://localhost", [...createCards(log, () => crypto.randomUUID()).tools]);
-  async function tool(name: string, args: object, worker?: string) {
-    const { url, token } = gateway.endpoint(botId, "worker", worker);
+  const newId = () => crypto.randomUUID();
+  const cards = createCards(log, newId);
+  const approvals = createApprovals({
+    permissions: testPermissions(log),
+    log,
+    cards,
+    newId,
+    botsHome: home,
+    shoot: async () => null,
+  });
+  const buy = defineTool({
+    name: "buy",
+    description: "Buys it",
+    input: z.object({}),
+    run: async (_, ctx) => {
+      const card = {
+        type: "approval",
+        action: "pay",
+        title: "Buy it?",
+        rows: [],
+        confirm: "Buy",
+        decline: "No",
+      } as const;
+      return cards.askApproval(ctx, botId, { ...card, rows: [] }, "it")!;
+    },
+  });
+  const gateway = createToolGateway("http://localhost", [...cards.tools, approvals.tool, buy]);
+  async function tool(name: string, args: object, worker?: string, role: ToolRole = "worker") {
+    const { url, token } = gateway.endpoint(botId, role, worker);
     const result = await gateway.handle(
       new Request(url, {
         method: "POST",
@@ -62,6 +89,22 @@ test("AmbiguousReplyKeepsChoices: same title with different choices survives an 
     ),
   );
   expect(Object.values(f.log.state().cards).map((c) => c.status)).toEqual(["open", "open"]);
+});
+
+test("a helper that shows him a card is told to report, and only the manager may end with [quiet]", async () => {
+  using f = fixture();
+  f.log.append({ type: "work.started", botId, workId: "Biology", worker: "opus", task: "Biology" });
+  const submit = { action: "submit", title: "Send the lab form?", site: "https://school.test/lab", details: [] };
+  for (const [tool, args, managerReply] of [
+    ["ask_question", { question: "Which lab?", options: ["Monday", "Friday"] }, ASKED],
+    ["show_card", { title: "Lab day", blocks: [{ type: "date_input", id: "day", label: "Day" }] }, CARD_ASKED],
+    ["confirm_action", { ...submit, details: [{ label: "Lab", value: "Monday" }] }, APPROVAL_ASKED],
+    ["buy", {}, APPROVAL_SHOWN],
+  ] as const) {
+    expect(await f.tool(tool, args, "opus")).toBe(HELPER_ASKED);
+    expect(await f.tool(tool, args, undefined, "manager")).toBe(managerReply);
+  }
+  expect(HELPER_ASKED).not.toContain("[quiet]");
 });
 
 test("revising one worker's decision preserves the other assignment and routes its answer after restart", async () => {

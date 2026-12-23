@@ -46,6 +46,11 @@ export const APPROVAL_ASKED =
 export const CARD_ASKED =
   "Card shown. His answers arrive as a new message. Payment, purchase, submission and sending still need confirm_action. Continue independent work. If only waiting, reply exactly [quiet].";
 
+export const HELPER_ASKED =
+  "Card shown. It isn't done yet, and the answer goes to the manager, not to you. Don't do what you asked about until the manager tells you his answer, and don't ask again. Finish what doesn't need his answer, then end with your report: what is done, and what waits for him.";
+
+export const askedReply = (managerReply: string) => (toolRun.getStore()?.worker ? HELPER_ASKED : managerReply);
+
 export const CARD_SHOWN = "The card is in the chat. Don't repeat what it says; add one short line at most.";
 
 export const UNANSWERED =
@@ -281,7 +286,7 @@ export function createCards(
         },
         decision_id,
       );
-      return ASKED;
+      return askedReply(ASKED);
     },
   });
 
@@ -312,7 +317,7 @@ export function createCards(
       if (madeUp.length)
         throw new Error(`Google Maps never gave you ${madeUp.join(", ")}. Call find_places and use its ids.`);
       show(ctx.botId, forEveryApp(card), decision_id);
-      return hasFields(card) ? CARD_ASKED : CARD_SHOWN;
+      return hasFields(card) ? askedReply(CARD_ASKED) : CARD_SHOWN;
     },
   });
 
@@ -450,7 +455,7 @@ export function createCards(
       };
       log.keepCall(id, { ...call, caller, use, quiet });
       postCard(log, botId, id, { ...card, execution }, waiterFor(botId, card, undefined, true));
-      return APPROVAL_SHOWN;
+      return askedReply(APPROVAL_SHOWN);
     },
     approvalSignal(botId: string, requestSignal?: AbortSignal) {
       const bot = log.state().bots[botId];
