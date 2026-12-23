@@ -442,7 +442,7 @@ export default function Chat() {
                 place(
                   ask.id,
                   ask.cards.map((card) => card.id),
-                  <AskCard ask={ask} />,
+                  <AskCard ask={ask} linked={noticeItem} />,
                 ),
               )}
             </ScrollBy.Provider>
