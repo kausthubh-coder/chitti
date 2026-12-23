@@ -21,7 +21,9 @@ import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
+import { type CodePage, newCodeButton, plainCode } from "./codePage.logic.ts";
 import { createAccountTool } from "./createAccount.ts";
+import { type Starts, whyNoCode } from "./emailedCode.logic.ts";
 import type { EmailedCode } from "./emailedCode.ts";
 import { BOT_CHECK, DECLINED, type FormTool, LoginRevoked, type StepInput } from "./formStep.ts";
 import { accountAt, exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
@@ -52,6 +54,11 @@ const ASK_HIM =
 const BOX_CLOSED =
   "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
 const CODE_USED = "This code was already used. Type a newer one, or close this if you didn't get one.";
+const wrongLength = (length: number) => `This page takes ${length} characters.`;
+const CODE_REJECTED =
+  "If it says the code is wrong or expired, press the page's button for a new code once, then call sign_in again with the code field: Chitti finds the newer one. With no such button, set ask_him.";
+const PARTLY_TYPED =
+  "The page didn't keep the whole code, so Chitti sent nothing. Look at the page and name the fields again. If it happens twice, call need_you.";
 const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
 const IF_REJECTED =
   "If it rejected that, don't fill it again: set ask_him, or call need_you for a captcha, a passkey or a tap on his phone.";
@@ -61,10 +68,11 @@ const MAYBE_A_STEP =
   "This page has no fields, but it may still be a step of the sign-in. If it asks for a passkey or a tap on his phone, press its other way in, like the password, then call sign_in with only the site. If there is no other way, call need_you. If it asks which account, press his. Go on with your task only when the page shows the site itself.";
 
 type Typed = FillResult | "failed";
+type Typist = "him" | "chitti";
 type Box = {
   type: (value: string) => Promise<Typed>;
-  wasUsed: (value: string) => boolean;
-  typed: Promise<Typed> | null;
+  problem: (value: string) => string | null;
+  typed: { by: Typist; result: Promise<Typed> } | null;
 };
 
 async function readWhenLoaded(tab: SignInPage) {
@@ -128,6 +136,8 @@ export function loginTools(deps: {
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
   const steps = new Map<string, { at: number; refs: string }[]>();
+  const codesTypedAt = new Map<string, number>();
+  const askedForNewCode = new Map<string, number>();
   const usedCodes = new Map<string, { code: string; at: number }[]>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
@@ -215,7 +225,8 @@ export function loginTools(deps: {
     box: PrivateBox,
     goal: string | undefined,
     signal: AbortSignal,
-    { type, wasUsed }: Pick<Box, "type" | "wasUsed">,
+    { find, ...typing }: Pick<Box, "type" | "problem"> & { find?: (signal: AbortSignal) => ReturnType<EmailedCode> },
+    why: string,
   ) {
     const refusal = deps.cards.refusal(
       botId,
@@ -223,14 +234,20 @@ export function loginTools(deps: {
     );
     if (refusal) return refusal === "closed" ? BOX_CLOSED : STILL_UNANSWERED;
     const id = crypto.randomUUID();
-    const entry: Box = { type, wasUsed, typed: null };
+    const entry: Box = { ...typing, typed: null };
     boxes.set(id, entry);
+    const closed = new AbortController();
+    find?.(AbortSignal.any([signal, closed.signal]))
+      .then((found) =>
+        found && "code" in found && !closed.signal.aborted ? typeInBox(id, found.code, "chitti") : null,
+      )
+      .catch(() => {});
     try {
       const answer = await deps.cards.ask(
         botId,
         {
           type: "blocked",
-          reason: `${host} wants ${box.kind === "password" ? "the password" : "a code"}${box.account ? ` for ${box.account}` : ""}.`,
+          reason: `${host} wants ${box.kind === "password" ? "the password" : "a code"}${box.account ? ` for ${box.account}` : ""}.${why && ` ${why}`}`,
           ...(goal ? { goal } : {}),
           screen: "tab",
           target: host,
@@ -241,42 +258,57 @@ export function loginTools(deps: {
         null,
         id,
       );
-      if (entry.typed) return { typed: await entry.typed };
-      if (!answer) return UNANSWERED;
+      if (entry.typed) return { typed: await entry.typed.result, by: entry.typed.by };
+      if (!answer) return why ? `${why} ${UNANSWERED}` : UNANSWERED;
       return answer.type === "dismissed" ? BOX_CLOSED : HE_DID_IT;
     } finally {
+      closed.abort();
       boxes.delete(id);
     }
   }
 
-  async function enter(cardId: string, value: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  async function typeInBox(
+    cardId: string,
+    value: string,
+    by: Typist,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
     const box = boxes.get(cardId);
     const card = deps.log.state().cards[cardId];
     if (!box || box.typed || card?.status !== "open" || card.heldBy)
       return { ok: false, error: "This card is no longer waiting." };
-    if (box.wasUsed(value)) return { ok: false, error: CODE_USED };
-    box.typed = box.type(value).catch(() => "failed" as const);
-    const typed = await box.typed;
+    const problem = box.problem(value);
+    if (problem) return { ok: false, error: problem };
+    box.typed = { by, result: box.type(value).catch(() => "failed" as const) };
+    const typed = await box.typed.result;
     const done = typed === "submitted" || typed === "filled" || typed === "disabled";
     closeCard(
       deps.log,
       cardId,
-      done
-        ? {
-            status: "answered",
-            why: "answer",
-            by: "you",
-            via: "chitti",
-            answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
-          }
-        : { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" },
+      done && by === "chitti"
+        ? { status: "withdrawn", why: "withdrawn", by: "chitti", via: "chitti" }
+        : done
+          ? {
+              status: "answered",
+              why: "answer",
+              by: "you",
+              via: "chitti",
+              answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
+            }
+          : { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" },
     );
     if (done) return { ok: true };
     return {
       ok: false,
-      error: typed === "changed" ? "The page changed, so nothing was typed." : "Couldn't tell if it was typed.",
+      error:
+        typed === "changed"
+          ? "The page changed, so nothing was typed."
+          : typed === "not held"
+            ? "The page didn't keep the whole code, so nothing was sent."
+            : "Couldn't tell if it was typed.",
     };
   }
+
+  const enter = (cardId: string, value: string) => typeInBox(cardId, value, "him");
 
   function stepBegan(key: string, page: PageFields, openedAt: number, codeRef: string | undefined) {
     const now = Date.now();
@@ -295,12 +327,28 @@ export function loginTools(deps: {
     return null;
   }
 
-  const codeTyped = (key: string) => steps.set(key, [{ at: Date.now() + 1000, refs: "" }]);
+  function startsOf(key: string, stepBeganAt: number, openedAt: number): Starts {
+    const opened = Math.max(openedAt, codesTypedAt.get(key) ?? 0);
+    const page = Math.max(opened, Date.now() - ONE_SIGN_IN_MS);
+    return {
+      page,
+      step: Math.max(page, stepBeganAt, askedForNewCode.get(key) ?? 0),
+      outwaited: opened < page,
+    };
+  }
 
-  function codeSent(key: string, code: string, typed: Typed) {
-    if (typed !== "submitted" && typed !== "filled") return;
-    const recent = (usedCodes.get(key) ?? []).filter(({ at }) => Date.now() - at < ONE_SIGN_IN_MS);
-    usedCodes.set(key, [...recent, { code: code.trim(), at: Date.now() }]);
+  async function typingCode(key: string, code: string, type: () => Promise<FillResult>) {
+    const typedBefore = codesTypedAt.get(key);
+    codesTypedAt.set(key, Date.now() + 1000);
+    const typed = await type();
+    if (typed === "changed" || typed === "not held") {
+      if (typedBefore) codesTypedAt.set(key, typedBefore);
+      else codesTypedAt.delete(key);
+    } else if (typed !== "disabled") {
+      const recent = (usedCodes.get(key) ?? []).filter(({ at }) => Date.now() - at < ONE_SIGN_IN_MS);
+      usedCodes.set(key, [...recent, { code: code.trim(), at: Date.now() }]);
+    }
+    return typed;
   }
 
   const codeWasUsed = (key: string, code: string) =>
@@ -375,7 +423,7 @@ export function loginTools(deps: {
       const tab = await signInPage(cdp, permit.signal);
       const page = await readWhenLoaded(tab);
       const openedAt = deps.scriptPageAt?.(botId, target.id) ?? (await tab.openedAt());
-      const since = stepBegan(`${botId}:${siteOf(host)}`, page, openedAt, fields?.code);
+      const began = stepBegan(`${botId}:${siteOf(host)}`, page, openedAt, fields?.code);
       if (!hasFields(page) && page.botCheck) return BOT_CHECK;
       if (!hasFields(page) && fields)
         return `The form closed, so nothing was filled. Open it again, then call ${tool.retry} with only the site.`;
@@ -409,7 +457,7 @@ export function loginTools(deps: {
         target,
         host: loginHost,
         found,
-        since,
+        starts: startsOf(signInKey, began, openedAt),
         signal: permit.signal,
         permitted: permit.check,
         check,
@@ -422,6 +470,7 @@ export function loginTools(deps: {
           stage = now;
         },
         async shown(what, result, before, next = IF_REJECTED) {
+          if (result === "not held") return `${PARTLY_TYPED}\n${controlLines(await tab.read(), host)}`;
           if (result === "disabled")
             return `Chitti typed ${what}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
           stage = "after";
@@ -516,47 +565,83 @@ export function loginTools(deps: {
             ? MAYBE_A_STEP
             : `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account, press Sign in or approve on a phone, do that first.`,
         retry: "sign_in",
-        async fill({ tab, page, target, host, found: seen, since, signal, ...form }) {
+        async fill({ tab, page, target, host, found: seen, starts, signal, ...form }) {
           const { permitted, check, locate, changed, shown } = form;
           const names = (["username", "password", "code"] as const).filter((name) => fields![name]);
           const siteKey = `${botId}:${siteOf(host)}`;
-          const askHim = async (kind: PrivateBox["kind"], account: string | null) => {
+          const codeOnly = names.length === 1 && names[0] === "code";
+          const codePage = codeOnly ? await tab.codePage(seen.code!, signInHost(site)!) : null;
+          const typeCode = (code: string, found: FoundControls) =>
+            typingCode(siteKey, code, () => tab.fill(host, { code }, found));
+          const askHim = async (kind: PrivateBox["kind"], account: string | null, why = "") => {
             let before = page;
-            const asked = await askInBox(botId, host, target.id, { kind, account }, reason, signal, {
-              wasUsed: (value) => kind === "code" && codeWasUsed(siteKey, value),
-              type: async (value) => {
-                form.at("fill");
-                check();
-                const found = await locate();
-                if (!found || found[kind]!.host !== host) return "changed";
-                before = await tab.read();
-                if (kind === "code") codeTyped(siteKey);
-                const typed = await tab.fill(host, { [kind]: value }, found);
-                if (kind === "code") codeSent(siteKey, value, typed);
-                return typed;
+            const asked = await askInBox(
+              botId,
+              host,
+              target.id,
+              { kind, account },
+              reason,
+              signal,
+              {
+                problem: (value) => {
+                  if (!codePage) return null;
+                  if (codeWasUsed(siteKey, value)) return CODE_USED;
+                  const { boxes, length } = codePage;
+                  return boxes && length && plainCode(value).length !== length ? wrongLength(length) : null;
+                },
+                ...(codePage
+                  ? {
+                      find: (closed: AbortSignal) =>
+                        deps.emailedCode({
+                          botId,
+                          page: codePage,
+                          starts,
+                          origin,
+                          signal: closed,
+                          whileHeIsAsked: true,
+                        }),
+                    }
+                  : {}),
+                type: async (value) => {
+                  form.at("fill");
+                  check();
+                  const found = await locate();
+                  if (!found || found[kind]!.host !== host) return "changed";
+                  before = await tab.read();
+                  return kind === "code"
+                    ? await typeCode(value, found)
+                    : await tab.fill(host, { [kind]: value }, found);
+                },
               },
-            });
+              why,
+            );
             permitted();
             if (typeof asked === "string") return asked;
             if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
             if (asked.typed === "changed") return await changed();
-            return await shown("what he typed", asked.typed, before);
+            if (asked.by === "him") return await shown("what he typed", asked.typed, before);
+            return await shown("the emailed code", asked.typed, before, CODE_REJECTED);
           };
-          const codeOnly = names.length === 1 && names[0] === "code";
-          const fillEmailedCode = async (account: string | null) => {
-            const code = await deps.emailedCode(botId, host, since, origin, signal);
+          const fillEmailedCode = async (wanted: CodePage, account: string | null) => {
+            const looked = await deps.emailedCode({ botId, page: wanted, starts, origin, signal });
             permitted();
-            if (!code) return await askHim("code", account);
+            if (!looked) return await askHim("code", account);
+            if ("why" in looked) {
+              const why = whyNoCode(looked, wanted);
+              const button = looked.why === "expired" ? newCodeButton(page) : null;
+              if (!button || Date.now() - (askedForNewCode.get(siteKey) ?? 0) < ONE_SIGN_IN_MS)
+                return await askHim("code", account, why);
+              askedForNewCode.set(siteKey, Date.now());
+              return `${why} Press ${JSON.stringify(button)} on the page once, then call sign_in again with the code field.`;
+            }
             check();
             const found = await locate();
             if (!found || found.code!.host !== host) return await changed();
             form.at("fill");
             const before = await tab.read();
-            codeTyped(siteKey);
-            const typed = await tab.fill(host, { code }, found);
-            codeSent(siteKey, code, typed);
+            const typed = await typeCode(looked.code, found);
             if (typed === "changed") return await changed();
-            return await shown("the emailed code", typed, before);
+            return await shown("the emailed code", typed, before, CODE_REJECTED);
           };
           if (ask_him) {
             const [kind] = names;
@@ -571,7 +656,7 @@ export function loginTools(deps: {
           const saved = forThisAccount(matching, host, accountAt(await tab.addresses(seen[names[0]!]!)));
           const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
           if (saved.length && !items.length) return DECLINED;
-          if (!items.length && codeOnly) return await fillEmailedCode(null);
+          if (!items.length && codePage) return await fillEmailedCode(codePage, null);
           if (!items.length) return `No saved login for ${host}. ${ASK_HIM}${isJobHost(host) ? ` ${NEW_ACCOUNT}` : ""}`;
           const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
           const kept = signIns.get(siteKey)?.login;
@@ -599,7 +684,7 @@ export function loginTools(deps: {
           const result = await deps.vault.fill(host, login, names, (values) => tab.fill(host, values, found));
           if (result === "changed") return await changed();
           if (result === "no-code") {
-            if (codeOnly) return await fillEmailedCode(login.account);
+            if (codePage) return await fillEmailedCode(codePage, login.account);
             signIns.delete(siteKey);
             return `The saved login has no authenticator code. ${ASK_HIM}`;
           }

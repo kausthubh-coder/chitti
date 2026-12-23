@@ -38,7 +38,7 @@ const html = (title: string, body: string, headers: Record<string, string> = {})
     { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...headers } },
   );
 
-function certificate() {
+export function certificate() {
   const dir = mkdtempSync(join(tmpdir(), "chitti-job-sites-"));
   const [key, cert] = [join(dir, "key.pem"), join(dir, "cert.pem")];
   execFileSync(
@@ -64,6 +64,25 @@ function certificate() {
   rmSync(dir, { recursive: true, force: true });
   return tls;
 }
+
+export const chromeMappedTo = (port: number, profileDir: string) =>
+  Bun.spawn(
+    [
+      CHROME_BIN,
+      `--user-data-dir=${profileDir}`,
+      "--remote-debugging-port=0",
+      "--remote-allow-origins=*",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--window-size=1280,800",
+      "--silent-debugger-extension-api",
+      "--headless=new",
+      "--ignore-certificate-errors",
+      `--host-resolver-rules=MAP * 127.0.0.1:${port}`,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "ignore"] },
+  );
 
 export function startJobSites(options: { oldPassword: string; mail: (from: string, code: string) => void }) {
   const accounts = new Map<EmployerId, string>([["marlow", options.oldPassword]]);
@@ -195,24 +214,7 @@ export function startJobSites(options: { oldPassword: string; mail: (from: strin
     passBotCheck() {
       passed = true;
     },
-    openChrome: (profileDir: string) =>
-      Bun.spawn(
-        [
-          CHROME_BIN,
-          `--user-data-dir=${profileDir}`,
-          "--remote-debugging-port=0",
-          "--remote-allow-origins=*",
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--window-size=1280,800",
-          "--silent-debugger-extension-api",
-          "--headless=new",
-          "--ignore-certificate-errors",
-          `--host-resolver-rules=MAP * 127.0.0.1:${server.port}`,
-          "about:blank",
-        ],
-        { stdio: ["ignore", "ignore", "ignore"] },
-      ),
+    openChrome: (profileDir: string) => chromeMappedTo(server.port!, profileDir),
     stop: () => server.stop(true),
   };
 }

@@ -1,4 +1,5 @@
 import type { Target } from "./chittiChrome.ts";
+import type { Starts } from "./emailedCode.logic.ts";
 import type { FillResult, FoundControls, PageFields, SignInPage, StepField } from "./loginFields.ts";
 import type { LoginItem } from "./vault.ts";
 
@@ -17,7 +18,7 @@ export type Form = {
   target: Target;
   host: string;
   found: FoundControls;
-  since: number;
+  starts: Starts;
   signal: AbortSignal;
   permitted: () => void;
   check: () => void;

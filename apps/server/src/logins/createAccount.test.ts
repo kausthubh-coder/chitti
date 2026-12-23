@@ -92,9 +92,10 @@ function setup({ logins = [], mailbox = EMAIL }: { logins?: FakeLogin[]; mailbox
         case "Runtime.callFunctionOn": {
           const code = String(params.functionDeclaration);
           const name = params.objectId as Name;
-          if (code.includes("isConnected")) return { result: { value: { host, address: url } } };
+          const fills = code.includes("dispatchEvent");
+          if (!fills && code.includes("isConnected")) return { result: { value: { host, address: url } } };
           if (code.includes("minLength")) return { result: { value: { text, min: -1, max } } };
-          if (!code.includes("dispatchEvent")) {
+          if (!fills) {
             const button = name === "submit";
             const type = button ? "button" : name === "password" || name === "repeat" ? "password" : "text";
             const kind = button ? "button" : "field";

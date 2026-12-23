@@ -3,11 +3,24 @@ import type { RunOrigin } from "@chitti/core/protocol";
 import type { Permissions } from "../approvals/permissions.ts";
 import type { Accounts, Connection } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { codeFrom, type Mail, MailPage, sendersFor } from "./emailedCode.logic.ts";
+import { type CodePage, sameMailbox } from "./codePage.logic.ts";
+import {
+  counts,
+  type Found,
+  judge,
+  type Mail,
+  MailPage,
+  type NoCode,
+  type Starts,
+  type Why,
+} from "./emailedCode.logic.ts";
 
 const WAIT_MS = 30_000;
 const EVERY_MS = 5_000;
-const LISTED = 3;
+const BOX_EVERY_MS = 15_000;
+const LISTED = 10;
+const PAGES = 5;
+const LOOK_BACK_S = 15 * 60;
 
 const nextLook = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -20,7 +33,15 @@ const nextLook = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", done, { once: true });
   });
 
-export type EmailedCode = ReturnType<typeof emailedCode>;
+type Search = {
+  botId: string;
+  page: CodePage;
+  starts: Starts;
+  origin: RunOrigin;
+  signal: AbortSignal;
+  whileHeIsAsked?: true;
+};
+export type EmailedCode = (search: Search) => Promise<{ code: string } | NoCode | null>;
 
 export function emailedCode(deps: {
   log: EventLog;
@@ -28,7 +49,9 @@ export function emailedCode(deps: {
   accounts: Accounts | null;
   waitMs?: number;
   everyMs?: number;
-}) {
+  boxEveryMs?: number;
+  report?: (line: string) => void;
+}): EmailedCode {
   const { log, permissions, accounts } = deps;
 
   function mayRead(botId: string, account: string, origin: RunOrigin) {
@@ -36,77 +59,96 @@ export function emailedCode(deps: {
     return canUse(log.state().bots[botId]?.bot.apps ?? [], "gmail", account) && says === "does" && !judge.length;
   }
 
-  async function mailSince(
-    mailbox: Connection,
-    botId: string,
-    site: string,
-    since: number,
-    origin: RunOrigin,
-    signal: AbortSignal,
-  ) {
-    const senders = sendersFor(site);
-    const result = await accounts!.call(
-      `gmail/${mailbox.name}/GMAIL_FETCH_EMAILS`,
-      {
-        user_id: "me",
-        max_results: LISTED,
-        verbose: true,
-        include_payload: true,
-        query: `${senders.length > 1 ? `from:(${senders.join(" OR ")})` : `from:${senders[0]}`} after:${Math.floor(since / 1000) - 1} -in:sent -in:drafts -in:chats`,
-      },
-      signal,
-      (account) => {
-        if (account.id !== mailbox.id || !mayRead(botId, mailbox.name, origin)) throw new Error("No access");
-      },
-    );
-    if (result.isError || result.providerError) return null;
-    const page = MailPage.safeParse(result.structuredResult);
-    return page.success && !page.data.nextPageToken ? page.data.messages : null;
+  async function mailsIn(mailbox: Connection, { botId, starts, origin, signal }: Search): Promise<Mail[] | null> {
+    const mails: Mail[] = [];
+    let pageToken: string | null | undefined;
+    for (let page = 0; page < PAGES; page++) {
+      const result = await accounts!.call(
+        `gmail/${mailbox.name}/GMAIL_FETCH_EMAILS`,
+        {
+          user_id: "me",
+          max_results: LISTED,
+          verbose: true,
+          include_payload: true,
+          query: `after:${Math.floor(starts.page / 1000) - LOOK_BACK_S} -in:sent -in:drafts -in:chats`,
+          ...(pageToken ? { page_token: pageToken } : {}),
+        },
+        signal,
+        (account) => {
+          if (account.id !== mailbox.id || !mayRead(botId, mailbox.name, origin)) throw new Error("No access");
+        },
+      );
+      if (result.isError || result.providerError) return null;
+      const read = MailPage.safeParse(result.structuredResult).data;
+      if (!read) return null;
+      mails.push(...read.messages);
+      pageToken = read.nextPageToken;
+      if (!pageToken) return mails;
+    }
+    return null;
   }
 
-  return async (
-    botId: string,
-    site: string,
-    since: number,
-    origin: RunOrigin,
-    signal: AbortSignal,
-  ): Promise<string | null> => {
+  function used(botId: string, mailbox: Connection) {
+    log.append({
+      type: "tool.used",
+      use: {
+        id: crypto.randomUUID(),
+        botId,
+        app: "gmail",
+        tool: `gmail/${mailbox.name}/GMAIL_FETCH_EMAILS`,
+        outcome: "allowed",
+        at: Date.now(),
+      },
+    });
+  }
+
+  return async (search) => {
+    const { botId, page, starts, origin, signal, whileHeIsAsked } = search;
     if (!accounts || !(log.state().bots[botId]?.bot.apps ?? []).some((app) => app.split("/")[0] === "gmail"))
       return null;
-    const until = Date.now() + (deps.waitMs ?? WAIT_MS);
-    const mailboxes = (await accounts.connections(["gmail"], signal).catch(() => [])).filter(
+    const until = whileHeIsAsked ? Number.POSITIVE_INFINITY : Date.now() + (deps.waitMs ?? WAIT_MS);
+    const every = whileHeIsAsked ? (deps.boxEveryMs ?? BOX_EVERY_MS) : (deps.everyMs ?? EVERY_MS);
+    const none = (why: Why, mails: Mail[] = [], from: string[] = []): NoCode => {
+      if (!whileHeIsAsked && !signal.aborted)
+        deps.report?.(
+          `${new Date().toISOString()} emailed_code bot=${botId} host=${page.host} outcome=${why} page_opened=${new Date(starts.page).toISOString()} wants=${page.length ?? `up to ${page.upTo}`}${page.digits ? " digits" : ""} ${counts(mails, page, starts)}`,
+        );
+      return { why, from };
+    };
+    if (whileHeIsAsked) await nextLook(every, signal);
+    const connected = (await accounts.connections(["gmail"], signal).catch(() => [])).filter(
       (entry) => entry.integration === "gmail" && entry.lastHealth.status === "active",
     );
+    const named = connected.filter(({ identityLabel }) =>
+      page.sentTo && identityLabel?.includes("@") ? sameMailbox(identityLabel, page.sentTo) : true,
+    );
+    if (connected.length && !named.length) return none("other_mailbox");
     const looked = new Set<string>();
+    let unsure: string | null = null;
     while (!signal.aborted) {
-      const readable = mailboxes.filter(({ name }) => mayRead(botId, name, origin));
-      if (!readable.length) return null;
+      const readable = named.filter(({ name }) => mayRead(botId, name, origin));
+      if (!readable.length) return none("no_mailbox");
       const mails: Mail[] = [];
+      let missed = false;
       for (const mailbox of readable) {
         if (!looked.has(mailbox.id)) {
           looked.add(mailbox.id);
-          log.append({
-            type: "tool.used",
-            use: {
-              id: crypto.randomUUID(),
-              botId,
-              app: "gmail",
-              tool: `gmail/${mailbox.name}/GMAIL_FETCH_EMAILS`,
-              outcome: "allowed",
-              at: Date.now(),
-            },
-          });
+          used(botId, mailbox);
         }
-        const read = await mailSince(mailbox, botId, site, since, origin, signal).catch(() => null);
-        if (!read) return null;
-        if (!mayRead(botId, mailbox.name, origin)) return null;
+        const read = await mailsIn(mailbox, search).catch(() => null);
+        missed = !read;
+        if (!read) break;
+        if (!mayRead(botId, mailbox.name, origin)) return none("no_mailbox");
         mails.push(...read);
       }
-      const code = codeFrom(mails, site, since);
-      if (code === "unsure") return null;
-      if (code !== "none") return code;
-      if (Date.now() + (deps.everyMs ?? EVERY_MS) > until) return null;
-      await nextLook(deps.everyMs ?? EVERY_MS, signal);
+      const found: Found | NoCode = missed ? { why: "unreadable", from: [] } : judge(mails, page, starts);
+      if ("code" in found && (found.sure || found.code === unsure)) return { code: found.code };
+      unsure = "code" in found ? found.code : null;
+      const settled = "why" in found && ["several_codes", "unclear"].includes(found.why);
+      const stop = settled || (missed && !whileHeIsAsked);
+      if (stop || Date.now() + every > until)
+        return "why" in found ? none(found.why, mails, found.from) : none("no_mail", mails);
+      await nextLook(every, signal);
     }
     return null;
   };

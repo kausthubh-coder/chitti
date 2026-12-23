@@ -2,7 +2,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CardAnswer, ChatItemOf } from "@chitti/core/protocol";
+import type { CardAnswer, ChatItemOf, RunOrigin } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -11,6 +11,7 @@ import type { Accounts } from "../connections/accounts.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
+import type { CodeHints } from "./codePage.logic.ts";
 import { emailedCode } from "./emailedCode.ts";
 import { type FakeLogin, fakeOp, fakeToken, totpNow } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
@@ -23,13 +24,21 @@ afterEach(() => {
 });
 
 type Field = "username" | "password" | "code";
-type Step = { fields: Field[]; text?: string; host?: string; label?: string; result?: string } | null;
+type Step = {
+  fields: Field[];
+  text?: string;
+  host?: string;
+  label?: string;
+  result?: string;
+  hints?: Partial<CodeHints>;
+} | null;
 type Input = {
   site?: string;
   tabId?: string;
   reason?: string;
   fields?: Partial<Record<Field | "submit", string>>;
   ask_him?: { account: string | null };
+  origin?: RunOrigin;
 };
 const TYPES = { username: "text", password: "password", code: "text" };
 const SAVED: FakeLogin = {
@@ -50,7 +59,7 @@ const BOX_CLOSED =
   "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
 const NOT_WAITING = { ok: false as const, error: "This card is no longer waiting." };
 
-function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token") {
+function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token", boxEveryMs = 10_000) {
   const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
   const log = openEventLog(join(dir, "events.sqlite"));
   const abort = new AbortController();
@@ -120,9 +129,25 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       if (method === "Runtime.callFunctionOn") {
         const host = step?.host ?? "account.cengage.com";
         const name = params.objectId as Field | "submit";
-        if (params.functionDeclaration!.includes("isConnected"))
+        const fills = params.functionDeclaration!.includes("dispatchEvent");
+        if (!fills && params.functionDeclaration!.includes("isConnected"))
           return { result: { value: { host, address: `https://${host}/login` } } };
-        if (!params.functionDeclaration!.includes("dispatchEvent"))
+        if (params.functionDeclaration!.includes("codeHints"))
+          return {
+            result: {
+              value: {
+                boxes: 1,
+                maxLength: -1,
+                pattern: "",
+                inputMode: "",
+                type: "text",
+                near: step?.text ?? "",
+                title: "",
+                ...step?.hints,
+              },
+            },
+          };
+        if (!fills)
           return {
             result: {
               value: {
@@ -161,15 +186,18 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     reads: [] as string[],
     args: {} as object,
     unreadable: false,
+    perPage: Number.POSITIVE_INFINITY,
+    addresses: {} as Record<string, string>,
     onRead: () => {},
   };
+  const reports: string[] = [];
   const accounts = {
     connections: async () =>
       Object.keys(mail.inbox).map((name) => ({
         id: `gmail_${name}`,
         name,
         integration: "gmail",
-        identityLabel: null,
+        identityLabel: mail.addresses[name] ?? null,
         lastHealth: { status: "active" },
       })),
     call: async (path: string, args: object, _signal: AbortSignal, before: (account: object) => void) => {
@@ -180,7 +208,13 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       if (mail.unreadable) return { text: "null", isError: false, structuredResult: undefined };
       const messages = structuredClone(mail.inbox[name]!);
       mail.onRead();
-      return { text: JSON.stringify(messages), isError: false, structuredResult: { messages } };
+      const start = Number((args as { page_token?: string }).page_token ?? 0);
+      const next = start + mail.perPage;
+      const structuredResult = {
+        messages: messages.slice(start, next),
+        ...(next < messages.length ? { nextPageToken: String(next) } : {}),
+      };
+      return { text: JSON.stringify(structuredResult), isError: false, structuredResult };
     },
   } as unknown as Accounts;
   const service = loginTools({
@@ -192,7 +226,15 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     cards,
     permissions: testPermissions(log),
     accounts,
-    emailedCode: emailedCode({ log, permissions: testPermissions(log), accounts, waitMs: 200, everyMs: 10 }),
+    emailedCode: emailedCode({
+      log,
+      permissions: testPermissions(log),
+      accounts,
+      waitMs: 200,
+      everyMs: 10,
+      boxEveryMs,
+      report: (line) => reports.push(line),
+    }),
   });
   const mailTo = (name: string, code: string, extra: object = {}) =>
     mail.inbox[name]!.push({
@@ -207,8 +249,11 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     for (const name of names) mail.inbox[name] = [];
     log.append({ type: "bot.updated", botId: "school", patch: { apps: names.map((name) => `gmail/${name}`) } });
   };
-  const run = (botId = "school", input: Input = {}) =>
-    service.tools[0]!.run({ site: "account.cengage.com", ...input }, { botId, signal: abort.signal });
+  const run = (botId = "school", { origin, ...input }: Input = {}) =>
+    service.tools[0]!.run(
+      { site: "account.cengage.com", ...input },
+      { botId, signal: abort.signal, ...(origin ? { origin } : {}) },
+    );
   const refs = () =>
     Object.fromEntries(
       [...(current()?.fields ?? []), "submit" as const].map((name, index) => [
@@ -246,6 +291,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   return {
     log,
     mail,
+    reports,
     mailTo,
     giveMail,
     take,
@@ -936,7 +982,7 @@ test("a code from before this sign-in, from another site, or one of two goes to 
   }
 });
 
-test("Chitti asks for three mails from the site, and a reply it can't read is not taken as no mail", async () => {
+test("Chitti looks at all new mail, not only the site's, and a reply it can't read is not taken as no mail", async () => {
   const f = setup([{ ...SAVED, totp: undefined }]);
   f.giveMail("school");
   await atCodeStep(f);
@@ -946,7 +992,10 @@ test("Chitti asks for three mails from the site, and a reply it can't read is no
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await waiting;
   expect(f.mail.reads).toHaveLength(1);
-  expect(f.mail.args).toMatchObject({ max_results: 3, query: expect.stringMatching(/^from:cengage\.com after:\d+ /) });
+  expect(f.mail.args).toMatchObject({
+    max_results: 10,
+    query: expect.stringMatching(/^after:\d+ -in:sent -in:drafts -in:chats$/),
+  });
   expect(f.typed).toHaveLength(1);
 });
 
@@ -1108,4 +1157,314 @@ test("ask_him goes straight to the box, and taking over stops the look", async (
   expect(await looking).toBe("Kausthubh has the screen.");
   expect(g.typed).toHaveLength(1);
   expect(g.card()).toBeUndefined();
+});
+
+test("a code that comes while the private box is open is typed by Chitti, and the box closes", async () => {
+  for (const input of [{}, { ask_him: { account: null } }]) {
+    const f = setup([], undefined, 20);
+    f.giveMail("school");
+    f.setSteps([{ fields: ["code"] }, null]);
+    const waiting = f.fill("school", input);
+    const card = await f.waitCard();
+    const before = f.mail.reads.length;
+    while (f.mail.reads.length < before + 3) await Bun.sleep(5);
+    f.mailTo("school", "482913");
+    expect(await waiting).toBe(MAILED);
+    expect(f.typed).toEqual([{ code: "482913" }]);
+    expect(f.log.state().cards[card.id]).toMatchObject({ status: "withdrawn", close: { by: "chitti" } });
+    expect(await f.service.enter(card.id, "551902")).toEqual(NOT_WAITING);
+    expect(f.typed).toHaveLength(1);
+    expect(f.written()).not.toContain("482913");
+    f.setSteps([{ fields: ["code"] }, null]);
+    const again = f.fill("school", { ask_him: { account: null } });
+    const next = await f.waitCard();
+    expect(next.id).not.toBe(card.id);
+    f.answer("school", next.id, { type: "dismissed" });
+    expect(await again).toBe(BOX_CLOSED);
+  }
+});
+
+test("when his typing comes first, his is used and the mailed code is not", async () => {
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, { fields: ["code"], text: "Checking." }]);
+  const waiting = f.fill("school", { ask_him: { account: null } });
+  const card = await f.waitCard();
+  f.mail.onRead = () => void f.service.enter(card.id, "551902");
+  f.mailTo("school", "482913");
+  expect(await waiting).toStartWith("Chitti filled what he typed.");
+  await Bun.sleep(60);
+  expect(f.typed).toEqual([{ code: "551902" }]);
+  expect(f.log.state().cards[card.id]).toMatchObject({ status: "answered", close: { by: "you" } });
+});
+
+test("while the box is open, two codes, another sender or an older mail leave it for him, and a password box never looks", async () => {
+  for (const send of [
+    (f: ReturnType<typeof setup>) => ["482913", "771204"].forEach((code) => void f.mailTo("school", code)),
+    (f: ReturnType<typeof setup>) => f.mailTo("school", "482913", { sender: "x@cengage-login.com" }),
+    (f: ReturnType<typeof setup>) => f.mailTo("school", "482913", { messageTimestamp: Date.now() - 60_000 }),
+  ]) {
+    const f = setup([], undefined, 20);
+    f.giveMail("school");
+    f.setSteps([{ fields: ["code"] }, null]);
+    const waiting = f.fill("school", { ask_him: { account: null } });
+    const card = await f.waitCard();
+    send(f);
+    await Bun.sleep(80);
+    expect(f.mail.reads.length).toBeGreaterThan(0);
+    expect(f.card()?.id).toBe(card.id);
+    f.answer("school", card.id, { type: "dismissed" });
+    expect(await waiting).toBe(BOX_CLOSED);
+    const reads = f.mail.reads.length;
+    await Bun.sleep(60);
+    expect(f.mail.reads).toHaveLength(reads);
+    expect(f.typed).toEqual([]);
+  }
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["password"] }]);
+  const waiting = f.fill("school", FOR_HIM);
+  const card = await f.waitCard();
+  await Bun.sleep(60);
+  f.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+  expect(f.mail.reads).toEqual([]);
+});
+
+test("a run his routine or a mail started may read the mailbox like one he started in chat", async () => {
+  for (const origin of [
+    { type: "routine", routineId: "nightly" },
+    { type: "signal", kind: "gmail", signalId: "gmail:school:1", routineId: "watch" },
+  ] as const) {
+    const f = setup();
+    f.giveMail("school");
+    f.setSteps([{ fields: ["code"] }, null]);
+    f.mailTo("school", "482913");
+    expect(await f.fill("school", { origin })).toBe(MAILED);
+    expect(f.typed).toEqual([{ code: "482913" }]);
+  }
+});
+
+const HALDEN = "halden.fa.ocs.oraclecloud.com";
+const byOracle = {
+  sender: "halden.fa.sender@workflow.email.us-ashburn-1.ocs.oraclecloud.com",
+  subject: "Confirm your identity",
+};
+
+test("another employer's form on the same system, or a late first call, never makes a waiting code look old", async () => {
+  for (const looksAtTheOther of [true, false]) {
+    const f = setup();
+    f.giveMail("school");
+    f.openPage(Date.now() - 45_000);
+    f.setSteps([{ fields: ["code"], host: HALDEN }, null]);
+    f.visit(`https://${HALDEN}/apply/email`);
+    f.mailTo("school", "482913", { ...byOracle, messageTimestamp: Date.now() - 6_000 });
+    if (looksAtTheOther) {
+      f.tabs.all.push({ ...f.target, id: "other", url: "https://quill.fa.us2.oraclecloud.com/apply/email" });
+      await f.run("school", { site: "quill.fa.us2.oraclecloud.com" });
+    }
+    await f.run("school", { site: HALDEN });
+    expect(await f.fill("school", { site: HALDEN })).toBe(MAILED);
+    expect(f.typed).toEqual([{ code: "482913" }]);
+  }
+});
+
+const byGreenhouse = {
+  sender: "Greenhouse <no-reply@us.greenhouse-mail.io>",
+  subject: "Security code for your application to Halden",
+};
+const greenhouseWords = (code: string) =>
+  `Copy and paste this code into the security code field on your application: ${code} After you enter the code, resubmit your application.`;
+
+test("a Greenhouse form inside an employer's page takes Greenhouse's code; the employer's own field never does", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.visit("https://careers.halden.example/apply");
+  const frame = {
+    fields: ["code"] as Field[],
+    host: "job-boards.greenhouse.io",
+    text: "Enter the 8-character code to confirm you're a human.",
+    hints: { boxes: 8, maxLength: 1, title: "Job Application for Analyst at Halden" },
+  };
+  f.setSteps([frame, { ...frame, text: "Wrong code." }]);
+  f.openPage(Date.now() - 58_000);
+  const at = { ...byGreenhouse, messageTimestamp: Date.now() - 6_000 };
+  f.mailTo("school", "", { ...at, messageText: greenhouseWords("aB3dE6gH") });
+  expect(await f.fill("school", { site: "careers.halden.example" })).toContain("Wrong code.");
+  expect(f.typed).toEqual([{ code: "aB3dE6gH" }]);
+  const again = f.fill("school", { site: "careers.halden.example" });
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await again;
+  expect(f.typed).toHaveLength(1);
+
+  const g = setup();
+  g.giveMail("school");
+  g.visit("https://careers.halden.example/apply");
+  g.setSteps([{ ...frame, host: "careers.halden.example" }, null]);
+  g.mailTo("school", "", { ...byGreenhouse, messageText: greenhouseWords("aB3dE6gH") });
+  const waiting = g.fill("school", { site: "careers.halden.example" });
+  g.answer("school", (await g.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(g.typed).toEqual([]);
+});
+
+test("a code behind a page of other mail from the same site is found, and two codes on two pages are still two", async () => {
+  for (const second of [null, "771204"]) {
+    const f = setup();
+    f.giveMail("school");
+    f.mail.perPage = 3;
+    f.setSteps([{ fields: ["code"] }, null]);
+    if (second) f.mailTo("school", second);
+    for (let n = 0; n < 4; n++) f.mailTo("school", "", { subject: "Thanks for applying", messageText: "We got it." });
+    f.mailTo("school", "482913");
+    const waiting = f.fill();
+    if (second) f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+    expect(await waiting).toBe(second ? BOX_CLOSED : MAILED);
+    expect(f.typed).toEqual(second ? [] : [{ code: "482913" }]);
+  }
+});
+
+test("a look that finds no code says why to the bot's card and in one line of counts and sender domains", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }]);
+  f.mailTo("school", "482913", { sender: "Rowan Vale <rowan@mail.halden.example>" });
+  f.mailTo("school", "", { subject: "Lunch", messageText: "See you at noon." });
+  f.mailTo("school", "771204", { sender: "x@quill.example", messageTimestamp: Date.now() - 60_000 });
+  const waiting = f.fill();
+  const card = await f.waitCard();
+  const why = "A code came from mail.halden.example, and Chitti can't tell that it belongs to this page.";
+  expect(card.card).toMatchObject({ reason: `account.cengage.com wants a code. ${why}` });
+  expect(await waiting).toBe(`${why} ${UNANSWERED}`);
+  expect(f.reports.map((line) => line.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>"))).toEqual([
+    "<time> emailed_code bot=school host=account.cengage.com outcome=unexpected_sender page_opened=<time> wants=up to 8 read=3 without_code=1 unexpected=1(mail.halden.example) too_early=1(quill.example)",
+  ]);
+  expect(f.reports.join() + f.written()).not.toMatch(/482913|771204|Rowan|Lunch/);
+});
+
+const passed = (domain: string) => ({
+  payload: {
+    headers: [{ name: "Authentication-Results", value: `mx.google.com; dkim=pass; dmarc=pass header.from=${domain}` }],
+  },
+});
+
+test("an unknown sender whose mail names only this page is used once a second look still shows one code", async () => {
+  const outside = {
+    sender: "Codes <codes@mailer-nine.example>",
+    messageText: "Your code for account.cengage.com is 482913.",
+    ...passed("mailer-nine.example"),
+  };
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  f.mailTo("school", "", outside);
+  expect(await f.fill()).toBe(MAILED);
+  expect(f.mail.reads).toHaveLength(2);
+  expect(f.typed).toEqual([{ code: "482913" }]);
+
+  const g = setup();
+  g.giveMail("school");
+  g.setSteps([{ fields: ["code"] }, null]);
+  g.mailTo("school", "", outside);
+  let looks = 0;
+  g.mail.onRead = () => {
+    if (++looks === 1) g.mailTo("school", "771204");
+  };
+  expect(await g.fill()).toBe(MAILED);
+  expect(g.typed).toEqual([{ code: "771204" }]);
+});
+
+test("an expired code sends the bot to the page's new-code button once, then he gets the box", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
+  f.openPage(Date.now() - 60 * 60_000);
+  f.mailTo("school", "482913", { messageTimestamp: Date.now() - 12 * 60_000 });
+  const why = "The code from cengage.com is older than this step, so it has probably expired.";
+  expect(await f.fill()).toBe(
+    `${why} Press "Send New Code" on the page once, then call sign_in again with the code field.`,
+  );
+  expect(f.card()).toBeUndefined();
+  const again = f.fill();
+  const card = await f.waitCard();
+  expect(card.card).toMatchObject({ reason: `account.cengage.com wants a code. ${why}` });
+  f.answer("school", card.id, { type: "dismissed" });
+  await again;
+  expect(f.typed).toEqual([]);
+
+  const g = setup();
+  g.giveMail("school");
+  g.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
+  g.openPage(Date.now() - 60 * 60_000);
+  g.mailTo("school", "482913", { messageTimestamp: Date.now() - 12 * 60_000 });
+  await g.fill();
+  g.mailTo("school", "551902");
+  expect(await g.fill()).toBe(MAILED);
+  expect(g.typed).toEqual([{ code: "551902" }]);
+});
+
+test("a page left open longer than a code lasts asks for a new code, even with its old mail long gone", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
+  f.openPage(Date.now() - 3 * 60 * 60_000);
+  expect(await f.fill()).toBe(
+    'This page has been open longer than a code lasts, so its code has probably expired. Press "Send New Code" on the page once, then call sign_in again with the code field.',
+  );
+  f.mailTo("school", "551902");
+  expect(await f.fill()).toBe(MAILED);
+  expect(f.card()).toBeUndefined();
+});
+
+test("the page's own words pick the mailbox, and a mailbox he didn't connect goes to him with the reason", async () => {
+  const text = "The code was sent to rowan.vale+jobs@gmail.com.";
+  const f = setup();
+  f.giveMail("school", "personal");
+  f.mail.addresses = { school: "rv@halden.example", personal: "RowanVale@gmail.com" };
+  f.setSteps([{ fields: ["code"], text }, null]);
+  f.mailTo("school", "771204");
+  f.mailTo("personal", "482913");
+  expect(await f.fill()).toBe(MAILED);
+  expect(new Set(f.mail.reads)).toEqual(new Set(["gmail/personal/GMAIL_FETCH_EMAILS"]));
+  expect(f.typed).toEqual([{ code: "482913" }]);
+
+  const g = setup();
+  g.giveMail("school");
+  g.mail.addresses = { school: "rv@halden.example" };
+  g.setSteps([{ fields: ["code"], text }, null]);
+  g.mailTo("school", "771204");
+  const waiting = g.fill();
+  const card = await g.waitCard();
+  expect(card.card).toMatchObject({
+    reason:
+      "account.cengage.com wants a code. The page sent the code to rowan.vale+jobs@gmail.com, and this bot can't read that mailbox.",
+  });
+  g.answer("school", card.id, { type: "dismissed" });
+  await waiting;
+  expect(g.mail.reads).toEqual([]);
+  expect(g.typed).toEqual([]);
+});
+
+test("split boxes take only a whole code from him, and a page that drops part of one gets nothing sent", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"], hints: { boxes: 6, maxLength: 1 } }, null]);
+  const waiting = f.fill("school", { ask_him: { account: null } });
+  const { id } = await f.waitCard();
+  expect(await f.service.enter(id, "48291")).toEqual({
+    ok: false,
+    error: "This page takes 6 characters.",
+  });
+  expect(f.card()?.id).toBe(id);
+  expect(f.typed).toEqual([]);
+  expect(await f.service.enter(id, "482 913")).toEqual({ ok: true });
+  expect(await waiting).toStartWith("Chitti filled what he typed");
+
+  const g = setup();
+  g.giveMail("school");
+  g.setSteps([{ fields: ["code"], result: "not held" }]);
+  g.mailTo("school", "482913");
+  expect(await g.fill()).toStartWith("The page didn't keep the whole code, so Chitti sent nothing.");
+  g.setSteps([{ fields: ["code"] }, null]);
+  expect(await g.fill()).toBe(MAILED);
+  expect(g.typed).toEqual([{ code: "482913" }, { code: "482913" }]);
 });
