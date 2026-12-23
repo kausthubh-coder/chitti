@@ -540,7 +540,12 @@ export function createChitti(options: AppOptions) {
         cards,
         permissions,
         accounts: options.accounts ?? null,
-        emailedCode: emailedCode({ log, permissions, accounts: options.accounts ?? null }),
+        emailedCode: emailedCode({
+          log,
+          permissions,
+          accounts: options.accounts ?? null,
+          report: options.report,
+        }),
         scriptPageAt: dialogs.scriptPageAt,
       })
     : null;

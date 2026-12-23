@@ -22,11 +22,12 @@ export function screenPrompts(log: EventLog, approvals: Approvals, hostName: str
     signal: AbortSignal,
     request: Parameters<Approvals["ask"]>[1],
   ) {
+    const turnId = log.state().bots[botId]?.turn?.id;
+    if (!turnId) return false;
     const key = turnKey(botId, surface, request.site);
     const known = decided.get(botId) ?? new Map<string, boolean>();
     decided.set(botId, known);
     if (known.has(key)) return known.get(key) === true;
-    const turnId = log.state().bots[botId]?.turn?.id;
     const controller = new AbortController();
     pending.set(controller, { botId, surface });
     try {
@@ -60,7 +61,7 @@ export function screenPrompts(log: EventLog, approvals: Approvals, hostName: str
     async decide(botId: string, surface: ScreenSurface, origin: RunOrigin, raw: unknown, signal: AbortSignal) {
       const prompt = ScreenPrompt.safeParse(raw);
       const bot = log.state().bots[botId];
-      if (!prompt.success || !bot?.turn || bot.turn.stopped) return false;
+      if (!prompt.success || !bot || bot.turn?.stopped) return false;
       const meta = prompt.data;
       const access = bot.bot.screenAccess ?? DEFAULT_SCREEN_ACCESS;
       const ask = (request: Parameters<Approvals["ask"]>[1]) => allow(botId, surface, origin, signal, request);

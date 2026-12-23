@@ -1,12 +1,13 @@
 import { sharedByEmployers } from "@chitti/core/jobSites.logic";
 import type { Cdp } from "./cdp.ts";
+import { type CodeHints, codePage } from "./codePage.logic.ts";
 import { hostOf } from "./hosts.logic.ts";
 import { passwordRules } from "./newPassword.logic.ts";
 
 export type FieldName = "username" | "password" | "code";
 export type StepField = FieldName | "repeat" | "submit";
 export type LoginValues = Partial<Record<FieldName, string>>;
-export type FillResult = "submitted" | "filled" | "changed" | "disabled";
+export type FillResult = "submitted" | "filled" | "changed" | "disabled" | "not held";
 export type PageControl = { ref: string; host: string; kind: "field" | "button"; type: string; label: string };
 export type PageFields = { controls: PageControl[]; text: string; settled: boolean; botCheck: boolean };
 export type FoundControl = { sessionId: string | undefined; objectId: string; host: string; address: string };
@@ -233,11 +234,14 @@ async function objectFor(cdp: Cdp, sessionId: string | undefined, backendNodeId:
   return object.objectId;
 }
 
+const withHelpers = (run: (...given: never[]) => unknown, ...helpers: ((...given: never[]) => unknown)[]) =>
+  `function (...given) { ${helpers.join("; ")}; return (${run}).apply(this, given); }`;
+
 async function readFrom<T>(
   cdp: Cdp,
   sessionId: string | undefined,
   objectId: string,
-  read: (this: HTMLElement, ...args: never[]) => T,
+  read: ((this: HTMLElement, ...args: never[]) => T) | string,
   args: { value: unknown }[],
   signal: AbortSignal,
 ) {
@@ -277,6 +281,61 @@ async function findControl(
   }
 }
 
+function codeBoxes(field: HTMLInputElement) {
+  const { top } = field.getBoundingClientRect();
+  const isBox = (input: HTMLInputElement) =>
+    ["text", "tel", "number", "password"].includes(input.type) &&
+    input.getClientRects().length > 0 &&
+    Math.abs(input.getBoundingClientRect().top - top) < 4 &&
+    (input.maxLength === 1 || input.offsetWidth < 90);
+  for (let around = field.parentNode; around; around = around.parentNode) {
+    const boxes = [...(around as ParentNode).querySelectorAll("input")].filter(isBox);
+    if (boxes.length >= 4 && boxes.length <= 10 && boxes.includes(field)) return boxes;
+  }
+  return [field];
+}
+
+function codeHints(this: HTMLElement): CodeHints {
+  const field = this as HTMLInputElement;
+  const boxes = codeBoxes(field);
+  let around: HTMLElement = field;
+  while (around.parentElement && around.innerText.trim().length < 80) around = around.parentElement;
+  const named = boxes.map((box) => `${box.getAttribute("aria-label") ?? ""} ${box.placeholder} ${box.title}`);
+  return {
+    boxes: boxes.length,
+    maxLength: field.maxLength,
+    pattern: field.pattern,
+    inputMode: field.inputMode,
+    type: field.type,
+    near: [...named, around.innerText].join("\n").slice(0, 1500),
+    title: this.ownerDocument.title,
+  };
+}
+
+async function typeCode(boxes: HTMLInputElement[], code: string) {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const plain = (text: string) => text.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+  const holds = (box: HTMLInputElement, text: string) => !box.isConnected || plain(box.value) === plain(text);
+  const parts = boxes.length > 1 ? [...code.replace(/[\s-]/g, "")] : [code];
+  if (parts.length !== boxes.length) return false;
+  for (const [index, box] of boxes.entries()) {
+    const part = parts[index]!;
+    hideSecret.call(box);
+    box.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, part);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    await pause();
+    if (holds(box, part)) continue;
+    box.focus();
+    box.select();
+    box.ownerDocument.execCommand("insertText", false, part);
+    await pause();
+    if (!holds(box, part)) return false;
+  }
+  return boxes.some((box) => !box.isConnected) || boxes.every((box, index) => holds(box, parts[index]!));
+}
+
 async function typeLogin(
   host: string,
   values: LoginValues,
@@ -286,13 +345,16 @@ async function typeLogin(
   code: HTMLInputElement | null,
   submit: HTMLButtonElement | null,
 ) {
+  const boxes = code ? codeBoxes(code) : [];
   const fields = [
     [username, values.username, false],
     [password, values.password, true],
     [repeat, values.password, true],
-    [code, values.code, false],
   ] as const;
-  for (const [field, , secret] of fields)
+  for (const [field, secret] of [
+    ...fields.map(([field, , secret]) => [field, secret] as const),
+    ...boxes.map((box) => [box, false] as const),
+  ])
     if (
       field &&
       (field.ownerDocument.defaultView?.location.hostname !== host ||
@@ -312,6 +374,7 @@ async function typeLogin(
     field.dispatchEvent(new Event("input", { bubbles: true }));
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }
+  if (values.code !== undefined && !(await typeCode(boxes, values.code))) return "not held";
   if (!submit) return "filled";
   for (let wait = 0; wait < 20; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -336,7 +399,7 @@ async function fillFields(
     "Runtime.callFunctionOn",
     {
       objectId: first.objectId,
-      functionDeclaration: typeLogin.toString(),
+      functionDeclaration: withHelpers(typeLogin, hideSecret, codeBoxes, typeCode),
       arguments: [
         { value: host },
         { value: values },
@@ -369,6 +432,11 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
     read: () => readFields(cdp, documentsOf, FIELD_TYPES, signal, typedSecrets),
     readCardForm: () => readFields(cdp, documentsOf, CARD_FIELD_TYPES, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
+    async codePage({ sessionId, objectId, host, address }: FoundControl, ownHost: string) {
+      const hints = await readFrom<CodeHints>(cdp, sessionId, objectId, withHelpers(codeHints, codeBoxes), [], signal);
+      if (!hints) throw new Error("The code field is gone.");
+      return codePage({ host, address, ownTab: host === ownHost }, hints);
+    },
     async passwordRules({ sessionId, objectId }: FoundControl) {
       const hints = await readFrom(cdp, sessionId, objectId, passwordHints, [], signal);
       return passwordRules(hints ?? { text: "", min: -1, max: -1 });

@@ -42,6 +42,7 @@
     "e2e:sessions": "bun apps/server/src/logins/sessions.e2e.ts",
     "e2e:signin": "bun apps/server/src/logins/signin.e2e.ts",
     "e2e:create-accounts": "bun scripts/e2e/create-accounts.ts",
+    "e2e:emailed-codes": "bun scripts/e2e/emailed-codes.ts",
     "e2e:cards": "bun apps/server/src/logins/cards.e2e.ts",
     "e2e:devices": "bun scripts/e2e/devices.ts"
   },

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { codeFrom, type Mail } from "./emailedCode.logic.ts";
+import { FAMILIES, type Family, FIELDS, mailFor, pageFor } from "./codeMailFixture.ts";
+import { type CodePage, codePage, newCodeButton } from "./codePage.logic.ts";
+import { counts, judge, type Mail, whyNoCode } from "./emailedCode.logic.ts";
 
 const SINCE = Date.UTC(2026, 11, 22, 20, 0, 0, 400);
 const mail = (extra: Partial<Mail> = {}): Mail => ({
@@ -9,6 +11,13 @@ const mail = (extra: Partial<Mail> = {}): Mail => ({
   messageText: "Your verification code is 482913. It expires in 10 minutes.",
   ...extra,
 });
+const UNSAID = { boxes: 1, maxLength: -1, pattern: "", inputMode: "", type: "text", near: "", title: "" };
+function codeFrom(mails: Mail[], host: string, since: number) {
+  const page = codePage({ host, address: `https://${host}/`, ownTab: true }, UNSAID);
+  const found = judge(mails, page, { step: since, page: since, outwaited: false });
+  if ("code" in found) return found.code;
+  return ["several_codes", "unclear"].includes(found.why) ? "unsure" : "none";
+}
 const read = (...mails: Mail[]) => codeFrom(mails, "account.cengage.com", SINCE);
 const text = (messageText: string, subject = "Sign in") => read(mail({ messageText, subject }));
 
@@ -81,4 +90,249 @@ test("a job application system mails its codes from its own domain, and only tha
   expect(read(sent)).toBe("none");
   const lookalike = mail({ sender: "Halden <halden@myworkday.com.example.test>" });
   expect(codeFrom([lookalike], "halden.wd5.myworkdayjobs.com", SINCE)).toBe("none");
+});
+
+const OPENED = SINCE - 60_000;
+const starts = { step: SINCE, page: OPENED, outwaited: false };
+const look = (page: CodePage, ...mails: Mail[]) => judge(mails, page, starts);
+const [greenhouse, , , , oracle] = FAMILIES as [Family, Family, Family, Family, Family];
+const family = (name: string) => FAMILIES.find((each) => each.name.startsWith(name))!;
+const itself = family("Oracle, mailed by the employer itself");
+const unseen = family("a site nobody has seen");
+
+for (const each of FAMILIES)
+  for (const field of FIELDS)
+    test(`${each.name}, in ${field}`, () => {
+      const page = pageFor(each, field);
+      const found = look(page, mailFor(each, SINCE + 5_000));
+      if (each.from === "outside" && field === "a frame") expect(found).toMatchObject({ why: "unexpected_sender" });
+      else expect(found).toEqual({ code: each.code, sure: each.from !== "outside" });
+      expect(look(page, mailFor(each, OPENED - 60_000))).toMatchObject({
+        why: each.from === "outside" ? "no_mail" : "expired",
+      });
+    });
+
+test("no family's code is ever taken by another family's page", () => {
+  const companyOf = ({ address }: Family) => {
+    const site = new URL(address).hostname.split(".").slice(-2).join(".");
+    return ["lifeattiktok.com", "joinbytedance.com", "bytedance.com"].includes(site) ? "ByteDance" : site;
+  };
+  for (const page of FAMILIES)
+    for (const mailed of FAMILIES) {
+      if (companyOf(page) === companyOf(mailed)) continue;
+      for (const field of FIELDS)
+        expect([page.name, mailed.name, look(pageFor(page, field), mailFor(mailed, SINCE + 5_000))]).toMatchObject([
+          page.name,
+          mailed.name,
+          { why: expect.stringMatching(/^(?:unexpected_sender|no_mail)$/) },
+        ]);
+    }
+});
+
+test("on a system many employers share, a code for another employer is refused, and the right one of two is taken", () => {
+  const other = {
+    ...greenhouse,
+    subject: "Security code for your application to Tessel Group",
+    text: greenhouse.text.replace(greenhouse.code, "11112222"),
+  };
+  const otherTenant = {
+    ...oracle,
+    sender: oracle.sender.replace("qvzkjb", "tessel"),
+    text: oracle.text.replace(oracle.code, "111222"),
+  };
+  for (const [right, wrong] of [
+    [greenhouse, other],
+    [oracle, otherTenant],
+  ] as const) {
+    const page = pageFor(right, "split boxes");
+    expect(look(page, mailFor(wrong, SINCE + 5_000))).toMatchObject({ why: "other_employer" });
+    expect(look(page, mailFor(wrong, SINCE + 5_000), mailFor(right, SINCE + 4_000))).toEqual({
+      code: right.code,
+      sure: true,
+    });
+  }
+});
+
+test("an employer whose name or tenant is only part of this one's is still another employer", () => {
+  const at = SINCE + 5_000;
+  const named = (name: string) => ({ ...greenhouse, subject: `Security code for your application to ${name}` });
+  for (const name of ["Halde", "Lab", "Ha", "Jobs at Tessel"])
+    expect(look(pageFor(greenhouse, "split boxes"), mailFor(named(name), at))).toMatchObject({ why: "other_employer" });
+  for (const name of ["Halden Labs", "Halden Labs.", "halden labs"])
+    expect(look(pageFor(greenhouse, "split boxes"), mailFor(named(name), at))).toMatchObject({ code: greenhouse.code });
+  const tenant = (name: string) => ({ ...oracle, sender: oracle.sender.replace("qvzkjb", name) });
+  expect(look(pageFor(oracle, "split boxes"), mailFor(tenant("qvzk"), at))).toMatchObject({ why: "other_employer" });
+  const long = { ...oracle, address: oracle.address.replace("qvzkjb.", "fa-qvzk-saasprod1.") };
+  for (const name of ["qvzk", "fa-qvzk-saasprod1"])
+    expect(look(pageFor(long, "split boxes"), mailFor(tenant(name), at))).toMatchObject({ code: oracle.code });
+});
+
+test("a year or an address that is in both the page and the mail doesn't make another employer's code this one's", () => {
+  const page = pageFor(
+    { ...greenhouse, address: "https://job-boards.greenhouse.io/haldenlabs/jobs/4012778?season=2026&zip=10011" },
+    "split boxes",
+  );
+  const other = { ...greenhouse, subject: "Security code for your application to Tessel Group" };
+  expect(look(page, mailFor(other, SINCE + 5_000))).toMatchObject({ why: "other_employer" });
+});
+
+test("a page that names a bank, Google or any other company never gets that company's code", () => {
+  const evil = (words: string) =>
+    codePage(
+      { host: "jobs.lure.example", address: `https://jobs.lure.example/${words}`, ownTab: true },
+      { ...UNSAID, boxes: 6, maxLength: 1, near: `Enter the 6-digit code ${words} sent you`, title: words },
+    );
+  for (const [words, sender, text] of [
+    ["Google", "Google <no-reply@accounts.google.com>", "482913 is your Google verification code."],
+    ["Chase", "Chase <no-reply@alertsp.chase.com>", "Your Chase code is 482913."],
+    ["Harbor Bank", "Harbor <alerts@harborbank.com>", "Your code is 482913."],
+    ["Acme Health", "Acme Health <no-reply@acmehealth.com>", "Your Acme Health code is 482913."],
+    ["Greenhouse", greenhouse.sender, "Your security code is: 482913"],
+  ] as const)
+    expect(look(evil(words), mailFor({ sender, subject: "Your code", text }, SINCE + 5_000))).toMatchObject({
+      why: "unexpected_sender",
+    });
+});
+
+test("an identity, bank, payment or password service is refused even when its mail names the page", () => {
+  const page = pageFor(unseen, "one box");
+  for (const sender of [
+    "no-reply@accounts.google.com",
+    "no-reply@id.apple.com",
+    "account-security-noreply@accountprotection.microsoft.com",
+    "hello@1password.com",
+    "service@paypal.com",
+    "alerts@harborbank.com",
+    "no-reply@login.gov",
+    "rowan.vale@gmail.com",
+  ])
+    expect(look(page, mailFor({ ...unseen, sender }, SINCE + 5_000))).toMatchObject({ why: "unexpected_sender" });
+  const forwarded = { ...unseen, text: `Your Google code is 482913. careers.quillworks.example` };
+  expect(look(page, mailFor(forwarded, SINCE + 5_000))).toMatchObject({ why: "unexpected_sender" });
+});
+
+test("a planted mail gets nowhere: two sites named, a failed or missing check, a lookalike, or a second code", () => {
+  const page = pageFor(unseen, "one box");
+  const at = SINCE + 5_000;
+  const no = (extra: Partial<Family>) => look(page, mailFor({ ...unseen, ...extra }, at));
+  expect(no({ text: `${unseen.text} Or on login.example.com.` })).toMatchObject({ why: "unexpected_sender" });
+  expect(no({ text: "Your code is 482913.", subject: "Your code" })).toMatchObject({ why: "unexpected_sender" });
+  expect(
+    no({ subject: "Your code", text: "Your code is 482913 for careers.quillworks.example.lure.com" }),
+  ).toMatchObject({ why: "unexpected_sender" });
+  expect(look(page, mailFor(unseen, at, "fail"))).toMatchObject({ why: "not_real" });
+  expect(look(page, { ...mailFor(unseen, at), payload: null })).toMatchObject({ why: "unexpected_sender" });
+  const planted = { ...unseen, sender: "a@lure.example", text: unseen.text.replace("482913", "111222") };
+  expect(look(page, mailFor(unseen, at), mailFor(planted, at))).toMatchObject({ why: "several_codes" });
+  const unrelated = { ...unseen, sender: "a@quill.example", subject: "Your code", text: "Your code is 111222." };
+  expect(look(page, mailFor(unseen, at), mailFor(unrelated, at))).toMatchObject({ why: "several_codes" });
+
+  for (const known of [greenhouse, oracle]) {
+    const wanted = pageFor(known, "split boxes");
+    const fake = { ...known, text: known.text.replace(known.code, known.code.replaceAll(/\d/g, "1")) };
+    for (const sender of [
+      "a@greenhouse-mail.io.lure.example",
+      "a@us-greenhouse-mail.io",
+      "a@oraclecloud.com.lure.example",
+    ])
+      expect(look(wanted, mailFor({ ...fake, sender }, at))).toMatchObject({ why: "unexpected_sender" });
+    expect(look(wanted, mailFor(fake, at, "fail"))).toMatchObject({ why: "not_real" });
+    expect(look(wanted, mailFor({ ...fake, sender: "a@lure.example" }, at), mailFor(known, at))).toEqual({
+      code: known.code,
+      sure: true,
+    });
+  }
+  const wanted = pageFor(itself, "split boxes");
+  expect(look(wanted, mailFor({ ...itself, sender: "a@marlowfinch-careers.com" }, at))).toMatchObject({
+    why: "unexpected_sender",
+  });
+  expect(look(wanted, mailFor({ ...itself, text: `${itself.text} login.example.com` }, at))).toMatchObject({
+    why: "unexpected_sender",
+  });
+});
+
+test("what the page says it needs decides which number is the code", () => {
+  const text =
+    "Your code for order 77120455 and job 25011 is ready. Use code 482913 or call 9195550142. Code 1234 is old.";
+  const at = SINCE + 5_000;
+  const wants = (hints: Partial<typeof UNSAID>) =>
+    look(
+      codePage(
+        { host: "account.cengage.com", address: "https://account.cengage.com/", ownTab: true },
+        { ...UNSAID, ...hints },
+      ),
+      mail({ messageText: text, messageTimestamp: at }),
+    );
+  const sure = { code: "482913", sure: true };
+  expect(wants({ boxes: 6, maxLength: 1 })).toEqual(sure);
+  expect(wants({ near: "Enter the 6-digit code" })).toEqual(sure);
+  expect(wants({ near: "Type the six digit code" })).toEqual(sure);
+  expect(wants({ pattern: "[0-9]{6}" })).toEqual(sure);
+  expect(wants({ pattern: "\\d{6}" })).toEqual(sure);
+  expect(wants({ near: "Enter the 4-digit code" })).toEqual({ code: "1234", sure: true });
+  expect(wants({})).toMatchObject({ why: "unclear" });
+});
+
+test("a newer step's code wins over an older one, and two in the same step are his to settle", () => {
+  const page = pageFor(oracle, "split boxes");
+  const older = { ...oracle, text: oracle.text.replace(oracle.code, "111222") };
+  expect(look(page, mailFor(older, SINCE - 20_000), mailFor(oracle, SINCE + 2_000))).toEqual({
+    code: oracle.code,
+    sure: true,
+  });
+  expect(look(page, mailFor(older, SINCE - 20_000))).toEqual({ code: "111222", sure: true });
+  expect(look(page, mailFor(older, SINCE + 1_000), mailFor(oracle, SINCE + 2_000))).toMatchObject({
+    why: "several_codes",
+  });
+});
+
+test("a code cut off at the end of a preview is not read, and a link is never a code", () => {
+  const long = `${"We need you to confirm your identity so that your application is considered. ".repeat(2)}Your code is 482913`;
+  const at = SINCE + 5_000;
+  const page = pageFor({ ...oracle, near: "Enter the code", code: "482913" }, "one box");
+  expect(look(page, { ...mailFor({ ...oracle, text: long, shape: "preview" }, at), preview: long })).toMatchObject({
+    why: "no_mail",
+  });
+  const link = {
+    ...family("Workday"),
+    shape: "text",
+    text: "Click this link to confirm your email address: https://haldenlabs.wd5.myworkdayjobs.com/activate/482913",
+  } as const;
+  expect(look(pageFor(link, "one box"), mailFor(link, at))).toMatchObject({ why: "no_mail" });
+});
+
+test("the page names the mailbox and its button for a new code", () => {
+  const sentTo = (near: string) => codePage({ host: "x.test", address: "", ownTab: true }, { ...UNSAID, near }).sentTo;
+  expect(sentTo(oracle.near)).toBe("rowan.vale@example.test");
+  expect(sentTo("We emailed a code to r•••e@example.test")).toBeNull();
+  expect(sentTo("We emailed a code to r***e@example.test")).toBeNull();
+  expect(sentTo("Questions? Write to help@example.test")).toBeNull();
+  const button = (label: string) => newCodeButton({ controls: [{ label: "Submit" }, { label }], text: "" });
+  for (const label of ["Send New Code", "Resend code", "Request a new code", "Get another code", "Re-send"])
+    expect(button(label)).toBe(label);
+  for (const label of ["Send", "New application", "Create account"]) expect(button(label)).toBeNull();
+});
+
+test("giving up says why in plain words, and the log keeps counts and sender domains, never a word of a mail", () => {
+  const page = pageFor(oracle, "split boxes");
+  const at = SINCE + 5_000;
+  const mails = [
+    mailFor({ ...unseen, sender: "Rowan Vale <rowan.vale@mail.quill.example>" }, at),
+    mailFor(oracle, OPENED - 60_000),
+    mailFor({ ...oracle, subject: "Thanks", text: "We got it, Rowan." }, at),
+  ];
+  const sentence = (...these: Mail[]) => {
+    const found = look(page, ...these);
+    return "why" in found ? whyNoCode(found, page) : null;
+  };
+  expect(sentence()).toBe("No mail with a code came.");
+  expect(sentence(mails[0]!)).toBe(
+    "A code came from mail.quill.example, and Chitti can't tell that it belongs to this page.",
+  );
+  expect(sentence(mails[1]!)).toBe(
+    "The code from workflow.email.us-ashburn-1.ocs.oraclecloud.com is older than this step, so it has probably expired.",
+  );
+  expect(counts(mails, page, starts)).toBe(
+    "read=3 without_code=1 unexpected=1(mail.quill.example) too_early=1(workflow.email.us-ashburn-1.ocs.oraclecloud.com)",
+  );
 });

@@ -318,6 +318,23 @@ test("OneQuestionPerApp: an app asks once per turn, and a no stays a no until th
   expect(cards()).toHaveLength(3);
 });
 
+test("a run a mail started opens a site before its turn shows in the chat, and still asks nothing it can't show", async () => {
+  const { log, prompt, cards, access, startTurn } = boot();
+  const site = "https://school.example";
+  const visit = { ...downloadPrompt(site), tool_name: "access_browser_origin" };
+  expect(await prompt("school", "browser", visit)).toBe(true);
+  access("school", { downloads: "ask" });
+  expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
+  expect(await prompt("school", "computer", appPrompt("Notes"))).toBe(false);
+  expect(cards()).toEqual([]);
+  access("school", { browser: false });
+  expect(await prompt("school", "browser", visit)).toBe(false);
+  access("school", { browser: true });
+  startTurn("school", "stopped");
+  log.append({ type: "turn.stopped", botId: "school", turnId: "stopped" });
+  expect(await prompt("school", "browser", visit)).toBe(false);
+});
+
 test("DownloadsPerSite: a yes covers one site for one turn, and switching downloads off closes a waiting question", async () => {
   const { prompt, openCard, answer, cards, access, startTurn, endTurn } = boot();
   const site = "https://school.example";
