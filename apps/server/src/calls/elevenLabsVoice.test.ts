@@ -402,6 +402,29 @@ test("when he says nothing for a while, the turn ElevenLabs makes up for him has
   ]);
 });
 
+test("a quiet mark he talks over never shows up as something the bot said", async () => {
+  const { api, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  const heard = (text: string) =>
+    far.send({ type: "user_transcript", user_transcription_event: { user_transcript: text } });
+  heard("Sam, pass me the salt.");
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "[quiet]" } });
+  far.send({ type: "interruption", interruption_event: { event_id: 1 } });
+  far.send({
+    type: "agent_response_correction",
+    agent_response_correction_event: { corrected_agent_response: "[quiet..." },
+  });
+  heard("One more thing.");
+  await until(() => events.filter((e) => e.type === "said").length >= 2 && events.at(-1)?.type === "said", "his words");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Sam, pass me the salt." },
+    { type: "aside" },
+    { type: "flush" },
+    { type: "said", role: "you", text: "One more thing." },
+  ]);
+});
+
 test("after a restart a call uses the agent it already made, though ElevenLabs' search misses it", async () => {
   const others = Array.from({ length: 150 }, (_, i) => ({ agent_id: `other${i}`, name: `Chitti calls old${i}` }));
   const { api, created } = elevenLabs(undefined, VOICES, others);

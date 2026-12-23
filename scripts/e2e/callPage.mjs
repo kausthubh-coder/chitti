@@ -77,7 +77,7 @@ export async function openCallPage({ say: SAY, dir, width, dark, log }) {
     const from = await page.evaluate((length) => performance.now() + length * 1000, seconds);
     const at = await page
       .waitForFunction((after) => window.__speaker.loudAt > after && window.__speaker.loudAt, from, {
-        timeout: ms,
+        timeout: seconds * 1000 + ms,
         polling: 20,
       })
       .then((handle) => handle.jsonValue())

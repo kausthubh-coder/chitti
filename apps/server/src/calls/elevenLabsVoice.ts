@@ -365,6 +365,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
           case "agent_response_correction":
             if (unprompted) return;
             bot = event.agent_response_correction_event.corrected_agent_response;
+            if (maybeQuiet(bot.replace(/[.…]+$/, ""))) bot = "";
             return finishBot();
           case "agent_response_complete":
             return finishBot();

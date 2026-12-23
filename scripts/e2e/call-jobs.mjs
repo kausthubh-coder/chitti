@@ -77,8 +77,15 @@ await showLines();
 await says("small");
 await says("two");
 await says("going");
-const works = (await bits()).works ?? [];
-log("helpers before the stop:", works.map(({ task }) => task.slice(0, 80)).join(" | ") || "none");
+const helpers = await until(
+  async () => {
+    const { works = [] } = await bits();
+    return works.length && works;
+  },
+  40_000,
+  "a helper on the desks",
+);
+log("helpers before the stop:", helpers?.map(({ task }) => task.slice(0, 80)).join(" | ") ?? "none");
 await says("stop");
 await until(
   async () => (await linesNow()).some((l) => l.role === "bot" && /^Stopped/.test(l.text)),
