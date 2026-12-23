@@ -9,6 +9,7 @@ import {
   questionOf,
   waitingOn,
 } from "@chitti/core/questions.logic";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { feel } from "../../lib/haptics";
@@ -20,17 +21,25 @@ import { ListCard, OpenCard, refused, useShown, WhoAsked } from "./Card";
 import { Clip } from "./CardFacts";
 import { Buttons, Choice, Choices, Frame, Problem, Quiet, useAnswer } from "./cardParts";
 
-export function AskCard({ ask }: { ask: OpenAsk }) {
+export function AskCard({ ask, linked }: { ask: OpenAsk; linked?: string }) {
   const { id, key, cards, questions } = ask;
-  if (questions) return <QuestionCard cards={cards} />;
+  if (questions) return <QuestionCard cards={cards} linked={linked} />;
   return key ? <ListCard ask={{ id, key, cards }} /> : <OpenCard card={cards[0]!} />;
 }
 
-export function QuestionCard({ cards, wide }: { cards: CardState[]; wide?: boolean }) {
-  const [openId, setOpenId] = useState(cards[0]!.id);
+export function QuestionCard({ cards, wide, linked }: { cards: CardState[]; wide?: boolean; linked?: string }) {
+  const linkedId = cards.find(({ id }) => id === linked)?.id;
+  const [openId, setOpenId] = useState(linkedId ?? cards[0]!.id);
   const [all, setAll] = useState(false);
   const asked = cards.find(({ id }) => id === openId) ?? cards[0]!;
   useEffect(() => setOpenId(asked.id), [asked.id]);
+  useEffect(() => {
+    if (linkedId) setOpenId(linkedId);
+  }, [linkedId]);
+  const pick = (id: string) => {
+    setOpenId(id);
+    if (linkedId) router.setParams({ item: undefined });
+  };
   useShown(cards.map(({ id }) => id).join(" "));
   const others = cards.filter((card) => card !== asked);
   const shown = all ? others : others.slice(0, OTHERS_SHOWN);
@@ -50,12 +59,7 @@ export function QuestionCard({ cards, wide }: { cards: CardState[]; wide?: boole
             const { prompt } = questionOf(card)!;
             const { length } = waitingOn(waiter);
             return (
-              <Other
-                key={id}
-                title={prompt}
-                note={length ? `${length} waiting` : undefined}
-                onPress={() => setOpenId(id)}
-              />
+              <Other key={id} title={prompt} note={length ? `${length} waiting` : undefined} onPress={() => pick(id)} />
             );
           })}
           {others.length > shown.length ? (
