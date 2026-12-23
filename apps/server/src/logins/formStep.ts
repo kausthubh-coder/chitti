@@ -10,7 +10,7 @@ export class LoginRevoked extends Error {}
 export const BOT_CHECK =
   "This page has a bot check, and only he may pass one: never try it, reload around it or look for another way in. Call need_you for this tab with waiting: the names of the applications that wait for it. Leave the tab open and go on with the others.";
 
-export type StepInput = { site: string; fields?: Partial<Record<StepField, string>> };
+export type StepInput = { site: string; tab?: string; fields?: Partial<Record<StepField, string>> };
 
 export type Form = {
   tab: SignInPage;

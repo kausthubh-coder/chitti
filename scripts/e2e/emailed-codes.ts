@@ -26,6 +26,7 @@ import {
   LISTINGS,
   ORACLE,
   ORACLE_JOB,
+  PLAIN_JOBS,
   QUILL,
   QUILL_STATUS,
   type SentMail,
@@ -40,7 +41,8 @@ import { browserProfile } from "../../apps/server/src/screen/browsers.logic.ts";
 
 const LIMIT_MS = 12 * 60_000;
 const botId = "applier";
-const startedBy = (["routine", "mail", "again"] as const).find((name) => process.argv.includes(`--${name}`)) ?? null;
+const startedBy =
+  (["routine", "mail", "again", "parked"] as const).find((name) => process.argv.includes(`--${name}`)) ?? null;
 const realClaude = startedBy !== null;
 const claudeFolder = process.env.E2E_CLAUDE_FOLDER ?? null;
 const email = "rowan.vale@example.test";
@@ -62,10 +64,12 @@ const OLD_AT_FIRST = {
   routine: ["oracle"],
   mail: [] as string[],
   again: ["greenhouse"],
+  parked: [] as string[],
 };
 const sites = startCodeSites({
   mail: (mail) => inbox.push(mail),
-  mailLateMs: (site) => (startedBy === "mail" && site === "oracle" ? 45_000 : mailLateMs),
+  mailLateMs: (site) =>
+    startedBy === "parked" ? 150_000 : startedBy === "mail" && site === "oracle" ? 45_000 : mailLateMs,
   firstCodeAgeMs: (site) => (OLD_AT_FIRST[startedBy ?? "hand"].includes(site) ? 12 * 60_000 : 0),
 });
 const extra = (sender: string, subject: string, text: string) => inbox.push({ at: Date.now(), sender, subject, text });
@@ -174,7 +178,7 @@ try {
     apps: ["gmail/jobs"],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
-  if (startedBy === "routine" || startedBy === "mail")
+  if (startedBy && startedBy !== "again")
     dispatch({
       type: "rule.save",
       draft: { says: "does", botId, kinds: ["submit"], where: { type: "anywhere" }, inRoutines: true },
@@ -409,6 +413,42 @@ async function byHand(chitti: Chitti, dispatch: (command: Command) => void) {
     "no wrong code was ever sent",
   );
 
+  const told: string[] = [];
+  chitti.log.subscribe((event) => {
+    if (event.type === "queue.changed") told.push(...event.queue.map(({ text }) => text));
+  });
+  mailLateMs = 8_000;
+  const behind = await openTab(`${GREENHOUSE_JOB}?behind`);
+  await behind("window.typedAt = []; document.addEventListener('input', () => typedAt.push(performance.now()), true)");
+  await behind(fillGreenhouse);
+  const behindFields = await named(`${GREENHOUSE_JOB}?behind`, "Security code", "Submit application");
+  const went = sites.sent.length;
+  const askedAt = Date.now();
+  const returned = await signIn({ ...behindFields, ask_him: { account: email }, waiting: ["Halden"] });
+  check(
+    returned.startsWith("The private box is in the chat.") && Date.now() - askedAt < 3_000,
+    "with other work waiting, the box returns at once",
+  );
+  const front = await openTab(PLAIN_JOBS[0]!);
+  await front(fillGreenhouse);
+  check(sites.sent.at(-1)?.employer === "Pinewood", "another form goes out meanwhile, in another tab");
+  for (let wait = 0; wait < 80 && sites.sent.length < went + 2; wait++) await Bun.sleep(500);
+  check(sites.sent.at(-1)?.employer === "Halden", "the code goes into the waiting form behind it");
+  check((await behind<number>("typedAt.at(-1) - typedAt[0]")) < 2_000, "and Chrome doesn't slow the typing there");
+  check((await front<string>("document.body.innerText")).includes("Thank you"), "and the tab in front is left alone");
+  for (let wait = 0; wait < 40 && cards().at(-1)?.status === "open"; wait++) await Bun.sleep(500);
+  check(cards().at(-1)?.status === "withdrawn", "and that box closes by itself");
+  for (let wait = 0; wait < 20 && (await behind("document.visibilityState")) !== "hidden"; wait++) await Bun.sleep(500);
+  check((await behind("document.visibilityState")) === "hidden", "and its tab stays behind");
+  check(
+    told.some((text) =>
+      text.startsWith(
+        "The private box for Halden is done. Finish it now, in the tab you left open.\nChitti filled the emailed code",
+      ),
+    ),
+    "and the bot hears that the code went in",
+  );
+
   mailLateMs = 60_000;
   const his = await openTab(`${GREENHOUSE_JOB}?his`);
   await his(fillGreenhouse);
@@ -435,6 +475,7 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
   });
   const tasks = {
     routine: `Apply to both internships under "Summer internships" on https://${LISTINGS}/ in Chrome. You can submit them without asking.`,
+    parked: `Apply to all three internships on https://${LISTINGS}/three in Chrome, starting with Halden. You can submit them without asking.`,
     again: `Apply to the Halden internship on ${GREENHOUSE_JOB} in Chrome.`,
     mail: `Look up both pages under "Status of earlier applications" on https://${LISTINGS}/ in Chrome and tell him the interview date on each.`,
   };
@@ -454,7 +495,14 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
     extra("Board <news@board.example.test>", "There is news on your applications", "See the status pages.");
     await chitti.checkGmail();
   } else dispatch({ type: "routine.run", routineId: Object.keys(chitti.log.state().routines)[0]! });
-  const idle = () => !bot().turn && !bot().queue?.length && !bot().works?.length && !chitti.runner.isRunning(botId);
+  const boxOpen = () =>
+    Object.values(chitti.log.state().cards).some(({ card, status }) => card.type === "blocked" && status === "open");
+  const idle = () =>
+    !(startedBy === "parked" && boxOpen()) &&
+    !bot().turn &&
+    !bot().queue?.length &&
+    !bot().works?.length &&
+    !chitti.runner.isRunning(botId);
   for (let wait = 0; wait < 120 && idle(); wait++) await Bun.sleep(500);
   const stopAnswering = chitti.log.subscribe((event) => {
     if (startedBy !== "again" || event.type !== "item.added" || event.item.kind !== "card") return;
@@ -482,6 +530,20 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
       check(sites.sent.filter((each) => each.site === site).length === 1, `${site}: sent once`);
     }
     check(cards.length === 0, "no card was shown");
+  } else if (startedBy === "parked") {
+    typedOnce("greenhouse");
+    const order = sites.sent.map(({ employer }) => employer).join();
+    check(
+      /^(Pinewood,Tidewell|Tidewell,Pinewood),Halden$/.test(order),
+      `the other two went first, then Halden: ${order}`,
+    );
+    const [box] = cards;
+    check(
+      cards.length === 1 && box!.close?.by === "chitti" && box!.status === "withdrawn",
+      "one private box opened, and it closed by itself",
+    );
+    check(box?.waiter.kind === "message", "the box never held the bot");
+    check(!reports.some((line) => line.includes("outcome=failed")), "typing behind another tab was confirmed");
   } else if (startedBy === "again") {
     typedOnce("greenhouse");
     check(sites.sent.length === 1, "the application was sent once");

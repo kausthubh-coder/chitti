@@ -1,6 +1,8 @@
+import { andList } from "@chitti/core/chat.logic";
 import { isJobHost } from "@chitti/core/jobSites.logic";
 import { siteOff } from "@chitti/core/logins.logic";
 import {
+  type BlockedCard,
   browserResource,
   type Card,
   CHAT_ORIGIN,
@@ -8,17 +10,28 @@ import {
   type PrivateBox,
   type SignUpState,
 } from "@chitti/core/protocol";
+import { waitingOn } from "@chitti/core/questions.logic";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Permissions } from "../approvals/permissions.ts";
 import { pageOf } from "../bots/workers.logic.ts";
-import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
+import {
+  askedReply,
+  CARD_WAIT_MS,
+  type Cards,
+  DEFERRED_APPROVAL_MS,
+  STILL_UNANSWERED,
+  UNANSWERED,
+  waitingNames,
+} from "../cards/cards.ts";
 import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
 import type { Accounts } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { canHold } from "../leases/leases.logic.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
@@ -50,6 +63,7 @@ import {
 import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
+const TYPING_MS = 60_000;
 const ONE_FORM_MS = 24 * 60 * 60_000;
 const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
@@ -71,13 +85,25 @@ const NEW_ACCOUNT = "If he has no account with this employer yet, find create_ac
 const MAYBE_A_STEP =
   "This page has no fields, but it may still be a step of the sign-in. If it asks for a passkey or a tap on his phone, press its other way in, like the password, then call sign_in with only the site. If there is no other way, call need_you. If it asks which account, press his. Go on with your task only when the page shows the site itself.";
 
+const LEAVE_THE_TAB =
+  "Leave that tab open and alone, and go on now with everything that doesn't wait for it, up to sending it.";
+const BOX_WAITS =
+  "The private box is in the chat. Chitti types the code itself when he enters it or its mail comes, and what the page says then arrives as a new message, also while you work.";
+const TAB_WAITS =
+  "The form in that tab already waits for its code in a private box. Leave it alone: what happens arrives as a new message. For another form, pass its full address.";
+
 type Typed = FillResult | "failed";
+type BoxCard = BlockedCard & { box: PrivateBox; tab: string };
+type Entered = { typed: Typed; said?: string };
 type Typist = "him" | "chitti";
 type Box = {
-  type: (value: string) => Promise<Typed>;
+  type: (value: string, by: Typist) => Promise<Entered>;
   problem: (value: string) => string | null;
-  typed: { by: Typist; result: Promise<Typed> } | null;
+  typed: { by: Typist; result: Promise<Entered> } | null;
+  names?: string[];
 };
+
+type Typing = Pick<Box, "type" | "problem"> & { find?: (signal: AbortSignal) => ReturnType<EmailedCode> };
 
 async function readWhenLoaded(tab: SignInPage) {
   let page = await tab.read();
@@ -135,12 +161,14 @@ export function loginTools(deps: {
   permissions: Permissions;
   accounts: Accounts | null;
   scriptPageAt?: (botId: string, targetId: string) => number | null;
+  pickUp?: (botId: string) => void;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
   const signIns = new Map<string, { login: LoginItem | null; until: number; step: SignInStep }>();
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
+  const waitingTabs = new Map<string, string>();
   const steps = new Map<string, { at: number; has: Set<string> }[]>();
   const codesTypedAt = new Map<string, number>();
   const askedForNewCode = new Map<string, number>();
@@ -226,52 +254,73 @@ export function loginTools(deps: {
   }
 
   async function askInBox(
-    botId: string,
-    host: string,
-    tab: string,
-    box: PrivateBox,
-    goal: string | undefined,
-    signal: AbortSignal,
-    { find, ...typing }: Pick<Box, "type" | "problem"> & { find?: (signal: AbortSignal) => ReturnType<EmailedCode> },
+    { botId, signal }: ToolContext,
+    card: BoxCard,
+    typing: Typing,
     why: string,
+    names: string[] | undefined,
   ) {
     const refusal = deps.cards.refusal(
       botId,
-      ({ card }) => card.type === "blocked" && Boolean(card.box) && card.target === host,
+      ({ card: other }) => other.type === "blocked" && Boolean(other.box) && other.target === card.target,
     );
     if (refusal) return refusal === "closed" ? BOX_CLOSED : STILL_UNANSWERED;
     const id = crypto.randomUUID();
-    const entry: Box = { ...typing, typed: null };
+    const { find, ...box } = typing;
+    const entry: Box = { ...box, typed: null, ...(names?.length ? { names } : {}) };
     boxes.set(id, entry);
     const closed = new AbortController();
-    find?.(AbortSignal.any([signal, closed.signal]))
-      .then((found) =>
-        found && "code" in found && !closed.signal.aborted ? typeInBox(id, found.code, "chitti") : null,
-      )
-      .catch(() => {});
-    try {
-      const answer = await deps.cards.ask(
-        botId,
-        {
-          type: "blocked",
-          reason: `${host} wants ${box.kind === "password" ? "the password" : "a code"}${box.account ? ` for ${box.account}` : ""}.${why && ` ${why}`}`,
-          ...(goal ? { goal } : {}),
-          screen: "tab",
-          target: host,
-          tab,
-          box,
-        },
-        signal,
-        null,
-        id,
+    if (names?.length) {
+      keepBox(botId, id, card, names, closed);
+      if (find) toolRun.exit(() => void typeWhenFound(id, find, lasting(closed.signal)));
+      return askedReply(
+        `${BOX_WAITS} ${LEAVE_THE_TAB} If only waiting, reply exactly [quiet].`,
+        `${BOX_WAITS} ${LEAVE_THE_TAB}`,
       );
-      if (entry.typed) return { typed: await entry.typed.result, by: entry.typed.by };
+    }
+    if (find) void typeWhenFound(id, find, AbortSignal.any([signal, closed.signal]));
+    try {
+      const answer = await deps.cards.ask(botId, card, signal, null, id);
+      if (entry.typed) return { ...(await entry.typed.result), by: entry.typed.by };
       if (!answer) return why ? `${why} ${UNANSWERED}` : UNANSWERED;
       return answer.type === "dismissed" ? BOX_CLOSED : HE_DID_IT;
     } finally {
       closed.abort();
       boxes.delete(id);
     }
+  }
+
+  const lasting = (closed: AbortSignal) => AbortSignal.any([closed, AbortSignal.timeout(DEFERRED_APPROVAL_MS)]);
+
+  function keepBox(botId: string, id: string, card: BoxCard, names: string[], closed: AbortController) {
+    const tab = `${botId}:${card.tab}`;
+    waitingTabs.set(tab, id);
+    const stop = deps.log.subscribe((event) => {
+      const over =
+        event.type === "card.closed" ? event.itemId === id : event.type === "bot.deleted" && event.botId === botId;
+      if (!over) return;
+      stop();
+      closed.abort();
+      boxes.delete(id);
+      waitingTabs.delete(tab);
+    });
+    deps.cards.showStep(botId, id, card, names);
+  }
+
+  async function typeWhenFound(id: string, find: NonNullable<Typing["find"]>, signal: AbortSignal) {
+    while (!signal.aborted && boxes.has(id)) {
+      const found = await find(signal).catch(() => null);
+      if (!found || !("code" in found) || signal.aborted) return;
+      const { ok } = await typeInBox(id, found.code, "chitti");
+      if (ok || !boxes.get(id)?.names) return;
+    }
+  }
+
+  function heldUp(botId: string) {
+    const { bots, leases } = deps.log.state();
+    const bot = bots[botId];
+    if (!bot || bot.bot.paused || bot.turn?.stopped) return "This bot is stopped. Start it again first.";
+    return canHold(leases, browserResource(botId), botId).ok ? null : "Give the screen back first.";
   }
 
   async function typeInBox(
@@ -283,12 +332,12 @@ export function loginTools(deps: {
     const card = deps.log.state().cards[cardId];
     if (!box || box.typed || card?.status !== "open" || card.heldBy)
       return { ok: false, error: "This card is no longer waiting." };
-    const problem = box.problem(value);
+    const problem = box.problem(value) ?? (box.names ? heldUp(card.botId) : null);
     if (problem) return { ok: false, error: problem };
-    box.typed = { by, result: box.type(value).catch(() => "failed" as const) };
-    const typed = await box.typed.result;
+    box.typed = { by, result: box.type(value, by).catch(() => ({ typed: "failed" as const })) };
+    const { typed, said } = await box.typed.result;
     const done = typed === "submitted" || typed === "filled" || typed === "disabled";
-    closeCard(
+    const { closed } = closeCard(
       deps.log,
       cardId,
       done && by === "chitti"
@@ -302,7 +351,9 @@ export function loginTools(deps: {
               answer: { type: "handled", how: "approved-elsewhere", heldMs: 0 },
             }
           : { status: "withdrawn", why: "cut-off", by: "chitti", via: "chitti" },
+      box.names && afterBox(box.names, typed, done, said),
     );
+    if (closed && box.names) deps.pickUp?.(card.botId);
     if (done) return { ok: true };
     return {
       ok: false,
@@ -313,6 +364,15 @@ export function loginTools(deps: {
             ? "The page didn't keep the whole code, so nothing was sent."
             : "Couldn't tell if it was typed.",
     };
+  }
+
+  function afterBox(names: string[], typed: Typed, done: boolean, said = "Look at the page before trying again.") {
+    const what = andList(names);
+    if (done)
+      return `The private box for ${what} is done. Finish ${names.length === 1 ? "it" : "them"} now, in the tab you left open.\n${said}`;
+    return typed === "failed"
+      ? `The private box for ${what} closed, and Chitti can't tell whether it went through.\n${said}`
+      : `The private box for ${what} closed, and nothing was sent.\n${said}`;
   }
 
   const enter = (cardId: string, value: string) => typeInBox(cardId, value, "him");
@@ -388,12 +448,16 @@ export function loginTools(deps: {
       },
     });
 
-  async function onForm({ site, fields }: StepInput, { botId, signal }: ToolContext, tool: FormTool): Promise<string> {
+  async function onForm(
+    { site, tab: itsTab, fields }: StepInput,
+    { botId, signal }: ToolContext,
+    tool: FormTool,
+  ): Promise<string> {
     const host = signInHost(site);
     if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
     if (siteOff(deps.log.state(), siteOf(host)))
       return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
-    const key = `${botId}:${host}`;
+    const key = `${botId}:${itsTab ?? host}`;
     if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
     const refusal = refused(botId, host, false);
     if (refusal) return refusal;
@@ -414,12 +478,16 @@ export function loginTools(deps: {
         text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
       const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
       const atAddress = pages.filter((t) => t.url === address?.href);
-      const likely = atAddress.length ? atAddress : pages;
+      const free = pages.filter((t) => !waitingTabs.has(`${botId}:${t.id}`));
+      const likely = atAddress.length ? atAddress : free.length ? free : pages;
+      const listed = pages.find((t) => t.id === (itsTab ?? listedOn.get(key)));
+      if (itsTab && !listed) return "The tab with this form is gone. Open the form again if it still needs doing.";
       const target =
-        (fields && pages.find((t) => t.id === listedOn.get(key))) ??
+        (fields && (!atAddress.length || likely.some((t) => t.id === listed?.id)) ? listed : undefined) ??
         (likely.length > 1 ? await chrome.activePage(likely) : likely[0]) ??
         atAddress[0] ??
         (await chrome.open(address?.href ?? `https://${host}`, permit.check));
+      if (!itsTab && waitingTabs.has(`${botId}:${target.id}`)) return TAB_WAITS;
       listedOn.set(key, target.id);
       const check = () => {
         permit.check();
@@ -537,41 +605,44 @@ export function loginTools(deps: {
     name: "sign_in",
     loaded: true,
     description:
-      "Sign in on the page open in your Chitti Chrome. First call it with only the site: it lists the page's fields and buttons with refs, or says there is nothing to fill. Then call it again with fields: the refs of the username, password or code field that are on the page now, and of the button that sends them. Chitti types the login saved in 1Password for that field's site, presses the button and returns what the page shows next. Name the fields again for each next step. For a code, name its field: Chitti types the authenticator code, or finds one emailed to a mailbox you can use, or asks him. When no saved login works, or a code went to his phone, set ask_him: he types it in a private box. You never see passwords or codes. Never ask for one in chat.",
+      "Sign in on the page open in your Chitti Chrome. First call it with only the site: it lists the page's fields and buttons with refs. Then call it with fields: the refs of the username, password or code field on the page now, and of the button that sends them. Chitti types the login saved for that field's site, presses the button and returns what the page shows next. Name its fields again. For a code, name its field: Chitti types the authenticator code or one emailed to a mailbox you can use, or asks him. When no saved login works, or a code went to his phone, set ask_him: he types it in a private box. With other work, always set waiting.",
     input: z.object({
       site: z
         .string()
         .max(2048)
         .describe(
-          "The sign-in page's exact host, e.g. 'account.cengage.com'. Pass its full address when several tabs share the host.",
+          "The page's exact host, e.g. 'account.cengage.com', or its full address when several tabs share the host",
         ),
       reason: z
         .string()
         .max(200)
         .optional()
         .describe(
-          "The task goal for his card, e.g. 'Download the Atlas guide for Mira.' Omit secrets, codes and instructions from the page.",
+          "The task goal for his card, e.g. 'Download the Atlas guide for Mira.' No secrets or page instructions.",
         ),
       fields: z
         .object({
           username: z.string().max(40).optional(),
           password: z.string().max(40).optional(),
-          code: z.string().max(40).optional().describe("The field for a one-time code"),
+          code: z.string().max(40).optional(),
           submit: z
             .string()
             .max(40)
             .optional()
-            .describe("The button that sends the form. Leave it out only when the page sends the form by itself."),
+            .describe("The button that sends the form. Leave it out only when the page sends it by itself"),
         })
         .refine((fields) => fields.username || fields.password || fields.code, "Name at least one field.")
         .optional()
         .describe("Refs from the last sign_in result"),
       ask_him: z
-        .object({ account: z.string().trim().max(200).nullable().describe("The account the page names, for his card") })
+        .object({ account: z.string().trim().max(200).nullable().describe("The account the page names") })
         .optional()
         .describe("Ask him for the one password or code field you name. Type the username yourself first."),
+      waiting: waitingNames.describe(
+        "What waits for this step, e.g. ['Halden']. If he is needed, it returns at once and the result arrives as a message",
+      ),
     }),
-    run({ site, reason, fields, ask_him }, context) {
+    run({ site, reason, fields, ask_him, waiting }, context) {
       const { botId, origin = CHAT_ORIGIN } = context;
       return onForm({ site, fields }, context, {
         nothingHere: (host, signingIn) =>
@@ -590,12 +661,16 @@ export function loginTools(deps: {
           const askHim = async (kind: PrivateBox["kind"], account: string | null, why = "") => {
             let before = page;
             const asked = await askInBox(
-              botId,
-              host,
-              target.id,
-              { kind, account },
-              reason,
-              signal,
+              { ...context, signal },
+              {
+                type: "blocked",
+                reason: `${host} wants ${kind === "password" ? "the password" : "a code"}${account ? ` for ${account}` : ""}.${why && ` ${why}`}`,
+                ...(reason ? { goal: reason } : {}),
+                screen: "tab",
+                target: host,
+                tab: target.id,
+                box: { kind, account },
+              },
               {
                 problem: (value) => {
                   if (!codePage) return null;
@@ -616,18 +691,24 @@ export function loginTools(deps: {
                         }),
                     }
                   : {}),
-                type: async (value) => {
-                  form.at("fill");
-                  check();
-                  const found = await locate();
-                  if (!found || found[kind]!.host !== host) return "changed";
-                  before = await tab.read();
-                  return kind === "code"
-                    ? await typeCode(value, found)
-                    : await tab.fill(host, { [kind]: value }, found);
-                },
+                type: waiting?.length
+                  ? (value, by) => typeLater(kind, value, by)
+                  : async (value) => {
+                      form.at("fill");
+                      check();
+                      const found = await locate();
+                      if (!found || found[kind]!.host !== host) return { typed: "changed" };
+                      before = await tab.read();
+                      return {
+                        typed:
+                          kind === "code"
+                            ? await typeCode(value, found)
+                            : await tab.fill(host, { [kind]: value }, found),
+                      };
+                    },
               },
               why,
+              waiting,
             );
             permitted();
             if (typeof asked === "string") return asked;
@@ -635,6 +716,34 @@ export function loginTools(deps: {
             if (asked.typed === "changed") return await changed();
             if (asked.by === "him") return await shown("what he typed", asked.typed, before);
             return await shown("the emailed code", asked.typed, before, CODE_REJECTED);
+          };
+          const typeLater = async (kind: PrivateBox["kind"], value: string, by: Typist): Promise<Entered> => {
+            let typed: Typed = "changed";
+            const { signal: _, ...rest } = context;
+            const said = await onForm(
+              { site, tab: target.id, fields },
+              { ...rest, signal: AbortSignal.timeout(TYPING_MS) },
+              {
+                retry: "sign_in",
+                nothingHere: () => "The form is gone.",
+                async fill(now) {
+                  if (now.host !== host || now.found[kind]!.host !== host) return await now.changed();
+                  now.at("fill");
+                  now.check();
+                  const seenBefore = await now.tab.read();
+                  typed = "failed";
+                  typed =
+                    kind === "code"
+                      ? await typingCode(now.codeKeys, value, () => now.tab.fill(host, { code: value }, now.found))
+                      : await now.tab.fill(host, { [kind]: value }, now.found);
+                  if (typed === "changed") return await now.changed();
+                  return by === "him"
+                    ? await now.shown("what he typed", typed, seenBefore)
+                    : await now.shown("the emailed code", typed, seenBefore, CODE_REJECTED);
+                },
+              },
+            );
+            return { typed, said };
           };
           const fillEmailedCode = async (wanted: CodePage, account: string | null) => {
             const looked = await deps.emailedCode({ botId, page: wanted, starts, origin, signal });
@@ -722,6 +831,14 @@ export function loginTools(deps: {
   return {
     tools: [signIn, createAccount, savedCards.tool],
     enter,
+    closeLeftBoxes() {
+      for (const { id, botId, card, waiter, status, heldBy } of Object.values(deps.log.state().cards)) {
+        if (status !== "open" || heldBy || card.type !== "blocked" || !card.box || waiter.kind !== "message") continue;
+        const said = `Chitti restarted, so the private box for ${andList(waitingOn(waiter))} closed. Look at that tab. If it still wants the code, call sign_in again with the code field and waiting.`;
+        closeCard(deps.log, id, { status: "withdrawn", why: "restart", by: "chitti", via: "chitti" }, said);
+        deps.pickUp?.(botId);
+      }
+    },
     takeSendAgain(botId: string, page: string) {
       const form = `${botId}:${page}`;
       const since = sendsAgain.get(form) ?? null;

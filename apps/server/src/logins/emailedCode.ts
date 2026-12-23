@@ -18,6 +18,8 @@ import {
 const WAIT_MS = 30_000;
 const EVERY_MS = 5_000;
 const BOX_EVERY_MS = 15_000;
+const LONG_WAIT_MS = 10 * 60_000;
+const LONG_WAIT_EVERY_MS = 2 * 60_000;
 const LISTED = 10;
 const PAGES = 5;
 const LOOK_BACK_S = 15 * 60;
@@ -95,8 +97,9 @@ export function emailedCode(deps: {
     return { mails, all: false };
   }
 
-  const recentMail = async (mailbox: Connection, search: Search) => {
-    const read = await mailsIn(mailbox, search, `after:${lookFrom(search.starts.recent)}`);
+  const recentMail = async (mailbox: Connection, search: Search, longWait: boolean) => {
+    const query = `after:${lookFrom(search.starts.recent)}${longWait ? ` ${ABOUT_A_CODE}` : ""}`;
+    const read = await mailsIn(mailbox, search, query);
     return read?.all ? read.mails : null;
   };
 
@@ -127,6 +130,7 @@ export function emailedCode(deps: {
       return null;
     const until = whileHeIsAsked ? Number.POSITIVE_INFINITY : Date.now() + (deps.waitMs ?? WAIT_MS);
     const every = whileHeIsAsked ? (deps.boxEveryMs ?? BOX_EVERY_MS) : (deps.everyMs ?? EVERY_MS);
+    const long = Date.now() + LONG_WAIT_MS;
     const none = (why: Why, mails: Mail[] = [], from: string[] = []): NoCode => {
       if (!whileHeIsAsked && !signal.aborted)
         deps.report?.(
@@ -146,6 +150,7 @@ export function emailedCode(deps: {
     const earlier = new Map<string, Mail[]>();
     let unsure: string | null = null;
     while (!signal.aborted) {
+      const longWait = Date.now() > long;
       const readable = named.filter(({ name }) => mayRead(botId, name, origin));
       if (!readable.length) return none("no_mailbox");
       const mails: Mail[] = [];
@@ -155,7 +160,7 @@ export function emailedCode(deps: {
           looked.add(mailbox.id);
           used(botId, mailbox);
         }
-        const recent = await recentMail(mailbox, search).catch(() => null);
+        const recent = await recentMail(mailbox, search, longWait).catch(() => null);
         const before = earlier.get(mailbox.id) ?? (recent && (await earlierMail(mailbox, search).catch(() => null)));
         missed = !recent || !before;
         if (!recent || !before) break;
@@ -170,7 +175,7 @@ export function emailedCode(deps: {
       const stop = settled || (missed && !whileHeIsAsked);
       if (stop || Date.now() + every > until)
         return "why" in found ? none(found.why, mails, found.from) : none("no_mail", mails);
-      await nextLook(every, signal);
+      await nextLook(longWait ? LONG_WAIT_EVERY_MS : every, signal);
     }
     return null;
   };

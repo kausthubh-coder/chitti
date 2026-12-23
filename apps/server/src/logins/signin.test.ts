@@ -2,7 +2,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CardAnswer, ChatItemOf, RunOrigin } from "@chitti/core/protocol";
+import { browserResource, type CardAnswer, type ChatItemOf, type RunOrigin } from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
@@ -30,6 +30,7 @@ type Step = {
   host?: string;
   label?: string;
   result?: string;
+  breaks?: true;
   hints?: Partial<CodeHints>;
 } | null;
 type Input = {
@@ -38,6 +39,7 @@ type Input = {
   reason?: string;
   fields?: Partial<Record<Field | "submit", string>>;
   ask_him?: { account: string | null };
+  waiting?: string[];
   origin?: RunOrigin;
 };
 const TYPES = { username: "text", password: "password", code: "text" };
@@ -162,6 +164,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
             },
           };
         typed.push(params.arguments![1]!.value as Record<string, string>);
+        if (step?.breaks) return { result: {}, exceptionDetails: {} };
         if (step?.result) return { result: { value: step.result } };
         steps = steps.slice(1);
         loader++;
@@ -193,6 +196,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     onRead: () => {},
   };
   const reports: string[] = [];
+  const woken: string[] = [];
   const accounts = {
     connections: async () =>
       Object.keys(mail.inbox).map((name) => ({
@@ -235,6 +239,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     cards,
     permissions: testPermissions(log),
     accounts,
+    pickUp: (botId) => void woken.push(botId),
     emailedCode: emailedCode({
       log,
       permissions: testPermissions(log),
@@ -297,10 +302,18 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       .filter((name) => name.startsWith("events"))
       .map((name) => readFileSync(join(dir, name), "latin1"))
       .join();
+  const heard = () => (log.state().bots.school!.queue ?? []).map(({ answerId, text }) => ({ answerId, text }));
+  const until = async (ready: () => boolean) => {
+    for (let n = 0; n < 1000 && !ready(); n++) await Bun.sleep(5);
+    expect(ready()).toBe(true);
+  };
   return {
     log,
     mail,
     reports,
+    woken,
+    heard,
+    until,
     mailTo,
     giveMail,
     take,
@@ -1561,4 +1574,211 @@ test("split boxes take only a whole code from him, and a page that drops part of
   g.setSteps([{ fields: ["code"] }, null]);
   expect(await g.fill()).toBe(MAILED);
   expect(g.typed).toEqual([{ code: "482913" }, { code: "482913" }]);
+});
+
+test("a code box with other work waiting returns at once, and the mailed code goes into its own tab while the bot works", async () => {
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  const started = Date.now();
+  const reply = await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  expect(Date.now() - started).toBeLessThan(500);
+  expect(reply).toBe(
+    "The private box is in the chat. Chitti types the code itself when he enters it or its mail comes, and what the page says then arrives as a new message, also while you work. Leave that tab open and alone, and go on now with everything that doesn't wait for it, up to sending it. If only waiting, reply exactly [quiet].",
+  );
+  const card = await f.waitCard();
+  expect(card).toMatchObject({ card: { tab: "tab", box: { kind: "code" } }, waiter: { waiting: ["Halden"] } });
+  expect(f.log.state().leases[browserResource("school")]?.holder ?? null).toBeNull();
+  expect(await f.run()).toBe(
+    "The form in that tab already waits for its code in a private box. Leave it alone: what happens arrives as a new message. For another form, pass its full address.",
+  );
+  f.tabs.all.push({ ...f.target, id: "other", url: "https://account.cengage.com/other" });
+  expect(await f.run()).toStartWith(SIGNED_IN);
+  f.mailTo("school", "482913");
+  await f.until(() => f.heard().length > 0);
+  expect(f.typed).toEqual([{ code: "482913" }]);
+  expect(f.log.state().cards[card.id]).toMatchObject({ status: "withdrawn", close: { by: "chitti" } });
+  expect(f.heard()).toEqual([
+    {
+      answerId: `card:${card.id}`,
+      text: `The private box for Halden is done. Finish it now, in the tab you left open.\n${MAILED}`,
+    },
+  ]);
+  expect(f.woken).toEqual(["school"]);
+  expect(f.written()).not.toContain("482913");
+  const reads = f.mail.reads.length;
+  await Bun.sleep(60);
+  expect(f.mail.reads).toHaveLength(reads);
+  expect(await f.service.enter(card.id, "551902")).toEqual(NOT_WAITING);
+});
+
+test("what he types in a waiting box goes in once, a page that changed says so, and Not now ends it", async () => {
+  for (const [change, ok, said] of [
+    [() => {}, true, "The private box for Halden and Quill is done. Finish them now, in the tab you left open.\n"],
+    [
+      (f: ReturnType<typeof setup>) => f.refresh(),
+      false,
+      "The private box for Halden and Quill closed, and nothing was sent.\nThe page changed, so nothing was filled.",
+    ],
+    [
+      (f: ReturnType<typeof setup>) => void f.tabs.all.pop(),
+      false,
+      "The private box for Halden and Quill closed, and nothing was sent.\nThe tab with this form is gone.",
+    ],
+  ] as const) {
+    const f = setup();
+    f.setSteps([{ fields: ["code"] }, null]);
+    await f.fill("school", { ask_him: { account: null }, waiting: ["Halden", "Quill"] });
+    const { id } = await f.waitCard();
+    change(f);
+    expect((await f.service.enter(id, "551902")).ok).toBe(ok);
+    expect(f.typed).toEqual(ok ? [{ code: "551902" }] : []);
+    expect(f.heard()).toHaveLength(1);
+    expect(f.heard()[0]!.text).toStartWith(said);
+  }
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await Bun.sleep(30);
+  const reads = f.mail.reads.length;
+  await Bun.sleep(60);
+  expect(f.mail.reads).toHaveLength(reads);
+  f.mailTo("school", "482913");
+  await Bun.sleep(80);
+  expect(f.typed).toEqual([]);
+  expect(f.heard()).toHaveLength(1);
+  expect(f.heard()[0]!.text).toContain("closed the card without doing the step");
+});
+
+test("a waiting box takes one code when two come at once, also while the bot signs in on another tab of that site", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  f.tabs.all.push({ ...f.target, id: "other", url: "https://account.cengage.com/other" });
+  const [other, first, second] = await Promise.all([
+    f.run(),
+    f.service.enter(id, "551902"),
+    f.service.enter(id, "661903"),
+  ]);
+  expect(other).toStartWith(SIGNED_IN);
+  expect(first).toEqual({ ok: true });
+  expect(second).toEqual(NOT_WAITING);
+  expect(f.typed).toEqual([{ code: "551902" }]);
+  expect(f.heard()).toHaveLength(1);
+});
+
+test("a waiting box that can't confirm its typing never says that nothing was sent", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"], breaks: true }]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  expect(await f.service.enter(id, "551902")).toEqual({ ok: false, error: "Couldn't tell if it was typed." });
+  expect(f.heard().map(({ text }) => text)).toEqual([
+    "The private box for Halden closed, and Chitti can't tell whether it went through.\nfailed: Could not confirm the sign-in step. Look at the page before trying again. It may already have gone through.",
+  ]);
+});
+
+test("a waiting box types nothing for a stopped bot, or while he has its screen for something else", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  const paused = (value: boolean) => f.log.append({ type: "bot.updated", botId: "school", patch: { paused: value } });
+  paused(true);
+  expect(await f.service.enter(id, "551902")).toEqual({
+    ok: false,
+    error: "This bot is stopped. Start it again first.",
+  });
+  paused(false);
+  f.log.append({ type: "lease.changed", resource: browserResource("school"), holder: "human", epoch: 7 });
+  expect(await f.service.enter(id, "551902")).toEqual({ ok: false, error: "Give the screen back first." });
+  expect(f.typed).toEqual([]);
+  expect(f.log.state().cards[id]!.status).toBe("open");
+  f.log.append({ type: "lease.changed", resource: browserResource("school"), holder: null, epoch: 8 });
+  expect(await f.service.enter(id, "551902")).toEqual({ ok: true });
+});
+
+test("a box that waits longer than ten minutes looks every two minutes, only at mail about a code", async () => {
+  const f = setup([], undefined, 10);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  await f.waitCard();
+  const query = () => (f.mail.args as { query: string }).query;
+  await f.until(() => f.mail.reads.length > 0);
+  expect(query()).not.toContain("{code codes");
+  try {
+    setSystemTime(Date.now() + 11 * 60_000);
+    await f.until(() => query().includes("{code codes"));
+    const reads = f.mail.reads.length;
+    await Bun.sleep(80);
+    expect(f.mail.reads.length).toBeLessThanOrEqual(reads + 1);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a waiting box types nothing while he has the screen, and giving it back sends the bot to look at that tab", async () => {
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  f.take();
+  expect(await f.service.enter(id, "551902")).toEqual(NOT_WAITING);
+  f.mailTo("school", "482913");
+  await Bun.sleep(100);
+  expect(f.typed).toEqual([]);
+  expect(f.log.state().cards[id]!.status).toBe("open");
+  f.give();
+  await Bun.sleep(60);
+  expect(f.typed).toEqual([]);
+  expect(f.heard().map(({ text }) => text)).toEqual([
+    expect.stringMatching(
+      /^Kausthubh took over for 5 seconds\. Look at the screen, .* This was for Halden: finish it now\.$/,
+    ),
+  ]);
+  expect(await f.fill()).toBe(MAILED);
+});
+
+test("a restart's tidy-up leaves a box that a call still waits on", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"] }, null]);
+  const waiting = f.fill("school", { ask_him: { account: null } });
+  const { id } = await f.waitCard();
+  f.service.closeLeftBoxes();
+  expect(f.log.state().cards[id]!.status).toBe("open");
+  expect(await f.service.enter(id, "551902")).toEqual({ ok: true });
+  expect(await waiting).toStartWith("Chitti filled what he typed");
+});
+
+test("a restart leaves a waiting box he has taken over, and giving it back tells the bot once", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  f.take();
+  f.service.closeLeftBoxes();
+  expect(f.log.state().cards[id]!.status).toBe("open");
+  expect(f.heard()).toEqual([]);
+  f.give();
+  expect(f.log.state().cards[id]!.status).not.toBe("open");
+  expect(f.heard()).toHaveLength(1);
+});
+
+test("a restart closes a waiting box and tells the bot to look and ask again", async () => {
+  const f = setup();
+  f.setSteps([{ fields: ["code"] }, null]);
+  await f.fill("school", { ask_him: { account: null }, waiting: ["Halden"] });
+  const { id } = await f.waitCard();
+  f.service.closeLeftBoxes();
+  expect(f.woken).toEqual(["school"]);
+  expect(f.log.state().cards[id]).toMatchObject({ status: "withdrawn", close: { why: "restart" } });
+  expect(f.heard().map(({ text }) => text)).toEqual([
+    "Chitti restarted, so the private box for Halden closed. Look at that tab. If it still wants the code, call sign_in again with the code field and waiting.",
+  ]);
+  expect(await f.service.enter(id, "551902")).toEqual(NOT_WAITING);
 });

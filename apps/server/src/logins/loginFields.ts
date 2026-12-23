@@ -483,8 +483,9 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
         entries: entries.map(({ id, url }) => ({ id, host: hostOf(url) ?? "" })),
       };
     },
-    fill(host: string, values: LoginValues, found: FoundControls) {
+    async fill(host: string, values: LoginValues, found: FoundControls) {
       typedSecrets.push(...[values.password, values.code].filter((value) => value !== undefined));
+      await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, undefined, signal);
       return fillFields(cdp, host, values, found, signal);
     },
   };
