@@ -65,7 +65,7 @@ function openWork(state: AppState, botId: string): string[] {
 
 const section = (title: string, lines: string[]) => (lines.length ? [`${title}\n${lines.join("\n")}`] : []);
 
-export type CallSoFar = { lines: { role: CallSpeaker; text: string }[]; pending: string[] };
+export type CallSoFar = { lines: { role: CallSpeaker; text: string }[]; pending: string[]; restarted?: boolean };
 
 export function voicePrompt(
   state: AppState,
@@ -117,6 +117,11 @@ export function voicePrompt(
         CHAT_CHARS,
       ),
     ),
+    ...(soFar.restarted
+      ? [
+          "The line just came back after a restart. If you had told him you'd do something and it isn't in your open work or handed off below, hand it off again.",
+        ]
+      : []),
     ...section("Already handed off on this call, result still to come. Don't hand these off again:", soFar.pending),
   ].join("\n\n");
 }

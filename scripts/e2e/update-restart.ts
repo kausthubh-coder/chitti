@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppState, ChatItem, ChittiEvent, Command } from "@chitti/core/protocol";
+import { openDeviceStore } from "../../apps/server/src/devices/deviceStore.ts";
+import { testPasskey } from "../../apps/server/src/devices/webauthn.fixture.ts";
 import { openEventLog } from "../../apps/server/src/events/eventLog.ts";
 import { chittiChrome } from "../../apps/server/src/logins/chittiChrome.ts";
 import { browserProfile } from "../../apps/server/src/screen/browsers.logic.ts";
@@ -12,6 +14,7 @@ const cut = process.argv.includes("cut");
 const helpers = process.argv.includes("sol") ? "sol" : "opus";
 const root = resolve(import.meta.dir, "../..");
 const botId = "stockroom";
+const PUBLIC_ORIGIN = "https://chitti.example.test";
 const SHELVES = 8;
 const ITEMS = ["Beaker", "Funnel", "Pipette", "Flask", "Burette", "Tongs", "Gloves", "Goggles"];
 const FIELDS = { requester: "Rowan Hale", room: "Lab 214", reason: "Restock for the spring titration labs" };
@@ -112,6 +115,26 @@ seed.append({
   ],
 });
 seed.close();
+const deviceStore = openDeviceStore(join(home, "device-auth.sqlite"), new URL(PUBLIC_ORIGIN).hostname);
+const { code } = deviceStore.issueCode();
+deviceStore.close();
+const asDevice: Record<string, string> = {
+  "x-chitti-public-origin": PUBLIC_ORIGIN,
+  origin: PUBLIC_ORIGIN,
+  "x-chitti": "1",
+  "content-type": "application/json",
+};
+const post = (path: string, body: object, headers = asDevice) =>
+  fetch(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+async function enrollDevice() {
+  const options = await post("/api/device-auth/enroll/options", { code, name: "Test browser" });
+  assert(options.ok, `enroll options: ${options.status}`);
+  const { flow, options: asked } = (await options.json()) as { flow: string; options: { challenge: string } };
+  const credential = testPasskey(PUBLIC_ORIGIN).register(asked.challenge);
+  const done = await post("/api/device-auth/enroll/verify", { flow, credential });
+  assert(done.ok, `enroll: ${done.status}`);
+  asDevice.cookie = done.headers.get("set-cookie")!.split(";")[0]!;
+}
 
 let server: Bun.Subprocess | null = null;
 const health = () =>
@@ -130,7 +153,8 @@ async function start(version: string) {
       HOST: "127.0.0.1",
       CHITTI_HOME: home,
       CHITTI_VERSION: version,
-      CHITTI_TRUST_LOCAL: "1",
+      CHITTI_TRUST_LOCAL: "",
+      CHITTI_PUBLIC_ORIGIN: PUBLIC_ORIGIN,
       CHITTI_SHARED_SKILLS: "none",
       CHITTI_T3: "none",
     },
@@ -157,11 +181,18 @@ async function stop() {
 }
 async function safePoint() {
   const authorization = `Bearer ${readFileSync(join(home, "t3-mcp-token"), "utf8").trim()}`;
+  const refusals = [
+    (await post("/api/restart", {}, { ...asDevice, authorization })).status,
+    (await post("/api/restart", {}, {})).status,
+    (await post("/api/restart", {}, { authorization: "Bearer wrong" })).status,
+  ];
+  check(`refused for the public address, no token, a wrong token: ${refusals}`, refusals.join() === "403,401,401");
   let waitedFor = "";
   await until(
     "a safe point",
     async () => {
-      const answer = await fetch(`${base}/api/restart`, { method: "POST", headers: { authorization } });
+      const answer = await post("/api/restart", {}, { authorization });
+      assert(answer.ok, `asking for a safe point got ${answer.status}`);
       const { ready, waitingFor } = (await answer.json()) as { ready: boolean; waitingFor: string[] };
       const why = waitingFor.join(", ");
       if (why && why !== waitedFor) say(`waiting: ${why}`);
@@ -172,7 +203,7 @@ async function safePoint() {
   );
   say("every bot is at a safe point");
 }
-const state = async () => (await (await fetch(`${base}/api/state`)).json()) as AppState;
+const state = async () => (await (await fetch(`${base}/api/state`, { headers: asDevice })).json()) as AppState;
 async function until(what: string, done: () => Promise<unknown>, seconds: number) {
   const end = Date.now() + seconds * 1000;
   while (!(await done())) {
@@ -181,11 +212,7 @@ async function until(what: string, done: () => Promise<unknown>, seconds: number
   }
 }
 async function send(command: Command) {
-  const response = await fetch(`${base}/api/commands`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ commandId: crypto.randomUUID(), command }),
-  });
+  const response = await post("/api/commands", { commandId: crypto.randomUUID(), command });
   const receipt = (await response.json()) as { ok: boolean; error?: string };
   assert(receipt.ok, `${command.type}: ${receipt.error}`);
 }
@@ -245,6 +272,7 @@ const check = (what: string, ok: boolean) => {
 };
 try {
   await start("before");
+  await enrollDevice();
   await send({
     type: "bot.create",
     id: botId,

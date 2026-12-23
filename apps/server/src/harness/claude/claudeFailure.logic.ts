@@ -27,6 +27,7 @@ export const TURN_FAILURES: Record<ClaudeFailure, TurnFailure> = {
 
 export function claudeFailure(text: string, status?: number | null, hint?: SDKAssistantMessageError): ClaudeFailure {
   if (
+    hint !== "server_error" &&
     /stream (?:disconnected|closed|ended unexpectedly)|connection (?:lost|closed|reset)|ECONNRESET|broken pipe/i.test(
       text,
     )

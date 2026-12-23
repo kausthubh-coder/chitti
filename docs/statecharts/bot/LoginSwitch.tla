@@ -40,7 +40,7 @@ Finish ==
   /\ request' = "done" /\ at' = 0
   /\ UNCHANGED <<room, seen, logged, knows, acted, timer, notices, outs, restarts>>
 
-\* A limit or a sign-out, at any moment.
+\* A limit, an outage or a sign-out, at any moment.
 RunsOut(l) ==
   /\ room[l] /\ outs < 3
   /\ room' = [room EXCEPT ![l] = FALSE] /\ outs' = outs + 1

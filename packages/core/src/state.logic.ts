@@ -1111,6 +1111,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
         text: event.text,
         at: event.at,
         ...(event.typed ? { typed: true as const } : {}),
+        ...(event.tells ? { tells: event.tells } : {}),
       };
       const said = mapCall(s, event.callId, (c) => ({ ...c, lines: [...c.lines, line] }));
       const call = said.items.find((i) => i.id === event.callId);

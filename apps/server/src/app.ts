@@ -34,11 +34,11 @@ import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
 import { moveOldBots } from "./bots/jobs.ts";
-import { createRunner, originKey, RESUME_AFTER_RESTART } from "./bots/runner.ts";
+import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
 import { createStoppedJobs } from "./bots/stoppedJobs.ts";
-import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
+import { didntTalk, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
@@ -143,6 +143,7 @@ export type AppOptions = {
   speakVoiceNote?: Speak;
   callAwayMs?: number;
   callJoinMs?: number;
+  callResumeMs?: number;
   callKey?: ElevenLabsKeyStore | null;
   callRingMs?: number;
   sharedSkills?: string | null;
@@ -196,13 +197,14 @@ export function createChitti(options: AppOptions) {
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();
   restartCards(log, goesOn);
-  const cutOff: { botId: string; origin: RunOrigin }[] = [];
+  const cutOff: { botId: string; origin: RunOrigin; startedAt: number }[] = [];
+  const missedCalls: { botId: string; reason: string | null }[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
     if (turn && !goesOn.has(s.bot.id)) {
       if (!turn.stopped && (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN)))
-        cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
+        cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN, startedAt: turn.startedAt });
       log.append({
         type: "turn.ended",
         botId: s.bot.id,
@@ -219,15 +221,18 @@ export function createChitti(options: AppOptions) {
       log.append({ type: "reports.changed", botId: s.bot.id, reports: keptReports });
     for (const w of goesOn.has(s.bot.id) ? [] : (s.works ?? []))
       log.append({ type: "work.ended", botId: s.bot.id, workId: w.id, status: "interrupted" });
-    if (s.call) {
-      const call = s.items.find((i) => i.id === s.call?.id);
-      const incoming = call?.kind === "call" && call.from === "bot";
+    const call = s.items.find((i) => i.id === s.call?.id);
+    const callGoesOn = !!options.voices && call?.kind === "call" && call.status === "live" && !call.assistant;
+    if (s.call && !callGoesOn) {
+      const incoming = call?.kind === "call" && call.from === "bot" && call.status === "ringing";
       log.append({
         type: "call.ended",
         botId: s.bot.id,
         callId: s.call.id,
-        status: s.call.status === "live" ? "ended" : incoming ? "missed" : "failed",
+        status: incoming ? "missed" : s.call.status === "live" ? "ended" : "failed",
+        by: "restart",
       });
+      if (incoming) missedCalls.push({ botId: s.bot.id, reason: call.reason });
     }
   }
   const liveListeners = new Set<(live: Live | { botId: string; itemId: string; text: null }) => void>();
@@ -472,6 +477,7 @@ export function createChitti(options: AppOptions) {
   const calls = createCalls({
     log,
     voices: options.voices ?? null,
+    quick,
     newId,
     tell: (botId, text, itemId, origin) => {
       const s = log.state().bots[botId];
@@ -485,6 +491,7 @@ export function createChitti(options: AppOptions) {
     ringMs: options.callRingMs,
     awayMs: options.callAwayMs,
     joinMs: options.callJoinMs,
+    resumeMs: options.callResumeMs,
   });
   const phone = createPhone({
     permissions,
@@ -694,7 +701,7 @@ export function createChitti(options: AppOptions) {
     if (event.type === "bot.updated" && event.patch.screenAccess?.browser === false) meetings.stop(event.botId);
     if (event.type === "bot.deleted") {
       gateway.revoke(event.botId);
-      calls.forget(event.botId);
+      calls.botGone(event.botId);
       runner.forget(event.botId);
     }
     if (event.type === "bot.created" || event.type === "bot.updated") {
@@ -786,6 +793,8 @@ export function createChitti(options: AppOptions) {
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
     if (command.type === "chat.send" || command.type === "chat.reset") runner.postSaidSoFar(command.botId);
     if (command.type === "chat.send") calls.typed(command.botId, command.text);
+    if (command.type === "call.end") calls.hangUp(command.callId, "you");
+    if (command.type === "call.decline") calls.hangUp(command.callId, "you", true);
     const result = log.commit(commandId, (state) => {
       const now = Date.now();
       if (
@@ -859,8 +868,7 @@ export function createChitti(options: AppOptions) {
         break;
       case "bot.update": {
         if (command.patch.paused === true) {
-          const call = log.state().bots[command.botId]?.call;
-          if (call) calls.ended(call.id, "ended");
+          calls.botGone(command.botId);
           runner.pause(command.botId);
           meetings.stop(command.botId);
         }
@@ -897,13 +905,6 @@ export function createChitti(options: AppOptions) {
           runner.send(command.botId, forModel(s, "", null));
         break;
       }
-      case "call.end":
-      case "call.decline": {
-        const ended = result.events.find((e) => e.type === "call.ended");
-        if (ended?.type === "call.ended")
-          calls.ended(command.callId, ended.status === "declined" ? "declined" : "ended");
-        break;
-      }
       case "work.stop": {
         const worker = runner.assignment(command.botId, command.workId, command.revision);
         if (worker) runner.stopWork(command.botId, worker);
@@ -922,11 +923,13 @@ export function createChitti(options: AppOptions) {
     return { commandId, ok: true };
   }
 
+  calls.resume();
+  for (const { botId, reason } of missedCalls) void runner.send(botId, didntTalk("missed", reason));
   for (const botId of goesOn) {
     browsers.setBusy(botId, true);
     runner.carryOn(botId, stoppedWork[botId]!);
   }
-  for (const { botId, origin } of cutOff) {
+  for (const { botId, origin, startedAt } of cutOff) {
     log.append({
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
@@ -937,7 +940,13 @@ export function createChitti(options: AppOptions) {
         (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
       );
     if (pending) continue;
-    void runner.send(botId, RESUME_AFTER_RESTART, null, [], false, undefined, origin);
+    const s = log.state().bots[botId]!;
+    const heard = s.items.flatMap((item) =>
+      item.kind === "user" && item.at > startedAt && !s.queue?.some(({ itemId }) => itemId === item.id)
+        ? [forModel(s, item.text, item.id)]
+        : [],
+    );
+    void runner.send(botId, withHeard(RESUME_AFTER_RESTART, heard), null, [], false, undefined, origin);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
@@ -1052,6 +1061,7 @@ export function createChitti(options: AppOptions) {
         ? { ok: false as const, error: "Resume this bot before calling it." }
         : calls.call(...args),
     callVoices: calls.voices,
+    onCalls: calls.busy,
     answerCall: (callId: string) => calls.answer(callId),
     callKey: options.callKey ?? null,
     joinCall: (callId: string, client: CallClient) => calls.join(callId, client),
@@ -1078,10 +1088,10 @@ export function createChitti(options: AppOptions) {
       routineHistory.close();
       closeRoutineScheduleView();
       await routineWebhooks.close();
-      calls.close();
       await approved.close();
       await meetings.close();
       await runner.close();
+      calls.close();
       screenTools.close();
       stoppedJobs?.close();
       prompts.close();

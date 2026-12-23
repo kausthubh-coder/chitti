@@ -123,7 +123,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
     ...CARDS,
     "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
     ...hands(bot, computer, "the manager"),
-    "End with a short report for the manager. Report when you checked each source, the verified results, links and open decisions. Include key alternatives and values for follow-ups.",
+    "End with a short report for the manager, also when a card waits for his answer. Report when you checked each source, the verified results, links and open decisions. Include key alternatives and values for follow-ups.",
   ].join("\n");
 }
 

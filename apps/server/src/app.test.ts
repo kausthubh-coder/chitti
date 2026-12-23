@@ -906,6 +906,50 @@ clockTest(
   },
 );
 
+const midWorkOutage: FakeHarness["run"] = async (_, emit) => {
+  emit({ type: "session", session: "backup" });
+  emit({ type: "step", itemId: "copy", step: { kind: "tool", title: "Copied the first folder" } });
+  return { session: "backup", status: "failed", error: "API Error: 529 Overloaded" };
+};
+
+clockTest("a job cut off by an outage on every login goes on by itself a quarter of an hour later", async () => {
+  const app = bootSubscriptionReview();
+  const run = app.claude.run.bind(app.claude);
+  app.claude.run = app.codex.run = midWorkOutage;
+  await app.send({ type: "bot.create", id: "infra", job: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text: "Check the backup" });
+  await fallbackWaitFor(() => !app.bot().turn && outageNotices(app).length === 1);
+  expect(app.bot().queue).toMatchObject([{ resume: true, text: expect.stringContaining("Check the backup") }]);
+  expect(app.bot().items.filter((item) => item.kind === "error")).toEqual([]);
+  app.claude.run = run;
+  setSystemTime(reviewNow + 15 * 60_000);
+  await app.chitti.runner.refreshLimits();
+  await fallbackWaitFor(() => !app.bot().turn && !app.bot().queue?.length);
+  expect(app.claude.heard).toEqual([expect.stringContaining("Do not repeat actions that already succeeded.")]);
+  expect(outageNotices(app)).toHaveLength(1);
+});
+
+clockTest("a job that every retry cuts off again stops after twelve tries and says so once", async () => {
+  const app = bootSubscriptionReview();
+  let tries = 0;
+  app.claude.run = app.codex.run = (request, emit) => {
+    tries++;
+    return midWorkOutage(request, emit);
+  };
+  await app.send({ type: "bot.create", id: "infra", job: "", apps: [] });
+  await app.send({ type: "chat.send", botId: "infra", text: "Check the backup" });
+  const errors = () => app.bot().items.filter((item) => item.kind === "error");
+  for (let wait = 1; wait <= 10; wait++) {
+    await fallbackWaitFor(() => !app.bot().turn);
+    if (errors().length) break;
+    setSystemTime(reviewNow + wait * 15 * 60_000);
+    await app.chitti.runner.refreshLimits();
+  }
+  expect(tries).toBe(13);
+  expect(errors()).toMatchObject([{ text: expect.stringContaining("Send your message again to retry.") }]);
+  expect(app.bot().queue ?? []).toEqual([]);
+});
+
 clockTest("review recheck: updates the same notice when a newly reported reset is later", async () => {
   const app = bootSubscriptionReview();
   app.claude.run = () => Promise.resolve({ session: "", status: "failed", error: "Usage limit" });
@@ -2016,6 +2060,8 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   await c.until((s) => Boolean(s.bots.inbox));
   c.send({ type: "chat.send", botId: "school", text: "work: sign in to WebAssign and list what's due" });
   await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "chat.send", botId: "school", text: "Only what's due this week" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "user" && i.text.startsWith("Only")));
   c.close();
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
@@ -2024,7 +2070,9 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   const deadline = Date.now() + 5_000;
   while (!harnesses.claude.heard.some((text) => text.includes(RESUME_AFTER_RESTART)) && Date.now() < deadline)
     await Bun.sleep(20);
-  expect(harnesses.claude.heard.filter((text) => text.includes(RESUME_AFTER_RESTART))).toHaveLength(1);
+  const resumed = harnesses.claude.heard.filter((text) => text.includes(RESUME_AFTER_RESTART));
+  expect(resumed).toEqual([expect.stringMatching(/Skip any you already read:\n\n.*Only what's due this week/)]);
+  expect(resumed[0]).not.toContain("sign in to WebAssign");
   const notes = (botId: string) =>
     again.log.state().bots[botId]!.items.flatMap((i) => (i.kind === "note" ? [i.text] : []));
   expect(notes("school")).toEqual([RESTARTED_NOTE]);

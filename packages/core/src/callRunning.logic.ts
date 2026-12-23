@@ -34,10 +34,19 @@ export function voiceRows(view: CallKeyView, now = Date.now()): VoiceRow[] {
   });
 }
 
-export function runningLines({ voice, model, skipped }: CallRunning, now = Date.now()): string[] {
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+export function runningLines(running: CallRunning, now = Date.now()): string[] {
+  const { voice, thinks, model, skipped, answeredMs, firstSoundMs } = running;
   const first = skipped[0];
+  const speaks = thinks ? `${thinks} talks, with ${voice}${voice.endsWith("s") ? "'" : "'s"} voice` : `${voice} speaks`;
+  const times = [
+    ...(answeredMs === undefined ? [] : [`Picked up in ${seconds(answeredMs)}`]),
+    ...(answeredMs === undefined || firstSoundMs === null ? [] : [`last answer in ${seconds(firstSoundMs)}`]),
+  ];
   return [
-    `${voice} speaks${model ? `, ${model} does the work` : ""}`,
+    `${speaks}${model ? `, ${model} does the work` : ""}`,
+    ...(times.length ? [times.join(", ")] : []),
     ...(first ? [`${first.voice} ${why(first, now)}`] : []),
   ];
 }

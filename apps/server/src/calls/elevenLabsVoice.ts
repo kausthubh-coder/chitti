@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SecretStore } from "../logins/keychain.ts";
 import { hearRoom, newRoom } from "./floor.logic.ts";
-import { fromBytes, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
+import { fromBytes, levelOf, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
 import { type Blocked, type Voice, VoiceBlocked } from "./voice.ts";
 
 export const API = "https://api.elevenlabs.io";
@@ -156,7 +156,8 @@ function voiceFor(name: string, voices: z.infer<typeof Voices>["voices"]) {
 
 export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGENT): Voice {
   const name = `Chitti calls ${Bun.hash(JSON.stringify(agent)).toString(36)}`;
-  let ready: { key: string; agentId: string; voices: z.infer<typeof Voices>["voices"] } | null = null;
+  type Ready = { agentId: string; voices: z.infer<typeof Voices>["voices"] };
+  let ready: { key: string; found: Promise<Ready> } | null = null;
 
   async function request<T>(secret: string, path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
     const res = await fetch(`${api}${path}`, {
@@ -168,8 +169,17 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
     return schema.parse(await res.json());
   }
 
-  async function prepare(secret: string) {
-    if (ready?.key === secret) return ready;
+  function prepare(secret: string): Promise<Ready> {
+    if (ready?.key === secret) return ready.found;
+    const found = find(secret);
+    ready = { key: secret, found };
+    found.catch(() => {
+      if (ready?.found === found) ready = null;
+    });
+    return found;
+  }
+
+  async function find(secret: string): Promise<Ready> {
     const [{ agents }, { voices }] = await Promise.all([
       request(
         secret,
@@ -186,16 +196,19 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
           ...agent,
         })
       ).agent_id;
-    ready = { key: secret, agentId, voices: voices.sort((a, b) => (a.voice_id < b.voice_id ? -1 : 1)) };
-    return ready;
+    return { agentId, voices: voices.sort((a, b) => (a.voice_id < b.voice_id ? -1 : 1)) };
   }
 
   return {
     name: "elevenlabs",
     label: "ElevenLabs",
+    thinks: "Claude",
     cost: "Uses your ElevenLabs credits",
     async blocked() {
-      return (await key.read()) ? null : { why: "has no key" };
+      const secret = await key.read();
+      if (!secret) return { why: "has no key" };
+      prepare(secret).catch(() => {});
+      return null;
     },
     async open({ prompt, voice, speed, language }, on) {
       const secret = await key.read();
@@ -340,7 +353,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       return {
         hear: (pcm) => {
           hear(pcm);
-          const heard = hearRoom(room, pcm);
+          const heard = hearRoom(room, levelOf(pcm));
           room = heard.room;
           if (heard.loud) pause = [];
           else if (pause) {

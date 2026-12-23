@@ -10,7 +10,7 @@ export type Outlet = ReturnType<typeof createOutlet>;
 export function createOutlet(deps: {
   send: (pcm: Int16Array, position: number) => void;
   sounded: () => void;
-  quieted: (end: number | null) => void;
+  quieted: (end: number) => void;
   now?: () => number;
 }) {
   const now = deps.now ?? Date.now;
@@ -87,10 +87,8 @@ export function createOutlet(deps: {
       head = 0;
       clockAt = 0;
       clockFrom = pcmMs(sent);
-      const spoke = lastLoud !== null;
       lastLoud = null;
       stop();
-      if (spoke) deps.quieted(null);
       return heard;
     },
     speaking: () => lastLoud !== null || queue.length > 0,

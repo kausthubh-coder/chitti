@@ -1,4 +1,4 @@
-import { LOUD, loudness, pcmMs } from "./pcm.logic.ts";
+import { type LevelOf, LOUD } from "./pcm.logic.ts";
 
 const PART_MS = 500;
 const PARTS = 6;
@@ -8,16 +8,15 @@ export type Room = { parts: number[]; part: { ms: number; least: number } };
 
 export const newRoom = (): Room => ({ parts: [], part: { ms: 0, least: Number.POSITIVE_INFINITY } });
 
-export function hearRoom(room: Room, pcm: Int16Array): { room: Room; loud: boolean } {
-  const level = loudness(pcm);
+export function hearRoom(room: Room, { loudness, ms }: LevelOf): { room: Room; loud: boolean } {
   const background = room.parts.length < PARTS ? 0 : Math.min(...room.parts);
-  const part = { ms: room.part.ms + pcmMs(pcm.length), least: Math.min(room.part.least, level) };
+  const part = { ms: room.part.ms + ms, least: Math.min(room.part.least, loudness) };
   return {
     room:
       part.ms < PART_MS
         ? { parts: room.parts, part }
         : { parts: [...room.parts, part.least].slice(-PARTS), part: newRoom().part },
-    loud: level >= Math.max(LOUD, background * ABOVE_ROOM),
+    loud: loudness >= Math.max(LOUD, background * ABOVE_ROOM),
   };
 }
 

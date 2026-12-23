@@ -430,7 +430,12 @@ export function startHttp(opts: {
       const busy = Object.values(state.bots)
         .filter((b) => b.turn || chitti.runner.isRunning(b.bot.id))
         .map((b) => b.bot.id);
-      return Response.json({ ok: true, version: opts.version, seq: state.seq, busy });
+      return Response.json({
+        ok: true,
+        version: opts.version,
+        seq: state.seq,
+        busy: [...new Set([...busy, ...chitti.onCalls()])],
+      });
     }
     if (url.pathname === "/api/restart" && req.method === "POST") {
       const answer = chitti.askToRestart(req.headers.get("authorization"));
@@ -1391,6 +1396,7 @@ function privateIngressRoute(path: string) {
     path === "/mcp" ||
     path.startsWith("/mcp/") ||
     path === "/api/health" ||
+    path === "/api/restart" ||
     path === "/api/kriyan/connect" ||
     OAUTH_CALLBACKS.has(path) ||
     /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)

@@ -81,9 +81,10 @@ RequestGoes ==
 LineGoes(onHold) ==
   /\ live /\ line /\ line' = FALSE /\ held' = onHold
   /\ talking' = FALSE /\ final' = Said /\ keeping' = TRUE
-  /\ queue' = IF asked = 0 THEN queue ELSE queue \cup {asked}
+  /\ queue' = queue \cup ({asked, playing} \ {0})
+  /\ sounded' = sounded \ {playing} /\ late' = late \ {playing}
   /\ asked' = 0 /\ playing' = 0
-  /\ UNCHANGED <<joining, aside, live, n, handed, answered, sent, handing, finished, inChat, sounded, late, silent>>
+  /\ UNCHANGED <<joining, aside, live, n, handed, answered, sent, handing, finished, inChat, silent>>
 
 WordsKept ==
   /\ live /\ keeping /\ ~handing

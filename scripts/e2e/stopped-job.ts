@@ -9,10 +9,11 @@ import { browserProfile } from "../../apps/server/src/screen/browsers.logic.ts";
 
 assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
 const update = process.argv.includes("update");
+const by = process.argv.includes("helper") ? "helper" : process.argv.includes("routine") ? "routine" : "manager";
 const root = resolve(import.meta.dir, "../..");
 const botId = "stockroom";
 const ITEMS = ["Beaker", "Funnel", "Pipette", "Flask", "Burette", "Tongs", "Gloves", "Goggles"];
-const out = join(root, ".agents", "reports", "stopped-job", update ? "update" : "wait");
+const out = join(root, ".agents", "reports", "stopped-job", `${by}-${update ? "update" : "wait"}`);
 mkdirSync(out, { recursive: true });
 mkdirSync(join(root, ".chitti-dev"), { recursive: true });
 const home = mkdtempSync(join(root, ".chitti-dev", "stopped-job-"));
@@ -161,12 +162,24 @@ try {
     apps: [],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
-  await send({ type: "bot.update", botId, patch: { models: { effort: "low" } } });
-  await send({
-    type: "chat.send",
-    botId,
-    text: `In your own Chrome, open ${site.url}order and add these items with the Add item button, one item per browser call: ${ITEMS.join(", ")}. The page keeps what was added. Adding an item can't be undone, so never add one twice. Then press Send order once and tell me the reference. Do it yourself, without a helper. It's our own test page, so you don't need to ask me before you add or send.`,
-  });
+  await send({ type: "bot.update", botId, patch: { models: { helpers: "opus", effort: "low" } } });
+  const browser = by === "helper" ? "Chrome" : "your own Chrome";
+  const job = `In ${browser}, open ${site.url}order and add these items with the Add item button, one item per browser call: ${ITEMS.join(", ")}. The page keeps what was added. Adding an item can't be undone, so never add one twice. Then press Send order once and tell me the reference. It's our own test page, so you don't need to ask me before you add or send.`;
+  const who =
+    by === "helper"
+      ? "Give this whole job to one helper, tell me it's on it and end your turn. Don't use Chrome yourself while it works."
+      : "Do it yourself, without a helper.";
+  if (by === "routine") {
+    await send({
+      type: "routine.add",
+      botId,
+      title: "Weekly supply order",
+      prompt: `${job} ${who}`,
+      schedule: { kind: "weekly", time: "07:00", days: [1] },
+    });
+    const { routines } = (await (await fetch(`${base}/api/state`)).json()) as AppState;
+    await send({ type: "routine.run", routineId: Object.keys(routines)[0]! });
+  } else await send({ type: "chat.send", botId, text: `${job} ${who}` });
   await until("three items", () => added.length >= 3, 240);
   await openAnotherChrome();
   await until("the bot to stop", async () => !(await bot()).turn, 240);
@@ -186,14 +199,17 @@ try {
   const done = await bot();
   check(`every item was added once: ${added.join(", ")}`, [...added].sort().join() === [...ITEMS].sort().join());
   check(`the order was sent once (${sent})`, sent === 1);
-  check("he wrote one message", done.items.filter((item) => item.kind === "user").length === 1);
+  const wrote = done.items.filter((item) => item.kind === "user").length;
+  check(`he wrote nothing after the job started (${wrote})`, wrote === (by === "routine" ? 0 : 1));
   check("no card asked him anything", !done.items.some((item) => item.kind === "card" && item.card.type !== "watch"));
   check("nothing is saved any more", !done.stoppedJobs);
   const log = openEventLog(join(home, "events.sqlite"));
   const turns = log.ofTypes(["turn.started", "turn.ended"], 0);
   const saved = log.ofTypes(["jobs.stopped"], 0);
+  const works = log.ofTypes(["work.started", "work.ended"], 0);
   log.close();
   check(`two turns: ${turns.map(({ type }) => type).join(", ")}`, turns.length === 4);
+  if (by === "helper") check(`a helper did it: ${works.map(({ type }) => type).join(", ")}`, works.length >= 2);
   say(`jobs.stopped: ${saved.map((event) => JSON.stringify("jobs" in event ? event.jobs : [])).join(" -> ")}`);
   const after = done.items.slice(itemsBefore).filter((item) => "text" in item && item.kind !== "user");
   say(`chat after: ${after.map((item) => `[${item.kind}] ${"text" in item ? item.text : ""}`).join(" | ")}`);

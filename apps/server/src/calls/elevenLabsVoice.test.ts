@@ -314,3 +314,18 @@ test("a voice ElevenLabs refuses in calls is never picked, and the bots on other
   expect(before).toContain("v3");
   expect(after).toEqual(before.map((voice) => (voice === "v3" ? "v1" : voice)));
 });
+
+test("the agent is found before he calls, once, so the call itself doesn't wait for it", async () => {
+  const { api, created } = elevenLabs();
+  const voice = elevenLabsVoice(store(KEY), api);
+  expect(await voice.blocked()).toBeNull();
+  await until(() => created.length === 1, "the agent to be ready before any call");
+  await voice.open(brief, () => {});
+  expect(created).toHaveLength(1);
+
+  const other = elevenLabs();
+  const hurried = elevenLabsVoice(store(KEY), other.api);
+  expect(await hurried.blocked()).toBeNull();
+  await hurried.open(brief, () => {});
+  expect(other.created).toHaveLength(1);
+});
