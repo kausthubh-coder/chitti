@@ -32,12 +32,14 @@ import {
   helperOf,
   type Job,
   type JobKind,
+  jobNamed,
+  mayStillRun,
+  mentions,
   NO_WORK,
   nameOf,
   newJob,
   rightNow,
   type Stop,
-  sameJob,
   saysStop,
   type Work,
   whatToStop,
@@ -263,7 +265,7 @@ export function resumedCall(state: AppState, facts: Facts, now: number, resumeMs
   }
   const asked = items[lastAsked];
   const { turn, works = [] } = state.bots[facts.botId]!;
-  if (works.length) call.talk.jobs = works.map(({ task }) => newJob(nameOf(task), task, now));
+  if (works.length) call.talk.jobs = works.map(({ id, task }) => ({ ...newJob(nameOf(task), task, now), workId: id }));
   else if (turn && asked?.kind === "user") call.talk.jobs = [newJob(nameOf(asked.text), asked.text, now)];
   return call;
 }
@@ -886,17 +888,18 @@ function addToRequest({ c, w }: Step, words: string, meaning: string): boolean {
 function startJobs({ c, w }: Step, names: string[], asked: string, sent: boolean) {
   const { jobs } = c.talk;
   for (const name of names.length ? names : [nameOf(asked)]) {
-    const same = jobs.find((job) => !job.stopping && sameJob(job.name, name));
+    const same = jobNamed(
+      name,
+      jobs.filter((job) => !job.stopping),
+    );
     if (same) Object.assign(same, { asked, sent, since: w.now, lateTold: false });
     else jobs.push(newJob(name, asked, w.now, sent));
   }
 }
 
-const about = (name: string, { what }: Owed) => "replyId" in what && sameJob(name, what.text);
-
 function dropOutdated(s: Step, names: string[]) {
   const { talk } = s.c;
-  const outdated = (owed: Owed) => names.some((name) => about(name, owed));
+  const outdated = ({ what }: Owed) => "replyId" in what && names.some((name) => mentions(what.text, name, talk.jobs));
   talk.owed = talk.owed.filter((owed) => !outdated(owed));
   const line = voiceOf(s);
   if (line?.mouth.at === "asked" && outdated(line.mouth.owed)) line.mouth = { at: "quiet" };
@@ -905,15 +908,16 @@ function dropOutdated(s: Step, names: string[]) {
 function stopJobs(s: Step, names: string[], words: string): boolean {
   const { talk } = s.c;
   if (talk.request || !names.length || !saysStop(words)) return false;
-  const chosen = names.map((name) => talk.jobs.filter((job) => !job.stopping && sameJob(job.name, name)));
-  const stops = chosen.map((found) => (found.length === 1 ? whatToStop(found[0]!, talk.jobs, talk.work) : null));
+  const open = talk.jobs.filter((job) => !job.stopping);
+  const chosen = names.map((name) => jobNamed(name, open));
+  const stops = chosen.map((job) => job && whatToStop(job, talk.jobs, talk.work));
   if (stops.some((stop) => !stop)) return false;
   write(s, {
     type: "item.added",
     item: { kind: "user", id: s.w.id, botId: s.c.facts.botId, at: s.w.now, text: scrubSpeech(words), spoken: true },
   });
   for (const [i, stop] of stops.entries()) {
-    chosen[i]![0]!.stopping = { ...stop!, words, at: s.w.now };
+    chosen[i]!.stopping = { ...stop!, words, at: s.w.now };
     s.out.push({ do: "stop", stop: stop! });
   }
   return true;
@@ -1031,9 +1035,9 @@ function spokenId(s: Step) {
 
 function settleJobs(talk: Talk, reply: string) {
   const { jobs, work } = talk;
-  const open = jobs.filter((job) => job.sent && !helperOf(job, work));
-  const nobodyLeft = work.helpers.every((helper) => jobs.some((job) => helperOf(job, work) === helper));
-  const done = jobs.length === 1 && nobodyLeft ? open : open.filter((job) => sameJob(job.name, reply));
+  const open = jobs.filter((job) => job.sent && !helperOf(job, jobs, work) && !mayStillRun(job, jobs, work));
+  const nobodyLeft = work.helpers.every((helper) => jobs.some((job) => helperOf(job, jobs, work) === helper));
+  const done = jobs.length === 1 && nobodyLeft ? open : open.filter((job) => mentions(reply, job.name, jobs));
   talk.jobs = talk.jobs.filter((job) => !done.includes(job));
 }
 

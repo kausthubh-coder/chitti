@@ -204,7 +204,9 @@ const happens: ((w: Walk, roll: (sides: number) => number) => void)[] = [
       work: {
         turnId: roll(3) ? `turn-${roll(3)}` : null,
         step: null,
-        helpers: w.asks.slice(-roll(3)).map((about, revision) => ({ workId: about, revision, about })),
+        helpers: w.asks
+          .slice(-roll(3))
+          .map((about, revision) => ({ workId: about, revision, title: about, brief: "", startedAt: Infinity })),
         waiting: roll(2),
         finished: [],
         counts: [],
@@ -250,7 +252,7 @@ test("in 800 random calls no request is lost or sent twice, every result is said
   expect(lasted).toBeGreaterThan(100);
 }, 60_000);
 
-const helper = (about: string) => ({ workId: `work-${about}`, revision: 1, about });
+const helper = (title: string) => ({ workId: `work-${title}`, revision: 1, title, brief: "", startedAt: Infinity });
 const working = (...helpers: string[]): Work => ({
   turnId: "turn-1",
   step: null,

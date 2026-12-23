@@ -203,3 +203,81 @@ test("how far a long job is reaches the voice as it changes, from the same count
   await until(() => told()?.includes("Waiting for him: Goaly."), "the item that waits for him");
   expect(told()).toBe(await count());
 }, 15_000);
+
+async function onACall(before: [title: string, brief: string][] = []) {
+  const app = boot();
+  const { claude, codex } = app.harnesses;
+  slowHelpers(codex);
+  const heard: string[] = [];
+  claude.run = async ({ text }, emit) => {
+    heard.push(text);
+    emit({ type: "session", session: "quiet-manager" });
+    emit({ type: "accepted" });
+    return { session: "quiet-manager", status: "completed", error: null };
+  };
+  const c = await withBot(app.port);
+  const starts = async (label: string, brief: string) => {
+    await solAsks(app.port, app.chitti, "school", { label, brief }, "work", "manager");
+    await c.until((s) => Boolean(s.bots.school!.works?.some((work) => work.label === label)));
+  };
+  for (const [title, brief] of before) await starts(title, brief);
+  const { phone } = await calling(app.port, app.voice);
+  const asks = async (words: string, jobs: string[], kind: JobKind) => {
+    await says(app.voice, phone, words);
+    app.voice.emit({ type: "handoff", request: words, jobs, kind });
+  };
+  const managerHears = (words: string) =>
+    until(() => heard.some((text) => text.includes(words)), `the manager to hear "${words}"`);
+  const running = () => (c.state().bots.school!.works ?? []).map(({ label }) => label);
+  return { ...app, c, starts, asks, managerHears, running };
+}
+
+const TAXI = "Book a taxi to the airport for 9, after his lab ends.";
+
+test("a stop ends the helper on that job, not another whose brief shares a word with it", async () => {
+  const { voice, c, starts, asks, managerHears, running } = await onACall();
+  await asks("Look at my lab report and get me a taxi.", ["lab report", "airport taxi"], "new");
+  await managerHears("Look at my lab report");
+  await starts("Taxi ride", TAXI);
+  await starts("Report date", "Check the date of the lab report.");
+  await asks("Stop the lab report.", ["lab report"], "stop");
+  await until(() => saidAbout(voice, "Stopped").length === 1, "the word that it stopped");
+  expect(saidAbout(voice, "Stopped")).toEqual(["Stopped. No more work on lab report."]);
+  await c.until(() => running().length === 1);
+  expect(running()).toEqual(["Taxi ride"]);
+}, 15_000);
+
+test("a stop never ends a helper that was already on something like it before the call", async () => {
+  const { voice, c, starts, asks, managerHears, running } = await onACall([["Serval application", "Apply to Serval"]]);
+  await asks("Apply to Goaly too.", ["Goaly application"], "new");
+  await managerHears("Apply to Goaly too.");
+  await starts("Goaly application", "Apply to Goaly");
+  await asks("Stop the Goaly one.", ["Goaly application"], "stop");
+  await until(() => saidAbout(voice, "Stopped").length === 1, "the word that it stopped");
+  await c.until(() => running().length === 1);
+  expect(running()).toEqual(["Serval application"]);
+}, 15_000);
+
+test("a job with no helper yet is stopped by the manager, though another helper's brief mentions it", async () => {
+  const { voice, starts, asks, managerHears, running } = await onACall();
+  await asks("Look at my lab report and get me a taxi.", ["lab report", "airport taxi"], "new");
+  await managerHears("Look at my lab report");
+  await starts("Taxi ride", "Book a taxi to the airport for when the lab report is in.");
+  await asks("Stop the lab report.", ["lab report"], "stop");
+  await managerHears("Stop the lab report.");
+  expect(running()).toEqual(["Taxi ride"]);
+  expect(saidAbout(voice, "Stopped")).toEqual([]);
+}, 15_000);
+
+test("two jobs whose names share a word stay two jobs", async () => {
+  const { voice, starts, asks, managerHears, running } = await onACall();
+  await asks("Apply to Serval.", ["Serval application"], "new");
+  await managerHears("Apply to Serval.");
+  await starts("Serval application", "Apply to Serval");
+  await asks("Apply to Goaly too.", ["Goaly application"], "new");
+  await managerHears("Apply to Goaly too.");
+  await asks("Stop the Goaly one.", ["Goaly application"], "stop");
+  await managerHears("Stop the Goaly one.");
+  expect(running()).toEqual(["Serval application"]);
+  expect(saidAbout(voice, "Stopped")).toEqual([]);
+}, 15_000);

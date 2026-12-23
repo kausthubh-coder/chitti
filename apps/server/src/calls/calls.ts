@@ -297,10 +297,12 @@ export function createCalls(deps: CallsDeps) {
     const steps = items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open)?.steps;
     const { turn, works = [], recentWork = [], queue = [] } = log.state().bots[botId]!;
     const step = answering(botId) && !deps.privateTurn(botId) ? (steps?.at(-1)?.title ?? null) : null;
-    const helpers = works.map(({ id, revision = 0, label, task }) => ({
+    const helpers = works.map(({ id, revision = 0, label = "", task, startedAt }) => ({
       workId: id,
       revision,
-      about: `${label} ${task}`,
+      title: label,
+      brief: task,
+      startedAt,
     }));
     const finished = recentWork.flatMap(({ id, status }) => (status === "completed" ? [id] : []));
     const turnId = turn && !turn.stopped && answering(botId) ? turn.id : null;
