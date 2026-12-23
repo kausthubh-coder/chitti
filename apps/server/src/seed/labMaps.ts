@@ -115,4 +115,7 @@ export const labGoogle =
       : Response.json({ error: { code: 404, message: "Not found.", status: "NOT_FOUND" } }, { status: 404 });
   };
 
-export const labMaps = (): MapsOptions => ({ key: async () => "lab-has-no-key", fetch: labGoogle() });
+export const labMaps = (): MapsOptions => ({
+  key: { read: async () => "lab-has-no-key", write: async () => {} },
+  fetch: labGoogle(),
+});

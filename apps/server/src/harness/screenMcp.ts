@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { jsonWithoutKeys } from "../logins/serviceKeys.logic.ts";
 import type { ScreenEvent } from "../screen/screenTools.ts";
 import type { ScreenOutcome } from "../usage/ledger.ts";
 import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
@@ -101,10 +102,10 @@ function toRuntime(message: object) {
   runtime.stdin.flush();
 }
 
-const toBot = (line: string) => process.stdout.write(`${line}\n`);
+const toBot = (message: object) => process.stdout.write(`${jsonWithoutKeys(message)}\n`);
 
 function answer(id: Message["id"], text: string, isError: boolean) {
-  toBot(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError } }));
+  toBot({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError } });
 }
 
 const guard = (params: object, signal: AbortSignal) =>
@@ -264,11 +265,11 @@ const replies = eachLine(runtime.stdout, (line) => {
   else if (heard.has(message.id)) {
     heard.get(message.id)?.(message);
     heard.delete(message.id);
-  } else if (message.method || !screenCalls.has(message.id)) toBot(line);
+  } else if (message.method || !screenCalls.has(message.id)) toBot(message);
   else if (current?.id === message.id && current?.running) {
     const call = current;
     call.running = false;
-    call.finish(outcomeOf(message), () => toBot(line));
+    call.finish(outcomeOf(message), () => toBot(message));
   }
 }).finally(() => process.exit());
 
@@ -285,7 +286,7 @@ await eachLine(Bun.stdin.stream(), (line) => {
     screenCalls.add(message.id);
     calls = calls.then(() => act(message));
   } else if (message.method === "tools/call" && surface === "browser")
-    toBot(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { content: [] } }));
+    toBot({ jsonrpc: "2.0", id: message.id, result: { content: [] } });
   else if (message.method === "notifications/cancelled" && screenCalls.has(id)) {
     if (current?.id === id) current?.finish("cancelled");
     else cancelled.add(id);

@@ -72,11 +72,13 @@ import { createLeases } from "./leases/leases.ts";
 import { emailedCode } from "./logins/emailedCode.ts";
 import type { KeySource } from "./logins/encryptedFile.ts";
 import { hostOf, matchesHost } from "./logins/hosts.logic.ts";
+import { keyTool } from "./logins/keyTool.ts";
 import { loginTools } from "./logins/loginTools.ts";
 import type { PasskeyStore } from "./logins/passkeys.ts";
 import { watchSiteSessions } from "./logins/siteSessions.ts";
 import { localWebhookKey, type Vault } from "./logins/vault.ts";
 import { findPlacesTool } from "./maps/findPlaces.ts";
+import { googleMapsKey } from "./maps/googleMapsKey.ts";
 import { createMaps, type MapsOptions } from "./maps/maps.ts";
 import { mapsRoutes } from "./maps/mapsRoutes.ts";
 import { createMcpServers } from "./mcp/mcpServers.ts";
@@ -165,6 +167,7 @@ export type AppOptions = {
   t3?: T3Options | null;
   sampleThreads?: Record<string, ThreadDetail>;
   maps?: MapsOptions;
+  mapsConsole?: string;
   watchGmail?: boolean;
   signalBatchMs?: number;
   webhookKey?: KeySource;
@@ -181,6 +184,8 @@ export const RESTARTED_NOTE = "Chitti restarted for an update; picking up where 
 
 export const GREET_HIM =
   "He just made you and is looking at your empty chat. Say hi in one or two short sentences: your name and what you will do for him. Then ask the one thing you need first with ask_question, such as which account to start from. If you have no job yet, ask what he wants you to do. Do nothing else until he answers.";
+
+const noKey = { read: async () => null, write: () => Promise.reject(new Error("This Chitti keeps no keys.")) };
 
 const STOP_LIMIT_MS = 6000;
 
@@ -312,7 +317,7 @@ export function createChitti(options: AppOptions) {
       })
     : null;
   const leases = createLeases(log);
-  const maps = createMaps({ key: async () => null, ...options.maps, home: options.home, report: options.report });
+  const maps = createMaps({ key: noKey, ...options.maps, home: options.home, report: options.report });
   const cards = createCards(
     log,
     newId,
@@ -537,6 +542,20 @@ export function createChitti(options: AppOptions) {
         scriptPageAt: dialogs.scriptPageAt,
       })
     : null;
+  const services = [
+    ...(options.maps ? [googleMapsKey(maps, options.mapsConsole)] : []),
+    ...(options.callKey
+      ? [
+          {
+            ...options.callKey.service,
+            keep: async (key: string) => {
+              await options.callKey?.service.keep(key);
+              viewsChanged("callKey");
+            },
+          },
+        ]
+      : []),
+  ];
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
@@ -681,6 +700,18 @@ export function createChitti(options: AppOptions) {
           })
         : []),
       ...(signIns?.tools ?? []),
+      ...(services.length
+        ? [
+            keyTool({
+              services,
+              chromeFor: browsers.chromeFor,
+              leases,
+              log,
+              approve: approvals.ask,
+              report: options.report,
+            }),
+          ]
+        : []),
     ],
     localToken,
     () => {

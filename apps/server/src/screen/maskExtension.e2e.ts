@@ -2,11 +2,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chittiChrome } from "../logins/chittiChrome.ts";
+import { keysShown } from "../logins/keyPage.ts";
 import { browserProfile } from "./browsers.logic.ts";
 import { createBrowsers } from "./browsers.ts";
 
 const CARD = "4242 4242 4242 4242";
+const KEY = `${"AIza"}SyTestOnly-never-real_0123456789abc`;
 const pages: Record<string, string> = {
+  "/key": `<table><tr><td>Chitti</td><td>${KEY}</td></tr></table>`,
   "/light": `<input id=secret name=cardnumber value="${CARD}"><input id=plain name=city value=Boston>`,
   "/frame": `<iframe src="/light" width=600 height=200></iframe>`,
   "/open": `<pay-card></pay-card><script>customElements.define("pay-card", class extends HTMLElement {
@@ -119,6 +122,7 @@ const before = chittiChrome({ profileDir: browserProfile(home, "school"), headle
 await before.launch();
 await before.open(`${base}/light?open`);
 await before.open(`${base}/open?open`);
+await before.open(`${base}/key`);
 await Bun.sleep(1000);
 {
   const tab = (await before.pages()).find((page) => page.url.endsWith("/light?open"))!;
@@ -142,11 +146,19 @@ try {
       adopted.pid === before.pid && Date.now() - started < 5000,
       `after restart ${restart} Chitti hides fields again without getting stuck`,
     );
+    const keyTab = (await adopted.pages()).find((page) => page.url.endsWith("/key"))!;
+    const cdp = await adopted.connect(keyTab);
+    const shown = await keysShown(cdp, ["127.0.0.1"], AbortSignal.timeout(5000));
+    cdp.close();
+    check(
+      shown.length === 1 && shown[0]!.value === KEY && !(await adopted.textOf(keyTab)).includes(KEY),
+      "and a key on an open page stays hidden, and Chitti can still read it",
+    );
     const again = await look(adopted, "/light?open");
     check(again.secretHidden && again.value === "4000 0000 0000 0002", "and the card field stays hidden and filled");
     await next.close(["school"]);
   }
-  for (const path of Object.keys(pages)) {
+  for (const path of Object.keys(pages).filter((path) => path !== "/key")) {
     await chrome.open(`${base}${path}`);
     await Bun.sleep(900);
     const seen = await look(chrome, path, shots && join(shots, `mask${path.replace("/", "-")}.png`));

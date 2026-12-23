@@ -20,6 +20,7 @@ function start(options: { key?: string | null; google?: Fetch; now?: () => numbe
   const home = options.home ?? mkdtempSync(join(tmpdir(), "chitti-maps-"));
   const now = options.now ?? (() => NOON);
   const google = options.google ?? labGoogle(now);
+  let kept = options.key === undefined ? KEY : options.key;
   const sent: Sent[] = [];
   const reported: string[] = [];
   const app = createChitti({
@@ -29,7 +30,12 @@ function start(options: { key?: string | null; google?: Fetch; now?: () => numbe
     harnesses: { claude: new FakeHarness("claude", 1) },
     report: (line) => reported.push(line),
     maps: {
-      key: async () => (options.key === undefined ? KEY : options.key),
+      key: {
+        read: async () => kept,
+        write: async (secret) => {
+          kept = secret;
+        },
+      },
       now,
       fetch: (url, init) => {
         const headers = new Headers(init.headers);
@@ -168,6 +174,32 @@ test("without a key the bot is told plainly, Google is never asked and an old ca
   );
   expect((await bare.get("/api/maps/picture?at=35.7,-78.6&zoom=12")).status).toBe(404);
   expect(bare.sent).toEqual([]);
+});
+
+test("a key saved while Chitti runs works at once, and a new one takes over from the old one", async () => {
+  const t = start({ key: null });
+  expect((await t.find()).said).toContain("save_key has the steps");
+  expect(await t.app.maps.key.test(KEY)).toBe("works");
+  await t.app.maps.key.keep(KEY);
+  expect((await t.find()).failed).toBe(false);
+  const next = `${"AIza"}SyTestOnly-the-next-one-0123456789a`;
+  await t.app.maps.key.keep(next);
+  t.sent.length = 0;
+  await t.find();
+  expect(new Set(t.sent.map(({ key }) => key))).toEqual(new Set([next]));
+  expect(await t.app.maps.key.saved()).toBe(next);
+});
+
+test("a key is tested with one lookup that asks only for a place's id, which Google never charges for", async () => {
+  const answers = [200, 404, 400, 403, 429, 500];
+  const t = start({
+    google: async () => Response.json({}, { status: answers.shift()! }),
+  });
+  const said: string[] = [];
+  while (answers.length) said.push(await t.app.maps.key.test(KEY));
+  expect(said).toEqual(["works", "works", "refused", "refused", "no-answer", "no-answer"]);
+  expect(new Set(t.sent.map(({ fields }) => fields))).toEqual(new Set(["id"]));
+  expect(t.reported).toEqual([]);
 });
 
 test("Chitti stops under Google's free monthly amounts, also after a restart, and starts again next month", async () => {
