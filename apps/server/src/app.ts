@@ -37,6 +37,7 @@ import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey, RESUME_AFTER_RESTART } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
+import { createStoppedJobs } from "./bots/stoppedJobs.ts";
 import { scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
@@ -149,6 +150,8 @@ export type AppOptions = {
   enrolledDevices?: () => WebDevice[];
   logins?: { source: Vault; passkeys: PasskeyStore } | null;
   browse?: boolean;
+  connectChrome?: (botId: string) => Promise<unknown>;
+  testChromeMs?: number;
   headlessChrome?: boolean;
   meeting?: Partial<Pick<Parameters<typeof createMeetings>[0], "open" | "now" | "pollMs">>;
   kriyan?: { client: Kriyan; auth: KriyanAuth | null } | null;
@@ -279,6 +282,16 @@ export function createChitti(options: AppOptions) {
   const browserUse = extension
     ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
     : null;
+  const connectChrome = options.connectChrome ?? browserUse?.socketFor;
+  const stoppedJobs = connectChrome
+    ? createStoppedJobs({
+        log,
+        connect: connectChrome,
+        pickUp: (botId) => runner.pickUp(botId),
+        newId,
+        everyMs: options.testChromeMs,
+      })
+    : null;
   const leases = createLeases(log);
   const maps = createMaps({ key: async () => null, ...options.maps, home: options.home, report: options.report });
   const cards = createCards(
@@ -335,7 +348,7 @@ export function createChitti(options: AppOptions) {
         options.report?.(`${call.botId}: Chrome is running but the browser runtime lists no browser`);
     },
     dialogs,
-    browserUse?.socketFor,
+    stoppedJobs?.connect,
     (botId) => runner.claim(botId, toolRun.getStore()?.worker, DESKTOP),
   );
   for (const [resource, lease] of Object.entries(log.state().leases))
@@ -902,6 +915,7 @@ export function createChitti(options: AppOptions) {
         handoffs.stopped(command.botId);
         if (command.type === "chat.reset") runner.reset(command.botId);
         else runner.stop(command.botId);
+        stoppedJobs?.drop(command.botId);
         meetings.stop(command.botId);
         break;
     }
@@ -929,6 +943,7 @@ export function createChitti(options: AppOptions) {
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
   routineWebhooks.start();
   approved.start();
+  void stoppedJobs?.testAll();
 
   async function park() {
     if (parked) return;
@@ -1068,6 +1083,7 @@ export function createChitti(options: AppOptions) {
       await meetings.close();
       await runner.close();
       screenTools.close();
+      stoppedJobs?.close();
       prompts.close();
       await browserUse?.close();
       siteSessions.close();

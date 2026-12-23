@@ -967,6 +967,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "chat.reset": {
       const {
         cutOff: _cutOff,
+        stoppedJobs: _stoppedJobs,
         recentWork: _recentWork,
         threads: _threads,
         reports: _reports,
@@ -986,6 +987,10 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
     case "cutoff.changed": {
       const { cutOff: _cutOff, ...rest } = s;
       return event.tasks.length ? { ...rest, cutOff: event.tasks } : rest;
+    }
+    case "jobs.stopped": {
+      const { stoppedJobs: _stoppedJobs, ...rest } = s;
+      return event.jobs.length ? { ...rest, stoppedJobs: event.jobs } : rest;
     }
     case "reports.changed": {
       const { reports: _reports, ...rest } = s;
