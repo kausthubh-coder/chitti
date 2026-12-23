@@ -548,6 +548,7 @@ export function createChitti(options: AppOptions) {
           report: options.report,
         }),
         scriptPageAt: dialogs.scriptPageAt,
+        pickUp: (botId) => runner.pickUp(botId),
       })
     : null;
   const services = [
@@ -1016,6 +1017,7 @@ export function createChitti(options: AppOptions) {
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));
   routineWebhooks.start();
   approved.start();
+  signIns?.closeLeftBoxes();
   void stoppedJobs?.testAll();
 
   async function park() {

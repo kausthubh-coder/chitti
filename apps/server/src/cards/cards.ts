@@ -3,6 +3,7 @@ import { toolFor } from "@chitti/core/cards.logic";
 import { cardProblem, forEveryApp, hasFields, secretProblem } from "@chitti/core/dynamicCard.logic";
 import {
   type ApprovalCard,
+  type BlockedCard,
   type Card,
   type CardAnswer,
   type CardState,
@@ -19,6 +20,8 @@ import { toolRun, whileWaiting } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { approvalResult, bindingOf, CHANGED, claimApproval } from "./execution.ts";
 import { closeCard, postCard, postQuestion, postStep } from "./ledger.ts";
+
+export const waitingNames = z.array(z.string().trim().min(1).max(60)).max(50).optional();
 
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
@@ -181,6 +184,10 @@ export function createCards(
         };
   }
 
+  function showStep(botId: string, id: string, card: BlockedCard, waiting: string[]) {
+    postCard(log, botId, id, card, waiterFor(botId, card, undefined, undefined, waiting));
+  }
+
   function show(botId: string, card: Card, decisionId?: string, id = newId()) {
     postCard(log, botId, id, card, waiterFor(botId, card, decisionId));
   }
@@ -266,8 +273,6 @@ export function createCards(
     });
     return whileWaiting(answered, onEnd);
   }
-
-  const waitingNames = z.array(z.string().trim().min(1).max(60)).max(50).optional();
 
   const askQuestion = defineTool({
     name: "ask_question",
@@ -448,6 +453,7 @@ export function createCards(
     ask,
     refusal,
     show,
+    showStep,
     assignment,
     askApproval(
       { botId: caller, call, approval }: ToolContext,

@@ -50,10 +50,13 @@ const page = (title: string, body: string) =>
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });
 
-const greenhousePage = () =>
+const PLAIN = { "/pinewood/jobs/88": "Pinewood", "/tidewell/jobs/91": "Tidewell" } as Record<string, string>;
+export const PLAIN_JOBS = Object.keys(PLAIN).map((path) => `https://${GREENHOUSE}${path}`);
+
+const greenhousePage = (path: string) =>
   page(
-    "Job Application for Summer Intern at Halden",
-    `<h1>Summer Intern</h1><p>Halden. Eight weeks in the lab.</p><form>
+    `Job Application for Summer Intern at ${PLAIN[path] ?? "Halden"}`,
+    `<h1>Summer Intern</h1><p>${PLAIN[path] ?? "Halden"}. Eight weeks in the lab.</p><form>
     <label>Full name <input class=wide name=name></label><label>Email <input class=wide name=email type=email></label>
     <label>When can you start? <input class=wide name=start></label>
     <div id=ask hidden><p>A verification code was sent to your email. To submit your application, enter the 8-character code to confirm you're a human.</p>
@@ -64,10 +67,10 @@ const greenhousePage = () =>
       document.querySelector("form").onsubmit = async (event) => {
         event.preventDefault();
         const { name, email, start } = Object.fromEntries(new FormData(event.target));
-        const answer = await (await fetch("/submit", { method: "POST", body: JSON.stringify({ name, email, start, code }) })).json();
+        const answer = await (await fetch("/submit", { method: "POST", body: JSON.stringify({ name, email, start, code, page: location.pathname }) })).json();
         problem.textContent = answer.problem ?? "";
         if (answer.asks && ask.hidden) { ask.hidden = false; codeBoxes(boxes, 8, null, "security-input-", (value) => { code = value; }); }
-        if (answer.sent) document.body.innerHTML = "<h1>Thank you for applying</h1><p>Halden has your application.</p>";
+        if (answer.sent) document.body.innerHTML = "<h1>Thank you for applying</h1><p>We have your application.</p>";
       };
     </script>`,
   );
@@ -132,7 +135,7 @@ export function startCodeSites(options: {
 }) {
   const codes: string[] = [];
   const tried: { site: SiteName; ok: boolean }[] = [];
-  const sent: { site: SiteName; name: string; start: string }[] = [];
+  const sent: { site: SiteName; name: string; start: string; employer?: string; at?: number }[] = [];
   let greenhouseCode = "";
   let oracleCode = "";
   const mailed = new Map<SiteName, number>();
@@ -153,14 +156,19 @@ export function startCodeSites(options: {
     Array.from({ length: count }, () => from[Math.floor(Math.random() * from.length)]).join("");
 
   async function greenhouse(path: string, body: Record<string, string>) {
-    if (path !== "/submit") return greenhousePage();
+    if (path !== "/submit") return greenhousePage(path);
     if (!body.name || !body.start) return Response.json({ problem: "Fill in every field." });
+    const plain = PLAIN[body.page ?? ""];
+    if (plain) {
+      sent.push({ site: "greenhouse", name: body.name, start: body.start, employer: plain, at: Date.now() });
+      return Response.json({ sent: true });
+    }
     if (body.code) {
       const ok = body.code === greenhouseCode;
       tried.push({ site: "greenhouse", ok });
       if (!ok) return Response.json({ problem: "That security code is wrong." });
       greenhouseCode = "";
-      sent.push({ site: "greenhouse", name: body.name, start: body.start });
+      sent.push({ site: "greenhouse", name: body.name, start: body.start, employer: "Halden", at: Date.now() });
       return Response.json({ sent: true });
     }
     const ageMs = ageOf("greenhouse");
@@ -247,6 +255,11 @@ export function startCodeSites(options: {
       if (host === QUILL) return quill(pathname, body);
       if (host === EMPLOYER)
         return page("Careers at Halden", `<h1>Careers at Halden</h1><iframe src="${GREENHOUSE_JOB}"></iframe>`);
+      if (host === LISTINGS && pathname === "/three")
+        return page(
+          "Three internships",
+          `<h1>Three internships</h1><ol>${[GREENHOUSE_JOB, ...PLAIN_JOBS].map((job) => `<li><a href="${job}">${PLAIN[new URL(job).pathname] ?? "Halden"}: Summer intern</a></li>`).join("")}</ol>`,
+        );
       if (host === LISTINGS)
         return page(
           "Summer internships",

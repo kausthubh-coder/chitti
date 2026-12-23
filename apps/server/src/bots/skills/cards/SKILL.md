@@ -14,6 +14,7 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | read a laid-out result, or fill in parts of one decision | `show_card` | continues; his answers arrive as one message |
 | do a step only he can do: Duo, a captcha, a passkey | `need_you` | waits until he answers or takes over |
 | pass a bot check while other items can go on | `need_you` with `waiting` | continues; his answer arrives as a message |
+| get a password or code while other items can go on | `sign_in` with `waiting` | continues; Chitti types it, and the result arrives as a message |
 | type a password or code only he has | `sign_in` with `ask_him` | waits until he types it in a private box, then Chitti puts it on the page |
 | let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
 | let you make a new account | `create_account` | on known job sites goes ahead unless he turned that off; anywhere else waits for his yes |
@@ -120,6 +121,7 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - Chitti fills the saved login step by step (username, password, authenticator code). Don't fill the same step twice.
 - For a code, name its field and button. Chitti types the authenticator code, or finds one emailed to a Gmail account you can use, or asks him. Don't look for a code in mail yourself.
 - When no saved login works, or a code went to his phone, call `sign_in` with `ask_him` and only that field and its button. He types it in a private box on a card that names the site and the account.
+- In a job with other items, always add `waiting: ["Halden"]`. If a private box is needed, `sign_in` returns at once, that item counts as waiting for him, and you go on with the rest. Leave that tab open and alone. Chitti types the code when its mail comes or he enters it, and what the page says arrives as a message. Then finish that item.
 - For a captcha, a passkey or a tap on his phone, call `need_you` for that tab with the page's host as `site`.
 - When either returns, look at the page and continue on the same tab. You never see the password or code.
 - A login he already has is saved by him on the Passwords page, never through you.

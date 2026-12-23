@@ -166,11 +166,20 @@ export function routeClose(card: CardState, close: CardClose) {
   }
 }
 
-export function decideClose(state: AppState, itemId: string, details: Close, commandId: string): EventBody[] {
+export function decideClose(
+  state: AppState,
+  itemId: string,
+  details: Close,
+  commandId: string,
+  said?: string,
+): EventBody[] {
   const card = state.cards[itemId];
   if (card?.status !== "open") return [];
   const close = { ...details, commandId };
-  const route = routeClose(card, close);
+  const route =
+    said === undefined
+      ? routeClose(card, close)
+      : ({ kind: "queue", text: assignmentLabel(card.waiter) + said } as const);
   const events: EventBody[] = [{ type: "card.closed", botId: card.botId, itemId, close }];
   if (route.kind === "queue") {
     const bot = state.bots[card.botId];
@@ -212,9 +221,10 @@ export function closeCard(
   log: EventLog,
   itemId: string,
   close: Close,
+  said?: string,
   commandId = `${close.why}:${itemId}`,
 ): { closed: boolean; card: CardState | null } {
-  const result = log.commit(commandId, (state) => decideClose(state, itemId, close, commandId));
+  const result = log.commit(commandId, (state) => decideClose(state, itemId, close, commandId, said));
   return { closed: result.ok && result.events.length > 0, card: log.state().cards[itemId] ?? null };
 }
 
