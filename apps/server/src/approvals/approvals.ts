@@ -15,7 +15,7 @@ import {
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
 import { pageOf } from "../bots/workers.logic.ts";
-import { APPROVAL_ASKED, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
+import { APPROVAL_ASKED, askedReply, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
@@ -236,7 +236,7 @@ export function createApprovals(deps: {
         undefined,
         id,
       );
-      return APPROVAL_ASKED;
+      return askedReply(APPROVAL_ASKED);
     },
   });
 

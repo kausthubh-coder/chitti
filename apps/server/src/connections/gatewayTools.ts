@@ -16,7 +16,7 @@ import {
 import type { Act } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Permissions, Ruling } from "../approvals/permissions.ts";
-import { APPROVAL_SHOWN, type Cards, UNANSWERED } from "../cards/cards.ts";
+import { APPROVAL_SHOWN, askedReply, type Cards, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { accountsWithMcp } from "../mcp/accountsWithMcp.ts";
@@ -309,7 +309,7 @@ export function gatewayTools(
         const binding = bindingOf(item.card);
         if (!binding || binding.requestDigest !== requestDigest || item.botId !== botId) throw new Error(CHANGED);
         if (binding.expiresAt <= Date.now()) throw new Error(EXPIRED);
-        if (item.status === "open" || item.close?.answer?.type === "approve") return APPROVAL_SHOWN;
+        if (item.status === "open" || item.close?.answer?.type === "approve") return askedReply(APPROVAL_SHOWN);
         if (item.close?.answer?.type === "decline") return DECLINED;
         return UNANSWERED;
       }
