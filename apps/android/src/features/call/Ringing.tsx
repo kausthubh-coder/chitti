@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { useOpenChat } from "../../lib/openChat";
+import { openChat } from "../../lib/openChat";
 import { getClient } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -70,7 +70,6 @@ function Round({
 
 export function Ringing({ s, item }: { s: BotState; item: Call }) {
   const { c } = useTheme();
-  const openChat = useOpenChat();
   const insets = useSafeAreaInsets();
   const decline = () => getClient().send({ type: "call.decline", botId: s.bot.id, callId: item.id });
   const ring = useSharedValue(0);

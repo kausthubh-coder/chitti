@@ -5,7 +5,7 @@ import { Phone } from "lucide-react-native";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useOpenChat } from "../../lib/openChat";
+import { backToChat, openChat } from "../../lib/openChat";
 import { useChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
@@ -38,7 +38,6 @@ export function RoomForCall({ off, children }: { off: boolean; children: ReactNo
 
 export function CallLayer() {
   const { c } = useTheme();
-  const openChat = useOpenChat();
   const insets = useSafeAreaInsets();
   const call = useCall();
   const path = usePathname();
@@ -54,7 +53,7 @@ export function CallLayer() {
       {away ? (
         <Pressable
           onPress={() => {
-            if (path.startsWith(`/details/${away.bot.id}`)) router.dismissTo(`/b/${away.bot.id}`);
+            if (path.startsWith(`/details/${away.bot.id}`)) backToChat(away.bot.id);
             else openChat(away.bot.id);
           }}
           accessibilityRole="button"
@@ -94,7 +93,7 @@ export function CallRoute() {
   const ready = !!call.botId && !!state.bots[call.botId];
   useEffect(() => {
     if (onCall(call) && call.botId) {
-      if (ready) router.dismissTo(`/b/${call.botId}`);
+      if (ready) backToChat(call.botId);
       return;
     }
     const leave = () => (router.canGoBack() ? router.back() : router.replace("/"));

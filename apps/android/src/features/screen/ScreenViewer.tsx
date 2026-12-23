@@ -1,6 +1,6 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { textChange } from "@chitti/core/browserViewer.logic";
+import { hasControl, textChange } from "@chitti/core/browserViewer.logic";
 import {
   type BotState,
   type BrowserInput,
@@ -121,8 +121,7 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const name = botName(bot);
   const resource = browserResource(bot.id);
   const lease = state.leases[resource];
-  const takeover = state.takeOvers[resource];
-  const isDriving = lease?.holder === HUMAN && !!takeover && view.control?.takeoverSeq === takeover.seq;
+  const isDriving = hasControl(state, bot.id, view.control);
   const focused = useIsFocused();
   const covered = useIsCovered();
   const live = !covered || isDriving;

@@ -1,9 +1,10 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { Pressable } from "react-native";
 import { drafts } from "../features/chat/drafts";
 import { useOrderedBots } from "../lib/bots";
+import { backToChat } from "../lib/openChat";
 import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
@@ -26,7 +27,7 @@ export default function Share() {
           key={b.id}
           onPress={() => {
             drafts.write(b.state.bot, { text: text ?? "" });
-            router.dismissTo(`/b/${b.id}`);
+            backToChat(b.id);
           }}
           style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 }}
           accessibilityRole="button"

@@ -29,6 +29,7 @@ import { useSettledOrder } from "../features/chats/useSettledOrder";
 import { NeedsYouRow } from "../features/pages/NeedsYouRow";
 import { useOrderedBots } from "../lib/bots";
 import { feel } from "../lib/haptics";
+import { openChat } from "../lib/openChat";
 import { serverChosen, useChitti, useNow } from "../lib/store";
 import { FONTS, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
@@ -282,7 +283,7 @@ function Chats() {
                       now={now}
                       onOpen={() => {
                         feel.toggle();
-                        router.push({ pathname: "/b/[id]", params: { id: spot.id, item: ask.card.id } });
+                        openChat(spot.id, ask.card.id);
                       }}
                       onSkip={() => {
                         moveNow();
