@@ -1,5 +1,6 @@
 import { andList, needsHim } from "./chat.logic.ts";
-import type { AppState, BotState, ChatItem, ChittiEvent, JobItem, JobList } from "./protocol.ts";
+import type { AppState, BotState, CardState, ChatItem, ChittiEvent, JobItem, JobList } from "./protocol.ts";
+import { waitingOn } from "./questions.logic.ts";
 
 const LISTS_KEPT = 10;
 const PACE_ITEMS = 5;
@@ -43,6 +44,7 @@ function marked(list: JobList, event: Extract<ChittiEvent, { type: "list.marked"
 function heldByCard(list: JobList, item: Extract<ChatItem, { kind: "card" }>): JobList {
   const { waiter, supersedes = [] } = item;
   if (list.endedAt || waiter?.kind !== "message" || item.answer || !needsHim(item.card)) return list;
+  if (waitingOn(waiter).some((name) => itemNamed(list, name))) return list;
   const replaces = list.items.some(({ card }) => card && supersedes.includes(card));
   return {
     ...list,
@@ -61,6 +63,7 @@ export function listsAfter(lists: JobList[], event: ChittiEvent): JobList[] {
       const before = lists.find(({ id }) => id === event.listId);
       const { endedAt: _endedAt, ...open } = before ?? {
         id: event.listId,
+        botId: event.botId,
         startedAt: event.at,
         items: [],
       };
@@ -123,6 +126,14 @@ export function liveList(s: BotState): JobList | undefined {
 
 type Cards = AppState["cards"];
 
+export function cardsFor(list: JobList, cards: Cards): (item: JobItem) => CardState[] {
+  const naming = Object.values(cards).filter(({ botId, waiter }) => botId === list.botId && waitingOn(waiter).length);
+  return (item) => [
+    ...(item.card && cards[item.card] ? [cards[item.card]!] : []),
+    ...naming.filter(({ waiter }) => waitingOn(waiter).some((name) => sameName(name, item.name))),
+  ];
+}
+
 export type JobView = {
   total: number;
   done: JobItem[];
@@ -134,10 +145,11 @@ export type JobView = {
 
 export function jobView(list: JobList, cards: Cards): JobView {
   const view: JobView = { total: list.items.length, done: [], waiting: [], now: [], left: [], notDone: [] };
+  const asked = cardsFor(list, cards);
   for (const item of list.items) {
     if (item.state === "done") view.done.push(item);
     else if (item.state === "not-done") view.notDone.push(item);
-    else if (item.card && cards[item.card]?.status === "open") view.waiting.push(item);
+    else if (asked(item).some(({ status }) => status === "open")) view.waiting.push(item);
     else view[item.state].push(item);
   }
   return view;
@@ -145,8 +157,9 @@ export function jobView(list: JobList, cards: Cards): JobView {
 
 export function pace(list: JobList, cards: Cards): { ms: number; until: number } | null {
   const { done, now, left } = jobView(list, cards);
+  const asked = cardsFor(list, cards);
   const took = done
-    .filter((item) => !item.card && item.startedAt !== undefined && item.at !== undefined)
+    .filter((item) => !item.card && !asked(item).length && item.startedAt !== undefined && item.at !== undefined)
     .sort((a, b) => a.at! - b.at!)
     .slice(-PACE_ITEMS)
     .map((item) => item.at! - item.startedAt!);

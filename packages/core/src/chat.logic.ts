@@ -16,6 +16,7 @@ import {
   type Reaction,
   type Step,
 } from "./protocol.ts";
+import { ownWords } from "./questions.logic.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -58,6 +59,8 @@ export function cardOutcome(card: Card, answer: CardAnswer | null): string {
     return answer.outcome === "finished"
       ? "user reported finishing the browser step, verify before continuing"
       : "user is still stuck";
+  const words = ownWords(card, answer);
+  if (words) return `answered: ${words}`;
   if (answer.type === "values" && card.type === "dynamic")
     return `answered: ${answerLines(card, answer.values)
       .map((l) => `${l.label}: ${l.text}`)

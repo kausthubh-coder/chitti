@@ -27,6 +27,7 @@ import type {
   NoteHandoff,
 } from "./protocol.ts";
 import { browserResource, CHAT_ORIGIN } from "./protocol.ts";
+import { askersOf, waitingOn, withNames } from "./questions.logic.ts";
 import { loginKey, sameScope } from "./rules.logic.ts";
 import {
   alreadySeen,
@@ -495,6 +496,28 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       if (card?.botId !== event.botId || card.status !== "open") return next;
       const { editing: _, ...rest } = card;
       return { ...next, cards: { ...state.cards, [card.id]: event.on ? { ...rest, editing: true } : rest } };
+    }
+    case "card.joined": {
+      const card = state.cards[event.itemId];
+      if (card?.botId !== event.botId || card.status !== "open" || card.waiter.kind !== "message") return next;
+      const { asker } = event;
+      const isNew = asker && !askersOf(card.waiter).some(({ workId }) => workId === asker.workId);
+      const waiter = {
+        ...card.waiter,
+        waiting: withNames(waitingOn(card.waiter), event.waiting),
+        ...(isNew ? { also: [...(card.waiter.also ?? []), asker] } : {}),
+      };
+      const bot = state.bots[event.botId];
+      return {
+        ...next,
+        cards: { ...state.cards, [card.id]: { ...card, waiter } },
+        bots: bot
+          ? {
+              ...state.bots,
+              [event.botId]: mapItem(bot, card.id, (item) => (item.kind === "card" ? { ...item, waiter } : item)),
+            }
+          : state.bots,
+      };
     }
     case "card.login": {
       const card = state.cards[event.itemId];

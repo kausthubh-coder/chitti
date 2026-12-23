@@ -57,8 +57,7 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await review.getByText("95 USD").waitFor();
   await shot("review");
   await button("Send preferences").click();
-  await card.getByText("You answered 3 questions").click();
-  await card.getByText("95 USD").waitFor();
+  await page.locator("#reply-first").getByText("Maximum fare: 95 USD").waitFor();
   assert.deepEqual(chitti.log.state().cards.first?.close?.answer, {
     type: "values",
     values: { when: "Morning", priority: ["Quiet car", "Direct train"], limit: 95 },
@@ -66,7 +65,7 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   post("second");
   const second = page.locator("#request-second");
   await second.getByRole("button", { name: "Not now" }).click();
-  await second.getByText("You skipped it").waitFor();
+  await page.locator("#reply-second").getByText("Not now").waitFor();
   assert.equal(chitti.log.state().cards.second?.close?.answer?.type, "dismissed");
   post("one", oneQuestion);
   const one = page.locator("#request-one");
@@ -74,10 +73,9 @@ await checkChat("prompts", async ({ page, chitti, base, shot, touch }) => {
   await one.locator("label.cop").filter({ hasText: "Aisle" }).click();
   await shot("one-question");
   await one.getByRole("button", { name: "Save seat", exact: true }).click();
-  await one.getByRole("button").filter({ hasText: "Aisle" }).waitFor();
+  await page.locator("#reply-one").getByText("Aisle").waitFor();
   assert.deepEqual(chitti.log.state().cards.one?.close?.answer, { type: "values", values: { seat: "Aisle" } });
   await page.reload();
-  await card.getByText("You answered 3 questions").click();
-  await card.getByText("95 USD").waitFor();
+  await page.locator("#reply-first").getByText("Maximum fare: 95 USD").waitFor();
   assert.equal(await button("Send preferences").count(), 0);
 });

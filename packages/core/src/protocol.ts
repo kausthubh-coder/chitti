@@ -939,6 +939,9 @@ export type CardAnswer = z.infer<typeof CardAnswer>;
 export const CardStatus = z.enum(["open", "answered", "expired", "superseded", "withdrawn"]);
 export type CardStatus = z.infer<typeof CardStatus>;
 
+export const Asker = z.object({ worker: z.string(), workId: z.string(), revision: z.number().int().optional() });
+export type Asker = z.infer<typeof Asker>;
+
 export const CardWaiter = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("tool"),
@@ -952,6 +955,9 @@ export const CardWaiter = z.discriminatedUnion("kind", [
     revision: z.number().int().optional(),
     decisionId: z.string().optional(),
     runs: z.literal(true).optional(),
+    waiting: z.array(z.string()).optional(),
+    also: z.array(Asker).optional(),
+    quiet: z.literal(true).optional(),
   }),
   z.object({ kind: z.literal("routine-webhook") }),
   z.object({ kind: z.literal("phone"), requestId: z.string(), actionKey: z.string().optional() }),
@@ -1868,6 +1874,13 @@ export const EventBody = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("card.answered"), botId: z.string(), itemId: z.string(), answer: CardAnswer }),
   z.object({ type: z.literal("card.closed"), botId: z.string(), itemId: z.string(), close: CardClose }),
+  z.object({
+    type: z.literal("card.joined"),
+    botId: z.string(),
+    itemId: z.string(),
+    waiting: z.array(z.string()),
+    asker: Asker.optional(),
+  }),
   z.object({ type: z.literal("card.failed"), botId: z.string(), itemId: z.string() }),
   z.object({ type: z.literal("card.editing"), botId: z.string(), itemId: z.string(), on: z.boolean() }),
   z.object({ type: z.literal("card.login"), botId: z.string(), itemId: z.string(), login: z.string() }),
@@ -2740,6 +2753,7 @@ export type JobItem = {
 
 export type JobList = {
   id: string;
+  botId: string;
   title: string;
   verb: string;
   startedAt: number;

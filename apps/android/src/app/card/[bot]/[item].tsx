@@ -1,5 +1,7 @@
+import { questionOf } from "@chitti/core/questions.logic";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
+import { QuestionCard } from "../../../features/chat/AskCard";
 import { OpenCard } from "../../../features/chat/Card";
 import { useChitti } from "../../../lib/store";
 import { T } from "../../../ui/kit";
@@ -17,5 +19,14 @@ export default function CardSheet() {
     if (router.canGoBack()) router.back();
     else router.replace(`/b/${bot}`);
   }, [status, open, bot]);
-  return <Sheet>{asked.current ? <OpenCard card={asked.current} wide /> : <T>This card is no longer open.</T>}</Sheet>;
+  const shown = asked.current;
+  if (!shown)
+    return (
+      <Sheet>
+        <T>This card is no longer open.</T>
+      </Sheet>
+    );
+  return (
+    <Sheet>{questionOf(shown.card) ? <QuestionCard cards={[shown]} wide /> : <OpenCard card={shown} wide />}</Sheet>
+  );
 }

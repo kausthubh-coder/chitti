@@ -11,7 +11,15 @@ import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createToolGateway, defineTool, type ToolRole } from "../tools/gateway.ts";
 import { toolRun } from "../tools/runContext.ts";
-import { APPROVAL_ASKED, APPROVAL_SHOWN, ASKED, CARD_ASKED, createCards, HELPER_ASKED } from "./cards.ts";
+import {
+  APPROVAL_ASKED,
+  APPROVAL_SHOWN,
+  ASKED,
+  CARD_ASKED,
+  createCards,
+  HELPER_ASKED,
+  HELPER_QUESTION,
+} from "./cards.ts";
 
 const botId = "school";
 function fixture() {
@@ -95,16 +103,17 @@ test("a helper that shows him a card is told to report, and only the manager may
   using f = fixture();
   f.log.append({ type: "work.started", botId, workId: "Biology", worker: "opus", task: "Biology" });
   const submit = { action: "submit", title: "Send the lab form?", site: "https://school.test/lab", details: [] };
-  for (const [tool, args, managerReply] of [
-    ["ask_question", { question: "Which lab?", options: ["Monday", "Friday"] }, ASKED],
-    ["show_card", { title: "Lab day", blocks: [{ type: "date_input", id: "day", label: "Day" }] }, CARD_ASKED],
-    ["confirm_action", { ...submit, details: [{ label: "Lab", value: "Monday" }] }, APPROVAL_ASKED],
-    ["buy", {}, APPROVAL_SHOWN],
+  const form = { title: "Lab day", blocks: [{ type: "date_input", id: "day", label: "Day" }] };
+  for (const [tool, args, managerReply, helperReply] of [
+    ["ask_question", { question: "Which lab?", options: ["Monday", "Friday"] }, ASKED, HELPER_QUESTION],
+    ["show_card", form, CARD_ASKED, HELPER_QUESTION],
+    ["confirm_action", { ...submit, details: [{ label: "Lab", value: "Monday" }] }, APPROVAL_ASKED, HELPER_ASKED],
+    ["buy", {}, APPROVAL_SHOWN, HELPER_ASKED],
   ] as const) {
-    expect(await f.tool(tool, args, "opus")).toBe(HELPER_ASKED);
+    expect(await f.tool(tool, args, "opus")).toBe(helperReply);
     expect(await f.tool(tool, args, undefined, "manager")).toBe(managerReply);
   }
-  expect(HELPER_ASKED).not.toContain("[quiet]");
+  expect(HELPER_ASKED + HELPER_QUESTION).not.toContain("[quiet]");
 });
 
 test("revising one worker's decision preserves the other assignment and routes its answer after restart", async () => {

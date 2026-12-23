@@ -4,6 +4,8 @@ EXTENDS Naturals, Sequences
 \* Mirrors apps/server/src/bots/runner.ts (send, drain, startManager, abortAll, pause, stop, pickUp)
 \* and the bot.update (paused), turn.stop and restart paths in apps/server/src/app.ts.
 \* Take over is not here: it leaves the turn and the worker running (screen/TakeOver.tla).
+\* A queued card answer is also steered into the running manager and leaves the queue when that turn completes; card/CardLife.tla
+\* checks that delivery.
 \* The queue, held reports, cut-off tasks and Stop live in the event log, so they survive a restart.
 \* Every message and report is counted when it is made. It is then heard by the manager, waiting in the queue
 \* or held, or dropped by Stop. Nothing else may make it disappear.

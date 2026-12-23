@@ -464,7 +464,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </div>
 <ul class="rules">
 <li>While a bot works, one line at the end of the chat shows its face and what it is doing. At rest only the face stays. Press it for the steps, its helpers, its screen and Stop. After the turn, <b>What it did</b> in the message's menu opens the same steps.</li>
-<li>IF a job has 5 or more similar items, THEN the bot lists them with <code>job_list</code> before it starts, and the line shows the count: <b>21 of 38 sent, 3 waiting for you</b>, with <b>On Ibotta now. About 10 min left.</b> under it. The bot marks one item at a time with what it saw. Chitti counts (<code>jobList.logic.ts</code>).</li>
+<li>IF a job has 5 or more similar items, THEN the bot lists them with <code>job_list</code> before it starts, and the line shows the count: <b>21 of 38 sent, 3 waiting for you</b>, with <b>On Ibotta now. About 10 min left.</b> under it. The bot marks one item at a time with what it saw. Chitti counts (<code>jobList.logic.ts</code>). An item waits for you while an open question names it, or while the card the bot asked on it is open.</li>
 <li>Helpers mark the same list. IF two helpers each made a list, THEN Chitti adds the lists up, and a name can be on only one of them.</li>
 <li>An item is waiting for you while its card is open. An item with an open or declined approval can't be marked done.</li>
 <li>The time left shows only after five finished items that took about as long as each other. It goes away when the current item takes longer than the slowest of them.</li>
@@ -521,8 +521,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Sign-in (4 kinds)</td><td>Yes, up to 25 min</td><td>As the tool's result</td></tr>
 <tr><td>Approval from a tool that asks by itself (a Gmail send, a text, a setting, a meeting, a T3 start)</td><td>No, the card stays up to 24 hours</td><td>Chitti runs the call, then its result comes as a new message</td></tr>
 <tr><td>Approval inside a Codex browser or Mac app step</td><td>Yes, up to 25 min</td><td>As the step's result</td></tr>
-<tr><td>Question (A to E)</td><td>No</td><td>As a new message</td></tr>
-<tr><td>Approval from <code>confirm_action</code> (a website or Mac app)</td><td>No</td><td>As a new message; the bot does the action itself</td></tr>
+<tr><td>Question (options, or your own words)</td><td>No</td><td>As a message, also in the middle of the run</td></tr>
+<tr><td>Approval from <code>confirm_action</code> (a website or Mac app)</td><td>No</td><td>As a message, also in the middle of the run; the bot does the action itself</td></tr>
 <tr><td>The same, covered by a rule or your own request</td><td>No</td><td>The tool says go ahead; the card is recorded as already decided</td></tr>
 <tr><td>Script access from <code>request_script_access</code></td><td>No</td><td>Allow adds the folder or internet to the bot; the answer starts its next turn with it</td></tr>
 <tr><td>Composed card (<code>show_card</code>)</td><td>No</td><td>As a new message</td></tr>
@@ -567,6 +567,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>If a click may have landed and the bot is unsure, it checks the resulting record. It never clicks again to find out.</li>
 <li>Stop cancels approved account calls and settings changes that are still waiting to run. After Allow all, each account call checks for Stop before it starts. Approval history still records your decision.</li>
 <li>A composed card can mix up to 12 blocks. Use text, facts, tables, stats, bars, images, links, a timeline, a checklist, findings or changes. Ask for a choice, a ranking, text, a number, a date, a date range, a time, a rating or a toggle. The clients render the same structured data. Related questions can appear one at a time with a final review.</li>
+<li>A bot's open questions share one card. The one that holds up most work is on top, and "Not now" closes only that one. <code>openQuestions</code> in <code>packages/core/src/questions.logic.ts</code> sorts them for the web, Android and notifications.</li>
+<li>A bot asks when it finds the gap and names what waits for the answer (<code>waiting</code> on <code>ask_question</code>). IF the same question comes up again, THEN its item joins the open one (<code>card.joined</code>).</li>
+<li>IF you answer while the bot works, THEN it hears the answer between two steps (<code>tellManager</code> in <code>bots/runner.ts</code>). The answer names what it frees. A helper that asked gets it too, and IF that helper is done, THEN the bot has it.</li>
+<li>IF you close a question without an answer, THEN the bot goes on with the rest and says in one line what stays open. When you write again within 14 days, Chitti reminds the bot of it (<code>leftOpen</code> in <code>bots/session.logic.ts</code>).</li>
+<li>Only the first open question makes the phone sound.</li>
+<li>One switch on a composed card is one change, in 80 characters or fewer.</li>
 <li>IF a composed card has no answer blocks, THEN it just sits in the chat: no status, alert or buttons.</li>
 <li>A card closes when its reason ends: your answer, its time limit, Stop, a question you answered by typing, a screen whose turn ended, a newer card that asks the same thing, or a restart while a tool waits on it. It goes from the phone too.</li>
 </ul>
@@ -581,7 +587,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF Chitti restarts for an update while a bot waits on a blocked step, THEN the card stays and your answer reaches the bot. IF the bot was cut off, or the card is a sign-in box or a Codex step, THEN that card closes.</li>
 <li>IF you approve a Gmail draft that changed after you saw it, THEN the send is refused.</li>
 <li>A worker’s question belongs to its assignment. Chitti identifies a revision by its decision ID, or matches the title and choices or blocks when no ID was given. A typed message closes a question only when exactly one is waiting. With multiple questions, tap the one you mean. An open card stays in the ledger even after it scrolls out of the chat history.</li>
-<li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. The same manager receives the answer once, even during a call. Card choices and the resulting replies carry a private chat flag. Calls omit them from history and the phone hides reply text on its lock screen. A backup manager gets the answer only when the first manager never accepted it.</li>
+<li>A close records who closed the card and why. Chitti commits a pick or typed answer with its close and keeps it in the bot’s queue until the harness accepts it. An answer that a running bot hears stays queued until that run ends. IF the run fails, THEN the bot hears an answer to a question again, but never a yes to an action. The same manager receives the answer once, even during a call. Card choices and the resulting replies carry a private chat flag. Calls omit them from history and the phone hides reply text on its lock screen. A backup manager gets the answer only when the first manager never accepted it.</li>
 <li>Web and Android chat group approvals that share a bot and a kind of action on one site, or one account for Send and Other. Payments, merges and Mac app prompts each keep their own card.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
@@ -608,7 +614,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>An open card is the last thing in its bot's conversation on the phone, with up to three buttons. The yes names the act: Send, Delete, Merge.</li>
 <li>Phone tools carry the task goal in <code>why</code>, as do manual checks and approvals. Sign-in uses <code>reason</code>. The private card shows it with the pending step. A contact lookup or conversation check marked <code>for_text</code> can explain that it prepares a text. Sending still follows the send rule. A retry of the same pending phone action replaces the earlier card even if the wording changes.</li>
 <li>For these prompts, calls and notifications use fixed phrases for the step. Names, numbers, sites, screenshots, free text and exact action details stay in chat. A spoken yes or no applies to a single eligible prompt. A correction, typed message, second prompt or failed cue clears that choice. Use the card to decide after an interruption. Only the live call can submit a voice answer.</li>
-<li>A question's options are answer chips. Up to three short ones show their words. Longer ones are letters, with the words above. You can type something else too.</li>
+<li>A question's options are answer chips. Up to three short ones show their words. Longer ones are letters, with the words above. You can type something else too. A question without options has Answer, which opens the card.</li>
 <li>For a texted code, the phone reads the code from your texts and offers "Use texted code". Nothing is typed until you tap it.</li>
 <li>Payments and submissions open the app for your fingerprint. An email too long to show whole offers "Read it" and no Send. One you started changing offers "Finish it". Smaller approvals go through from the notification.</li>
 <li>On a locked phone, an answer or a reply from a notification waits until you unlock. Call and alarm buttons work while it is locked. Android 12 and later ask for the unlock, then deliver the tap. Before 12, Android ignores that setting, so <code>ChittiActionReceiver</code> refuses the tap and the notification says to unlock.</li>

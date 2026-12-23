@@ -17,7 +17,8 @@ import { CALL_ROOM, CallCapsule, CallRoom } from "../../features/call/CallCapsul
 import { CallItem } from "../../features/call/CallItem";
 import { calls, onCall, useCall } from "../../features/call/callStore";
 import { VoiceItem } from "../../features/call/VoiceItem";
-import { AskedBubble, ListCard, OpenCard, ReplyBubble, ThingCard, WebhookCard } from "../../features/chat/Card";
+import { AskCard } from "../../features/chat/AskCard";
+import { AskedBubble, ReplyBubble, ThingCard, WebhookCard } from "../../features/chat/Card";
 import { Composer } from "../../features/chat/Composer";
 import { ResultCard } from "../../features/chat/DynamicCard";
 import { type BubbleRect, Message } from "../../features/chat/Message";
@@ -437,11 +438,11 @@ export default function Chat() {
             <StreamedReplies botId={id} width={screen.width} />
             {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
             <ScrollBy.Provider value={scrollBy}>
-              {asks.map(({ id: askId, key, cards }) =>
+              {asks.map((ask) =>
                 place(
-                  askId,
-                  cards.map((card) => card.id),
-                  key ? <ListCard ask={{ id: askId, key, cards }} /> : <OpenCard card={cards[0]!} />,
+                  ask.id,
+                  ask.cards.map((card) => card.id),
+                  <AskCard ask={ask} />,
                 ),
               )}
             </ScrollBy.Provider>

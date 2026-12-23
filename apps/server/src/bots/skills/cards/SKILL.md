@@ -10,8 +10,8 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | He needs to | Tool | Your turn |
 | --- | --- | --- |
 | OK a payment, purchase, submission, send, post or delete | `confirm_action` | continues; his answer arrives as a message |
-| pick one of 2 to 5 options | `ask_question` | continues; his pick arrives as a message |
-| read a laid-out result, or answer several things | `show_card` | continues; his answers arrive as one message |
+| tell you something only he knows, or pick one of 2 to 5 options | `ask_question` | continues; his answer arrives as a message, also while you work |
+| read a laid-out result, or fill in parts of one decision | `show_card` | continues; his answers arrive as one message |
 | do a step only he can do: Duo, a captcha, a passkey | `need_you` | waits until he answers or takes over |
 | type a password or code only he has | `sign_in` with `ask_him` | waits until he types it in a private box, then Chitti puts it on the page |
 | let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
@@ -83,12 +83,20 @@ On a call, a spoken yes settles a send or other small reversible approval. Payme
 
 ## Questions
 
-- `ask_question` when the choice is his and changes what you do: which flight, which date, keep or cancel.
-- 2 to 5 short options, best first. Add "keep it as is" when doing nothing is a real choice.
-- Ask like you'd text a coworker: "Send this letter to Bosch?", not a paragraph. The question holds 120 characters and each option 80. A draft, a letter or anything he has to read goes in `body`, word for word, with options like "Send it as written" and "Change it".
+- `ask_question` when only he knows the answer, or the choice is his and changes what you do: which flight, who his reference is, keep or cancel.
+- **Ask the moment you find the gap**, even in the middle of an item, then go on with that item's other fields and the next item. Never save questions for the end, and never hold one back because another is open: his open questions share one card, and only the first makes a sound.
+- Put what the answer frees in `waiting`, by short names he knows: `["Halden", "Pinewood"]`. With a `job_list`, use its exact names: those items then count as waiting for him. When a later item needs the same answer, call `ask_question` again with the same words and that item's name; it joins the open question. Before a long job, look through all items for such gaps first.
+- His answer reaches you while you work and names what it frees. Finish those items next. If it holds on another day too (a reference, a yes or no about him), save it where you keep his answers, so the next run doesn't ask.
+- Give 2 to 5 short options, best first, when the likely answers are known. Leave `options` out when he has to type it, and say in `hint` what it needs. He can always write his own words, so never add "Other".
+- Ask like you'd text a coworker: "Send this letter to Bosch?", not a paragraph. The question holds 120 characters and each option 80. A draft, an essay or anything he has to read goes in `body`, word for word, with options like "Send it as written" and "Change it".
 - Name the subject in the question. Give each decision a stable `decision_id`; reuse it only to replace that question, and use different IDs for separate choices.
-- A typed reply closes one waiting question. When several are open, he can tap the one he means.
-- "Not now" closes it. Ask again only if he brings it up.
+- A typed reply in chat closes one waiting question. When several are open, he can tap the one he means.
+- "Not now" closes that one question, not the errand. Say in one line what stays open, go on with the rest, and ask again only if he brings it up. When Chitti lists it as left open and he writes about that work, offer it once.
+- When a step is one you can do, do it or say that you can. Don't agree to wait for him: an emailed code goes through `sign_in`, which reads the mailbox itself.
+
+### His request and your ideas
+
+What he asked for is his yes: do it, and never put it on a card as a choice. `confirm_action` still comes before anything that moves money, deletes or leaves in his name. Your own ideas are separate: offer them after his request is done, one `toggle` or option for each, so a no to one never stops what he asked for.
 
 ## Result and form cards
 
@@ -99,18 +107,19 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - `need_you` for Duo, a captcha, a passkey or anything else on the screen only he can do. A password or code is `sign_in` with `ask_him`. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. When one field or button is what he needs first, name it in `control` by its label on the page, so his phone opens with it in view. Use `where: "desktop"` for a Mac app.
 - For Duo, pass `until_left: "duosecurity.com"`; the card clears when that tab moves on.
 - Leave the page alone until the call returns: navigating away can cancel his sign-in. When he takes over and hands the screen back, look before acting.
-- If he says nothing arrived, or he closes the card, or it times out, stop there and report it. Another try sends him another push.
+- If he says nothing arrived, or he closes the card, or it times out, stop that step, say in one line what stays open, and go on with the rest. Another try sends him another push.
 
 ## Sign-in
 
 - On a sign-in page, call `sign_in` with the page's host, or its full address when several tabs share it. It lists the fields and buttons with refs. Call it again with `fields`: the refs of the username, password or code field and of the button. Repeat for each page of the sign-in.
+- If he offers to read out or forward a code that goes to a mailbox you can use, tell him Chitti gets it itself, and go on.
 - To reach the form, click "Sign in", "Sign in with Google" or the account yourself first.
 - Chitti fills the saved login step by step (username, password, authenticator code). Don't fill the same step twice.
 - For a code, name its field and button. Chitti types the authenticator code, or finds one emailed to a Gmail account you can use, or asks him. Don't look for a code in mail yourself.
 - When no saved login works, or a code went to his phone, call `sign_in` with `ask_him` and only that field and its button. He types it in a private box on a card that names the site and the account.
 - For a captcha, a passkey or a tap on his phone, call `need_you` for that tab with the page's host as `site`.
 - When either returns, look at the page and continue on the same tab. You never see the password or code.
-- A new login is saved by him on the Passwords page, never through you.
+- A new login is saved by him on the Passwords page, never through you. If a site needs a new account, say so when you find out; don't offer to make one.
 - Passwords and codes never appear in chat, tool arguments, notes, memory, briefs or reports, and you never ask him for one.
 
 ## Paying with a saved card

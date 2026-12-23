@@ -107,6 +107,39 @@ test("an item waits for him exactly as long as its card is open", () => {
   expect(count(replay(...asked, answer(6 * S, "again", "approve")))).toBe("0 of 2 sent");
 });
 
+test("items a question names wait for him, whoever asked and whenever the list was made", () => {
+  const ask = (when: number, id: string, waiting: string[], of = botId) =>
+    at(when, {
+      type: "item.added",
+      item: {
+        kind: "card",
+        id,
+        botId: of,
+        at: when,
+        card: { type: "question", prompt: `${id}?`, options: [] },
+        answer: null,
+        waiter: { kind: "message", waiting },
+      },
+    });
+  const other = at(0, {
+    type: "bot.created",
+    bot: { id: "school", color: "blue", blob: 0, job: "", task: "", apps: [], skills: [], createdAt: 0 },
+  });
+  const steps = [
+    ...start,
+    other,
+    ask(1 * S, "reference", ["Serval"]),
+    list(["Serval", "Goaly", "Ibotta", "FUTO"]),
+    mark(2 * S, [{ name: "FUTO", state: "now" }]),
+    ask(3 * S, "pay", ["serval", "Goaly"]),
+    ask(3 * S, "school-pay", ["FUTO"], "school"),
+  ];
+  expect([count(replay(...steps)), now(replay(...steps))]).toEqual(["0 of 4 sent, 2 waiting for you", "On FUTO now."]);
+  const joined = [...steps, at(4 * S, { type: "card.joined", botId, itemId: "pay", waiting: ["Ibotta"] })];
+  expect(count(replay(...joined))).toBe("0 of 4 sent, 3 waiting for you");
+  expect(count(replay(...joined, answer(5 * S, "pay", "decline")))).toBe("0 of 4 sent, 1 waiting for you");
+});
+
 const finished = (gaps: number[], total: number) => {
   const names = Array.from({ length: total }, (_, i) => `Job ${i + 1}`);
   let when = 2 * S;

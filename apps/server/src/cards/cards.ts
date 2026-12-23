@@ -1,6 +1,6 @@
 import { stripSecrets } from "@chitti/core/assist.logic";
 import { toolFor } from "@chitti/core/cards.logic";
-import { cardProblem, forEveryApp, hasFields } from "@chitti/core/dynamicCard.logic";
+import { cardProblem, forEveryApp, hasFields, secretProblem } from "@chitti/core/dynamicCard.logic";
 import {
   type ApprovalCard,
   type Card,
@@ -9,6 +9,7 @@ import {
   type CardWaiter,
   DynamicCard,
 } from "@chitti/core/protocol";
+import { typedQuestion, withNames } from "@chitti/core/questions.logic";
 import { z } from "zod";
 import type { EventLog, WaitingCall } from "../events/eventLog.ts";
 import { hostOf } from "../logins/hosts.logic.ts";
@@ -17,7 +18,7 @@ import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { toolRun, whileWaiting } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { approvalResult, bindingOf, CHANGED, claimApproval } from "./execution.ts";
-import { closeCard, postCard } from "./ledger.ts";
+import { closeCard, postCard, postQuestion } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
@@ -35,7 +36,7 @@ export type CardWatch = {
 export type Until = () => Promise<boolean | "done" | "back">;
 
 export const ASKED =
-  "Question shown. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
+  "Question shown. His answer arrives as a new message, also while you work. Go on now with everything that doesn't need it, and ask the next question the moment you find it. If only waiting, reply exactly [quiet].";
 
 export const APPROVAL_SHOWN =
   "Approval card shown. It isn't done yet. If he allows it within 24 hours, Chitti does it and the result arrives as a new message. Don't call this again or ask him separately. Continue independent work. If only waiting, reply exactly [quiet].";
@@ -44,12 +45,16 @@ export const APPROVAL_ASKED =
   "Approval card shown. Don't do it until he allows it. His answer arrives as a new message. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const CARD_ASKED =
-  "Card shown. His answers arrive as a new message. Payment, purchase, submission and sending still need confirm_action. Continue independent work. If only waiting, reply exactly [quiet].";
+  "Card shown. His answers arrive as a new message. What he already asked for doesn't wait for this card: do it now. Payment, purchase, submission and sending still need confirm_action. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export const HELPER_ASKED =
   "Card shown. It isn't done yet, and the answer goes to the manager, not to you. Don't do what you asked about until the manager tells you his answer, and don't ask again. Finish what doesn't need his answer, then end with your report: what is done, and what waits for him.";
 
-export const askedReply = (managerReply: string) => (toolRun.getStore()?.worker ? HELPER_ASKED : managerReply);
+export const HELPER_QUESTION =
+  "Question shown. His answer reaches you here while you work, and the manager gets it too. Go on now with everything that doesn't need it, and don't wait. If you finish first, end with your report: what is done, and what waits for him.";
+
+export const askedReply = (managerReply: string, helperReply = HELPER_ASKED) =>
+  toolRun.getStore()?.worker ? helperReply : managerReply;
 
 export const CARD_SHOWN = "The card is in the chat. Don't repeat what it says; add one short line at most.";
 
@@ -156,7 +161,7 @@ export function createCards(
     return work;
   }
 
-  function waiterFor(botId: string, card: Card, decisionId?: string, runs?: true): CardWaiter {
+  function waiterFor(botId: string, card: Card, decisionId?: string, runs?: true, waiting?: string[]): CardWaiter {
     const work = assignment(botId);
     return card.type === "dynamic" && !hasFields(card)
       ? { kind: "none" }
@@ -165,6 +170,7 @@ export function createCards(
           ...(work ? { worker: work.worker, workId: work.id, revision: work.revision ?? 0 } : {}),
           ...(decisionId ? { decisionId } : {}),
           ...(runs ? { runs } : {}),
+          ...(waiting?.length ? { waiting: withNames([], waiting) } : {}),
         };
   }
 
@@ -251,7 +257,7 @@ export function createCards(
     name: "ask_question",
     loaded: true,
     description:
-      "Ask Kausthubh to pick one option, shown as a card with lettered choices (A to E). Use it whenever you need his decision. Ask like you'd text a coworker: one short question. A draft, letter or anything long goes in body, never in the question. Returns right away; his pick arrives later as a new message.",
+      "Ask Kausthubh what only he can answer, the moment you need it. Questions share one card, so never save them up. Asking the same one again adds its waiting names. His answer arrives later as a message.",
     input: z.object({
       decision_id,
       question: z
@@ -259,34 +265,34 @@ export function createCards(
         .trim()
         .min(1)
         .max(120, "Keep the question under 120 characters. Put the long text in body.")
-        .describe("One short question, e.g. 'Unsubscribe from which?' or 'Send this cover letter?'"),
-      body: z
-        .string()
-        .trim()
-        .min(1)
-        .max(12000)
+        .describe("Short, e.g. 'Who can be your reference?'"),
+      waiting: z
+        .array(z.string().trim().min(1).max(60))
+        .max(50)
         .optional()
-        .describe("The text he has to read before he picks, word for word in Markdown: a draft, a letter, an answer"),
+        .describe("Items this answer frees, e.g. ['Halden', 'Pinewood']"),
+      body: z.string().trim().min(1).max(12000).optional().describe("The full text he reads first"),
       options: z
         .array(z.string().trim().min(1).max(80, "Keep each option under 80 characters. Put the long text in body."))
         .min(2)
         .max(5)
-        .describe(
-          "2 to 5 answers in his words, like 'Send it as written'; include a 'keep things as they are' option when it makes sense",
-        ),
+        .optional()
+        .describe("Leave out when he has to type it. He can always write his own, so no 'Other'."),
+      hint: z.string().trim().min(1).max(120).optional().describe("e.g. 'Name, phone'"),
     }),
-    async run({ question, body, options, decision_id }, ctx) {
-      show(
-        ctx.botId,
-        {
-          type: "question",
-          prompt: question,
-          ...(body ? { body } : {}),
-          options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
-        },
-        decision_id,
-      );
-      return askedReply(ASKED);
+    async run({ question, waiting, body, options, hint, decision_id }, ctx) {
+      const card: Card = options
+        ? {
+            type: "question",
+            prompt: question,
+            ...(body ? { body } : {}),
+            options: options.map((label, i) => ({ key: "ABCDE"[i]!, label })),
+          }
+        : typedQuestion(question, { body, hint });
+      const problem = card.type === "dynamic" && (secretProblem(question) ?? cardProblem(card));
+      if (problem) throw new Error(problem);
+      postQuestion(log, ctx.botId, newId(), card, waiterFor(ctx.botId, card, decision_id, undefined, waiting));
+      return askedReply(ASKED, HELPER_QUESTION);
     },
   });
 
@@ -317,7 +323,7 @@ export function createCards(
       if (madeUp.length)
         throw new Error(`Google Maps never gave you ${madeUp.join(", ")}. Call find_places and use its ids.`);
       show(ctx.botId, forEveryApp(card), decision_id);
-      return hasFields(card) ? askedReply(CARD_ASKED) : CARD_SHOWN;
+      return hasFields(card) ? askedReply(CARD_ASKED, HELPER_QUESTION) : CARD_SHOWN;
     },
   });
 

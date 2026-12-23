@@ -72,14 +72,23 @@ export const asksToReconnect = (card: DynamicCard): boolean =>
 const SECRET_LABEL =
   /pass(word|code|phrase)|one[- ]time|\botp\b|\b2fa\b|\bpin\b|(verification|security|auth\w*|login|sign[- ]?in|sms) code|cvv|cvc|card number|\bssn\b|social security/i;
 
+export const secretProblem = (label: string): string | null =>
+  SECRET_LABEL.test(label)
+    ? `"${label}" looks like a secret. Passwords and codes go through sign_in, never a card.`
+    : null;
+
+const ONE_CHANGE = 80;
+
 export function cardProblem(card: DynamicCard): string | null {
   const fields = fieldsOf(card);
   const ids = fields.map((f) => f.id);
   if (new Set(ids).size !== ids.length) return "Each answer block needs its own id.";
   if (fields.length > 8) return "A card can ask at most 8 things.";
   for (const field of fields) {
-    if (!PICKED_FIELDS.has(field.type) && SECRET_LABEL.test(field.label))
-      return `"${field.label}" looks like a secret. Passwords and codes go through sign_in, never a card.`;
+    const secret = PICKED_FIELDS.has(field.type) ? null : secretProblem(field.label);
+    if (secret) return secret;
+    if (field.type === "toggle" && field.label.length > ONE_CHANGE)
+      return `A switch is one change, in ${ONE_CHANGE} characters or fewer. Give each change its own switch, and do what he already asked for without one.`;
     if (
       (field.type === "choice" || field.type === "ranked_choice") &&
       new Set(field.options.map((o) => o.label)).size !== field.options.length

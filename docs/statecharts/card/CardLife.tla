@@ -270,6 +270,35 @@ ManagerFailsBeforeAccept ==
                  approved, older, olderCloses, typed, reply, legacyOpen,
                  legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
 
+\* runner.ts tellManager(): a turn already running takes the answer between two of its tool calls. The queue entry stays
+\* until that turn completes, so a turn that fails or a restart delivers it again with the same answer ID.
+RunningTurnHearsAnswer ==
+  /\ queued /\ flight = "none" /\ ~delivery.waiting
+  /\ flight' = "turn"
+  /\ delivery' = [delivery EXCEPT !.running = TRUE,
+                    !.receipts = IF @ < 2 THEN @ + 1 ELSE @,
+                    !.actions = IF delivery.receipts = 0 THEN @ + 1 ELSE @]
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, told, queued, draftChanged, outcome,
+                 approved, older, olderCloses, typed, reply, legacyOpen,
+                 legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
+
+RunningTurnCompletes ==
+  /\ queued /\ flight = "turn"
+  /\ queued' = FALSE /\ told' = told + 1 /\ flight' = "none"
+  /\ delivery' = [delivery EXCEPT !.running = FALSE]
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
+  /\ UNCHANGED <<legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
+
+\* An answer to a question stays queued and is delivered again. His yes to an action is not: another login could act twice.
+RunningTurnFails ==
+  /\ queued /\ flight = "turn"
+  /\ flight' = "none"
+  /\ delivery' = [delivery EXCEPT !.running = FALSE]
+  /\ \/ UNCHANGED <<queued, told>>
+     \/ queued' = FALSE /\ told' = told + 1
+  /\ UNCHANGED <<kind, status, waiter, live, hold, closes, draftChanged, outcome, approved, older, olderCloses, typed, reply>>
+  /\ UNCHANGED <<legacyOpen, legacySynced, alertShown, pushThrough, revoked, callItemInChat, reask>>
+
 RetryIsReady ==
   /\ delivery.waiting
   /\ delivery' = [delivery EXCEPT !.waiting = FALSE]
@@ -353,6 +382,7 @@ Next ==
   \/ TakeOver \/ GiveBack \/ YouCloseTakeOver
   \/ ChittiRestarts \/ ManagerTakesQueuedAnswer \/ CallItemRollsOff \/ RecordAnswer
   \/ ManagerReceivesAnswer \/ ManagerFailsBeforeAccept \/ RetryIsReady \/ ManagerFailsAfterAccept \/ ManagerFailsOverBeforeAccept \/ ManagerFinishesTurn
+  \/ RunningTurnHearsAnswer \/ RunningTurnCompletes \/ RunningTurnFails
   \/ LegacyClientCatchesUp \/ PushSendsClose \/ PushConfirmsClose \/ Done
 
 Delivered == told + (IF queued THEN 1 ELSE 0)

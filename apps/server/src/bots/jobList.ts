@@ -1,6 +1,7 @@
 import {
   addUpLists,
   atTheSameTime,
+  cardsFor,
   doneCount,
   itemNamed,
   jobView,
@@ -112,7 +113,15 @@ export function jobListTool({
         (title && items.length ? undefined : (open.find((one) => named && itemNamed(one, named)) ?? open[0]));
       if (!list && !(title && items.length)) throw new Error("There is no list yet. Give title, verb and items first.");
       const startedAt = Date.now();
-      const known = list ?? { id: newId(), title: title!, verb: verb ?? "done", startedAt, changedAt: 0, items: [] };
+      const known = list ?? {
+        id: newId(),
+        botId,
+        title: title!,
+        verb: verb ?? "done",
+        startedAt,
+        changedAt: 0,
+        items: [],
+      };
       const add = items.filter(
         (name, index) =>
           !itemNamed(known, name) && items.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === index,
@@ -147,7 +156,7 @@ export function jobListTool({
       if (done) {
         const item = find(done.item);
         const card = item.card ? state.cards[item.card] : undefined;
-        if (card?.status === "open")
+        if (cardsFor(current, state.cards)(item).some(({ status }) => status === "open"))
           throw new Error(`${item.name} is waiting for his answer on a card, so it can't be ${current.verb} yet.`);
         const answer = card?.type === "approval" ? card.close?.answer?.type : undefined;
         if (answer && answer !== "approve") throw new Error(`He didn't approve ${item.name}. Put it under not_done.`);
