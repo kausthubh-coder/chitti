@@ -159,6 +159,34 @@ function room() {
         skipped: [],
       });
     },
+    judges(forBot: boolean) {
+      send({ type: "judged", forBot });
+    },
+    asksOnCard(id: string, prompt: string) {
+      const options = ["Morning", "Afternoon"].map((label, i) => ({ key: "AB"[i]!, label }));
+      const card = { type: "question" as const, prompt, options };
+      write({
+        type: "item.added",
+        item: { kind: "card", id, botId: "school", at: now, card, answer: null },
+      });
+      send({ type: "card-shown", cardId: id });
+    },
+    begins() {
+      if (!line?.saying) throw new Error("The voice was given nothing to say.");
+      line.sounding = line.saying;
+      line.saying = null;
+      this.voice({ type: "caption", role: "bot", text: line.sounding });
+      send({ type: "sounded" });
+    },
+    ends() {
+      const text = line!.sounding!;
+      this.voice({ type: "said", role: "bot", text });
+      this.stopsSpeaking();
+    },
+    says(text: string) {
+      send({ type: "mic", level: { loudness: 0.2, ms: 60 } });
+      this.voice({ type: "said", role: "you", text });
+    },
     waits(ms: number) {
       for (const until = now + ms; now < until; ) {
         now += 100;
@@ -358,4 +386,316 @@ test("a job that takes over a minute gets one line, not a running commentary", (
     w.stopsSpeaking();
   }
   expect(w.heard.slice(1)).toEqual(["Still working on lab report. No result yet."]);
+});
+
+const WORDS = "Please move my dentist visit to Friday.";
+const GOT_IT = "I got that, I'm on it.";
+
+const givenLines: [string, (w: ReturnType<typeof talking>) => string][] = [
+  [
+    "still working",
+    (w) => {
+      w.waits(61_000);
+      return "Still working on lab report and airport taxi. No result yet.";
+    },
+  ],
+  [
+    "stopped",
+    (w) => {
+      w.asks("Cancel the taxi.", ["airport taxi"], "stop");
+      w.send({ type: "work", work: working("lab report") });
+      return "Stopped. No more work on airport taxi.";
+    },
+  ],
+  [
+    "too late",
+    (w) => {
+      w.asks("Cancel the taxi.", ["airport taxi"], "stop");
+      w.send({ type: "work", work: { ...working("lab report"), finished: ["work-airport taxi"] } });
+      return "Too late to stop airport taxi. It had just finished.";
+    },
+  ],
+  [
+    "result",
+    (w) => {
+      w.replies("The airport taxi has two cars.");
+      return "The airport taxi has two cars.";
+    },
+  ],
+  [
+    "problem",
+    (w) => {
+      w.send({ type: "problem" });
+      return "I hit a problem. The details are in chat.";
+    },
+  ],
+  [
+    "card question",
+    (w) => {
+      w.asksOnCard("card-1", "Which lab time?");
+      return "Choose an answer in chat. It's on your screen.";
+    },
+  ],
+];
+
+function given(setUp: (w: ReturnType<typeof talking>) => string) {
+  const w = talking();
+  w.asks("Check the lab report and book a taxi.", ["lab report", "airport taxi"], "new");
+  w.send({ type: "work", work: working("lab report", "airport taxi") });
+  const line = setUp(w);
+  expect(w.line()?.saying).toBe(line);
+  return w;
+}
+
+const moments: [string, (w: ReturnType<typeof talking>) => void][] = [
+  [
+    "before the line sounds",
+    (w) => {
+      w.says(WORDS);
+      w.begins();
+      w.ends();
+    },
+  ],
+  [
+    "while it sounds",
+    (w) => {
+      w.begins();
+      w.says(WORDS);
+      w.waits(500);
+      w.ends();
+    },
+  ],
+  [
+    "just after it",
+    (w) => {
+      w.begins();
+      w.stopsSpeaking();
+      w.says(WORDS);
+      w.voice({ type: "said", role: "bot", text: w.heard.at(-1)! });
+    },
+  ],
+];
+
+for (const [kind, setUp] of givenLines)
+  for (const [when, cross] of moments) {
+    test(`his words ${when} (${kind}) reach the bot once when the voice only says its line`, () => {
+      const w = given(setUp);
+      const before = w.told.length;
+      cross(w);
+      w.waits(3_500);
+      expect(w.judged).toEqual([WORDS]);
+      w.judges(true);
+      w.finishes();
+      w.waits(3_000);
+      w.send({ type: "hung-up", by: "you" });
+      expect(w.told.slice(before)).toEqual([WORDS]);
+      expect(w.judged).toEqual([WORDS]);
+      expect(w.heard.filter((line) => line === GOT_IT)).toHaveLength(1);
+    });
+
+    test(`his words ${when} (${kind}) are kept when he hangs up right after`, () => {
+      const w = given(setUp);
+      cross(w);
+      w.send({ type: "hung-up", by: "you" });
+      expect(w.judged).toEqual([WORDS]);
+    });
+
+    test(`his words ${when} (${kind}) go to the bot once when the voice hands them off itself`, () => {
+      const w = given(setUp);
+      const before = w.told.length;
+      cross(w);
+      w.voice({ type: "caption", role: "bot", text: "On it, Friday then." });
+      w.voice({ type: "handoff", request: "Move the dentist visit to Friday.", jobs: ["dentist visit"], kind: "new" });
+      w.voice({ type: "said", role: "bot", text: "On it, Friday then." });
+      w.waits(10_000);
+      w.send({ type: "hung-up", by: "you" });
+      expect(w.told.slice(before)).toEqual([WORDS]);
+      expect(w.judged).toEqual([]);
+    });
+
+    if (kind === "card question") continue;
+    test(`his words ${when} (${kind}) start nothing when the voice answers them itself`, () => {
+      const w = given(setUp);
+      const before = w.told.length;
+      cross(w);
+      w.voice({ type: "caption", role: "bot", text: "Friday's already set." });
+      w.voice({ type: "said", role: "bot", text: "Friday's already set." });
+      w.waits(10_000);
+      w.send({ type: "hung-up", by: "you" });
+      expect(w.told.slice(before)).toEqual([]);
+      expect(w.judged).toEqual([]);
+    });
+  }
+
+test("a voice that answers him instead of saying its line has answered him", () => {
+  const w = given(givenLines[1]![1]);
+  w.says("Is the dentist on Friday?");
+  w.voice({ type: "caption", role: "bot", text: "Yes, Friday at nine." });
+  w.voice({ type: "said", role: "bot", text: "Yes, Friday at nine." });
+  w.line()!.saying = null;
+  w.waits(10_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.judged).toEqual([]);
+});
+
+test("a hand-off the voice makes late, after his words went to the bot, starts nothing more", () => {
+  const w = given(givenLines[0]![1]);
+  const before = w.told.length;
+  moments[1]![1](w);
+  w.waits(3_500);
+  w.judges(true);
+  w.voice({ type: "handoff", request: "Move the dentist visit to Friday.", jobs: ["dentist visit"], kind: "new" });
+  w.finishes();
+  w.waits(5_000);
+  expect(w.told.slice(before)).toEqual([WORDS]);
+});
+
+test("a hang-up while his words are still being judged keeps them once", () => {
+  const w = given(givenLines[0]![1]);
+  const before = w.told.length;
+  moments[1]![1](w);
+  w.waits(3_500);
+  w.send({ type: "hung-up", by: "you" });
+  w.judges(true);
+  expect(w.judged).toEqual([WORDS, WORDS]);
+  expect(w.told.slice(before)).toEqual([]);
+});
+
+test("talk with someone near him during a line starts nothing", () => {
+  const w = given(givenLines[3]![1]);
+  const before = w.told.length;
+  moments[1]![1](w);
+  w.waits(3_500);
+  w.judges(false);
+  w.waits(5_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told.slice(before)).toEqual([]);
+  expect(w.heard).not.toContain(GOT_IT);
+});
+
+test("the still-working line waits while he talks and until his words have come and been answered", () => {
+  const w = talking();
+  w.asks("Check the lab report.", ["lab report"], "new");
+  w.send({ type: "work", work: working("lab report") });
+  w.waits(55_000);
+  for (let i = 0; i < 150; i++) {
+    w.send({ type: "mic", level: { loudness: i % 5 ? 0.2 : 0, ms: 60 } });
+    w.waits(100);
+  }
+  expect(w.line()?.saying).toBeNull();
+  w.waits(2_000);
+  expect(w.line()?.saying).toBeNull();
+  w.says("Is the dentist on Friday?");
+  w.waits(2_500);
+  expect(w.line()?.saying).toBeNull();
+  w.voice({ type: "caption", role: "bot", text: "Yes, Friday at nine." });
+  w.voice({ type: "said", role: "bot", text: "Yes, Friday at nine." });
+  w.waits(3_000);
+  expect(w.line()?.saying).toBe("Still working on lab report. No result yet.");
+});
+
+test("a result waits longer while his words are on their way, so it doesn't cut the voice's answer off", () => {
+  const w = talking();
+  w.asks("Check the lab report.", ["lab report"], "new");
+  w.send({ type: "mic", level: { loudness: 0.2, ms: 60 } });
+  w.waits(800);
+  w.replies("The lab report is graded.");
+  w.waits(1_500);
+  expect(w.line()?.saying).toBeNull();
+  w.waits(400);
+  expect(w.line()?.saying).toBe("The lab report is graded.");
+});
+
+test("a request that crossed a line isn't answered by the voice's reply to what he said next", () => {
+  const w = given(givenLines[3]![1]);
+  const before = w.told.length;
+  moments[1]![1](w);
+  w.waits(1_000);
+  w.says("How are you?");
+  w.voice({ type: "caption", role: "bot", text: "Pretty good." });
+  w.voice({ type: "said", role: "bot", text: "Pretty good." });
+  w.waits(4_000);
+  expect(w.judged).toEqual([WORDS]);
+  w.judges(true);
+  w.finishes();
+  w.waits(3_000);
+  expect(w.told.slice(before)).toEqual([`${WORDS} How are you?`]);
+});
+
+test("a line read out together with his words doesn't answer them", () => {
+  const w = given(givenLines[5]![1]);
+  w.says(WORDS);
+  const text = `${w.line()!.saying} ${WORDS}`;
+  w.voice({ type: "caption", role: "bot", text });
+  w.voice({ type: "said", role: "bot", text });
+  w.line()!.saying = null;
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.judged).toEqual([WORDS]);
+});
+
+function questionAnswered(words: string) {
+  const w = given(givenLines[5]![1]);
+  const before = w.told.length;
+  w.begins();
+  w.ends();
+  w.waits(3_000);
+  w.says(words);
+  w.voice({ type: "caption", role: "bot", text: "Got it." });
+  w.voice({ type: "said", role: "bot", text: "Got it." });
+  return { ...w, told: () => w.told.slice(before) };
+}
+
+test("an answer that names one of the card's options reaches the bot without asking the small model", () => {
+  const w = questionAnswered("The morning, please.");
+  expect(w.notes).toContain(
+    "You're asking him this on his screen: Which lab time? When he answers it, hand his answer off.",
+  );
+  w.waits(6_500);
+  w.finishes();
+  expect(w.told()).toEqual(["The morning, please."]);
+  expect(w.judged).toEqual([]);
+  expect(w.heard).not.toContain(GOT_IT);
+});
+
+test("an answer that names an option is passed on when he hangs up right after the voice's okay", () => {
+  const w = questionAnswered("The morning, please.");
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told()).toEqual(["The morning, please."]);
+  expect(w.judged).toEqual([]);
+});
+
+test("an answer in other words is checked by the small model and reaches the bot", () => {
+  const w = questionAnswered("Before lunch works better.");
+  w.waits(3_500);
+  expect(w.judged).toEqual(["Before lunch works better."]);
+  w.judges(true);
+  w.waits(3_000);
+  w.finishes();
+  expect(w.told()).toEqual(["Before lunch works better."]);
+  expect(w.heard).not.toContain(GOT_IT);
+});
+
+test("small talk while a card's question is open starts nothing", () => {
+  const w = questionAnswered("How are you today?");
+  w.waits(3_500);
+  w.judges(false);
+  w.waits(5_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told()).toEqual([]);
+  expect(w.judged).toHaveLength(1);
+});
+
+test("an answer in other words is kept when he hangs up right after the voice's okay", () => {
+  const w = questionAnswered("Before lunch works better.");
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.judged).toEqual(["Before lunch works better."]);
+});
+
+test("his answer to a card's question goes to the bot once when the voice hands it off after its okay", () => {
+  const w = questionAnswered("The morning, please.");
+  w.voice({ type: "handoff", request: "He picks the morning.", jobs: ["lab time"], kind: "new" });
+  w.waits(10_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told()).toEqual(["The morning, please."]);
+  expect(w.judged).toEqual([]);
 });

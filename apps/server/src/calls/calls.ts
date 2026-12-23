@@ -38,7 +38,7 @@ import {
 } from "./callMachine.logic.ts";
 import { fromTheCall, RING_MS, screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
 import { board, type Stop } from "./jobs.logic.ts";
-import { LEFTOVER, saidToBot } from "./leftover.logic.ts";
+import { CROSSED, HUNG_UP, saidToBot } from "./leftover.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
 import { levelOf, pcmMs } from "./pcm.logic.ts";
 import type { VoiceBrief, VoiceEvent, VoiceLine } from "./voice.ts";
@@ -158,7 +158,7 @@ export function createCalls(deps: CallsDeps) {
       case "stop":
         return deps.stopJob(botId, effect.stop);
       case "judge":
-        return void judge(r.call, effect.words);
+        return void judge(r, effect.words, effect.question);
     }
   }
 
@@ -169,11 +169,14 @@ export function createCalls(deps: CallsDeps) {
     r.client = null;
   }
 
-  async function judge(call: Call, words: string) {
+  async function judge(r: Running, words: string, question: string | null) {
+    const { call } = r;
     const { botId, origin } = call.facts;
+    const hungUp = call.phase.at === "over";
     const limit = new AbortController();
     judging.set(limit, () => {
       judging.delete(limit);
+      if (!hungUp) return send(r, { type: "judged", forBot: true });
       for (const effect of passLeftover(call, words, world(null, botId))) {
         if (effect.do === "log") log.append(effect.event);
         if (effect.do === "tell") deps.tell(botId, effect.text, effect.itemId, origin);
@@ -182,11 +185,14 @@ export function createCalls(deps: CallsDeps) {
     const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
     const until = AbortSignal.any([limit.signal, AbortSignal.timeout(LEFTOVER_MS)]);
     const answer = await Promise.race([
-      deps.quick(LEFTOVER, { lines, words }, until),
+      question || !hungUp
+        ? deps.quick(CROSSED, { lines, words, question }, until)
+        : deps.quick(HUNG_UP, { lines, words }, until),
       new Promise<null>((done) => until.addEventListener("abort", () => done(null))),
     ]).catch(() => null);
-    if (saidToBot(answer) === "no") judging.delete(limit);
-    else judging.get(limit)?.();
+    if (saidToBot(answer) !== "no") return judging.get(limit)?.();
+    judging.delete(limit);
+    if (!hungUp) send(r, { type: "judged", forBot: false });
   }
 
   async function open(r: Running, attempt: number, avoid: string[]) {

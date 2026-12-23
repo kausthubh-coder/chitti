@@ -23,7 +23,7 @@ export function hearRoom(room: Room, { loudness, ms }: LevelOf): { room: Room; l
 export const LONGEST_WAIT_MS = 10_000;
 const PATIENT_MS = 6_000;
 export const GAP_MS = 500;
-export const HIS_ANSWER_MS = 1_500;
+export const HIS_ANSWER_MS = 2_500;
 export const AFTER_CUT_MS = 2_500;
 
 export function gapNeeded(waitedMs: number, wanted: number): number {
