@@ -108,7 +108,7 @@ test("a deploy that finds no safe point in 30 minutes gives up and says what was
   expect(at).toBe(30 * 60_000);
 });
 
-test("a server that is down for a minute has nothing to wait for, and an old one says what to do", async () => {
+test("a server that is down for a minute has nothing to wait for", async () => {
   let at = 0;
   const sleep = async (ms: number) => {
     at += ms;
@@ -116,5 +116,30 @@ test("a server that is down for a minute has nothing to wait for, and an old one
   const clock = { stillMine: always, say: always, now: () => at, sleep };
   await waitForSafePoint({ ...clock, ask: async () => null });
   expect(at).toBe(60_000);
-  await expect(waitForSafePoint({ ...clock, ask: async () => "too old" })).rejects.toThrow("--now");
+});
+
+test.each([
+  [401, /401.*token/, /too old|before safe points/],
+  [403, /403.*access rules/, null],
+  [404, /404.*before safe points.*--now/, null],
+  [500, /500.*log/, /--now/],
+] as const)("a server that answers %i stops the deploy and says what happened", async (refused, says, neverSays) => {
+  let asked = 0;
+  const wait = waitForSafePoint({
+    stillMine: always,
+    say: always,
+    now: () => 0,
+    sleep: async () => {},
+    ask: async () => {
+      asked++;
+      return { refused };
+    },
+  });
+  const { message } = await wait.then(
+    () => new Error("it went on"),
+    (error: Error) => error,
+  );
+  expect(message).toMatch(says);
+  if (neverSays) expect(message).not.toMatch(neverSays);
+  expect(asked).toBe(1);
 });

@@ -1391,6 +1391,7 @@ function privateIngressRoute(path: string) {
     path === "/mcp" ||
     path.startsWith("/mcp/") ||
     path === "/api/health" ||
+    path === "/api/restart" ||
     path === "/api/kriyan/connect" ||
     OAUTH_CALLBACKS.has(path) ||
     /^\/api\/browsers\/[^/]+\/cdp(?:\/|$)/.test(path)

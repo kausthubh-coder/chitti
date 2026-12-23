@@ -69,6 +69,12 @@ export async function claimDeploy(home, ref, { pid = process.pid, sleep, now = D
   return { stillMine, release: () => readFileSync(file, "utf8") === mine && rmSync(file) };
 }
 
+const REFUSALS = {
+  401: "the running Chitti doesn't accept the token in its t3-mcp-token file",
+  403: "the running Chitti's access rules don't let this Mac ask (`privateIngressRoute` in http/server.ts)",
+  404: "the running Chitti is from before safe points. Wait until `status` shows nobody in busy, then deploy with --now",
+};
+
 export async function waitForSafePoint({ ask, stillMine, say, sleep, now = Date.now }) {
   const started = now();
   let answered = started;
@@ -76,9 +82,9 @@ export async function waitForSafePoint({ ask, stillMine, say, sleep, now = Date.
   while (true) {
     stillMine();
     const answer = await ask();
-    if (answer === "too old")
+    if (answer?.refused)
       throw new Error(
-        "the running Chitti can't be asked for a safe point yet. Wait until `status` shows nobody in busy, then deploy with --now",
+        `asking for a safe point got ${answer.refused}: ${REFUSALS[answer.refused] ?? "read the server's log"}. The running version is untouched`,
       );
     if (answer) answered = now();
     if (answer?.ready) return;
