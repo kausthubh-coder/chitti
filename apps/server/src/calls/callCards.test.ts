@@ -267,6 +267,7 @@ for (const [how, args, answer, told] of [
     const { phone } = await calling(port, voice);
     await asksHim(port, chitti, { ...args, waiting: ["Lab swap"] });
     await until(() => voice.said.length === 2 && phone.state() === "listening", "the question");
+    await c.until((s) => cards(s).length > 0);
     c.send({ type: "card.answer", botId: "school", itemId: cards(c.state())[0]!.id, answer });
     await until(() => harnesses.claude.heard.length === 1, "the answer to reach the bot");
     expect(harnesses.claude.heard[0]).toContain(told);
