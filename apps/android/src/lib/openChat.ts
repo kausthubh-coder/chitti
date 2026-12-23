@@ -1,32 +1,38 @@
-import { useNavigationContainerRef } from "expo-router";
-import { useCallback, useEffect } from "react";
+import { router, useNavigationContainerRef } from "expo-router";
+import { useEffect } from "react";
+import { screens } from "../features/screen/screenStore";
 import { chatInLink } from "./openChat.logic";
 
-type Root = ReturnType<typeof useNavigationContainerRef>;
-
-let shown: Root | null = null;
-
-const goToChat = (root: Root, params: { id: string; item?: string }) =>
-  root.dispatch({ type: "NAVIGATE", payload: { name: "b/[id]", params, pop: true } });
-
-export function useOpenChat() {
-  const root = useNavigationContainerRef();
-  return useCallback((id: string) => goToChat(root, { id }), [root]);
-}
+let root: ReturnType<typeof useNavigationContainerRef> | null = null;
 
 export function useChatLinks() {
-  const root = useNavigationContainerRef();
+  const current = useNavigationContainerRef();
   useEffect(() => {
-    shown = root;
+    root = current;
     return () => {
-      shown = null;
+      root = null;
     };
-  }, [root]);
+  }, [current]);
 }
 
-export function openChatLink(link: string): boolean {
+export function openChat(id: string, item?: string) {
+  screens.uncoverChat(id);
+  const params = item ? { id, item } : { id };
+  root?.dispatch({ type: "NAVIGATE", payload: { name: "b/[id]", params, pop: true } });
+}
+
+export function backToChat(id: string) {
+  screens.uncoverChat(id);
+  router.dismissTo(`/b/${id}`);
+}
+
+export function openChatLink(link: string, initial: boolean): boolean {
   const chat = chatInLink(link);
-  if (!chat || !shown?.isReady()) return false;
-  goToChat(shown, chat);
+  if (!chat) return false;
+  if (initial || !root?.isReady()) {
+    screens.uncoverChat(chat.id);
+    return false;
+  }
+  openChat(chat.id, chat.item);
   return true;
 }

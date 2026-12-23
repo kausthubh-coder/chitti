@@ -3,12 +3,12 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, isPinned, rowWords } from "@chitti/core/bots.logic";
 import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import type { BotRow } from "@chitti/core/state.logic";
-import { router } from "expo-router";
 import { Pin } from "lucide-react-native";
 import { memo, type RefObject, useRef } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { Pressable as SwipePressable } from "react-native-gesture-handler";
 import { feel } from "../../lib/haptics";
+import { openChat } from "../../lib/openChat";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
@@ -21,9 +21,9 @@ import { useHidden } from "./saved";
 export const ROW_HEIGHT = 80;
 type RowEvents = { onHold: (id: string, face: RowRect) => void; onMove: (row: BotRow, hid: boolean) => void };
 
-const openChat = (id: string) => {
+const open = (id: string) => {
   feel.toggle();
-  router.push(`/b/${id}`);
+  openChat(id);
 };
 
 function useRow(b: BotRow, { onHold, onMove }: RowEvents) {
@@ -85,7 +85,7 @@ export const ChatRow = memo(function ChatRow({ b, first, now, openRow, ...events
         {...press}
         onPress={() => {
           if (openRow.current) openRow.current.close();
-          else openChat(b.id);
+          else open(b.id);
         }}
         accessibilityLabel={`${words}. ${line}. ${time}`}
         android_ripple={{ color: c.select }}
@@ -140,7 +140,7 @@ function PinnedChat({ b, width, ...events }: RowEvents & { b: BotRow; width: num
   return (
     <Pressable
       {...press}
-      onPress={() => openChat(b.id)}
+      onPress={() => open(b.id)}
       accessibilityLabel={`${words}. ${says || working}`}
       style={({ pressed }) => ({
         width,

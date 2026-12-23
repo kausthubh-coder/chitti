@@ -1,7 +1,8 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { confirmWithFingerprint } from "../../../features/chat/cardParts";
+import { backToChat } from "../../../lib/openChat";
 import { getClient, useChitti } from "../../../lib/store";
 import { useTheme } from "../../../lib/theme";
 import { Button, T } from "../../../ui/kit";
@@ -15,7 +16,7 @@ export default function Approve() {
   useEffect(() => {
     if (status !== "online" || !hasState || result) return;
     if (card?.kind !== "card" || card.answer) {
-      router.dismissTo(`/b/${bot}`);
+      backToChat(bot);
       return;
     }
     const title = card.card.type === "approval" ? card.card.title : "Approve";
@@ -30,7 +31,7 @@ export default function Approve() {
         itemId: item,
         answer: { type: "approve" },
       });
-      if (receipt.ok) router.dismissTo(`/b/${bot}`);
+      if (receipt.ok) backToChat(bot);
       else setResult(receipt.error);
     })();
   }, [status, hasState, card, bot, item, result]);
@@ -41,7 +42,7 @@ export default function Approve() {
       {result ? (
         <>
           <T style={{ textAlign: "center" }}>{result}</T>
-          <Button title={`Open ${bot}`} onPress={() => router.dismissTo(`/b/${bot}`)} />
+          <Button title={`Open ${bot}`} onPress={() => backToChat(bot)} />
         </>
       ) : (
         <ActivityIndicator color={c.ink3} />

@@ -4,7 +4,7 @@ import { waitingBots } from "@chitti/core/chatRows.logic";
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { ListCard, OpenCard } from "../features/chat/Card";
-import { useOpenChat } from "../lib/openChat";
+import { openChat } from "../lib/openChat";
 import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
@@ -14,7 +14,6 @@ import { Page } from "../ui/Page";
 export default function NeedsYou() {
   const { c } = useTheme();
   const { state } = useChitti();
-  const openChat = useOpenChat();
   const bots = waitingBots(state);
   return (
     <Page title="Needs you">

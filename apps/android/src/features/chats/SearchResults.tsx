@@ -9,6 +9,7 @@ import { CircleHelp, Clock, FileText, type LucideIcon, MessageCircle, Phone, Set
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
+import { openChat } from "../../lib/openChat";
 import { fetchChitti, getClient, useApiResult, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -56,12 +57,10 @@ const openPlace = (key: string) => {
   else router.push("/settings");
 };
 
-const openChat = (id: string) => router.push({ pathname: "/b/[id]", params: { id } });
-
 function openHit(id: string, hit: SearchHit) {
   if (hit.kind === "file") return openFile(id, hit.path);
   void getClient().openAt(id, hit.itemId, fetchChitti);
-  router.push({ pathname: "/b/[id]", params: { id, item: hit.itemId } });
+  openChat(id, hit.itemId);
 }
 
 export const chatResults = (bots: BotRow[], query: string) =>

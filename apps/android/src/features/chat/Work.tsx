@@ -8,7 +8,7 @@ import { ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { useOpenChat } from "../../lib/openChat";
+import { openChat } from "../../lib/openChat";
 import { getClient, useChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
@@ -87,7 +87,6 @@ function Steps({ steps }: { steps: readonly Step[] }) {
 
 export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { c } = useTheme();
-  const openChat = useOpenChat();
   const { state } = useChitti();
   const [open, setOpen] = useState(false);
   const other = state.bots[handoff.with]?.bot;
