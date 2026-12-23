@@ -1071,3 +1071,51 @@ test.serial(
     }
   },
 );
+
+const usedTool = {
+  type: "assistant",
+  message: { content: [{ type: "tool_use", name: "mcp__chitti__work" }] },
+};
+const passingFailures = [
+  ["an overloaded service", "API Error: 529 Overloaded. private fixture", 529],
+  ["a refused connection", "API Error: Connection refused (ECONNREFUSED)", null],
+  ["a dropped connection", "API Error: Connection to the API was lost (ECONNRESET). private fixture", null],
+] as const;
+const passingFailure = (result: string, status: number | null) => [
+  { type: "assistant", error: "server_error", message: { content: [{ type: "text", text: result }] } },
+  {
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    api_error_status: status,
+    terminal_reason: "api_error",
+    result,
+    total_cost_usd: 0.3,
+    num_turns: 1,
+    usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  },
+];
+
+for (const [what, result, status] of passingFailures) {
+  test.serial(`${what} in the middle of a job continues on the next login with a warning`, async () => {
+    const app = profileRunner();
+    app.responses.push([usedTool, ...passingFailure(result, status)]);
+    await app.send("Archive the reports");
+    expect(app.options.map((o) => o.env?.CLAUDE_CONFIG_DIR)).toEqual(app.dirs);
+    expect(app.prompts[1]).toContain("Archive the reports");
+    expect(app.prompts[1]).toContain("Do not repeat actions that already succeeded.");
+    expect(app.bot().items.filter((item) => item.kind === "error")).toEqual([]);
+    expect(JSON.stringify(app.bot().items)).not.toContain("private fixture");
+  });
+
+  test.serial(`${what} before a saved session did anything never counts as a received card answer`, async () => {
+    const app = profileRunner();
+    const job = request("saved", new AbortController().signal);
+    onTestFinished(() => rmSync(job.cwd, { recursive: true, force: true }));
+    const events: HarnessEvent[] = [];
+    app.responses.push(passingFailure(result, status));
+    const run = await app.claude.run({ ...job, answerId: "card:answer" }, (event) => events.push(event));
+    expect(run).toMatchObject({ status: "failed", failure: "outage" });
+    expect(events.filter((event) => event.type === "accepted")).toEqual([]);
+  });
+}

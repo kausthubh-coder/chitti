@@ -488,7 +488,7 @@ export class ClaudeHarness implements Harness {
             m.num_turns === 1 &&
             m.usage?.input_tokens === 0 &&
             m.usage?.output_tokens === 0 &&
-            (failure === "login" || failure === "model" || failure === "quota");
+            (failure === "login" || failure === "model" || failure === "quota" || failure === "outage");
           if (
             (m.total_cost_usd > 0 && !resumedRejection) ||
             m.num_turns > 1 ||
