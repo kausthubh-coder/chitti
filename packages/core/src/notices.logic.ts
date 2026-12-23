@@ -278,6 +278,7 @@ function botNotice(state: AppState, s: BotState, through: number): BotNotice | n
   ];
   const waiting = Boolean(card);
   const failure = failures.at(-1);
+  const landsOn = card ? leading && card.id : failure?.itemId;
   return {
     botId,
     name,
@@ -286,7 +287,7 @@ function botNotice(state: AppState, s: BotState, through: number): BotNotice | n
     loudAt,
     needsHim: waiting,
     short: waiting ? "needs you" : failure ? "ran into a problem" : "sent you a message",
-    path: !card && failure?.itemId ? `/b/${botId}?item=${encodeURIComponent(failure.itemId)}` : `/b/${botId}`,
+    path: landsOn ? `/b/${botId}?item=${encodeURIComponent(landsOn)}` : `/b/${botId}`,
     lines: [...asked, ...lines],
     actions: ask?.actions ?? [],
     choices: ask?.choices ?? [],

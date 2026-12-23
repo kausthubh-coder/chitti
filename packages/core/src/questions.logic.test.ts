@@ -115,6 +115,8 @@ test("the phone sounds for the first question only, and shows the one on top of 
   const notice = (state: AppState) => noticesOf(state, "ledger", 5000, 0).bots[0]!;
   expect(notice(both).loudAt).toBe(notice(first).loudAt);
   expect(notice(both).lines.at(-1)?.text).toBe("Who can be your reference?");
+  const { id } = openQuestions(both, botId)[0]!;
+  expect(notice(both).path).toBe(`/b/${botId}?item=${id}`);
 });
 
 test("only a card with one answer field is a question", () => {
