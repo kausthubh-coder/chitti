@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
 import { z } from "zod";
 import { createCards } from "../cards/cards.ts";
-import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
 import { createToolGateway, defineTool } from "./gateway.ts";
@@ -86,7 +85,7 @@ test("a key in what a tool says or fails with never reaches a model", async () =
   );
 });
 
-test("a bot's calls count as waiting only while they wait for him: on a card, or while he has the screen", async () => {
+test("a message ends a call that only waits for him, on a card or while he has the screen, and never one that is doing something", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-waiting-")), "events.sqlite"));
   log.append({
     type: "bot.created",
@@ -106,23 +105,35 @@ test("a bot's calls count as waiting only while they wait for him: on a card, or
     },
   });
   const gateway = createToolGateway("http://127.0.0.1:1", [...cards.tools, look]);
-  const { url, token, waiting } = gateway.endpoint("school");
-  const run = (name: string, args: object) =>
-    gateway.handle(call(url, token, { id: 1, method: "tools/call", params: { name, arguments: args } }));
+  const { url, token, endWaits } = gateway.endpoint("school");
+  const run = async (name: string, args: object) => {
+    const response = await gateway.handle(
+      call(url, token, { id: 1, method: "tools/call", params: { name, arguments: args } }),
+    );
+    return ((await response.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  };
+  const askHim = () => run("need_you", { reason: "captcha", message: "Tick the box", surface: "browser" });
 
-  const asked = run("need_you", { reason: "captcha", message: "Tick the box", surface: "browser" });
+  const asked = askHim();
   await Bun.sleep(20);
-  expect(waiting()).toBe(1);
-  closeCard(log, "card", { status: "answered", why: "answer", by: "you", via: "web", answer: { type: "dismissed" } });
-  await asked;
-  expect(waiting()).toBe(0);
+  endWaits("A message came in.");
+  expect(await asked).toBe("A message came in.");
+  expect(log.state().cards.card!.status).toBe("open");
+  expect(await askHim()).toBe("A message came in.");
+  expect(await run("look", {})).toBe("Looked");
 
+  endWaits(null);
   leases.acquire(browser, HUMAN);
   const looked = run("look", {});
   await Bun.sleep(20);
-  expect(waiting()).toBe(1);
+  endWaits("Another message came in.");
+  expect(await looked).toBe("Another message came in.");
   leases.release(browser, HUMAN);
+
+  endWaits(null);
+  const looking = run("look", {});
   await Bun.sleep(10);
-  expect(waiting()).toBe(0);
-  await looked;
+  endWaits("A third message came in.");
+  expect(await looking).toBe("Looked");
+  expect(Object.keys(log.state().leases)).toEqual([]);
 });

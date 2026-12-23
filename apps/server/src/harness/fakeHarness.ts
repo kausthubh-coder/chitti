@@ -1,8 +1,9 @@
 import type { HarnessName } from "@chitti/core/protocol";
-import { NOT_RUN } from "../restart/safePoint.ts";
 import type { Account, Harness, HarnessEvent, Limits, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
 const HOLDS_MS = 60_000;
+
+class TurnedAway extends Error {}
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -16,7 +17,7 @@ const pause = (ms: number, signal: AbortSignal) =>
 
 async function whenAllowed<T>(request: TurnRequest, tool: string, call: () => Promise<T>): Promise<T> {
   const id = crypto.randomUUID();
-  if (request.calls && !(await request.calls.start(id, tool))) throw new Error(NOT_RUN);
+  if (request.calls && !(await request.calls.start(id, tool))) throw new TurnedAway(request.calls.refusal());
   return call().finally(() => request.calls?.ended(id));
 }
 
@@ -87,7 +88,7 @@ export class FakeHarness implements Harness {
   readonly images: string[][] = [];
   readonly instructions: string[] = [];
   readonly records: string[] = [];
-  private steered = new Map<string, string[]>();
+  private steered = new Map<string, { heard: string[]; emit: (event: HarnessEvent) => void }>();
   limitsValue: Limits | null = null;
   accountValue: Account = { signedIn: true, name: null, plan: null };
   contextTokens = 0;
@@ -107,7 +108,7 @@ export class FakeHarness implements Harness {
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const result = await this.turn(request, emit).catch((error) => {
-      if (!request.signal.aborted && error.message !== NOT_RUN) throw error;
+      if (!request.signal.aborted && !(error instanceof TurnedAway)) throw error;
       return { session: request.session ?? "", status: "interrupted" as const, error: null };
     });
     if (request.signal.aborted && this.stopMs) await new Promise((r) => setTimeout(r, this.stopMs));
@@ -124,7 +125,7 @@ export class FakeHarness implements Harness {
       await pause(this.compactMs, request.signal);
       return { session, status: request.signal.aborted ? "interrupted" : "completed", error: null };
     }
-    this.steered.set(session, []);
+    this.steered.set(session, { heard: [], emit });
     const turn = ++this.counter;
     emit({ type: "step", itemId: `step-${turn}`, step: { kind: "think", title: `Thought it over` } });
     await pause(this.delayMs, request.signal);
@@ -269,7 +270,7 @@ export class FakeHarness implements Harness {
       if (request.signal.aborted) return { session, status: "interrupted", error: null };
     }
     emit({ type: "text", itemId, text: reply, done: true });
-    for (const extra of this.steered.get(session) ?? []) {
+    for (const extra of this.steered.get(session)?.heard ?? []) {
       emit({
         type: "text",
         itemId: `${itemId}-steer-${extra.length}`,
@@ -283,12 +284,13 @@ export class FakeHarness implements Harness {
     return { session, status: "completed", error: null };
   }
 
-  async steer(session: string, text: string, images: string[]) {
-    const list = this.steered.get(session);
-    if (!list) return false;
+  async steer(session: string, text: string, images: string[], id?: string) {
+    const turn = this.steered.get(session);
+    if (!turn) return false;
     if (images.length) this.images.push(images);
     this.heard.push(text);
-    list.push(heardText(text) + sawImages(images));
+    turn.heard.push(heardText(text) + sawImages(images));
+    if (id) turn.emit({ type: "read", id });
     return true;
   }
 

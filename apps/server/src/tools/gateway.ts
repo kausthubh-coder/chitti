@@ -4,9 +4,8 @@ import { join } from "node:path";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
 import { hideKeys } from "../logins/serviceKeys.logic.ts";
-import { NOT_RUN } from "../restart/safePoint.ts";
 import type { GuardRequest } from "../screen/screenTools.ts";
-import { type Caller, toolRun } from "./runContext.ts";
+import { type Caller, endWaits, newCaller, toolRun } from "./runContext.ts";
 
 export type ToolRole = "manager" | "worker" | "thread";
 
@@ -53,7 +52,7 @@ export function createToolGateway(
   screenGuard?: (botId: string, request: GuardRequest, signal: AbortSignal, origin: RunOrigin) => Promise<Response>,
   originOf: (botId: string, worker?: string) => RunOrigin = () => CHAT_ORIGIN,
   sawResult: (botId: string, tool: string, text: string) => void = () => {},
-  mayStart: (botId: string, worker?: string) => Promise<boolean> = async () => true,
+  refusal: (botId: string, worker?: string) => Promise<string | null> = async () => null,
 ) {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const tokens = new Map<string, Caller & { botId: string; role: ToolRole; worker?: string }>();
@@ -73,10 +72,15 @@ export function createToolGateway(
     if (!token) {
       token = randomBytes(24).toString("hex");
       tokenOf.set(key, token);
-      tokens.set(token, { botId, role, worker, waiting: 0 });
+      tokens.set(token, { botId, role, worker, ...newCaller() });
     }
     const caller = tokens.get(token);
-    return { url: `${baseUrl}/mcp`, token, agent: worker ?? role, waiting: () => caller?.waiting ?? 0 };
+    return {
+      url: `${baseUrl}/mcp`,
+      token,
+      agent: worker ?? role,
+      endWaits: (reason: string | null) => void (caller && endWaits(caller, reason)),
+    };
   }
 
   async function answer(
@@ -125,7 +129,8 @@ export function createToolGateway(
             content: [{ type: "text", text: `Bad arguments: ${z.prettifyError(parsed.error)}` }],
             isError: true,
           };
-        if (!(await mayStart(botId, worker))) return { content: [{ type: "text", text: NOT_RUN }], isError: true };
+        const refused = await refusal(botId, worker);
+        if (refused) return { content: [{ type: "text", text: refused }], isError: true };
         try {
           const result = withoutKeys(
             await tool.run(parsed.data, { botId, signal, origin, call: { tool: name, input: parsed.data } }),
@@ -162,7 +167,7 @@ export function createToolGateway(
     const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
     if (!threadToken || token !== threadToken) return new Response("unknown thread token", { status: 401 });
     const threadId = req.headers.get("x-t3-thread")?.trim() ?? "";
-    return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread", waiting: 0 });
+    return serve(req, { botId: `${THREAD_CALLER}${threadId}`, role: "thread", ...newCaller() });
   }
 
   async function serve(
@@ -186,8 +191,8 @@ export function createToolGateway(
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
       const { done, prompt, resting } = (body.params ?? {}) as GuardRequest;
       const isCall = done === undefined && prompt === undefined && !resting;
-      if (isCall && !(await mayStart(caller.botId, caller.worker)))
-        return new Response(`${JSON.stringify({ type: "refused", text: NOT_RUN })}\n`);
+      const refused = isCall ? await refusal(caller.botId, caller.worker) : null;
+      if (refused) return new Response(`${JSON.stringify({ type: "refused", text: refused })}\n`);
       return screenGuard(caller.botId, body.params ?? {}, signal, origin);
     }
     const batch = Array.isArray(body) ? body : [body];

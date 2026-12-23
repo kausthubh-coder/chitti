@@ -15,6 +15,7 @@ export const StoppedTurn = z.object({
       runs: z.array(z.string()),
       privateToChat: z.boolean(),
       heard: z.array(z.string()),
+      heardImages: z.array(z.string()).optional(),
       again: Request.nullable(),
     })
     .nullable(),

@@ -27,7 +27,8 @@ YouWrite ==
   /\ IF call = "chat" /\ ~closing THEN asked' = asked + 1 /\ UNCHANGED inbox ELSE inbox' = inbox + 1 /\ UNCHANGED asked
   /\ UNCHANGED <<call, run, parked, helper, report, closing, stops, restarts, ends>>
 
-\* drain(): with a run in flight and his message waiting, the run steps aside. Its call ends and a queue entry keeps it.
+\* drain(): with a run in flight and his message waiting, the run steps aside once its tool call in hand is
+\* over, two minutes at most. Its turn ends and a queue entry keeps it.
 StepAside ==
   /\ call = "run" /\ ~closing /\ inbox > 0
   /\ call' = "none" /\ parked' = TRUE
@@ -65,9 +66,9 @@ HelperReports ==
   /\ helper' = "ended" /\ report' = TRUE
   /\ UNCHANGED <<call, run, parked, inbox, asked, wrote, closing, stops, restarts, ends>>
 
-\* The run's call ends by itself.
+\* The run's call ends by itself, also while it waits to step aside.
 RunCallEnds ==
-  /\ call = "run" /\ ~closing /\ inbox = 0
+  /\ call = "run" /\ ~closing
   /\ call' = "none"
   /\ UNCHANGED <<run, parked, helper, report, inbox, asked, wrote, closing, stops, restarts, ends>>
 

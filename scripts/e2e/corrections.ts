@@ -20,7 +20,7 @@ const home = mkdtempSync(join(root, "corrections-"));
 async function check({ name, correct, twice }: Case) {
   const startedAt = Date.now();
   const steps: number[] = [];
-  const answers: string[] = [];
+  const texts: { text: string; stepsBefore: number }[] = [];
   const story: string[] = [];
   const note = (line: string) => story.push(`${((Date.now() - startedAt) / 1000).toFixed(1)} s ${line}`);
   const harness = new ClaudeHarness(note, null, process.env.E2E_CLAUDE_FOLDER ?? null);
@@ -97,8 +97,8 @@ async function check({ name, correct, twice }: Case) {
       if (event.type !== "text") return;
       if (!event.done && correct === "during the answer" && event.text.length > 80) void sendCorrections();
       if (!event.done) return;
-      answers.push(event.text.trim());
-      note(`answer ending in ${JSON.stringify(event.text.trim().slice(-30))}`);
+      texts.push({ text: event.text.trim(), stepsBefore: steps.length });
+      note(`text ending in ${JSON.stringify(event.text.trim().slice(-30))}`);
     },
   );
   tools.stop(true);
@@ -109,8 +109,9 @@ async function check({ name, correct, twice }: Case) {
     taken &&
     expected.every((n) => steps.includes(n)) &&
     new Set(steps).size === steps.length &&
-    answers.length === 1 &&
-    (correct ? /PLUM\W*$/i : /^REPORT ORCHID-7$/).test(answers[0]!);
+    texts.length > 0 &&
+    texts.slice(0, -1).every(({ stepsBefore }) => stepsBefore < steps.length) &&
+    (correct ? /PLUM\W*$/i : /^REPORT ORCHID-7$/).test(texts.at(-1)!.text);
   console.log(`${ok ? "ok" : "FAILED"} ${name}\n  ${story.join("\n  ")}`);
   return ok;
 }

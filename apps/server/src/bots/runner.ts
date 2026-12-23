@@ -34,7 +34,7 @@ import {
 } from "../harness/harness.ts";
 import type { Leases } from "../leases/leases.ts";
 import { memoryText } from "../memory/botMemory.logic.ts";
-import type { SafePoint, Session } from "../restart/safePoint.ts";
+import { LONG_CALL_MS, type SafePoint, type Session } from "../restart/safePoint.ts";
 import type { StoppedTurn } from "../restart/stoppedWork.ts";
 import { type RunOutcome, type RunRequest, routineRunSummary } from "../routines/history.ts";
 import { clip, fullTime } from "../text.logic.ts";
@@ -114,11 +114,17 @@ const MAX_OUTAGE_RETRIES = 12;
 const LAST_WORDS_MS = 1500;
 const STOP_LIMIT_MS = 4000;
 
-export const CARRY_ON =
-  "Chitti restarted for an update and stopped you between two calls. Every call you have a result for really happened, and a call marked as not run didn't. Carry on from exactly there with the same job: make the call that didn't run, and never repeat one that did. Chrome kept your tabs and everything typed in them, but the browser script started fresh, so list the open tabs and pick yours; don't reload it. Workers you gave a task carry on too, and their reports still come to you. Say nothing about the restart. If you were only waiting, end this turn with [quiet].";
+const STEPS_ASIDE =
+  "He wrote to you in the chat, so you answer that first. This call didn't go through. You come back to this job right after, in this same conversation.";
 
-export const WORKER_CARRY_ON =
-  "Chitti restarted for an update and stopped you between two calls. Every call you have a result for really happened, and a call marked as not run didn't. Carry on from exactly there with the same task: make the call that didn't run, and never repeat one that did. Chrome kept your tabs and everything typed in them, but the browser script started fresh, so list the open tabs and pick yours; don't reload it. Leave the restart out of your report.";
+const TASK_CHANGED =
+  "The manager just updated your task. This call didn't go through. The updated task comes next, in this same conversation.";
+
+const NOT_HIM = "If a note says the user interrupted your last turn, that was Chitti: he didn't stop you.";
+
+export const CARRY_ON = `Chitti restarted for an update and stopped you between two calls. ${NOT_HIM} Every call you have a result for really happened, and a call marked as not run didn't. Carry on from exactly there with the same job: make the call that didn't run, and never repeat one that did. Chrome kept your tabs and everything typed in them, but the browser script started fresh, so list the open tabs and pick yours; don't reload it. Workers you gave a task carry on too, and their reports still come to you. Say nothing about the restart. If you were only waiting, end this turn with [quiet].`;
+
+export const WORKER_CARRY_ON = `Chitti restarted for an update and stopped you between two calls. ${NOT_HIM} Every call you have a result for really happened, and a call marked as not run didn't. Carry on from exactly there with the same task: make the call that didn't run, and never repeat one that did. Chrome kept your tabs and everything typed in them, but the browser script started fresh, so list the open tabs and pick yours; don't reload it. Leave the restart out of your report.`;
 
 export const RESUME_AFTER_RESTART =
   "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome may have closed, so tabs and typed text can be gone; workers were stopped), then carry on. Don't redo anything that already went through. Check open decisions first. Ask again only if the decision is still needed and the original card closed without an answer.";
@@ -134,7 +140,11 @@ type Trail = {
   close: () => void;
 };
 
-type Manager = {
+type Update = QueuedMessage & { id: string; read?: true };
+
+type Running = { calls?: Session; endWaits?: ToolServer["endWaits"] };
+
+type Manager = Running & {
   thread: string;
   privateToChat?: boolean;
   messageId?: string;
@@ -144,7 +154,7 @@ type Manager = {
   controller: AbortController;
   reports: Set<{ text: string; reportId?: string; accepted?: boolean }>;
   claims: Set<string>;
-  updates?: Set<QueuedMessage>;
+  updates: Set<Update>;
   steering?: Promise<void>;
   told: Set<string>;
   telling?: true;
@@ -157,7 +167,7 @@ type Manager = {
   leave?: () => void;
 };
 
-type Worker = {
+type Worker = Running & {
   id: string;
   origin: RunOrigin;
   name: string;
@@ -268,6 +278,8 @@ const newBusy = (turnId: string, origin: RunOrigin, subscription: Subscription):
   postedForRuns: new Set(),
 });
 
+const unread = ({ updates }: Manager) => [...updates].filter(({ read }) => !read);
+
 function stoppedTurn(b: Busy): StoppedTurn {
   const cutOff = b.manager?.controller.signal.aborted && !b.manager.steppedAside;
   const manager = cutOff ? null : b.manager;
@@ -276,12 +288,13 @@ function stoppedTurn(b: Busy): StoppedTurn {
     runs: [...b.routineRunIds],
     postedForRuns: [...b.postedForRuns],
     manager:
-      manager?.request && !manager.reportId && (manager.startedWork || !manager.answerId)
+      manager?.request && (manager.startedWork || !(manager.answerId || manager.reportId))
         ? {
             origin: b.origin,
             runs: [...(manager.routineRunIds ?? [])],
             privateToChat: manager.privateToChat === true,
-            heard: [...(manager.updates ?? [])].map(({ text }) => text),
+            heard: unread(manager).map(({ text }) => text),
+            heardImages: unread(manager).flatMap(({ images }) => images),
             again: manager.startedWork ? null : manager.request,
           }
         : null,
@@ -438,7 +451,13 @@ export function createRunner(deps: RunnerDeps) {
   function stepAside(botId: string, manager: Manager) {
     if (manager.steppedAside || manager.controller.signal.aborted || isTakenOver(botId)) return;
     manager.steppedAside = true;
-    manager.controller.abort();
+    void letGo(manager, manager.controller, STEPS_ASIDE);
+  }
+
+  async function letGo({ calls, endWaits }: Running, controller: AbortController, reason: string) {
+    endWaits?.(reason);
+    await calls?.leave(reason, LONG_CALL_MS);
+    controller.abort();
   }
 
   const held = (botId: string): WorkerReport[] => log.state().bots[botId]?.reports ?? [];
@@ -511,16 +530,16 @@ export function createRunner(deps: RunnerDeps) {
       )
         manager.privateToChat = true;
       const input =
-        canSteer && manager.updates && !workerReport && (source?.kind === "user" || origin.type === "handoff")
-          ? { text, itemId, images }
+        canSteer && !workerReport
+          ? { id: deps.newId(), text, itemId, images, ...(routine ? { routine } : {}), origin }
           : null;
-      if (input) manager.updates?.add(input);
+      if (input) manager.updates.add(input);
       const previous = manager.steering;
       const delivery = Promise.withResolvers<void>();
       manager.steering = delivery.promise;
       try {
         if (previous) await previous;
-        if (closed || (input && !manager.updates?.has(input))) return;
+        if (closed || (input && !manager.updates.has(input))) return;
         const update =
           text +
           (workerReport ? "" : listNote(log.state(), botId)) +
@@ -528,17 +547,22 @@ export function createRunner(deps: RunnerDeps) {
         const steeredInto = busy.get(botId);
         const accepted =
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
-            ? await harnesses[manager.subscription.id]!.steer(manager.session!, update, images).catch(() => false)
+            ? await harnesses[manager.subscription.id]!.steer(
+                manager.session!,
+                update,
+                images,
+                input?.id ?? reportId,
+              ).catch(() => false)
             : false;
-        if (closed || (input && !manager.updates?.has(input))) return;
-        if (input && !accepted) manager.updates?.delete(input);
+        if (closed || (input && !manager.updates.has(input))) return;
+        if (input && !accepted) manager.updates.delete(input);
         const steered = accepted && (!manager.controller.signal.aborted || steeredInto?.stopped === true);
         if (steered) {
           if (report) {
             report.accepted = true;
             if (reportId) beginReport(botId, reportId);
           }
-          if (manager.reportId && input?.itemId) retainCorrection(botId, manager.reportId, input);
+          if (manager.reportId && input) retainCorrection(botId, manager.reportId, input);
         }
         if (!steered && (!report || manager.reports.delete(report))) {
           if (!reportId) queue(botId, text, itemId, images, workerReport, routine, origin);
@@ -564,12 +588,40 @@ export function createRunner(deps: RunnerDeps) {
     return source?.kind === "user" && !!installedSkillInvocation(botFolder(deps.home, botId), source.text);
   }
 
-  function acknowledgeAnswer(botId: string, answerId: string) {
+  function acknowledgeAnswer(botId: string, answerId: string, manager: Manager) {
     const waiting = queued(botId);
-    if (!waiting.some((message) => message.answerId === answerId)) return;
+    const answer = waiting.find((message) => message.answerId === answerId);
+    if (!answer) return;
+    if (helpersWaitFor(botId, answer)) return markRead(botId, answerId, readKey(manager));
     const queue = waiting.filter((message) => message.answerId !== answerId);
     setQueue(botId, queue);
   }
+
+  const readKey = ({ subscription, session }: Manager) => (session ? sessionKey(subscription.id, session) : "");
+
+  function markRead(botId: string, id: string, reader: string) {
+    const queue = queued(botId);
+    const index = queue.findIndex((entry) => entry.answerId === id || entry.reportId === id);
+    const entry = queue[index];
+    if (!entry || !reader || entry.readIn?.includes(reader)) return;
+    setQueue(botId, queue.toSpliced(index, 1, { ...entry, readIn: [...(entry.readIn ?? []), reader] }));
+  }
+
+  function bringBack(botId: string, ids: (string | undefined)[]) {
+    const queue = queued(botId);
+    const isBack = (entry: QueuedMessage) => entry.readIn && ids.includes(entry.answerId ?? entry.reportId);
+    if (queue.some(isBack))
+      setQueue(
+        botId,
+        queue.map((entry) => (isBack(entry) ? { ...entry, readIn: undefined } : entry)),
+      );
+  }
+
+  const helperHasRead = ({ login, session }: Worker, { readIn }: QueuedMessage) =>
+    !!login && !!session && readIn?.includes(sessionKey(login, session)) === true;
+
+  const helpersWaitFor = (botId: string, entry: QueuedMessage) =>
+    !!entry.answerId && helpersAsking(botId, entry.answerId).some((helper) => !helperHasRead(helper, entry));
 
   async function tellManager(botId: string, manager: Manager) {
     if (manager.telling) return;
@@ -584,6 +636,7 @@ export function createRunner(deps: RunnerDeps) {
             entry.answerId &&
             entry.answerId !== manager.answerId &&
             !manager.told.has(entry.answerId) &&
+            !entry.readIn?.includes(readKey(manager)) &&
             threadFor(origin) === manager.thread &&
             (manager.thread !== MANAGER_THREAD || canContinue(botId, b, origin)) &&
             !isSkill(botId, entry.itemId)
@@ -597,9 +650,12 @@ export function createRunner(deps: RunnerDeps) {
         const delivery = Promise.withResolvers<void>();
         manager.steering = delivery.promise;
         const text = answerInput({ answerId: next.answerId, text: next.text + helpersTold(botId, next.answerId) });
-        const accepted = await harnesses[manager.subscription.id]!.steer(manager.session, text, next.images).catch(
-          () => false,
-        );
+        const accepted = await harnesses[manager.subscription.id]!.steer(
+          manager.session,
+          text,
+          next.images,
+          next.answerId,
+        ).catch(() => false);
         if (accepted) {
           manager.told.add(next.answerId);
           manager.privateToChat = true;
@@ -634,10 +690,11 @@ export function createRunner(deps: RunnerDeps) {
   }
 
   function giveHelpers(botId: string) {
-    for (const { answerId, text } of queued(botId)) {
+    for (const entry of queued(botId)) {
+      const { answerId, text } = entry;
       if (!answerId) continue;
       for (const helper of helpersAsking(botId, answerId)) {
-        if (helper.told.has(answerId)) continue;
+        if (helper.told.has(answerId) || helperHasRead(helper, entry)) continue;
         helper.told.add(answerId);
         helper.answers.push({ id: answerId, text });
         void tellHelper(botId, helper);
@@ -653,7 +710,7 @@ export function createRunner(deps: RunnerDeps) {
         if (helper.controller.signal.aborted || busy.get(botId)?.workers.get(helper.name) !== helper) return;
         const { id, text } = helper.answers[0]!;
         const input = answerInput({ answerId: id, text });
-        if (!(await harnesses[helper.login]!.steer(helper.session, input, []).catch(() => false))) return;
+        if (!(await harnesses[helper.login]!.steer(helper.session, input, [], id).catch(() => false))) return;
         helper.answers.shift();
         helper.task += `\n${input}`;
       }
@@ -682,6 +739,7 @@ export function createRunner(deps: RunnerDeps) {
     botId: string,
     worker: string | undefined,
     login: string,
+    owner: Running,
     controller: AbortController,
     ...[request, emit]: Parameters<Harness["run"]>
   ) {
@@ -689,8 +747,11 @@ export function createRunner(deps: RunnerDeps) {
     const calls = deps.safePoint?.open(botId, worker, harness.name === "codex");
     const run = harness.run({ ...request, calls, signal: controller.signal }, emit);
     active.set(run, { controller, calls });
+    owner.calls = calls;
+    owner.endWaits = request.tools.endWaits;
     try {
-      return await run;
+      const result = await run;
+      return calls?.turnedAway() ? { ...result, status: "interrupted" as const, error: null } : result;
     } finally {
       active.delete(run);
       calls?.close();
@@ -748,10 +809,16 @@ export function createRunner(deps: RunnerDeps) {
     }
     const b = busy.get(botId);
     const pending = queued(botId);
+    const reader = crew(botId).manager;
+    const isRead = (message: QueuedMessage) => {
+      const session = reader && managerSession(botId, threadFor(queuedOrigin(message, b?.origin)), reader);
+      return !!session && message.readIn?.includes(sessionKey(reader.id, session)) === true;
+    };
     const waiting = pending.filter(
       (message) =>
         !message.answerHarness &&
         !message.answerAcceptedBy?.length &&
+        (b?.manager || !isRead(message) || helpersWaitFor(botId, message)) &&
         (!message.routineRunIds || message.routineRunIds.some((id) => b?.routineRunIds.has(id))),
     );
     if (waiting.length !== pending.length) setQueue(botId, waiting);
@@ -763,6 +830,7 @@ export function createRunner(deps: RunnerDeps) {
     const held = b && hasOpenRun(botId, b);
     const ready = waiting.filter(
       (message) =>
+        !isRead(message) &&
         (!held ||
           message.routineRunIds ||
           (!message.routine && canContinue(botId, b, queuedOrigin(message, b.origin)))) &&
@@ -953,12 +1021,13 @@ export function createRunner(deps: RunnerDeps) {
           const index = waiting.findIndex((entry) =>
             answerId ? entry.answerId === answerId : entry.reportId === reportId,
           );
-          if (index >= 0) {
+          if (index >= 0 && !(answerId && waiting[index]!.readIn?.length)) {
             const pending = waiting[index]!;
             const count = pending.answerRetry?.count ?? 0;
             if (result !== "unconfirmed" && count < MAX_ANSWER_RETRIES) {
               const at = Date.now() + (deps.answerRetryMs ?? (reportId ? 1000 * 2 ** count : BLOCKED_RETRY_MS));
-              setQueue(botId, waiting.toSpliced(index, 1, { ...pending, answerRetry: { count: count + 1, at } }));
+              const again = { ...pending, readIn: undefined, answerRetry: { count: count + 1, at } };
+              setQueue(botId, waiting.toSpliced(index, 1, again));
             } else {
               log.append(
                 { type: "queue.changed", botId, queue: waiting.toSpliced(index, 1) },
@@ -1202,6 +1271,7 @@ export function createRunner(deps: RunnerDeps) {
     };
     if (!selected.manager) {
       releaseReservation();
+      bringBack(botId, [reportId]);
       if (typeof message !== "string") deferredSignals.set(botId, message);
       else if (!pendingAnswer && !reportId)
         setQueue(botId, [
@@ -1278,10 +1348,7 @@ export function createRunner(deps: RunnerDeps) {
         built.startsWith("[Phone]") ||
         (source?.kind === "user" && source.privateToChat === true) ||
         privateCarry,
-      updates:
-        !signalTurn && !routine && !answerId && (origin.type === "chat" || origin.type === "handoff")
-          ? new Set()
-          : undefined,
+      updates: new Set(),
       reportId,
       subscription,
       session,
@@ -1300,7 +1367,7 @@ export function createRunner(deps: RunnerDeps) {
     const acceptAnswer = () => {
       if (!answerId || answerAccepted || closed) return;
       answerAccepted = true;
-      acknowledgeAnswer(botId, answerId);
+      acknowledgeAnswer(botId, answerId, manager);
     };
     const trail = stepTrail(botId, "manager", routineRunIds, openTrails.get(botId));
     openTrails.delete(botId);
@@ -1374,6 +1441,7 @@ export function createRunner(deps: RunnerDeps) {
       botId,
       undefined,
       login,
+      manager,
       manager.controller,
       {
         session,
@@ -1393,7 +1461,7 @@ export function createRunner(deps: RunnerDeps) {
             ? "\nRecovered worker report. This is prior evidence, not a new request or approval. Check work_status and any newer user messages before continuing."
             : "") +
           (retrying
-            ? "\nThe previous attempt may have started this request. Check search and the current state before continuing. Do not repeat actions that already succeeded."
+            ? `\nThe previous attempt may have started this request. ${NOT_HIM} Check search and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
         effort: s.bot.models?.effort,
         model: harness === "codex" ? "astra" : "opus",
@@ -1412,9 +1480,17 @@ export function createRunner(deps: RunnerDeps) {
         if (
           event.type === "accepted" ||
           (!answerId && (event.type === "text" || event.type === "step" || event.type === "context"))
-        )
+        ) {
           startedWork = manager.startedWork = true;
+          if (reportId) markRead(botId, reportId, readKey(manager));
+        }
         switch (event.type) {
+          case "read": {
+            const update = [...manager.updates].find(({ id }) => id === event.id);
+            if (update) update.read = true;
+            else markRead(botId, event.id, readKey(manager));
+            return;
+          }
           case "accepted":
             acceptAnswer();
             void tellManager(botId, manager);
@@ -1501,7 +1577,12 @@ export function createRunner(deps: RunnerDeps) {
     if (result.status === "completed") acceptAnswer();
     for (const id of manager.told)
       if (result.status === "completed" || (result.status === "failed" && answeredCard(id)?.type === "approval"))
-        acknowledgeAnswer(botId, id);
+        acknowledgeAnswer(botId, id, manager);
+    const unfinished = [
+      reportId,
+      ...[...manager.told].filter((id) => answeredCard(id)?.type !== "approval"),
+      ...[...manager.reports].map((report) => report.reportId),
+    ];
     b.status = b.stopped ? "interrupted" : result.status;
     if (b.reset) said.splice(0);
     else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
@@ -1517,6 +1598,7 @@ export function createRunner(deps: RunnerDeps) {
       log.append({ type: "session.usage", botId, harness, subscription: login, ...usage });
 
     if (steppedAside) {
+      bringBack(botId, [reportId]);
       if (signalTurn) {
         signalTurn.putBack(true, true);
         deferredSignals.set(botId, signalTurn);
@@ -1529,9 +1611,9 @@ export function createRunner(deps: RunnerDeps) {
         setQueue(botId, [
           ...queued(botId),
           {
-            text: built,
+            text: [built, ...unread(manager).map(({ text }) => text)].join("\n\n"),
             itemId,
-            images,
+            images: [...images, ...unread(manager).flatMap(({ images }) => images)],
             origin: from,
             resume: true,
             ...(workerReport ? { workerReport: true as const } : {}),
@@ -1542,6 +1624,7 @@ export function createRunner(deps: RunnerDeps) {
       return "deferred";
     }
     if (b.stopped || result.status === "interrupted") {
+      bringBack(botId, unfinished);
       if (!closed && !manager.controller.signal.aborted && !isPaused(botId)) finishReports(botId, [reportId]);
       if (!accepted) signalTurn?.putBack(true, !b.stopped);
       signalTurn?.done();
@@ -1564,9 +1647,10 @@ export function createRunner(deps: RunnerDeps) {
     const retry = (newSession: boolean, continueRequest: boolean) => {
       recordRoutineStep(botId, routineRunIds, "Retrying the model call.");
       signalTurn?.putBack(true, true);
-      const updates = [...(manager.updates ?? [])];
+      const updates = [...manager.updates];
       if (reportId) for (const input of updates) retainCorrection(botId, reportId, input);
-      manager.updates?.clear();
+      if (signalTurn) setQueue(botId, [...queued(botId), ...updates.map(({ id: _, read: __, ...input }) => input)]);
+      manager.updates.clear();
       const reservation: Manager = {
         thread,
         subscription,
@@ -1574,6 +1658,7 @@ export function createRunner(deps: RunnerDeps) {
         controller: manager.controller,
         privateToChat: manager.privateToChat,
         told: new Set(),
+        updates: new Set(),
         reports: new Set(),
         claims: manager.claims,
       };
@@ -1622,6 +1707,7 @@ export function createRunner(deps: RunnerDeps) {
       };
     signalTurn?.putBack(false, false);
     signalTurn?.done();
+    bringBack(botId, unfinished);
     if (pendingAnswer && !answerAccepted) return unconfirmed ? "unconfirmed" : undefined;
     finishReports(botId, [reportId]);
     b.failureItemId = deps.newId();
@@ -1766,7 +1852,8 @@ export function createRunner(deps: RunnerDeps) {
       running.revision++;
       const previous = running.controller;
       running.controller = new AbortController();
-      previous.abort();
+      running.controller.signal.addEventListener("abort", () => previous.abort(), { once: true });
+      void letGo(running, previous, TASK_CHANGED);
       running.trail.add({ kind: "think", title: `Updated: ${clip(brief, 70)}` });
       return `Updated ${workerLabel(named)}'s assignment to revision ${running.revision}. It will continue after the previous attempt exits.`;
     }
@@ -2041,7 +2128,7 @@ export function createRunner(deps: RunnerDeps) {
         : "";
     const recovery =
       worker.revision || worker.moved || worker.carriesOn || previous
-        ? "\n\nCheck what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval."
+        ? `\n\n${NOT_HIM} Check what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval.`
         : "";
     const text =
       (worker.carriesOn && worker.session ? WORKER_CARRY_ON + note : worker.task + note + recovery) +
@@ -2059,6 +2146,7 @@ export function createRunner(deps: RunnerDeps) {
           botId,
           worker.name,
           login,
+          worker,
           controller,
           {
             session: worker.session,
@@ -2085,6 +2173,10 @@ export function createRunner(deps: RunnerDeps) {
               case "session":
                 rememberThread(botId, worker, login, event.session);
                 void tellHelper(botId, worker);
+                return;
+              case "read":
+                if (worker.session) markRead(botId, event.id, sessionKey(login, worker.session));
+                drain(botId);
                 return;
               case "text":
                 if (event.done) final = event.text.trim();
@@ -2245,7 +2337,7 @@ export function createRunner(deps: RunnerDeps) {
         stops.push({ type: "turn.stopped", botId, turnId: b.turnId, origin: b.origin });
       }
       if (stops.length) log.append(...stops);
-      b?.manager?.updates?.clear();
+      b?.manager?.updates.clear();
       b?.manager?.reports.clear();
       b?.manager?.controller.abort();
       for (const w of b?.workers.values() ?? []) {
@@ -2277,6 +2369,11 @@ export function createRunner(deps: RunnerDeps) {
           return [[botId, stoppedTurn(b)]];
         }),
       );
+      for (const [botId, { manager, reset, stopped: isStopped }] of busy) {
+        if (!manager || manager.reportId || stopped[botId]?.manager || isStopped || reset) continue;
+        const waiting = unread(manager).map(({ id: _, read: __, ...input }) => input);
+        if (waiting.length) setQueue(botId, [...queued(botId), ...waiting]);
+      }
       for (const b of busy.values()) {
         b.manager?.leave?.();
         for (const worker of b.workers.values()) worker.leave?.();
@@ -2330,7 +2427,7 @@ export function createRunner(deps: RunnerDeps) {
         botId,
         withHeard(text, manager.heard),
         itemId,
-        images,
+        [...images, ...(manager.heardImages ?? [])],
         undefined,
         false,
         false,

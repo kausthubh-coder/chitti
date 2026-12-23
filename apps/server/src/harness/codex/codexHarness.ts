@@ -433,7 +433,7 @@ export class CodexHarness implements Harness {
     }
   }
 
-  async steer(session: string, text: string, images: string[]) {
+  async steer(session: string, text: string, images: string[], id?: string) {
     const turn = this.active.get(session);
     if (!turn?.turnId) return false;
     try {
@@ -442,6 +442,7 @@ export class CodexHarness implements Harness {
         threadId: session,
         expectedTurnId: turn.turnId,
         input: codexInput(text, images),
+        ...(id ? { clientUserMessageId: id } : {}),
       });
       return true;
     } catch {
@@ -541,6 +542,8 @@ export class CodexHarness implements Harness {
       method === "thread/tokenUsage/updated"
     )
       turn.worked = true;
+    if (method === "item/completed" && item?.type === "userMessage" && item.clientId)
+      turn.emit({ type: "read", id: String(item.clientId) });
     if (item && !NOT_CALLS.includes(String(item.type))) {
       if (method === "item/started") turn.calls?.started(String(item.id), String(item.tool ?? item.type));
       if (method === "item/completed") turn.calls?.ended(String(item.id));
