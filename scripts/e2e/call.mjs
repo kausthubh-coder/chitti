@@ -72,7 +72,7 @@ await context.addInitScript(() => {
   };
   navigator.mediaDevices.getUserMedia = async () => {
     await ctx.resume();
-    return dest.stream;
+    return dest.stream.clone();
   };
   const Node = window.AudioWorkletNode;
   window.__speaker = { level: 0, gaps: 0, dropped: 0, loudAt: 0 };

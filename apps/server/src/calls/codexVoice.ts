@@ -33,6 +33,7 @@ export function codexVoice(label: string, login: CodexLogin, peerCommand = [proc
   return {
     name: "codex",
     label,
+    thinks: null,
     cost: null,
     async blocked() {
       const [account, limits] = await Promise.all([login.account(), login.limits()]);

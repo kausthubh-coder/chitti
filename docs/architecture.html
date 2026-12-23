@@ -971,13 +971,29 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s12"><span class="n">12</span>Calls</h2>
 <p class="what">You can call a bot, and a manager can call you with <code>call_me</code>. A live voice talks and listens as the bot. The bot's manager does the work, in the same session and chat as always.</p>
 <ol class="steps">
-<li>The server picks the first voice that is ready: Codex, then ElevenLabs (<code>calls/voices.ts</code>). A voice at its limit is skipped until the limit resets.</li>
+<li>The server picks the first voice that is ready: Codex, then ElevenLabs (<code>calls/voices.ts</code>). A voice at its limit is skipped until the limit resets. Chitti checks the voices when it starts and after that in the background, so a call doesn't wait for the check.</li>
 <li>Your device opens one WebSocket, <code>/api/calls/:id/audio</code>. Sound goes both ways on it all the time, so you can talk over the bot.</li>
 <li>The voice gets the bot's name, rules, memory, open work and latest chat (<code>calls/brief.logic.ts</code>). It has no tools.</li>
-<li>Small talk stays with the voice. For anything else it calls its one tool, a handoff. <code>calls/calls.ts</code> sends your own words to the manager as a spoken chat message.</li>
+<li>Small talk stays with the voice. For anything else it calls its one tool, a handoff. Chitti sends your own words to the manager as a spoken chat message.</li>
 <li>The manager's reply is written in chat and the voice says it. Until then the voice may not say that something is done.</li>
 <li>Hanging up ends the sound. Work the bot accepted continues, and the result stays in chat.</li>
 </ol>
+<p>One file decides everything about a call: <code>calls/callMachine.logic.ts</code>. It takes what just happened (you spoke, a voice dropped, a result is ready, 50 ms passed) and gives back the new state and a list of things to do. <code>calls/calls.ts</code> only does them: it holds the sockets, the voice line and the clock.</p>
+<div class="fig"><svg class="dia" viewBox="0 0 760 200" role="img" aria-labelledby="f-call"><title id="f-call">A call rings, connects, is live and ends. While it is live its voice can be open, opening, waiting or on hold.</title>
+<defs><marker id="a12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--ink3)"/></marker></defs>
+<rect x="10" y="20" width="120" height="52" rx="12" class="bx"/><text x="70" y="51" text-anchor="middle" font-weight="600" font-size="14">Ringing</text>
+<path d="M130 46H178" class="ln" marker-end="url(#a12)"/>
+<rect x="180" y="20" width="130" height="52" rx="12" class="bx"/><text x="245" y="51" text-anchor="middle" font-weight="600" font-size="14">Connecting</text>
+<path d="M310 46H358" class="ln" marker-end="url(#a12)"/>
+<rect x="360" y="10" width="250" height="180" rx="12" class="op"/><text x="485" y="34" text-anchor="middle" font-weight="600" font-size="14">Live</text>
+<text x="485" y="66" text-anchor="middle" class="m" font-size="12">its voice is one of:</text>
+<text x="485" y="90" text-anchor="middle" font-size="13">open: quiet, asked, speaking</text>
+<text x="485" y="112" text-anchor="middle" font-size="13">opening the next one</text>
+<text x="485" y="134" text-anchor="middle" font-size="13">waiting to try again</text>
+<text x="485" y="156" text-anchor="middle" font-size="13">on hold</text>
+<path d="M610 46H658" class="ln" marker-end="url(#a12)"/>
+<rect x="660" y="20" width="90" height="52" rx="12" class="bx"/><text x="705" y="51" text-anchor="middle" font-weight="600" font-size="14">Over</text>
+</svg></div>
 <ul class="rules">
 <li>IF you talk over the bot or tap the sound bars, THEN it stops. The full text stays in chat.</li>
 <li>IF a result arrives while you are talking, THEN the voice waits for a gap of half a second. After 6 seconds a shorter gap is enough, and after 10 seconds it speaks anyway (<code>calls/floor.logic.ts</code>).</li>
@@ -986,19 +1002,23 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF the voice says nothing within 6 seconds of getting a result, THEN Chitti asks it again, and then opens a new line.</li>
 <li>Two results that are ready together are told together.</li>
 <li>IF you talk to someone next to you, THEN the bot stays quiet and those words never become a request. Straight after a request they go along with it, marked as maybe for someone else, so the second half of a request is never lost.</li>
-<li>IF you pause inside a request, add to it or correct it, THEN the manager still gets one message with all of it. <code>calls.ts</code> holds a request until you have been quiet for 2 seconds, or until 4 seconds pass with no new words from you when the room is loud. The voice says "on it" before that.</li>
+<li>IF you pause inside a request, add to it or correct it, THEN the manager still gets one message with all of it. Chitti holds a request until you have been quiet for 2 seconds, or until 4 seconds pass with no new words from you when the room is loud. The voice says "on it" before that.</li>
 <li>IF you add to a request within 20 seconds after it was sent, THEN the manager is told to change that job instead of starting a second one.</li>
 <li>With ElevenLabs, 250 ms after you stop, Chitti sends the next 700 ms of quiet at once, so the voice knows sooner that you finished.</li>
-<li>IF a voice drops in the middle of a call, THEN the next one takes over. It says one short line, and your words reach the bot once.</li>
+<li>IF a voice drops in the middle of a call, THEN the next one takes over. It says one short line, and your words reach the bot once. A result it was in the middle of is told again from the start.</li>
+<li>IF every voice refuses for a moment, THEN Chitti tries again after half a second and after 1.5 seconds. After three drops or refusals in a row the call ends and says why.</li>
 <li>IF no voice is ready, THEN the call doesn't start. The card says so and opens Settings → Calls, which shows why for each voice.</li>
 <li>IF your device puts the call on hold for a phone call, THEN the voice hangs up. When you're back it says "I'm back" and anything you missed.</li>
 <li>IF your device is gone for 30 seconds, THEN the call ends. It keeps trying to rejoin until then.</li>
+<li>IF Chitti restarts during a call, THEN the call stays open. Your app rejoins by itself and the voice carries on, with any result you hadn't heard. IF nobody comes back in 45 seconds, THEN the call ends and the bot leaves one message. A deploy waits for calls to end, because <code>/api/health</code> lists a bot on a call as busy.</li>
+<li>IF you hang up with words nobody answered, THEN a small model decides whether they were for the bot. A request goes to the manager, and anything else starts nothing. IF the small model doesn't answer in 8 seconds, THEN the manager gets the words with a note that they may not be for it.</li>
 <li>A message the bot sends for something else, such as a routine, stays in chat. The voice only says replies to what you asked on the call or typed during it.</li>
 <li>A spoken yes or no settles a single send or small approval. The voice must have asked the question, and you must have started talking after your device had played all of it. A second card, a typed message or any other spoken reply cancels the question. With several open approvals, choose on screen. Pay and submit still need the card and your fingerprint.</li>
 <li>Passwords and codes you say out loud are removed before the text reaches the bot or the chat. The voice tells you to use the private form. Private messages stay in chat, and the voice says "I put that in chat."</li>
 <li>IF nobody answers in 35 s, THEN the call is missed, and the bot texts you instead.</li>
 <li>A call starts from the voice button at the end of the message box, which is Send once you type. The bot’s name at the top of the chat grows into the call card (<code>call/CallCapsule.tsx</code>, one on the web and one on Android): the face, a live wave, the time, sound, transcript, mute and hang up. It shrinks back at the end. In another chat a green pill returns to the call. Calling a second bot asks first. After the call the chat keeps one <b>Voice call</b> card with the length, what was done and the transcript.</li>
-<li>Settings in the card change the bot's voice, speed and language during the call. <b>How it's running</b> is folded there: who speaks, who does the work, and why the first voice isn't used.</li>
+<li>Settings in the card change the bot's voice, speed and language during the call. <b>How it's running</b> is folded there: who talks and with whose voice, who does the work, how long the pick-up and the last answer took, and why the first voice isn't used.</li>
+<li>Every ended call records its voices and why each one left, the time to answer, the time to each reply, and who ended it. <code>bun scripts/calls.ts</code> prints the last calls step by step without anyone's words.</li>
 <li>Your sound goes to the company that runs the voice. The ElevenLabs key is saved in the keychain from Settings → Calls. It never reaches a browser, a phone, a log or a model.</li>
 <li>A voice note isn't a call. <code>send_voice_note</code> starts <code>voiceNotes/speakNote.ts</code> as its own short process, which reads the words with Kokoro (about 97 MB in <code>~/.cache/chitti/kokoro</code>, downloaded with the first note). The sound is saved as <code>voice-notes/&lt;id&gt;.m4a</code> in the bot's folder, and the message keeps the words, length and wave. If it fails, nothing is posted and the bot writes instead.</li>
 <li><b>Calls and assistant</b> stores a voice, speed, language and speaking style for each bot. The history reads older calls and assistant sessions from <code>GET /api/bots/:id/calls</code> using the bot’s creation sequence and an optional cursor. A new bot with the same ID cannot inherit this history.</li>
@@ -1009,7 +1029,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>In the sheet, <code>VoiceStrip</code> shows the bot’s name while the voice connects, "Listening" once microphone samples arrive, "You" with green pills while you talk, and the bot's name while it speaks. <code>VoiceLevel.kt</code> turns the audio into a 0 to 1 level and <code>ChittiCalls</code> sends <code>onVoiceLevel</code> about 30 times a second. A failed session offers “Retry voice”.</li>
 <li>Android can set Chitti as its default digital assistant. The gesture opens the assistant sheet after unlock. If Android still points to <code>ChittiAssistActivity</code> after an upgrade, that name opens the same sheet without screen context. Reselect Chitti in Android's assistant picker to enable screen context through <code>ChittiVoiceService</code>.</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>calls/calls.ts</code> (the call), <code>calls/voices.ts</code> (the order), <code>calls/codexVoice.ts</code> and <code>calls/elevenLabsVoice.ts</code> (one file per voice, behind <code>calls/voice.ts</code>), <code>calls/calls.logic.ts</code> (what is said out loud), <code>calls/callTools.ts</code>, <code>apps/web/src/features/call/</code> (the card), <code>ChittiCalls.kt</code> in <code>apps/android/modules/chitti-notifications/</code>, <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code>.</p>
+<p class="change"><b>Change it:</b> <code>calls/callMachine.logic.ts</code> (every decision in a call), <code>calls/calls.ts</code> (sockets, sound and the clock), <code>calls/voices.ts</code> (the order), <code>calls/codexVoice.ts</code> and <code>calls/elevenLabsVoice.ts</code> (one file per voice, behind <code>calls/voice.ts</code>), <code>calls/calls.logic.ts</code> (what is said out loud), <code>calls/callTools.ts</code>, <code>apps/web/src/features/call/</code> (the card), <code>ChittiCalls.kt</code> in <code>apps/android/modules/chitti-notifications/</code>, <code>apps/android/src/features/call/</code>, and <code>packages/core/src/call.logic.ts</code>.</p>
 
 <h3 id="meet">Google Meet notes</h3>
 <p>The manager calls <code>take_meeting_notes</code> when you ask in chat or a routine gives it a Meet link. The approval card must be answered in chat. After approval, the server takes the bot's browser lease and opens a signed-out Chrome session with camera and microphone access denied.</p>

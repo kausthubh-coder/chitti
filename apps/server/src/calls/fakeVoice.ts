@@ -7,6 +7,7 @@ export function tone(ms: number, level = 9_000): Int16Array {
 
 export class FakeVoice implements Voice {
   readonly cost = null;
+  readonly thinks = null;
   readonly briefs: VoiceBrief[] = [];
   readonly said: string[] = [];
   readonly notes: string[] = [];

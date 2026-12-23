@@ -11,6 +11,10 @@ export function loudness(pcm: Int16Array): number {
   return Math.sqrt(sum / pcm.length) / 32768;
 }
 
+export type LevelOf = { loudness: number; ms: number };
+
+export const levelOf = (pcm: Int16Array): LevelOf => ({ loudness: loudness(pcm), ms: pcmMs(pcm.length) });
+
 export function toBytes(pcm: Int16Array): Uint8Array<ArrayBuffer> {
   return new Uint8Array(pcm.buffer as ArrayBuffer, pcm.byteOffset, pcm.byteLength);
 }
