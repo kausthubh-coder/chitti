@@ -513,6 +513,7 @@ for (const [kind, setUp] of givenLines)
       expect(w.judged).toEqual([]);
     });
 
+    if (kind === "card question") continue;
     test(`his words ${when} (${kind}) start nothing when the voice answers them itself`, () => {
       const w = given(setUp);
       const before = w.told.length;
@@ -593,14 +594,92 @@ test("the still-working line waits while he talks and until his words have come 
   expect(w.line()?.saying).toBe("Still working on lab report. No result yet.");
 });
 
-test("a result waits a moment longer while his words are still on their way", () => {
+test("a result waits longer while his words are on their way, so it doesn't cut the voice's answer off", () => {
   const w = talking();
   w.asks("Check the lab report.", ["lab report"], "new");
   w.send({ type: "mic", level: { loudness: 0.2, ms: 60 } });
   w.waits(800);
   w.replies("The lab report is graded.");
-  w.waits(400);
+  w.waits(1_500);
   expect(w.line()?.saying).toBeNull();
   w.waits(400);
   expect(w.line()?.saying).toBe("The lab report is graded.");
+});
+
+test("a request that crossed a line isn't answered by the voice's reply to what he said next", () => {
+  const w = given(givenLines[3]![1]);
+  const before = w.told.length;
+  moments[1]![1](w);
+  w.waits(1_000);
+  w.says("How are you?");
+  w.voice({ type: "caption", role: "bot", text: "Pretty good." });
+  w.voice({ type: "said", role: "bot", text: "Pretty good." });
+  w.waits(4_000);
+  expect(w.judged).toEqual([WORDS]);
+  w.judges(true);
+  w.finishes();
+  w.waits(3_000);
+  expect(w.told.slice(before)).toEqual([`${WORDS} How are you?`]);
+});
+
+test("a line read out together with his words doesn't answer them", () => {
+  const w = given(givenLines[5]![1]);
+  w.says(WORDS);
+  const text = `${w.line()!.saying} ${WORDS}`;
+  w.voice({ type: "caption", role: "bot", text });
+  w.voice({ type: "said", role: "bot", text });
+  w.line()!.saying = null;
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.judged).toEqual([WORDS]);
+});
+
+function questionAnswered() {
+  const w = given(givenLines[5]![1]);
+  const before = w.told.length;
+  w.begins();
+  w.ends();
+  w.waits(3_000);
+  w.says("The morning, please.");
+  w.voice({ type: "caption", role: "bot", text: "Morning it is." });
+  w.voice({ type: "said", role: "bot", text: "Morning it is." });
+  return { ...w, told: () => w.told.slice(before) };
+}
+
+test("his answer to a card's question reaches the bot when the voice only says okay to it", () => {
+  const w = questionAnswered();
+  expect(w.notes).toContain(
+    "You're asking him this on his screen: Which lab time? When he answers it, hand his answer off.",
+  );
+  w.waits(3_500);
+  expect(w.judged).toEqual(["The morning, please."]);
+  w.judges(true);
+  w.waits(3_000);
+  w.finishes();
+  expect(w.told()).toEqual(["The morning, please."]);
+  expect(w.heard).not.toContain(GOT_IT);
+});
+
+test("small talk while a card's question is open starts nothing", () => {
+  const w = questionAnswered();
+  w.waits(3_500);
+  w.judges(false);
+  w.waits(5_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told()).toEqual([]);
+  expect(w.judged).toHaveLength(1);
+});
+
+test("his answer to a card's question is kept when he hangs up right after the voice's okay", () => {
+  const w = questionAnswered();
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.judged).toEqual(["The morning, please."]);
+});
+
+test("his answer to a card's question goes to the bot once when the voice hands it off after its okay", () => {
+  const w = questionAnswered();
+  w.voice({ type: "handoff", request: "He picks the morning.", jobs: ["lab time"], kind: "new" });
+  w.waits(10_000);
+  w.send({ type: "hung-up", by: "you" });
+  expect(w.told()).toEqual(["The morning, please."]);
+  expect(w.judged).toEqual([]);
 });

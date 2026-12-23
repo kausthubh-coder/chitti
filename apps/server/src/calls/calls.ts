@@ -158,7 +158,7 @@ export function createCalls(deps: CallsDeps) {
       case "stop":
         return deps.stopJob(botId, effect.stop);
       case "judge":
-        return void judge(r, effect.words);
+        return void judge(r, effect.words, effect.question);
     }
   }
 
@@ -169,7 +169,7 @@ export function createCalls(deps: CallsDeps) {
     r.client = null;
   }
 
-  async function judge(r: Running, words: string) {
+  async function judge(r: Running, words: string, question: string | null) {
     const { call } = r;
     const { botId, origin } = call.facts;
     const hungUp = call.phase.at === "over";
@@ -185,7 +185,7 @@ export function createCalls(deps: CallsDeps) {
     const lines = recordOf(call.facts)?.lines.slice(-8) ?? [];
     const until = AbortSignal.any([limit.signal, AbortSignal.timeout(LEFTOVER_MS)]);
     const answer = await Promise.race([
-      deps.quick(leftover(hungUp), { lines, words }, until),
+      deps.quick(leftover(hungUp), { lines, words, question }, until),
       new Promise<null>((done) => until.addEventListener("abort", () => done(null))),
     ]).catch(() => null);
     if (saidToBot(answer) !== "no") return judging.get(limit)?.();

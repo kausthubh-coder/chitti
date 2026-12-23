@@ -1,6 +1,6 @@
 import { botName } from "@chitti/core/bots.logic";
 import { spokenItem } from "@chitti/core/call.logic";
-import { needsHim } from "@chitti/core/chat.logic";
+import { cardAsked, needsHim } from "@chitti/core/chat.logic";
 import type {
   AppState,
   CallEnder,
@@ -66,9 +66,11 @@ type Utterance = {
   answered: boolean;
   at: number;
   crossed: boolean;
+  nearLine: boolean;
   judging: boolean;
+  repliedTo: boolean;
 };
-type Spoken = { text: string; began: number; owed: Owed | null };
+type Spoken = { text: string; began: number; owed: Owed | null; repliedToLatest: boolean };
 
 type Mouth =
   | { at: "quiet" }
@@ -99,6 +101,7 @@ type Talk = {
   utterances: Utterance[];
   spoken: Spoken | null;
   toldAt: number | null;
+  questionId: string | null;
   handing: { meant: string; jobs: string[]; kind: JobKind; until: number }[];
   request: Request | null;
   lastRequest: { text: string; at: number } | null;
@@ -182,7 +185,7 @@ export type Effect =
   | { do: "note"; text: string }
   | { do: "let-him-in" }
   | { do: "forget-mic" }
-  | { do: "judge"; words: string }
+  | { do: "judge"; words: string; question: string | null }
   | { do: "stop"; stop: Stop };
 
 export type World = {
@@ -230,6 +233,7 @@ export function newCall(facts: Facts, phase: Phase, now: number): Call {
       utterances: [],
       spoken: null,
       toldAt: null,
+      questionId: null,
       handing: [],
       request: null,
       lastRequest: null,
@@ -478,7 +482,7 @@ function finish(s: Step, status: "ended" | "missed" | "declined" | "failed", by:
   if (c.talk.request) sendRequest(s);
   else {
     const words = scrubSpeech(hisWords(c.talk, (u) => !u.answered));
-    if (words && words !== "[removed]") s.out.push({ do: "judge", words });
+    if (words && words !== "[removed]") s.out.push({ do: "judge", words, question: openQuestion(s) });
   }
   wrapUp(s, null);
   const { startedAt: _, answeredMs, ...report } = c.report;
@@ -697,7 +701,8 @@ function together(owed: Owed[]): Owed {
   };
 }
 
-function askAbout({ c, w }: Step, cardId: string) {
+function askAbout(s: Step, cardId: string) {
+  const { c, w } = s;
   const { cards, bots } = w.state;
   const card = bots[c.facts.botId]?.items.find((i) => i.id === cardId);
   if (card?.kind !== "card" || cards[cardId]?.status !== "open") return null;
@@ -707,6 +712,13 @@ function askAbout({ c, w }: Step, cardId: string) {
   const canSayYes = sayYesCard(card.card) && !others;
   const text = cardSpeech(card.card, canSayYes);
   if (!text) return null;
+  if (card.card.type === "question") {
+    c.talk.questionId = cardId;
+    s.out.push({
+      do: "note",
+      text: `You're asking him this on his screen: ${cardAsked(card.card)} When he answers it, hand his answer off.`,
+    });
+  }
   c.talk.cue = canSayYes ? { cardId, question: text, asked: false, endsAt: null } : null;
   return { text, exact: true };
 }
@@ -782,7 +794,7 @@ function fromVoice(s: Step, attempt: number, event: Extract<CallInput, { type: "
   switch (event.type) {
     case "caption":
       if (event.role === "you") return void hisCaption(s, event.text.trim());
-      if (!botSpoke(s, line, event.text, false).owed) answeredBy(talk);
+      if (!botSpoke(s, line, event.text, false).owed) voiceReplied(s);
       talk.owed = talk.owed.filter((owed) => !owed.afterCut);
       show(s, event);
       return;
@@ -791,7 +803,8 @@ function fromVoice(s: Step, attempt: number, event: Extract<CallInput, { type: "
       if (event.role === "you") return heSaid(s, text);
       if (!text) return;
       const { owed: telling } = botSpoke(s, line, text, true);
-      if (!telling || (telling.line && !sameLine(text, telling.line))) answeredBy(talk);
+      if (!telling || (telling.line && !sameLine(text, telling.line))) voiceReplied(s);
+      else for (const u of openWords(s)) u.crossed = true;
       talk.spoken = null;
       const tells = telling && "replyId" in telling.what ? telling.what.replyId!.split(" ") : null;
       if (!c.facts.assistant || !tells)
@@ -824,12 +837,30 @@ const told = ({ mouth }: Extract<Line, { at: "open" }>) =>
 function botSpoke(s: Step, line: Extract<Line, { at: "open" }>, text: string, whole: boolean): Spoken {
   const { talk } = s.c;
   if (talk.spoken && (whole || text.startsWith(talk.spoken.text))) talk.spoken.text = text;
-  else talk.spoken = { text, began: s.w.now, owed: told(line) };
+  else talk.spoken = { text, began: s.w.now, owed: told(line), repliedToLatest: false };
   return talk.spoken;
 }
 
-function answeredBy(talk: Talk) {
-  for (const u of talk.utterances) if (u.final && u.at <= talk.spoken!.began) u.answered = true;
+const openWords = ({ c, w }: Step) =>
+  c.talk.utterances.filter((u) => u.final && u.text && isOpen(u) && w.now - u.at < FRESH_WORDS_MS);
+
+function openQuestion({ c, w }: Step): string | null {
+  const { questionId } = c.talk;
+  const card = w.state.bots[c.facts.botId]?.items.find((i) => i.id === questionId);
+  return card?.kind === "card" && w.state.cards[card.id]?.status === "open" ? cardAsked(card.card) : null;
+}
+
+function voiceReplied(s: Step) {
+  const spoken = s.c.talk.spoken!;
+  const heard = s.c.talk.utterances.filter((u) => u.final && isOpen(u) && u.at <= spoken.began);
+  const latest = heard.filter((u) => !u.crossed);
+  const asking = openQuestion(s) !== null;
+  spoken.repliedToLatest ||= latest.length > 0;
+  for (const u of spoken.repliedToLatest ? latest : heard) {
+    u.repliedTo = true;
+    if (asking) u.crossed = true;
+    else u.answered = true;
+  }
 }
 
 function catchCrossedWords(s: Step) {
@@ -837,26 +868,27 @@ function catchCrossedWords(s: Step) {
   const { talk, sound } = c;
   const line = voiceOf(s);
   if (line && told(line)) talk.toldAt = w.now;
-  if (talk.toldAt === null) return;
   const open = talk.utterances.filter((u) => u.final && u.text && isOpen(u));
-  if (w.now - talk.toldAt < NEAR_A_LINE_MS) for (const u of open) if (w.now - u.at < FRESH_WORDS_MS) u.crossed = true;
-  const crossed = open.filter((u) => u.crossed);
+  if (line && told(line)) for (const u of openWords(s)) u.crossed = true;
+  if (talk.toldAt !== null && w.now - talk.toldAt < NEAR_A_LINE_MS) for (const u of openWords(s)) u.nearLine = true;
+  const crossed = open.filter((u) => u.crossed || u.nearLine);
   if (!crossed.length || open.some((u) => u.judging) || talk.handing.length || talk.request) return;
   if (line?.mouth.at !== "quiet" || w.speaking) return;
-  const quietSince = Math.max(talk.toldAt, sound.heardHimAt ?? 0, ...crossed.map((u) => u.at));
+  const quietSince = Math.max(talk.toldAt ?? 0, sound.heardHimAt ?? 0, ...crossed.map((u) => u.at));
   if (w.now - quietSince < ANSWER_BY_MS) return;
   for (const u of crossed) u.judging = true;
   const words = scrubSpeech(crossed.map((u) => u.text).join(" "));
   if (words === "[removed]") judged(s, true);
-  else s.out.push({ do: "judge", words });
+  else s.out.push({ do: "judge", words, question: openQuestion(s) });
 }
 
 function judged(s: Step, forBot: boolean) {
   const { c, w } = s;
+  const repliedTo = c.talk.utterances.filter((u) => u.judging && isOpen(u)).every((u) => u.repliedTo);
   const words = scrubSpeech(hisWords(c.talk, (u) => u.judging && !u.answered));
   if (!words || !forBot || !addToRequest(s, words, "")) return;
   startJobs(s, [], words, false);
-  c.talk.owed.push(owe({ text: "I got that, I'm on it.", exact: true }, w.now));
+  if (!repliedTo) c.talk.owed.push(owe({ text: "I got that, I'm on it.", exact: true }, w.now));
 }
 
 function hisTurn({ c, w }: Step) {
@@ -870,7 +902,17 @@ function hisCaption(s: Step, text: string): Utterance {
   s.out.push({ do: "forget-mic" });
   let open = talk.utterances.at(-1);
   if (!open || open.final) {
-    open = { text: "", final: false, handed: false, answered: false, at: s.w.now, crossed: false, judging: false };
+    open = {
+      text: "",
+      final: false,
+      handed: false,
+      answered: false,
+      at: s.w.now,
+      crossed: false,
+      nearLine: false,
+      judging: false,
+      repliedTo: false,
+    };
     talk.utterances.push(open);
   }
   if (open.text !== text) sound.wordsAt = s.w.now;
@@ -942,7 +984,7 @@ function takeHandoffs(s: Step, now: boolean) {
 
 function rescue(s: Step) {
   const { talk } = s.c;
-  if (!talk.utterances.some((u) => u.text && !u.handed && !u.answered)) return false;
+  if (!talk.utterances.some((u) => u.text && isOpen(u) && !u.repliedTo)) return false;
   const words = hisWords(talk);
   if (addToRequest(s, words, "")) startJobs(s, [], words, false);
   return true;
