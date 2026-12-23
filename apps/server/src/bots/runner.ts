@@ -46,6 +46,7 @@ import {
 } from "./crew.logic.ts";
 import { botFolder, ensureBotFolder, installedSkillInvocation, recentFiles } from "./folders.ts";
 import { jobText, managerInstructions, workerInstructions } from "./instructions.logic.ts";
+import { listNote, listStanding } from "./jobList.ts";
 import { openWork, routineBriefing, SUMMARY_RULES, sessionRecord, type Tab } from "./record.logic.ts";
 import { checkedScriptGrant } from "./scriptAccess.ts";
 import {
@@ -503,7 +504,10 @@ export function createRunner(deps: RunnerDeps) {
       try {
         if (previous) await previous;
         if (closed || (input && !manager.updates?.has(input))) return;
-        const update = text + (source?.kind === "user" ? othersWorking(log.state(), botId) : "");
+        const update =
+          text +
+          (workerReport ? "" : listNote(log.state(), botId)) +
+          (source?.kind === "user" ? othersWorking(log.state(), botId) : "");
         const steeredInto = busy.get(botId);
         const accepted =
           canSteer && steeredInto?.manager === manager && !manager.controller.signal.aborted
@@ -1263,6 +1267,7 @@ export function createRunner(deps: RunnerDeps) {
           text +
           (itemId ? "" : `\n[Now: ${fullTime(nowAtStart)}]`) +
           (routineId ? "" : staleCards(stateAtStart, botId)) +
+          listNote(stateAtStart, botId) +
           othersWorking(stateAtStart, botId) +
           background +
           (session ? changedInstructions(told, standing, role) : "") +
@@ -1911,7 +1916,9 @@ export function createRunner(deps: RunnerDeps) {
       worker.revision || worker.moved || worker.carriesOn || previous
         ? "\n\nCheck what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval."
         : "";
-    const text = worker.carriesOn && worker.session ? WORKER_CARRY_ON + note : worker.task + note + recovery;
+    const text =
+      (worker.carriesOn && worker.session ? WORKER_CARRY_ON + note : worker.task + note + recovery) +
+      listNote(log.state(), botId);
     worker.carriesOn = false;
     worker.leave = () => {
       if (worker.session) tellSession(botId, worker.name, login, worker.session, { standing, role, seq });
@@ -2014,8 +2021,11 @@ export function createRunner(deps: RunnerDeps) {
       ? `${workerTag(worker.name)} Assignment ${worker.id}, revision ${worker.revision}: "${clip(worker.task.slice(-160), 160)}"`
       : `${workerTag(worker.name)} On "${clip(worker.task, 160)}":`;
     const { status } = result;
+    const lists = listStanding(log.state(), botId)
+      .map(({ title, standing }) => `\n[The job list "${title}" when this helper stopped: ${standing}]`)
+      .join("");
     if (status === "completed")
-      return { event, report: `${head}\n${final || "Finished without writing a report."}`, status };
+      return { event, report: `${head}\n${final || "Finished without writing a report."}${lists}`, status };
     if (status === "interrupted") return { event, report: `${head}\nStopped before finishing.`, status };
     if (isOut)
       return {

@@ -1,12 +1,13 @@
 import { avatarFace, workingFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { activity, handoffLine } from "@chitti/core/chat.logic";
+import { activity, andList, handoffLine } from "@chitti/core/chat.logic";
 import { type Did, lasted, stepRows } from "@chitti/core/chatRows.logic";
 import { sameBotPair } from "@chitti/core/handoffs.logic";
-import type { BotState, NoteHandoff, Step } from "@chitti/core/protocol";
+import { countLine, type JobReason, jobView, liveList, nowLine, reasons, resultLine } from "@chitti/core/jobList.logic";
+import type { BotState, JobItem, JobList, NoteHandoff, Step } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { client, useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -67,6 +68,80 @@ export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   );
 }
 
+function Fold({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="wk fold-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {label}
+        <ChevronRight className="i s" aria-hidden />
+      </button>
+      {open ? children : null}
+    </>
+  );
+}
+
+function Names({ label, items }: { label: string; items: readonly JobItem[] }) {
+  if (!items.length) return null;
+  return (
+    <Fold label={label}>
+      <p className="names">{items.map(({ name }) => name).join(", ")}</p>
+    </Fold>
+  );
+}
+
+const reasonLine = (list: JobList, { why, items }: JobReason) => `${items.length} not ${list.verb}: ${why}`;
+
+function JobItems({ list, s }: { list: JobList; s: BotState }) {
+  const { state } = useChitti();
+  const now = useNow();
+  const view = jobView(list, state.cards);
+  return (
+    <>
+      {view.now.map((item) => (
+        <div key={item.name} className="on">
+          <span>
+            {item.name}
+            {s.works?.some(({ id }) => id === item.workId) ? ", with a helper" : ""}
+          </span>
+          <time>{lasted(now - item.startedAt!)}</time>
+        </div>
+      ))}
+      {view.waiting.length ? (
+        <div>
+          <span>{andList(view.waiting.map(({ name }) => name))}</span>
+          <time>Waiting for you</time>
+        </div>
+      ) : null}
+      <Names label={`${view.left.length} left`} items={view.left} />
+      <Names label={`${view.done.length} ${list.verb}`} items={view.done} />
+      {reasons(view.notDone).map((reason) => (
+        <Names key={reason.why} label={reasonLine(list, reason)} items={reason.items} />
+      ))}
+    </>
+  );
+}
+
+export function ListResult({ list, s }: { list: JobList; s: BotState }) {
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="ev" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>
+          <b>{list.title}</b> {resultLine(list, state.cards)}
+        </span>
+        <ChevronRight className="i s" aria-hidden />
+      </button>
+      {open ? (
+        <div className="steps did">
+          <JobItems list={list} s={s} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function DidPanel({ did }: { did: Did }) {
   return (
     <>
@@ -79,6 +154,7 @@ export function DidPanel({ did }: { did: Did }) {
 }
 
 export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streaming: boolean }) {
+  const { state } = useChitti();
   const now = useNow();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -88,8 +164,9 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streami
   useEffect(() => {
     if (open) body.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [open]);
-  const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : null);
-  if (!doing || (streaming && !open))
+  const list = s.bot.paused ? undefined : liveList(s);
+  const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : list ? "Working" : null);
+  if (!doing || (streaming && !open && !list))
     return (
       <div className="live-line">
         <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
@@ -104,13 +181,27 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streami
     <>
       <button type="button" className="live-line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Avatar bot={s.bot} face={s.bot.paused ? "resting" : workingFace(s)} size={26} />
-        <span className={s.bot.paused ? "ell" : "ell shimmer"} role="status">
-          {words}
-        </span>
+        {list ? (
+          <span className="job-rows" role="status">
+            <b>{countLine(list, state.cards)}</b>
+            <small>{nowLine(list, state.cards, now) || words}</small>
+          </span>
+        ) : (
+          <span className={s.bot.paused ? "ell" : "ell shimmer"} role="status">
+            {words}
+          </span>
+        )}
       </button>
       {open ? (
         <div className="steps" ref={body}>
-          <DidPanel did={did} />
+          {list ? <JobItems list={list} s={s} /> : null}
+          {list && did.steps.length ? (
+            <Fold label="What it did">
+              <DidPanel did={did} />
+            </Fold>
+          ) : (
+            <DidPanel did={did} />
+          )}
           {helpers.map((work) => (
             <div key={work.id} className="hp">
               <Avatar bot={s.bot} face="working" size={22} />

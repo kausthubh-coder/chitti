@@ -2,6 +2,7 @@ import { WorkLabel } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { listStanding } from "./jobList.ts";
 import type { WorkRequest } from "./runner.ts";
 import { WORKER_NAME } from "./workers.logic.ts";
 
@@ -83,8 +84,10 @@ export function botTools(log: EventLog, desk: WorkDesk) {
           : [],
       );
       const queue = bot.queue?.filter((item) => item.workerReport) ?? [];
+      const lists = work_id ? [] : listStanding(state, botId);
       return JSON.stringify({
         as_of: state.seq,
+        ...(lists.length ? { lists } : {}),
         ...(bot.works?.length
           ? { next: "Reports arrive automatically. If only waiting, end this turn with [quiet]. Do not poll." }
           : {}),
@@ -113,7 +116,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     loaded: true,
     managerOnly: true,
     description:
-      "Run a job on a helper in parallel while you keep working. Do steps that depend on each other yourself. Chitti picks the model. Returns the helper's name now and its report later. Pass helper to change a running job or follow up with the same helper. Two helpers can't share a page they fill in or the Mac's apps: give all of that to one.",
+      "Run a job on a helper in parallel while you keep working. Do steps that depend on each other yourself. List 5 or more similar items in job_list first. Chitti picks the model. Returns the helper's name now and its report later. Pass helper to change a running job or follow up with the same helper. Two helpers can't share a page they fill in or the Mac's apps: give all of that to one.",
     input: z.object({
       brief: z
         .string()

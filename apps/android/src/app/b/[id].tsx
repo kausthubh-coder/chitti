@@ -25,7 +25,7 @@ import { useUnsent } from "../../features/chat/outbox";
 import { Tapback } from "../../features/chat/Tapback";
 import { TimesPull } from "../../features/chat/timesPull";
 import { UnsentMessage } from "../../features/chat/UnsentMessage";
-import { DidPanel, HandoffNote, WorkLine } from "../../features/chat/Work";
+import { DidPanel, HandoffNote, ListResult, WorkLine } from "../../features/chat/Work";
 import { useUnskipped } from "../../features/chats/saved";
 import { MeetingStrip } from "../../features/meeting/MeetingStrip";
 import { PageCard } from "../../features/pages/PageCard";
@@ -143,7 +143,10 @@ const ROW_GAP = 6;
 
 const idsIn = (row: ChatRow) =>
   row.type === "reply" ? [] : "items" in row ? row.items.map(({ id }) => id) : "item" in row ? [row.item.id] : [];
-const atOf = (row: ChatRow) => ("items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0);
+const atOf = (row: ChatRow) => {
+  if (row.type === "list") return row.list.endedAt ?? 0;
+  return "items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0;
+};
 
 function StreamedReply({ live, width }: { live: Live; width: number }) {
   const { c } = useTheme();
@@ -341,6 +344,8 @@ export default function Chat() {
         return place(row.id, idsIn(row), <ThingCard row={row} />);
       case "reply":
         return <ReplyBubble key={row.id} row={row} />;
+      case "list":
+        return place(row.id, idsIn(row), <ListResult list={row.list} s={s} />);
       case "item":
         return place(row.id, idsIn(row), <QuietItem item={row.item} />);
       case "talk":

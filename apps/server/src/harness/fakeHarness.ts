@@ -46,6 +46,7 @@ const RECORDS = [
   /\n\[Now: [^\n]*\]/,
   /\n\nThis chat goes on in a fresh session\.[\s\S]*?Use search for anything older\./,
   /\n\nYour standing instructions changed\.[\s\S]*?If you are asked to summarize this conversation:[^\n]*/,
+  /\n\[Chitti's count for the job list [^\n]*\]/g,
   /\n\[Other bots working right now:[^\n]*\]/g,
   /\n\[He still sees your card from [^\n]*\]/g,
   /\n\nKausthubh dealt with your T3 threads himself\.[^\n]*(\n- [^\n]*)+/,

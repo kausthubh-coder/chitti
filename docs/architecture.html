@@ -464,6 +464,12 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </div>
 <ul class="rules">
 <li>While a bot works, one line at the end of the chat shows its face and what it is doing. At rest only the face stays. Press it for the steps, its helpers, its screen and Stop. After the turn, <b>What it did</b> in the message's menu opens the same steps.</li>
+<li>IF a job has 5 or more similar items, THEN the bot lists them with <code>job_list</code> before it starts, and the line shows the count: <b>21 of 38 sent, 3 waiting for you</b>, with <b>On Ibotta now. About 10 min left.</b> under it. The bot marks one item at a time with what it saw. Chitti counts (<code>jobList.logic.ts</code>).</li>
+<li>Helpers mark the same list. IF two helpers each made a list, THEN Chitti adds the lists up, and a name can be on only one of them.</li>
+<li>An item is waiting for you while its card is open. An item with an open or declined approval can't be marked done.</li>
+<li>The time left shows only after five finished items that took about as long as each other. It goes away when the current item takes longer than the slowest of them.</li>
+<li>The count is in the event log, so it is the same after a restart. The bot gets it with every message, so "How long?" has the same answer as the line.</li>
+<li>After the turn, the list stays in the chat as one line you can open: <b>36 of 38 sent, 2 not sent</b>.</li>
 <li>IF a rule allowed an action, THEN the chat shows nothing for it. History keeps the record and the rule.</li>
 <li>IF a card waits for you, THEN it is the last thing in the chat. Your answer turns it into the bot's question (two lines at most) and your own reply. An email, a booking or a payment stays as a small card without buttons.</li>
 <li>IF the bot is paused, THEN the line says so.</li>
