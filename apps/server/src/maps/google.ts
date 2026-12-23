@@ -1,9 +1,12 @@
 import { z } from "zod";
+import type { KeyTest } from "../logins/serviceKeys.ts";
 import { browserMayKeep, FIELDS, GooglePlace, Matrix, minutesOf, PICTURE, type Point } from "./maps.logic.ts";
 
 const PLACES = "https://places.googleapis.com/v1";
 const ROUTES = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix";
 const PICTURES = "https://maps.googleapis.com/maps/api/staticmap";
+const TEST_PLACE = "ChIJ2eUgeAK6j4ARbn5u_wAGqWA";
+const REFUSED = [400, 401, 403];
 const ANSWER_MS = 8_000;
 const SEARCH_WITHIN_M = 8_000;
 const PHOTO_PX = 800;
@@ -15,7 +18,7 @@ export type Picture = { bytes: ArrayBuffer; type: string; keep: string };
 export class MapsProblem extends Error {}
 
 export const NOT_SET_UP =
-  "Google Maps isn't set up on Kausthubh's Mac, so there is no map and no places card. Answer without them: use Chrome or what you know, say where it came from, and tell him in a few words that maps aren't set up yet.";
+  "Google Maps isn't set up on Kausthubh's Mac, so there is no map and no places card. Answer without them: use Chrome or what you know, say where it came from, and tell him in a few words that maps aren't set up yet. If he asks for them, set them up yourself: save_key has the steps.";
 
 const PhotoAddress = z.object({ photoUri: z.string() });
 const PHOTO_HOST = /\.(googleusercontent|ggpht)\.com$/;
@@ -47,7 +50,7 @@ export function googleMaps(options: {
       throw failed("no answer");
     }
     if (response.ok) return response;
-    if ([400, 401, 403].includes(response.status)) known = null;
+    if (REFUSED.includes(response.status)) known = null;
     const problem = await response.json().catch(() => null);
     const status = String((problem as { error?: { status?: unknown } } | null)?.error?.status ?? "");
     throw failed(`HTTP ${response.status}${/^[A-Z_]{3,40}$/.test(status) ? ` ${status}` : ""}`);
@@ -86,6 +89,18 @@ export function googleMaps(options: {
 
   return {
     ready: () => key().then(() => {}),
+    use: (key: string) => {
+      known = key;
+    },
+    async test(key: string): Promise<KeyTest> {
+      const response = await send(`${PLACES}/places/${TEST_PLACE}`, {
+        headers: { "x-goog-api-key": key, "x-goog-fieldmask": "id" },
+        redirect: "error",
+        signal: AbortSignal.timeout(ANSWER_MS),
+      }).catch(() => null);
+      if (response?.ok || response?.status === 404) return "works";
+      return response && REFUSED.includes(response.status) ? "refused" : "no-answer";
+    },
     async search(
       query: string,
       { fields, count, around, openNow }: { fields: string[]; count: number; around?: Point; openNow?: boolean },

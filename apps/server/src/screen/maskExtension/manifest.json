@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Chitti hides card details and codes",
-  "version": "2.0",
+  "name": "Chitti hides card details, codes and keys",
+  "version": "2.1",
   "permissions": ["scripting"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "openTabs.js" },

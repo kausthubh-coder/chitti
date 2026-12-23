@@ -51,6 +51,7 @@ function boot() {
   return {
     kept: () => kept,
     log: chitti.log,
+    service: elevenLabsKey(store, `http://127.0.0.1:${eleven.port}`).service,
     view: async () => (await fetch(url)).json(),
     post: async (path: string, body: unknown, headers: Record<string, string> = { "x-chitti": "1" }) => {
       const res = await fetch(url + path, {
@@ -83,4 +84,13 @@ test("a working key is saved and replaced from Settings, never sent back, and ca
   expect((await app.post("", { key: GOOD }, {})).status).toBe(403);
   expect((await app.post("/forget", {})).status).toBe(200);
   expect(await app.view()).toEqual({ saved: false, voices: [] });
+});
+
+test("a bot's save_key checks an ElevenLabs key with the same access Settings needs", async () => {
+  const { service, kept } = boot();
+  expect(await service.test(GOOD)).toBe("works");
+  expect(await service.test(NO_VOICES)).toBe("refused");
+  expect(await service.saved()).toBeNull();
+  await service.keep(GOOD);
+  expect(kept()).toBe(GOOD);
 });

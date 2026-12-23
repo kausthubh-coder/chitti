@@ -90,8 +90,7 @@ const chitti: Chitti = createChitti({
   enrolledDevices: () => devices?.list() ?? [],
   t3Db: config.t3Db,
   t3: config.t3,
-  maps:
-    config.seed === "lab" ? labMaps() : { key: keychainSecret(config.googleMapsItem, "Chitti Google Maps key").read },
+  maps: config.seed === "lab" ? labMaps() : { key: keychainSecret(config.googleMapsItem, "Chitti Google Maps key") },
   sampleThreads: config.seed === "lab" ? labThreads() : undefined,
   logins: {
     source:

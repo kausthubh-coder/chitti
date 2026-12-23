@@ -137,6 +137,13 @@ test("WaitsForTheScreen: a call runs only once the bot holds the screen, and its
   expect(await bot.outcomes(1)).toEqual(["js ok"]);
 });
 
+test("HidesKeys: a key a page or a script gives back never reaches the bot", async () => {
+  const bot = startRuntime();
+  bot.call(1, `read ${"AIza"}SyTestOnly-never-real_0123456789abc`);
+  await bot.screen(0, { type: "held", seq: 5 });
+  expect(await bot.reply(1)).toEqual({ text: "ran read [key hidden by Chitti]", isError: false });
+});
+
 test("TakenMidCall: Take over stops the running call, and the bot hears what happened only after I'm done", async () => {
   const bot = startRuntime();
   bot.call(1, "hang");

@@ -868,6 +868,16 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>For a captcha, a passkey or a tap on your phone, the bot calls <code>need_you</code> (section 9) and you take over.</li>
 <li>At a checkout, the bot calls <code>fill_card</code> the same way (<code>logins/cardTools.ts</code>). You pick a saved card in the chat every time, Chitti types it, and the bot never sees the number. It presses no button. Paying needs its own approval card.</li>
 </ol>
+<h3>Keys Chitti uses</h3>
+<p class="what">A bot makes the key on the service's site. Only Chitti reads it.</p>
+<ol>
+<li>The bot calls <code>save_key</code> with a service (<code>logins/keyTool.ts</code>). The services are a fixed list: Google Maps (<code>maps/googleMapsKey.ts</code>) and ElevenLabs (<code>calls/elevenLabsKey.ts</code>). The answer has the steps for that site.</li>
+<li>When a page shows a key, <code>screen/maskExtension/</code> puts "[key hidden by Chitti]" in its place before Chrome draws it, or dots in a field. It keeps the real key in memory the page can't reach.</li>
+<li>The bot calls <code>save_key</code> again and names the place that holds the key. <code>logins/keyPage.ts</code> asks the extension for it, only on that service's own site.</li>
+<li>Chitti checks the shape and tests the key with one free call. IF a saved key still works, THEN you get an approval card first.</li>
+<li>The key goes into the keychain and is used at once. The bot hears saved, not a key or failed. Your chat gets one grey line.</li>
+<li><code>logins/serviceKeys.logic.ts</code> removes anything key-shaped from every reply of the screen tools and of Chitti's tools.</li>
+</ol>
 <div class="wrap"><table>
 <thead><tr><th scope="col">IF the page shows</th><th scope="col">THEN Chitti</th></tr></thead>
 <tbody>
@@ -1378,7 +1388,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s17"><span class="n">17</span>Safety rules</h2>
 <ol class="steps">
 <li>Payments and merges always wait for your approval card.</li>
-<li>Models never see a password, code or token. They see only "saved", "typed" or "failed".</li>
+<li>Models never see a password, code, token or key. They see only "saved", "typed" or "failed".</li>
 <li>Bots reach your accounts only through Chitti's own MCP. Your claude.ai connectors and ChatGPT apps stay off for bots.</li>
 <li>Bots never see your personal agent setup.</li>
 <li>The 1Password token lives in the keychain and is read at runtime. A worktree has its own token entry, and the lab uses made-up vaults.</li>

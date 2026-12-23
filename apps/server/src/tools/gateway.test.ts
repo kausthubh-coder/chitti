@@ -57,6 +57,35 @@ test("bad arguments come back as a tool error the model can read", async () => {
   expect(res.result.content[0].text).toStartWith("Bad arguments");
 });
 
+test("a key in what a tool says or fails with never reaches a model", async () => {
+  const key = `${"AIza"}SyTestOnly-never-real_0123456789abc`;
+  const read = defineTool({
+    name: "read",
+    description: "Reads a page",
+    input: z.object({ fail: z.boolean() }),
+    run: async ({ fail }) => {
+      if (fail) throw new Error(`Couldn't open https://maps.test/?key=${key}`);
+      return `alert: Your key is ${key}`;
+    },
+  });
+  const gateway = createToolGateway("http://127.0.0.1:1", [read]);
+  const { url, token } = gateway.endpoint("errands");
+  const say = async (fail: boolean) =>
+    (
+      await (
+        await gateway.handle(
+          call(url, token, { id: 1, method: "tools/call", params: { name: "read", arguments: { fail } } }),
+        )
+      ).json()
+    ).result.content[0].text;
+  expect(await say(false)).toBe("alert: Your key is [key hidden by Chitti]");
+  expect(await say(true)).toBe("Couldn't open https://maps.test/?key=[key hidden by Chitti]");
+  const context = { botId: "errands", signal: new AbortController().signal, origin: { type: "chat" as const } };
+  expect(await gateway.runApproved({ tool: "read", input: { fail: false } }, context)).toBe(
+    "alert: Your key is [key hidden by Chitti]",
+  );
+});
+
 test("a bot's calls count as waiting only while they wait for him: on a card, or while he has the screen", async () => {
   const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-waiting-")), "events.sqlite"));
   log.append({

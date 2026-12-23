@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_ORIGIN, type RunOrigin } from "@chitti/core/protocol";
 import { z } from "zod";
+import { hideKeys } from "../logins/serviceKeys.logic.ts";
 import { NOT_RUN } from "../restart/safePoint.ts";
 import type { GuardRequest } from "../screen/screenTools.ts";
 import { type Caller, toolRun } from "./runContext.ts";
@@ -38,6 +39,9 @@ export const defineTool = <S extends z.ZodType, R extends ToolResult = string>(t
   tool as unknown as Tool<z.ZodType, R>;
 
 type RpcMessage = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown> };
+
+const withoutKeys = (result: ToolResult): ToolResult =>
+  typeof result === "string" ? hideKeys(result) : { ...result, text: hideKeys(result.text) };
 
 export type ToolGateway = ReturnType<typeof createToolGateway>;
 
@@ -123,12 +127,9 @@ export function createToolGateway(
           };
         if (!(await mayStart(botId, worker))) return { content: [{ type: "text", text: NOT_RUN }], isError: true };
         try {
-          const result = await tool.run(parsed.data, {
-            botId,
-            signal,
-            origin,
-            call: { tool: name, input: parsed.data },
-          });
+          const result = withoutKeys(
+            await tool.run(parsed.data, { botId, signal, origin, call: { tool: name, input: parsed.data } }),
+          );
           sawResult(botId, name, typeof result === "string" ? result : result.text);
           const content =
             typeof result === "string"
@@ -140,7 +141,7 @@ export function createToolGateway(
           return { content, isError: false };
         } catch (error) {
           return {
-            content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+            content: [{ type: "text", text: hideKeys(error instanceof Error ? error.message : String(error)) }],
             isError: true,
           };
         }
@@ -221,7 +222,7 @@ export function createToolGateway(
     const tool = byName.get(call.tool);
     if (!tool) throw new Error(`No tool named ${call.tool}.`);
     return toolRun.run({ botId: ctx.botId, origin: ctx.origin, worker }, async () => {
-      const result = await tool.run(tool.input.parse(call.input), { ...ctx, call });
+      const result = withoutKeys(await tool.run(tool.input.parse(call.input), { ...ctx, call }));
       return typeof result === "string" ? result : result.text;
     });
   }

@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { COORDINATES, type PlacesBlock, type PlacesView, type Travel } from "@chitti/core/protocol";
+import type { SecretStore } from "../logins/keychain.ts";
 import { openBudget } from "./budget.ts";
 import { type Fetch, googleMaps, MapsProblem, NOT_SET_UP, type Picture } from "./google.ts";
 import { FIELDS, frame, type GooglePlace, type Point, placeView, pointOf } from "./maps.logic.ts";
@@ -15,7 +16,7 @@ type Lacking = "ratings, prices and hours" | "place details" | "photos" | "trave
 export type Maps = ReturnType<typeof createMaps>;
 
 export type MapsOptions = {
-  key: () => Promise<string | null>;
+  key: Pick<SecretStore, "read" | "write">;
   fetch?: Fetch;
   now?: () => number;
 };
@@ -36,7 +37,7 @@ export function createMaps({
   const writePoint = db.prepare("INSERT OR REPLACE INTO points VALUES (?, ?, ?, ?)");
   const forgetPoints = db.prepare("UPDATE points SET lat = NULL, lng = NULL WHERE at < ? AND lat IS NOT NULL");
   const budget = openBudget(db, now);
-  const google = googleMaps({ key, fetch, report });
+  const google = googleMaps({ key: key.read, fetch, report });
   const handed = new Map<string, Handed>();
 
   const save = (name: string, point: Point | null) =>
@@ -197,6 +198,14 @@ export function createMaps({
   return {
     find,
     view,
+    key: {
+      saved: () => key.read(),
+      test: google.test,
+      async keep(secret: string) {
+        await key.write(secret);
+        google.use(secret);
+      },
+    },
     unknown: (ids: string[]) => ids.filter((id) => !readPoint.get(id)),
     map: (at: string, zoom: number, dark: boolean) => drawn("picture", () => google.map(at, zoom, dark)),
     photo: (name: string) => drawn("photo", () => google.photo(name)),
