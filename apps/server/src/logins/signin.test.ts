@@ -117,7 +117,8 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       if (method === "Runtime.callFunctionOn") {
         const host = step?.host ?? "account.cengage.com";
         const name = params.objectId as Field | "submit";
-        if (params.functionDeclaration!.includes("isConnected")) return { result: { value: host } };
+        if (params.functionDeclaration!.includes("isConnected"))
+          return { result: { value: { host, address: `https://${host}/login` } } };
         if (!params.functionDeclaration!.includes("dispatchEvent"))
           return {
             result: {
@@ -186,6 +187,8 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     passkeys: { attach: async () => {}, sites: async () => [] } as unknown as PasskeyStore,
     log,
     cards,
+    permissions: testPermissions(log),
+    accounts,
     emailedCode: emailedCode({ log, permissions: testPermissions(log), accounts, waitMs: 200, everyMs: 10 }),
   });
   const mailTo = (name: string, code: string, extra: object = {}) =>

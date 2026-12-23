@@ -23,6 +23,7 @@ import {
   type PrivateBox,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { stepLine } from "@chitti/core/questions.logic";
 import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
@@ -398,9 +399,7 @@ function CardBody({ asked }: { asked: CardState }) {
             onPress={() => openScreen("watch", card.screen, id)}
           />
           <T v="sub">{card.reason}</T>
-          {screenHolder(state, botId, card.screen)?.kind === "you" ? null : (
-            <Quiet>{card.goal ?? `${name} keeps going after that.`}</Quiet>
-          )}
+          {screenHolder(state, botId, card.screen)?.kind === "you" ? null : <Quiet>{stepLine(asked, name)}</Quiet>}
           {card.link ? <More onPress={() => Linking.openURL(card.link!.url)}>{card.link.label}</More> : null}
         </>
       );

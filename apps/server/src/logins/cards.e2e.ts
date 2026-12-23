@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatItemOf } from "@chitti/core/protocol";
 import { captureApprovalShot } from "../approvals/shots.ts";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -46,6 +47,8 @@ const { tools, choices } = loginTools({
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
   cards: createCards(log, newId, 60_000),
+  permissions: testPermissions(log),
+  accounts: null,
   emailedCode: async () => null,
 });
 const fillCard = tools.find((tool) => tool.name === "fill_card")!;

@@ -73,6 +73,7 @@ const ScreenAccessShape = z.strictObject({
   browser: z.boolean(),
   mac: z.boolean(),
   downloads: z.enum(["allow", "ask", "deny"]),
+  jobAccounts: z.literal(false).optional(),
   scripts: z
     .strictObject({
       internet: z.literal(true).optional(),
@@ -323,6 +324,9 @@ export const ReadRule = z.union([z.object({ rule: RuleDraft }), z.object({ probl
 export type ReadRule = z.infer<typeof ReadRule>;
 export const LoginAccess = z.enum(["allow", "ask", "never"]);
 export type LoginAccess = z.infer<typeof LoginAccess>;
+
+export const SignUpState = z.enum(["open", "sent", "dropped"]);
+export type SignUpState = z.infer<typeof SignUpState>;
 
 export const RunOrigin = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat") }),
@@ -1864,6 +1868,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rule.used"), ruleId: z.string() }),
   z.object({ type: z.literal("login.access"), botId: BotId, login: z.string(), access: LoginAccess }),
   z.object({ type: z.literal("site.signIn"), site: z.string(), on: z.boolean() }),
+  z.object({ type: z.literal("signUp.changed"), botId: BotId, account: z.string(), state: SignUpState }),
   z.object({ type: z.literal("item.added"), item: ChatItem }),
   z.object({
     type: z.literal("steps.updated"),
@@ -2810,6 +2815,7 @@ export type AppState = {
   >;
   rules: Record<string, Rule>;
   loginAccess: Record<string, LoginAccess>;
+  signUps: Record<string, Exclude<SignUpState, "dropped">>;
   sitesOff: Record<string, true>;
   activity: ToolUse[];
   accountHealth: Record<string, AccountHealthRecord>;

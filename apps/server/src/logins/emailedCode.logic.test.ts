@@ -73,3 +73,12 @@ test("a mail with no code in it is not a candidate", () => {
   expect(text("Call 919-555-0142 if you didn't ask for a code.")).toBe("none");
   expect(read()).toBe("none");
 });
+
+test("a job application system mails its codes from its own domain, and only that system's page takes them", () => {
+  const sent = mail({ sender: "Halden <halden@myworkday.com>" });
+  expect(codeFrom([sent], "halden.wd5.myworkdayjobs.com", SINCE)).toBe("482913");
+  expect(codeFrom([sent], "careers-halden.icims.com", SINCE)).toBe("none");
+  expect(read(sent)).toBe("none");
+  const lookalike = mail({ sender: "Halden <halden@myworkday.com.example.test>" });
+  expect(codeFrom([lookalike], "halden.wd5.myworkdayjobs.com", SINCE)).toBe("none");
+});

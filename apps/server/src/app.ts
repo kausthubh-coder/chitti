@@ -538,6 +538,8 @@ export function createChitti(options: AppOptions) {
         passkeys: options.logins.passkeys,
         log,
         cards,
+        permissions,
+        accounts: options.accounts ?? null,
         emailedCode: emailedCode({ log, permissions, accounts: options.accounts ?? null }),
         scriptPageAt: dialogs.scriptPageAt,
       })

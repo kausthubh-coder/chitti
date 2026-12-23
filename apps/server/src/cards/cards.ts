@@ -18,7 +18,7 @@ import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { toolRun, whileWaiting } from "../tools/runContext.ts";
 import { answerForModel } from "./answers.logic.ts";
 import { approvalResult, bindingOf, CHANGED, claimApproval } from "./execution.ts";
-import { closeCard, postCard, postQuestion } from "./ledger.ts";
+import { closeCard, postCard, postQuestion, postStep } from "./ledger.ts";
 
 export const CARD_WAIT_MS = 25 * 60_000;
 export const DEFERRED_APPROVAL_MS = 24 * 60 * 60_000;
@@ -52,6 +52,12 @@ export const HELPER_ASKED =
 
 export const HELPER_QUESTION =
   "Question shown. His answer reaches you here while you work, and the manager gets it too. Go on now with everything that doesn't need it, and don't wait. If you finish first, end with your report: what is done, and what waits for him.";
+
+const STEP_ASKED =
+  "Card shown with Take over. His answer arrives as a new message, also while you work. Leave that tab open and alone, and go on now with everything that doesn't wait for it. If only waiting, reply exactly [quiet].";
+
+const HELPER_STEP =
+  "Card shown with Take over. His answer reaches you here while you work, and the manager gets it too. Leave that tab open and alone, and go on now with everything that doesn't wait for it. If you finish first, end with your report: what is done, and what waits for him.";
 
 export const askedReply = (managerReply: string, helperReply = HELPER_ASKED) =>
   toolRun.getStore()?.worker ? helperReply : managerReply;
@@ -121,6 +127,7 @@ export function createCards(
     const { answer, why } = last.close;
     const closed =
       answer?.type === "dismissed" ||
+      answer?.type === "decline" ||
       (answer?.type === "login-permission" && answer.decision === "no") ||
       why === "take-over-closed";
     if (!closed && why !== "timeout") return null;
@@ -253,6 +260,8 @@ export function createCards(
     return whileWaiting(answered);
   }
 
+  const waitingNames = z.array(z.string().trim().min(1).max(60)).max(50).optional();
+
   const askQuestion = defineTool({
     name: "ask_question",
     loaded: true,
@@ -266,11 +275,7 @@ export function createCards(
         .min(1)
         .max(120, "Keep the question under 120 characters. Put the long text in body.")
         .describe("Short, e.g. 'Who can be your reference?'"),
-      waiting: z
-        .array(z.string().trim().min(1).max(60))
-        .max(50)
-        .optional()
-        .describe("Items this answer frees, e.g. ['Halden', 'Pinewood']"),
+      waiting: waitingNames.describe("Items this answer frees, e.g. ['Halden', 'Pinewood']"),
       body: z.string().trim().min(1).max(12000).optional().describe("The full text he reads first"),
       options: z
         .array(z.string().trim().min(1).max(80, "Keep each option under 80 characters. Put the long text in body."))
@@ -341,7 +346,7 @@ export function createCards(
     name: "need_you",
     loaded: true,
     description:
-      "The one way to hand Kausthubh a step only he can do on the Mac: a captcha, a passkey, a tap on his phone (Duo), a card form Chitti can't fill. For a password or code, use sign_in with ask_him. Shows a live screen card with Take over and sends his phone a notification; waits until he answers, or takes over and gives the screen back. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. Wait for this call to return before you touch Chrome again; navigating the Duo tab away cancels his sign-in. Post nothing in chat while it waits: the card already tells him, and repeated status lines are noise. If he closed your last card for the same page, Chitti shows no other for 12 hours unless he writes. If he didn't get to it, Chitti waits up to 30 minutes unless he writes or acts.",
+      "The one way to hand Kausthubh a step only he can do on the Mac: a captcha, a passkey, a tap on his phone (Duo), a card form Chitti can't fill. For a password or code, use sign_in with ask_him. Shows a live screen card with Take over and notifies his phone; waits until he answers, or takes over and gives the screen back. With waiting it returns at once. Say exactly what he needs to do, quoting the page (e.g. Duo's 'Sent to \"Android\" (•••-4282)'). For Duo, pass until_left: 'duosecurity.com' so the card clears by itself once that Duo tab shows success or moves on. A card with a link clears when the sign-in itself finishes (Chitti hears it), not from the tab. While it waits, don't touch Chrome: leaving the Duo tab cancels his sign-in. Post nothing in chat; the card tells him.",
     input: z.object({
       why,
       reason: z.string().describe("One sentence, e.g. 'Moodle wants a Duo check, and I sent the push to your phone.'"),
@@ -372,8 +377,11 @@ export function createCards(
         .describe(
           "A host open in Chitti's Chrome, e.g. 'duosecurity.com'; when no tab shows it anymore, he's done and you continue",
         ),
+      waiting: waitingNames.describe(
+        "For a bot check among other work: the items that wait for it, e.g. ['Halden']. Go on with the others; his answer arrives as a message",
+      ),
     }),
-    async run({ why, reason, where, site, tab, control, link, until_left }, ctx) {
+    async run({ why, reason, where, site, tab, control, link, until_left, waiting: names }, ctx) {
       const target = site?.trim().toLowerCase() || until_left?.trim().toLowerCase() || null;
       const asksTheSame = ({ card }: CardState) =>
         card.type === "blocked" &&
@@ -393,6 +401,20 @@ export function createCards(
       if ("choices" in page && !link)
         return `Nothing was shown to him: Chitti can't tell which tab he should act in. Call need_you again with tab set to one of these ids:\n${page.choices.map(({ id, title, url }) => `- ${id}: ${stripSecrets(`${title} ${hostOf(url) ?? ""}${URL.parse(url)?.pathname ?? ""}`)}`).join("\n")}`;
       const itsTab = "tab" in page ? page.tab : undefined;
+      const card: Card = {
+        type: "blocked",
+        reason,
+        ...(why ? { goal: why } : {}),
+        screen: where,
+        target,
+        ...(itsTab ? { tab: itsTab } : {}),
+        ...(control ? { control } : {}),
+        ...(link ? { link } : {}),
+      };
+      if (names?.length) {
+        postStep(log, ctx.botId, newId(), card, waiterFor(ctx.botId, card, undefined, undefined, names));
+        return askedReply(STEP_ASKED, HELPER_STEP);
+      }
       const key = JSON.stringify([ctx.botId, where, itsTab, target ?? reason.trim(), link?.url]);
       const open = blockedWaits.get(key);
       if (open)
@@ -404,22 +426,7 @@ export function createCards(
         });
       const waiting = (async () => {
         const until = until_left && watch && !link ? await watch.leaving(until_left, ctx.botId) : null;
-        return post(
-          ctx.botId,
-          {
-            type: "blocked",
-            reason,
-            ...(why ? { goal: why } : {}),
-            screen: where,
-            target,
-            ...(itsTab ? { tab: itsTab } : {}),
-            ...(control ? { control } : {}),
-            ...(link ? { link } : {}),
-          },
-          ctx.signal,
-          until,
-          before?.status === "open" ? before.id : undefined,
-        );
+        return post(ctx.botId, card, ctx.signal, until, before?.status === "open" ? before.id : undefined);
       })();
       blockedWaits.set(key, waiting);
       try {

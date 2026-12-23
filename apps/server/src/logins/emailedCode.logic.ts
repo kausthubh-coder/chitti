@@ -1,3 +1,4 @@
+import { mailedFrom } from "@chitti/core/jobSites.logic";
 import { z } from "zod";
 import { siteOf } from "./hosts.logic.ts";
 
@@ -93,12 +94,14 @@ function candidatesIn({ subject, ...mail }: Mail): string[] | "unsure" {
   return found;
 }
 
+export const sendersFor = (host: string) => [...new Set([siteOf(host), ...mailedFrom(host)])];
+
 export function codeFrom(mails: readonly Mail[], site: string, since: number): string | "none" | "unsure" {
-  const wanted = siteOf(site);
+  const wanted = sendersFor(site);
   const from = Math.floor(since / 1000) * 1000;
   const codes = new Set<string>();
   for (const mail of mails) {
-    if (!(arrivedAt(mail) >= from) || sentFrom(mail.sender ?? "") !== wanted) continue;
+    if (!(arrivedAt(mail) >= from) || !wanted.includes(sentFrom(mail.sender ?? "") ?? "")) continue;
     const found = candidatesIn(mail);
     if (found === "unsure") return "unsure";
     for (const code of found) codes.add(code);

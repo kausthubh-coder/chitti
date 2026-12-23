@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { NewLogin, OnePasswordStatus } from "@chitti/core/protocol";
 import { CHANGED } from "../cards/execution.ts";
 import type { CardFillResult, CardValues } from "./cardFields.ts";
-import { exactHost, hostOf, matchesHost } from "./hosts.logic.ts";
+import { accountAt, exactHost, hostOf, matchesHost } from "./hosts.logic.ts";
 import type { SecretStore } from "./keychain.ts";
 import type { FieldName, FillResult, LoginValues } from "./loginFields.ts";
 
@@ -15,6 +15,7 @@ export type LoginItem = {
   account: string | null;
   host: string | null;
   hosts: string[];
+  accounts: string[];
   category: string;
   vault: VaultRef;
 };
@@ -23,6 +24,8 @@ export type LoginEntry = Pick<NewLogin, "username" | "password" | "authenticator
 const PROBLEMS = {
   off: "1Password isn't connected.",
   refused: "1Password refused the service account token.",
+  readonly:
+    "Chitti can't save new logins because its 1Password token can only read them. On the Passwords page, connect a new token with Write items turned on.",
   limit: "1Password's request limit for this token is used up for now.",
   unreachable: "Chitti couldn't reach 1Password.",
   password: "The saved login has no password.",
@@ -44,7 +47,7 @@ function lastFour(value?: string) {
 }
 
 export function checkLogin(
-  current: Omit<LoginItem, "id" | "vault"> | undefined,
+  current: Omit<LoginItem, "id" | "vault" | "accounts"> | undefined,
   host: string,
   selected: Pick<LoginItem, "title" | "account">,
 ) {
@@ -69,14 +72,22 @@ export interface Vault {
     type: (values: LoginValues) => Promise<FillResult>,
   ): Promise<FillResult | "no-code">;
   fillCard(selected: LoginItem, type: (card: CardValues) => Promise<CardFillResult>): Promise<CardFillResult>;
-  save(host: string, entry: LoginEntry, check?: () => void): Promise<{ id: string; created: boolean; vault: VaultRef }>;
+  save(
+    address: string,
+    entry: LoginEntry,
+    check?: () => void,
+  ): Promise<{ id: string; created: boolean; vault: VaultRef }>;
 }
 
 export type OpCommand = (args: string[], token: string, input?: string) => Promise<string>;
 
 export function opProblem(stderr: string) {
   if (/\b429\b|too many requests|rate limit/i.test(stderr)) return new VaultProblem("limit");
-  if (/\b40[13]\b|DecodeSACredentials|service account|unauthori[sz]ed|authoriz|authenticat/i.test(stderr))
+  if (
+    /\b40[13]\b|DecodeSACredentials|service account|unauthori[sz]ed|authoriz|authenticat|permission|forbidden/i.test(
+      stderr,
+    )
+  )
     return new VaultProblem("refused");
   return new VaultProblem("unreachable");
 }
@@ -122,7 +133,8 @@ type OpItem = {
 };
 
 function describeItem(item: Omit<OpItem, "id">) {
-  const hosts = (item.urls ?? []).map((u) => hostOf(u.href)).filter((h): h is string => Boolean(h));
+  const urls = (item.urls ?? []).map((u) => u.href);
+  const hosts = urls.map(hostOf).filter((h) => h !== null);
   return {
     title: item.title,
     account:
@@ -132,6 +144,7 @@ function describeItem(item: Omit<OpItem, "id">) {
     category: item.category,
     host: hosts[0] ?? null,
     hosts,
+    accounts: urls.map((url) => accountAt([url])).filter((account) => account !== null),
   };
 }
 
@@ -194,9 +207,16 @@ export function onePassword(
     listing = null;
   }
 
-  async function create(host: string, entry: LoginEntry, check?: () => void) {
+  async function create(address: string, entry: LoginEntry, check?: () => void) {
     check?.();
-    const existing = (await list(true)).find((i) => i.category === "LOGIN" && i.hosts.some((h) => exactHost(h, host)));
+    const host = hostOf(address)!;
+    const account = accountAt([address]);
+    const employer = account?.split("/")[1];
+    const existing = (await list(true)).find(
+      (item) =>
+        item.category === "LOGIN" &&
+        (employer ? item.accounts.includes(account!) : item.hosts.some((h) => exactHost(h, host))),
+    );
     if (existing) return { id: existing.id, created: false, vault: existing.vault };
     const vault = (await vaultsFor(await currentToken()))[0]!;
     const key = entry.authenticator.trim();
@@ -214,12 +234,14 @@ export function onePassword(
         ["item", "create", "--template", "/dev/stdin", "--vault", vault.id, "--format", "json"],
         JSON.stringify({
           category: "LOGIN",
-          title: host,
+          title: employer ? `${employer} on ${host}` : host,
           tags: ["chitti"],
-          urls: [{ href: `https://${host}`, primary: true }],
+          urls: [{ href: employer ? address : `https://${host}`, primary: true }],
           fields,
         }),
-      ),
+      ).catch((error) => {
+        throw error instanceof VaultProblem && error.reason === "refused" ? new VaultProblem("readonly") : error;
+      }),
     ) as { id: string };
     cache = null;
     listing = null;
@@ -298,8 +320,8 @@ export function onePassword(
       if (!number || !year || !month || !code) throw new VaultProblem("card");
       return await type({ number, month, year, code, name: detail("cardholder") });
     },
-    save(host, entry, check) {
-      const result = saving.then(() => create(host, entry, check));
+    save(address, entry, check) {
+      const result = saving.then(() => create(address, entry, check));
       saving = result.then(
         () => {},
         () => {},

@@ -1,30 +1,51 @@
+import { isJobHost } from "@chitti/core/jobSites.logic";
 import { siteOff } from "@chitti/core/logins.logic";
-import { browserResource, type Card, CHAT_ORIGIN, type LoginChoices, type PrivateBox } from "@chitti/core/protocol";
+import {
+  browserResource,
+  type Card,
+  CHAT_ORIGIN,
+  type LoginChoices,
+  type PrivateBox,
+  type SignUpState,
+} from "@chitti/core/protocol";
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
+import type { Permissions } from "../approvals/permissions.ts";
 import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
+import type { Accounts } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { type Leases, ScreenUnavailable } from "../leases/leases.ts";
-import { defineTool } from "../tools/gateway.ts";
+import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { cardTools } from "./cardTools.ts";
 import type { Cdp } from "./cdp.ts";
 import type { ChittiChrome, Target } from "./chittiChrome.ts";
+import { createAccountTool } from "./createAccount.ts";
 import type { EmailedCode } from "./emailedCode.ts";
-import { exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
-import { type FillResult, type FoundControls, type PageFields, type SignInPage, signInPage } from "./loginFields.ts";
+import { BOT_CHECK, DECLINED, type FormTool, LoginRevoked, type StepInput } from "./formStep.ts";
+import { accountAt, exactHost, hostOf, matchesHost, signInHost, siteOf } from "./hosts.logic.ts";
+import {
+  type FillResult,
+  type FoundControls,
+  type PageFields,
+  type SignInPage,
+  type StepField,
+  signInPage,
+} from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
-const DECLINED = "Login permission declined.";
 const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
 const BOX_CLOSED =
   "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
 const CODE_USED = "This code was already used. Type a newer one, or close this if you didn't get one.";
 const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
+const IF_REJECTED =
+  "If it rejected that, don't fill it again: set ask_him, or call need_you for a captcha, a passkey or a tap on his phone.";
+const NEW_ACCOUNT = "If he has no account with this employer yet, find create_account with ToolSearch.";
 
 type Typed = FillResult | "failed";
 type Box = {
@@ -32,8 +53,6 @@ type Box = {
   wasUsed: (value: string) => boolean;
   typed: Promise<Typed> | null;
 };
-
-class LoginRevoked extends Error {}
 
 async function readWhenLoaded(tab: SignInPage) {
   let page = await tab.read();
@@ -69,6 +88,14 @@ function controlLines(page: PageFields, host: string) {
   return `Fields and buttons:\n${lines.join("\n")}\nPage text: ${JSON.stringify(page.text)}`;
 }
 
+function forThisAccount(items: LoginItem[], host: string, account: string | null) {
+  const exact = items.filter((item) => item.hosts.some((h) => exactHost(h, host)));
+  const near = exact.length ? exact : items;
+  const mine = near.filter((item) => account !== null && item.accounts.includes(account));
+  const anyones = near.filter((item) => !item.accounts.some((name) => name.startsWith(`${host}/`)));
+  return mine.length && account !== host ? mine : anyones;
+}
+
 const hasFields = (page: PageFields) => page.controls.some((control) => control.kind === "field");
 
 export function loginTools(deps: {
@@ -80,6 +107,8 @@ export function loginTools(deps: {
   log: EventLog;
   cards: Cards;
   emailedCode: EmailedCode;
+  permissions: Permissions;
+  accounts: Accounts | null;
   scriptPageAt?: (botId: string, targetId: string) => number | null;
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
@@ -267,18 +296,148 @@ export function loginTools(deps: {
     return answer && (answer === "closed" ? DECLINED : STILL_UNANSWERED);
   }
 
-  const used = (botId: string, host: string) =>
+  function signUpWent(botId: string, account: string, after: PageFields) {
+    const state: SignUpState = after.controls.some(({ type }) => type === "password") ? "open" : "sent";
+    if (deps.log.state().signUps[account] !== state) deps.log.append({ type: "signUp.changed", botId, account, state });
+  }
+
+  const used = (botId: string, host: string, tool = "sign_in") =>
     deps.log.append({
       type: "tool.used",
       use: {
         id: crypto.randomUUID(),
         botId,
         app: "1password",
-        tool: `sign_in ${host}`,
+        tool: `${tool} ${host}`,
         outcome: "allowed",
         at: Date.now(),
       },
     });
+
+  async function onForm({ site, fields }: StepInput, { botId, signal }: ToolContext, tool: FormTool): Promise<string> {
+    const host = signInHost(site);
+    if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
+    if (siteOff(deps.log.state(), siteOf(host)))
+      return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
+    const key = `${botId}:${host}`;
+    if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
+    const refusal = refused(botId, host, false);
+    if (refusal) return refusal;
+    active.add(key);
+    const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
+      active.delete(key);
+      throw error;
+    });
+    let cdp: Cdp | null = null;
+    let chrome: ChittiChrome | undefined;
+    let login: LoginItem | null = null;
+    let loginHost = host;
+    let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
+    try {
+      chrome = await deps.chromeFor(botId);
+      const text = site.trim();
+      const address =
+        text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+      const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
+      const atAddress = pages.filter((t) => t.url === address?.href);
+      const likely = atAddress.length ? atAddress : pages;
+      const target =
+        (fields && pages.find((t) => t.id === listedOn.get(key))) ??
+        (likely.length > 1 ? await chrome.activePage(likely) : likely[0]) ??
+        atAddress[0] ??
+        (await chrome.open(address?.href ?? `https://${host}`, permit.check));
+      listedOn.set(key, target.id);
+      const check = () => {
+        permit.check();
+        if (revoked(botId, loginHost, login)) throw new LoginRevoked();
+      };
+      stage = "page";
+      cdp = await chrome.connect(target, permit.signal, check);
+      await deps.passkeys.attach(cdp, host);
+      const tab = await signInPage(cdp, permit.signal);
+      const page = await readWhenLoaded(tab);
+      const openedAt = deps.scriptPageAt?.(botId, target.id) ?? (await tab.openedAt());
+      const since = stepBegan(`${botId}:${siteOf(host)}`, page, openedAt, fields?.code);
+      if (!hasFields(page) && page.botCheck) return BOT_CHECK;
+      if (!hasFields(page) && fields)
+        return `The form closed, so nothing was filled. Open it again, then call ${tool.retry} with only the site.`;
+      if (!hasFields(page)) return tool.nothingHere(host);
+      if (!fields) return controlLines(page, host);
+      const locate = async () => {
+        const found: FoundControls = {};
+        for (const [name, ref] of Object.entries(fields) as [StepField, string | undefined][]) {
+          if (!ref) continue;
+          const control = await tab.find(ref);
+          if (!control || (name !== "submit" && found.password && control.host !== found.password.host)) return null;
+          found[name] = control;
+        }
+        return found;
+      };
+      const changed = async () =>
+        `The page changed, so nothing was filled. Name the fields again.\n${controlLines(await readWhenLoaded(tab), host)}`;
+      const found = await locate();
+      if (!found) return await changed();
+      loginHost = (found.username ?? found.password ?? found.code)!.host;
+      check();
+      return await tool.fill({
+        tab,
+        page,
+        target,
+        host: loginHost,
+        found,
+        since,
+        signal: permit.signal,
+        permitted: permit.check,
+        check,
+        locate,
+        changed,
+        use: (item) => {
+          login = item;
+        },
+        at: (now) => {
+          stage = now;
+        },
+        async shown(what, result, before, next = IF_REJECTED) {
+          if (result === "disabled")
+            return `Chitti typed ${what}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
+          stage = "after";
+          const after = await readAfterSubmit(tab, before, permit.signal);
+          permit.check();
+          const account = found.password && accountAt(await tab.addresses(found.password));
+          if (account && deps.log.state().signUps[account]) signUpWent(botId, account, after);
+          const check = after.botCheck ? ` ${BOT_CHECK}` : "";
+          if (!hasFields(after)) {
+            picks.delete(`${botId}:${siteOf(loginHost)}`);
+            return `Chitti filled ${what} and the sign-in form is gone. Look at the page before you continue.${check}`;
+          }
+          return `Chitti filled ${what}. This is on the page now. Name the next fields. ${next}${check}\n${controlLines(after, host)}`;
+        },
+      });
+    } catch (error) {
+      if (error instanceof LoginRevoked) return DECLINED;
+      if (error instanceof ScreenUnavailable) throw error;
+      if (error instanceof Error && [CHANGED, EXPIRED].includes(error.message)) return error.message;
+      if (!permit.signal.aborted)
+        deps.report?.(
+          `${new Date().toISOString()} ${tool.retry} bot=${botId} stage=${stage} outcome=${error instanceof VaultProblem ? error.reason : "failed"}`,
+        );
+      if (error instanceof VaultProblem && !permit.signal.aborted) return `${error.message} ${ASK_HIM}`;
+      return (
+        "failed: " +
+        {
+          browser: "Could not reach the sign-in tab. Check the browser before continuing.",
+          page: "Could not read this page. Check the host and wait for navigation to finish.",
+          vault: "Could not list saved logins. Check vault access.",
+          fill: "Could not confirm the sign-in step. Look at the page before trying again. It may already have gone through.",
+          after: "Chitti filled it but couldn't read the next page. Look at it before trying again.",
+        }[stage]
+      );
+    } finally {
+      cdp?.close();
+      active.delete(key);
+      permit.close();
+    }
+  }
 
   const signIn = defineTool({
     name: "sign_in",
@@ -318,194 +477,103 @@ export function loginTools(deps: {
         .optional()
         .describe("Ask him for the one password or code field you name. Type the username yourself first."),
     }),
-    async run({ site, reason, fields, ask_him }, { botId, signal, origin = CHAT_ORIGIN }) {
-      const host = signInHost(site);
-      if (!host) return "failed: pass the sign-in page's full host, like account.cengage.com";
-      if (siteOff(deps.log.state(), siteOf(host)))
-        return `failed: he turned off sign-in for ${siteOf(host)} on the Passwords page. Don't sign in there another way; tell him in one line what you needed.`;
-      const key = `${botId}:${host}`;
-      if (active.has(key)) return "A sign-in for this site is already waiting. Use its card.";
-      const refusal = refused(botId, host, false);
-      if (refusal) return refusal;
-      active.add(key);
-      const permit = await deps.leases.waitForScreen(browserResource(botId), botId, signal).catch((error) => {
-        active.delete(key);
-        throw error;
-      });
-      let cdp: Cdp | null = null;
-      let chrome: ChittiChrome | undefined;
-      let target: Target | undefined;
-      let login: LoginItem | null = null;
-      let loginHost = host;
-      let stage: "browser" | "page" | "vault" | "fill" | "after" = "browser";
-      try {
-        chrome = await deps.chromeFor(botId);
-        const text = site.trim();
-        const address =
-          text.toLowerCase() === host ? null : new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-        const pages = (await chrome.pages()).filter((t) => exactHost(hostOf(t.url) ?? "", host));
-        const atAddress = pages.filter((t) => t.url === address?.href);
-        const likely = atAddress.length ? atAddress : pages;
-        target =
-          (fields && pages.find((t) => t.id === listedOn.get(key))) ??
-          (likely.length > 1 ? await chrome.activePage(likely) : likely[0]) ??
-          atAddress[0] ??
-          (await chrome.open(address?.href ?? `https://${host}`, permit.check));
-        listedOn.set(key, target.id);
-        const check = () => {
-          permit.check();
-          if (revoked(botId, loginHost, login)) throw new LoginRevoked();
-        };
-        stage = "page";
-        cdp = await chrome.connect(target, permit.signal, check);
-        await deps.passkeys.attach(cdp, host);
-        const tab = await signInPage(cdp, permit.signal);
-        const page = await readWhenLoaded(tab);
-        const siteKey = `${botId}:${siteOf(host)}`;
-        const openedAt = deps.scriptPageAt?.(botId, target.id) ?? (await tab.openedAt());
-        const since = stepBegan(siteKey, page, openedAt, fields?.code);
-        if (!hasFields(page) && fields)
-          return "The form closed, so nothing was filled. Open it again, then call sign_in with only the site.";
-        if (!hasFields(page))
-          return `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first.`;
-        if (!fields) return controlLines(page, host);
-        const names = (["username", "password", "code"] as const).filter((name) => fields[name]);
-        const locate = async () => {
-          const found: FoundControls = {};
-          for (const name of [...names, "submit"] as const) {
-            if (!fields[name]) continue;
-            const control = await tab.find(fields[name]);
-            if (!control) return null;
-            found[name] = control;
+    run({ site, reason, fields, ask_him }, context) {
+      const { botId, origin = CHAT_ORIGIN } = context;
+      return onForm({ site, fields }, context, {
+        nothingHere: (host) =>
+          `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first.`,
+        retry: "sign_in",
+        async fill({ tab, page, target, host, found: seen, since, signal, ...form }) {
+          const { permitted, check, locate, changed, shown } = form;
+          const names = (["username", "password", "code"] as const).filter((name) => fields![name]);
+          const siteKey = `${botId}:${siteOf(host)}`;
+          const askHim = async (kind: PrivateBox["kind"], account: string | null) => {
+            let before = page;
+            const asked = await askInBox(botId, host, target.id, { kind, account }, reason, signal, {
+              wasUsed: (value) => kind === "code" && codeWasUsed(siteKey, value),
+              type: async (value) => {
+                form.at("fill");
+                check();
+                const found = await locate();
+                if (!found || found[kind]!.host !== host) return "changed";
+                before = await tab.read();
+                if (kind === "code") codeTyped(siteKey);
+                const typed = await tab.fill(host, { [kind]: value }, found);
+                if (kind === "code") codeSent(siteKey, value, typed);
+                return typed;
+              },
+            });
+            permitted();
+            if (typeof asked === "string") return asked;
+            if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
+            if (asked.typed === "changed") return await changed();
+            return await shown("what he typed", asked.typed, before);
+          };
+          const codeOnly = names.length === 1 && names[0] === "code";
+          const fillEmailedCode = async (account: string | null) => {
+            const code = await deps.emailedCode(botId, host, since, origin, signal);
+            permitted();
+            if (!code) return await askHim("code", account);
+            check();
+            const found = await locate();
+            if (!found || found.code!.host !== host) return await changed();
+            form.at("fill");
+            const before = await tab.read();
+            codeTyped(siteKey);
+            const typed = await tab.fill(host, { code }, found);
+            codeSent(siteKey, code, typed);
+            if (typed === "changed") return await changed();
+            return await shown("the emailed code", typed, before);
+          };
+          if (ask_him) {
+            const [kind] = names;
+            if (names.length > 1 || !kind || kind === "username")
+              return "failed: with ask_him, name one field, the password or the code, and its button.";
+            return await askHim(kind, ask_him.account || null);
           }
-          return found;
-        };
-        const changed = async () =>
-          `The page changed, so nothing was filled. Name the fields again.\n${controlLines(await readWhenLoaded(tab), host)}`;
-        const shown = async (what: string, result: FillResult, before: PageFields) => {
-          if (result === "disabled")
-            return `Chitti typed ${what}, but the button stayed off. The page may need something else first.\n${controlLines(await tab.read(), host)}`;
-          stage = "after";
-          const after = await readAfterSubmit(tab, before, permit.signal);
-          permit.check();
-          if (!hasFields(after)) {
-            picks.delete(`${botId}:${siteOf(loginHost)}`);
-            return `Chitti filled ${what} and the sign-in form is gone. Look at the page before you continue.`;
+          form.at("vault");
+          const matching = (await deps.vault.list(true)).filter(
+            (item) => item.category === "LOGIN" && item.hosts.some((h) => matchesHost(h, host)),
+          );
+          const saved = forThisAccount(matching, host, accountAt(await tab.addresses(seen[names[0]!]!)));
+          const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
+          if (saved.length && !items.length) return DECLINED;
+          if (!items.length && codeOnly) return await fillEmailedCode(null);
+          if (!items.length) return `No saved login for ${host}. ${ASK_HIM}${isJobHost(host) ? ` ${NEW_ACCOUNT}` : ""}`;
+          const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
+          const kept = picks.get(siteKey);
+          let login: LoginItem;
+          if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
+          else if (allowed.length === 1) login = allowed[0]!;
+          else {
+            const picked = await askPermission(botId, host, items, target, reason, signal);
+            permitted();
+            if (picked === "waiting") return UNANSWERED;
+            if (!picked) return DECLINED;
+            login = picked;
+            picks.set(siteKey, { login, until: Date.now() + ONE_SIGN_IN_MS });
           }
-          return `Chitti filled ${what}. This is on the page now. Name the next fields. If it rejected that, don't fill it again: set ask_him, or call need_you for a captcha, a passkey or a tap on his phone.\n${controlLines(after, host)}`;
-        };
-        const seen = await locate();
-        if (!seen) return await changed();
-        loginHost = seen[names[0]!]!.host;
-        check();
-        const tabId = target.id;
-        const askHim = async (kind: PrivateBox["kind"], account: string | null) => {
-          let before = page;
-          const asked = await askInBox(botId, loginHost, tabId, { kind, account }, reason, permit.signal, {
-            wasUsed: (value) => kind === "code" && codeWasUsed(siteKey, value),
-            type: async (value) => {
-              stage = "fill";
-              check();
-              const found = await locate();
-              if (!found || found[kind]!.host !== loginHost) return "changed";
-              before = await tab.read();
-              if (kind === "code") codeTyped(siteKey);
-              const typed = await tab.fill(loginHost, { [kind]: value }, found);
-              if (kind === "code") codeSent(siteKey, value, typed);
-              return typed;
-            },
-          });
-          permit.check();
-          if (typeof asked === "string") return asked;
-          if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
-          if (asked.typed === "changed") return await changed();
-          return await shown("what he typed", asked.typed, before);
-        };
-        const codeOnly = names.length === 1 && names[0] === "code";
-        const fillEmailedCode = async (account: string | null) => {
-          const code = await deps.emailedCode(botId, loginHost, since, origin, permit.signal);
-          permit.check();
-          if (!code) return await askHim("code", account);
+          form.use(login);
           check();
           const found = await locate();
-          if (!found || found.code!.host !== loginHost) return await changed();
-          stage = "fill";
+          if (!found || names.some((name) => found[name]!.host !== host)) return await changed();
+          form.at("fill");
           const before = await tab.read();
-          codeTyped(siteKey);
-          const typed = await tab.fill(loginHost, { code }, found);
-          codeSent(siteKey, code, typed);
-          if (typed === "changed") return await changed();
-          return await shown("the emailed code", typed, before);
-        };
-        if (ask_him) {
-          const [kind] = names;
-          if (names.length > 1 || !kind || kind === "username")
-            return "failed: with ask_him, name one field, the password or the code, and its button.";
-          return await askHim(kind, ask_him.account || null);
-        }
-        stage = "vault";
-        const matching = (await deps.vault.list(true)).filter(
-          (item) => item.category === "LOGIN" && item.hosts.some((h) => matchesHost(h, loginHost)),
-        );
-        const exact = matching.filter((item) => item.hosts.some((h) => exactHost(h, loginHost)));
-        const saved = exact.length ? exact : matching;
-        const items = saved.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) !== "never");
-        if (saved.length && !items.length) return DECLINED;
-        if (!items.length && codeOnly) return await fillEmailedCode(null);
-        if (!items.length) return `No saved login for ${loginHost}. ${ASK_HIM}`;
-        const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
-        const signInKey = `${botId}:${siteOf(loginHost)}`;
-        const kept = picks.get(signInKey);
-        if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
-        else if (allowed.length === 1) login = allowed[0]!;
-        else {
-          const picked = await askPermission(botId, loginHost, items, target, reason, permit.signal);
-          permit.check();
-          if (picked === "waiting") return UNANSWERED;
-          if (!picked) return DECLINED;
-          login = picked;
-          picks.set(signInKey, { login, until: Date.now() + ONE_SIGN_IN_MS });
-        }
-        check();
-        const found = await locate();
-        if (!found || names.some((name) => found[name]!.host !== loginHost)) return await changed();
-        stage = "fill";
-        const before = await tab.read();
-        const result = await deps.vault.fill(loginHost, login, names, (values) => tab.fill(loginHost, values, found));
-        if (result === "changed") return await changed();
-        if (result === "no-code") {
-          if (codeOnly) return await fillEmailedCode(login.account);
-          picks.delete(signInKey);
-          return `The saved login has no authenticator code. ${ASK_HIM}`;
-        }
-        used(botId, loginHost);
-        return await shown(`the saved login${login.account ? ` for ${login.account}` : ""}`, result, before);
-      } catch (error) {
-        if (error instanceof LoginRevoked) return DECLINED;
-        if (error instanceof ScreenUnavailable) throw error;
-        if (error instanceof Error && [CHANGED, EXPIRED].includes(error.message)) return error.message;
-        if (!permit.signal.aborted)
-          deps.report?.(
-            `${new Date().toISOString()} sign_in bot=${botId} stage=${stage} outcome=${error instanceof VaultProblem ? error.reason : "failed"}`,
-          );
-        if (error instanceof VaultProblem && !permit.signal.aborted) return `${error.message} ${ASK_HIM}`;
-        return (
-          "failed: " +
-          {
-            browser: "Could not reach the sign-in tab. Check the browser before continuing.",
-            page: "Could not read this page. Check the host and wait for navigation to finish.",
-            vault: "Could not list saved logins. Check vault access.",
-            fill: "Could not confirm the sign-in step. Look at the page before trying again. It may already have gone through.",
-            after: "Chitti filled it but couldn't read the next page. Look at it before trying again.",
-          }[stage]
-        );
-      } finally {
-        cdp?.close();
-        active.delete(key);
-        permit.close();
-      }
+          const result = await deps.vault.fill(host, login, names, (values) => tab.fill(host, values, found));
+          if (result === "changed") return await changed();
+          if (result === "no-code") {
+            if (codeOnly) return await fillEmailedCode(login.account);
+            picks.delete(siteKey);
+            return `The saved login has no authenticator code. ${ASK_HIM}`;
+          }
+          used(botId, host);
+          return await shown(`the saved login${login.account ? ` for ${login.account}` : ""}`, result, before);
+        },
+      });
     },
   });
+
+  const createAccount = createAccountTool({ ...deps, onForm, used });
 
   const savedCards = cardTools({
     ...deps,
@@ -513,7 +581,7 @@ export function loginTools(deps: {
   });
 
   return {
-    tools: [signIn, savedCards.tool],
+    tools: [signIn, createAccount, savedCards.tool],
     enter,
     choices(cardId: string): LoginChoices | null {
       const cards = savedCards.choices(cardId);

@@ -75,7 +75,8 @@ function setup(saved: FakeCard[] = [VISA]) {
         typed.push({ host: String(host), name: String(field) });
         return { result: { value: "filled" } };
       }
-      if (params.functionDeclaration!.includes("isConnected")) return { result: { value: HOSTS[name] } };
+      if (params.functionDeclaration!.includes("isConnected"))
+        return { result: { value: { host: HOSTS[name], address: `https://${HOSTS[name]}/` } } };
       return { result: { value: { host: HOSTS[name], kind: "field", type: "text", label: name, text: "" } } };
     },
   };
@@ -100,6 +101,8 @@ function setup(saved: FakeCard[] = [VISA]) {
     passkeys: { attach: async () => {} } as unknown as PasskeyStore,
     log,
     cards,
+    permissions: testPermissions(log),
+    accounts: null,
     emailedCode: async () => null,
   });
   const approvals = createApprovals({

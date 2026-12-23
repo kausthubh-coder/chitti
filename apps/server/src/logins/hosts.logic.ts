@@ -1,3 +1,4 @@
+import { employerIn, isJobHost, sharedByEmployers } from "@chitti/core/jobSites.logic";
 import { getDomain, parse } from "tldts";
 
 export function hostOf(urlOrName: string): string | null {
@@ -30,5 +31,16 @@ export function exactHost(a: string, b: string) {
 }
 
 export function matchesHost(itemHost: string, pageHost: string) {
+  if (isJobHost(itemHost) || isJobHost(pageHost)) return exactHost(itemHost, pageHost);
   return siteOf(itemHost) === siteOf(pageHost.replace(/^www\./, "").toLowerCase());
+}
+
+export function accountAt(addresses: readonly string[]): string | null {
+  const host = hostOf(addresses[0] ?? "");
+  if (!host || !sharedByEmployers(host)) return host;
+  const employer = addresses
+    .filter((address) => hostOf(address) === host)
+    .map(employerIn)
+    .find(Boolean);
+  return employer ? `${host}/${employer}` : null;
 }

@@ -3,8 +3,7 @@ import type { RunOrigin } from "@chitti/core/protocol";
 import type { Permissions } from "../approvals/permissions.ts";
 import type { Accounts, Connection } from "../connections/accounts.ts";
 import type { EventLog } from "../events/eventLog.ts";
-import { codeFrom, type Mail, MailPage } from "./emailedCode.logic.ts";
-import { siteOf } from "./hosts.logic.ts";
+import { codeFrom, type Mail, MailPage, sendersFor } from "./emailedCode.logic.ts";
 
 const WAIT_MS = 30_000;
 const EVERY_MS = 5_000;
@@ -45,6 +44,7 @@ export function emailedCode(deps: {
     origin: RunOrigin,
     signal: AbortSignal,
   ) {
+    const senders = sendersFor(site);
     const result = await accounts!.call(
       `gmail/${mailbox.name}/GMAIL_FETCH_EMAILS`,
       {
@@ -52,7 +52,7 @@ export function emailedCode(deps: {
         max_results: LISTED,
         verbose: true,
         include_payload: true,
-        query: `from:${siteOf(site)} after:${Math.floor(since / 1000) - 1} -in:sent -in:drafts -in:chats`,
+        query: `${senders.length > 1 ? `from:(${senders.join(" OR ")})` : `from:${senders[0]}`} after:${Math.floor(since / 1000) - 1} -in:sent -in:drafts -in:chats`,
       },
       signal,
       (account) => {

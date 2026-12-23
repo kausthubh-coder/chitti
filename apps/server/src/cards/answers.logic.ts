@@ -62,12 +62,15 @@ export function answerForModel(card: Card, answer: CardAnswer, waiting: readonly
   if (answer.type === "decline")
     return `Kausthubh said no${asked ? ` to${asked}` : ""}. Don't do it; tell him briefly what you'll do instead.`;
   if (answer.type === "handled") {
+    const was = waiting.length
+      ? ` This was for ${andList(waiting)}: finish ${waiting.length === 1 ? "it" : "them"} now.`
+      : "";
     if (answer.how === "approved-elsewhere")
-      return "Kausthubh says he handled it on his side (for example approved the Duo push). Continue.";
+      return "Kausthubh says he handled it on his side (for example approved the Duo push). Continue." + was;
     const seconds = Math.round(answer.heldMs / 1000);
     if (answer.outcome === "stuck")
       return `Kausthubh took over for ${seconds} seconds and couldn't finish the step. Look at the screen, then try another way or tell him what's still in the way. Don't ask for the same thing again.`;
-    return `Kausthubh took over for ${seconds} seconds${answer.outcome === "finished" ? " and finished the step" : ""}. Look at the screen, don't repeat what he did, and continue the task. ${asked ? `He did not approve${asked}.` : "This isn't an approval to pay, send or submit."}`;
+    return `Kausthubh took over for ${seconds} seconds${answer.outcome === "finished" ? " and finished the step" : ""}. Look at the screen, don't repeat what he did, and continue the task. ${asked ? `He did not approve${asked}.` : "This isn't an approval to pay, send or submit."}${was}`;
   }
   return "Kausthubh dismissed this.";
 }
