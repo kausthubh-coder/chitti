@@ -24,8 +24,11 @@ async function until(check: () => unknown, what: string) {
 
 const VOICES: object[] = [{ voice_id: "v2" }, { voice_id: "v1" }];
 
-function elevenLabs(broken?: { status: number; body: string }, voices = VOICES) {
-  const agents: { agent_id: string; name: string }[] = [];
+function elevenLabs(
+  broken?: { status: number; body: string },
+  voices = VOICES,
+  agents: { agent_id: string; name: string }[] = [],
+) {
   const created: Record<string, unknown>[] = [];
   const got: Record<string, unknown>[] = [];
   const far = { send: (_: unknown) => {}, close: (_reason = "") => {} };
@@ -38,8 +41,17 @@ function elevenLabs(broken?: { status: number; body: string }, voices = VOICES) 
       if (broken) return new Response(broken.body, { status: broken.status });
       if (req.headers.get("xi-api-key") !== KEY) return new Response("bad key", { status: 401 });
       if (pathname === "/v1/voices") return Response.json({ voices });
-      if (pathname === "/v1/convai/agents")
-        return Response.json({ agents: agents.filter((a) => a.name.includes(searchParams.get("search")!)) });
+      if (pathname === "/v1/convai/agents") {
+        if (searchParams.has("search")) return Response.json({ agents: agents.slice(0, 1), has_more: false });
+        const from = Number(searchParams.get("cursor") ?? 0);
+        const next = from + Number(searchParams.get("page_size") ?? 30);
+        const more = next < agents.length;
+        return Response.json({
+          agents: agents.slice(from, next),
+          has_more: more,
+          next_cursor: more ? `${next}` : null,
+        });
+      }
       if (pathname === "/v1/convai/agents/create") {
         const body = await req.json();
         created.push(body);
@@ -388,4 +400,11 @@ test("when he says nothing for a while, the turn ElevenLabs makes up for him has
     { type: "caption", role: "bot", text: "Your taxi is booked." },
     { type: "said", role: "bot", text: "Your taxi is booked." },
   ]);
+});
+
+test("after a restart a call uses the agent it already made, though ElevenLabs' search misses it", async () => {
+  const others = Array.from({ length: 150 }, (_, i) => ({ agent_id: `other${i}`, name: `Chitti calls old${i}` }));
+  const { api, created } = elevenLabs(undefined, VOICES, others);
+  for (let start = 0; start < 3; start++) (await elevenLabsVoice(store(KEY), api).open(brief, () => {})).close();
+  expect(created).toHaveLength(1);
 });

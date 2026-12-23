@@ -147,6 +147,11 @@ const Event = z.discriminatedUnion("type", [
   }),
 ]);
 
+const Agents = z.object({
+  agents: z.array(z.object({ agent_id: z.string(), name: z.string() })),
+  has_more: z.boolean().nullish(),
+  next_cursor: z.string().nullish(),
+});
 const HandOff = z.object({
   request: z.string(),
   jobs: z.array(z.string()).optional().catch(undefined),
@@ -207,17 +212,24 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
     return found;
   }
 
-  async function find(secret: string): Promise<Ready> {
-    const [{ agents }, { voices }] = await Promise.all([
-      request(
+  async function agentNamed(secret: string): Promise<string | undefined> {
+    let cursor = "";
+    while (true) {
+      const page = await request(
         secret,
-        `/v1/convai/agents?search=${encodeURIComponent(name)}`,
-        z.object({ agents: z.array(z.object({ agent_id: z.string(), name: z.string() })) }),
-      ),
-      request(secret, "/v1/voices", Voices),
-    ]);
+        `/v1/convai/agents?page_size=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`,
+        Agents,
+      );
+      const found = page.agents.find((made) => made.name === name);
+      if (found || !page.has_more || !page.next_cursor) return found?.agent_id;
+      cursor = page.next_cursor;
+    }
+  }
+
+  async function find(secret: string): Promise<Ready> {
+    const [made, { voices }] = await Promise.all([agentNamed(secret), request(secret, "/v1/voices", Voices)]);
     const agentId =
-      agents.find((found) => found.name === name)?.agent_id ??
+      made ??
       (
         await request(secret, "/v1/convai/agents/create", z.object({ agent_id: z.string() }), {
           name,
