@@ -37,6 +37,7 @@ run screen ViewerStream.tla ViewerStream.cfg ""
 run bot WorkerClaims.tla WorkerClaims.cfg ""
 run bot WorkerReports.tla WorkerReports.cfg ""
 run bot SafeRestart.tla SafeRestart.cfg ""
+run bot StoppedJob.tla StoppedJob.cfg ""
 
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts

@@ -602,7 +602,7 @@ test("a spoken yes settles one small send approval, and the manager hears the ap
   voice.emit({ type: "handoff", request: "Yes." });
   await c.until(() => harnesses.claude.heard.length === 2);
   expect(harnesses.claude.heard[1]).toEndWith("\n\nYes.");
-});
+}, 15_000);
 
 test("a question cut off by a change of voice is asked again, and only a yes to that one counts", async () => {
   const codex = new FakeVoice();

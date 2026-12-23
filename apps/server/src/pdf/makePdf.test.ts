@@ -216,12 +216,14 @@ test("a folder that was granted and then removed no longer counts", async () => 
 
 test("one PDF at a time per bot", async () => {
   const gate = Promise.withResolvers<void>();
+  const printing = Promise.withResolvers<void>();
   const { own, makePdf } = setup(async () => {
+    printing.resolve();
     await gate.promise;
     return TWO_PAGES;
   });
   const first = makePdf({ html: join(own, "files", "cv.html"), pdf: join(own, "a.pdf") });
-  await Bun.sleep(20);
+  await printing.promise;
   expect(await makePdf({ html: join(own, "files", "cv.html"), pdf: join(own, "b.pdf") })).toEqual(
     refused("This bot is already making a PDF. Try again when that one is done."),
   );
