@@ -152,7 +152,7 @@ export function createCards(
           return now;
         }
       : null;
-    const answer = await ask(botId, card, signal, watched, id);
+    const answer = await ask(botId, card, signal, watched, id, true);
     if (wentBack) return WENT_BACK;
     if (!answer && restarting) return ASK_AGAIN;
     if (!answer) return UNANSWERED;
@@ -200,9 +200,11 @@ export function createCards(
     signal: AbortSignal,
     until: Until | null = null,
     id = newId(),
+    staysOpen = false,
   ): Promise<CardAnswer | null> {
     if (signal.aborted || !log.state().bots[botId]) return null;
     const at = Date.now();
+    let onEnd = () => {};
     const answered = new Promise<CardAnswer | null>((resolve) => {
       const expire = () => {
         if (log.state().cards[id]?.heldBy) {
@@ -245,6 +247,11 @@ export function createCards(
         waiters.delete(id);
         resolve(value);
       }
+      onEnd = () => {
+        if (!staysOpen) return onAbort();
+        stillAsking.add(id);
+        finish(null);
+      };
       waiters.set(id, finish);
       signal.addEventListener("abort", onAbort, { once: true });
       if (log.state().cards[id]) return;
@@ -257,7 +264,7 @@ export function createCards(
         at,
       );
     });
-    return whileWaiting(answered);
+    return whileWaiting(answered, onEnd);
   }
 
   const waitingNames = z.array(z.string().trim().min(1).max(60)).max(50).optional();

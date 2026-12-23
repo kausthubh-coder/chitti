@@ -4,6 +4,7 @@ import { extname, join } from "node:path";
 import {
   type HookInput,
   type McpSdkServerConfigWithInstance,
+  type Query,
   query,
   type SDKAssistantMessageError,
   type SDKMessage,
@@ -11,7 +12,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { FULL_SHARE, WORKING_WINDOW_TOKENS } from "../../bots/session.logic.ts";
-import { NOT_RUN } from "../../restart/safePoint.ts";
+import { MESSAGE_CAME } from "../../tools/runContext.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import {
@@ -113,79 +114,70 @@ function afterCompaction({ openWork, browser }: TurnRequest) {
   return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: notes.join("\n\n") } };
 }
 
-async function beforeCall(calls: TurnRequest["calls"], input: HookInput, id: string | undefined) {
+async function beforeCall(
+  calls: TurnRequest["calls"],
+  input: HookInput,
+  id: string | undefined,
+  takeBackUnread: () => Promise<unknown>,
+) {
   if (!calls || !id || input.hook_event_name !== "PreToolUse" || (await calls.start(id, input.tool_name))) return {};
+  await takeBackUnread();
+  const reason = calls.refusal();
   return {
     continue: false,
-    stopReason: NOT_RUN,
+    stopReason: reason,
     hookSpecificOutput: {
       hookEventName: "PreToolUse" as const,
       permissionDecision: "deny" as const,
-      permissionDecisionReason: NOT_RUN,
+      permissionDecisionReason: reason,
     },
   };
 }
 
+type ClaudeRun = Query & { cancelAsyncMessage(uuid: string): Promise<boolean> };
+
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
-  private corrections: SDKUserMessage[] = [];
-  private readonly calls = new Set<string>();
-  private watching: ReturnType<typeof setInterval> | undefined;
   private wake: (() => void) | null = null;
   private closed = false;
+  private full = false;
   steered = false;
   dispatched = false;
   pushed = 0;
   readonly unanswered = new Set<string>();
+  readonly unread = new Map<string, string | undefined>();
 
-  constructor(private readonly waiting: () => number = () => 0) {}
+  constructor(private readonly sent: () => void) {}
 
-  callStarted(id: string) {
-    this.calls.add(id);
-  }
-
-  callEnded(id: string) {
-    if (this.calls.delete(id)) this.deliverCorrections();
-  }
-
-  allCallsEnded() {
-    this.calls.clear();
-    this.deliverCorrections();
-  }
-
-  private deliverCorrections() {
-    if (!this.corrections.length) return;
-    if (this.calls.size > this.waiting()) {
-      this.watching ??= setInterval(() => this.deliverCorrections(), 200);
-      return;
-    }
-    clearInterval(this.watching);
-    this.watching = undefined;
-    this.queue.push(...this.corrections.splice(0));
-    this.wake?.();
-  }
-
-  push(content: UserContent, priority?: "now") {
-    if (this.closed) return false;
-    if (priority) this.steered = true;
+  push(content: UserContent, during?: { id?: string }) {
+    if (this.closed || this.full) return false;
     this.pushed++;
     const uuid = crypto.randomUUID();
     this.unanswered.add(uuid);
-    (priority ? this.corrections : this.queue).push({
+    if (during) {
+      this.steered = true;
+      this.unread.set(uuid, during.id);
+    }
+    this.queue.push({
       type: "user",
       uuid,
       message: { role: "user", content },
       parent_tool_use_id: null,
-      ...(priority ? { priority } : {}),
+      ...(during ? { priority: "next" } : {}),
     });
-    if (priority) this.deliverCorrections();
-    else this.wake?.();
+    this.wake?.();
     return true;
+  }
+
+  takeBack(): string[] {
+    this.full = true;
+    this.queue = [];
+    for (const uuid of this.unread.keys()) this.unanswered.delete(uuid);
+    return [...this.unread.keys()];
   }
 
   close() {
     this.closed = true;
-    clearInterval(this.watching);
     this.wake?.();
   }
 
@@ -195,6 +187,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
       if (next) {
         this.dispatched = true;
         yield next;
+        if (this.unread.has(next.uuid!)) this.sent();
         continue;
       }
       if (this.closed) return;
@@ -255,13 +248,28 @@ export class ClaudeHarness implements Harness {
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
-    const inbox = new Inbox(request.tools.waiting);
+    let claude: ClaudeRun | undefined;
+    const inbox = new Inbox(async () => {
+      await claude?.mcpServerStatus().catch(() => {});
+      if (inbox.unread.size) request.tools.endWaits?.(MESSAGE_CAME);
+    });
+    const markRead = (uuids: readonly string[]) => {
+      for (const uuid of uuids) {
+        const id = inbox.unread.get(uuid);
+        if (inbox.unread.delete(uuid) && id) emit({ type: "read", id });
+      }
+      if (!inbox.unread.size) request.tools.endWaits?.(null);
+    };
     const content = await userContent(answerInput(request), request.images);
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     inbox.push(content);
     if (request.session) this.inboxes.set(request.session, inbox);
     const abortController = new AbortController();
-    const abort = () => abortController.abort();
+    const takeBackUnread = () => Promise.allSettled(inbox.takeBack().map((uuid) => claude?.cancelAsyncMessage(uuid)));
+    const abort = () => {
+      void takeBackUnread();
+      abortController.abort();
+    };
     request.signal.addEventListener("abort", abort, { once: true });
     let session = request.session ?? "";
     const blocks = new Map<string, string>();
@@ -318,11 +326,8 @@ export class ClaudeHarness implements Harness {
                     name.startsWith(`mcp__${server}__`) &&
                     (!context.mcpServer || context.mcpServer.name === server),
                 ))
-            ) {
-              if (name.startsWith("mcp__") || (name === "Bash" && request.scripts?.internet))
-                inbox.callStarted(context.toolUseID);
+            )
               return { behavior: "allow", updatedInput: input };
-            }
             return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
           },
           sandbox: claudeSandbox(request.scripts, this.denyRead()),
@@ -339,7 +344,10 @@ export class ClaudeHarness implements Harness {
           hooks: {
             SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }],
             PreToolUse: [
-              { timeout: TOOL_WAIT_MS / 1000, hooks: [(input, id) => beforeCall(request.calls, input, id)] },
+              {
+                timeout: TOOL_WAIT_MS / 1000,
+                hooks: [(input, id) => beforeCall(request.calls, input, id, takeBackUnread)],
+              },
             ],
           },
           strictMcpConfig: true,
@@ -387,6 +395,8 @@ export class ClaudeHarness implements Harness {
         },
       });
 
+      claude = run as ClaudeRun;
+
       const finish = async () => {
         if (isHelper) {
           reported = true;
@@ -421,9 +431,9 @@ export class ClaudeHarness implements Harness {
           if (!request.session || session !== request.session) emit({ type: "session", session });
           if (!this.inboxes.has(session)) this.inboxes.set(session, inbox);
         }
+        if ("user_message_uuids" in m) markRead((m.user_message_uuids as string[] | undefined) ?? []);
         if (m.type === "assistant") {
           hint = m.error;
-          if (m.aborted && !request.signal.aborted) blocks.clear();
           if (!m.error || m.message.content.some((block) => block.type === "tool_use")) markStarted();
         }
         if (
@@ -433,14 +443,13 @@ export class ClaudeHarness implements Harness {
           (m.type === "system" && m.subtype === "task_started")
         )
           markStarted();
-        if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit);
+        if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit, request.calls);
         else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
         else if (m.type === "user" && Array.isArray(m.message.content)) {
           for (const block of m.message.content) {
             if (block.type === "tool_result") {
               markStarted();
               request.calls?.ended(block.tool_use_id);
-              inbox.callEnded(block.tool_use_id);
             }
             if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
               emit({ type: "browser.step.finished", itemId: block.tool_use_id });
@@ -481,7 +490,6 @@ export class ClaudeHarness implements Harness {
           idle = m.state === "idle";
           if (idle && inbox.unanswered.size) void finishIfNothingFollows();
         } else if (m.type === "result") {
-          inbox.allCallsEnded();
           failure = resultFailure(m, hint);
           const resumedRejection =
             request.session &&
@@ -514,19 +522,20 @@ export class ClaudeHarness implements Harness {
         }
       }
     } catch (caught) {
-      if (abortController.signal.aborted) status = "interrupted";
+      if (request.signal.aborted) status = "interrupted";
       else if (status === "failed" && !failure) {
         failure = claudeFailure(caught instanceof Error ? caught.message : String(caught), null, hint);
         if (failure === "failed" && startupFailure) failure = startupFailure;
       }
     } finally {
       inbox.close();
+      request.tools.endWaits?.(null);
       this.inboxes.delete(session);
       if (request.session) this.inboxes.delete(request.session);
       if (browser) this.browserScripts.keep(session, browser);
       request.signal.removeEventListener("abort", abort);
     }
-    if (abortController.signal.aborted) status = "interrupted";
+    if (request.signal.aborted) status = "interrupted";
     if (status !== "failed") return { session, status, error: null };
     failure ??= startupFailure ?? claudeFailure("", null, hint);
     const unconfirmed = inbox.dispatched && failure === "failed";
@@ -540,9 +549,9 @@ export class ClaudeHarness implements Harness {
     return { session, status, error: CLAUDE_ERRORS[failure], failure: TURN_FAILURES[failure] };
   }
 
-  async steer(session: string, text: string, images: string[]) {
+  async steer(session: string, text: string, images: string[], id?: string) {
     const inbox = this.inboxes.get(session);
-    return inbox ? inbox.push(await userContent(text, images), "now") : false;
+    return inbox ? inbox.push(await userContent(text, images), { id }) : false;
   }
 
   account(): Promise<Account | null> {
@@ -590,23 +599,26 @@ export class ClaudeHarness implements Harness {
         type: string;
         index?: number;
         message?: { id: string; usage?: Record<string, number> };
-        content_block?: { type: string };
+        content_block?: { type: string; id?: string };
         delta?: { type: string; text?: string };
       };
     },
     blocks: Map<string, string>,
     usage: { lastUsed: number },
     emit: (event: HarnessEvent) => void,
+    calls: TurnRequest["calls"],
   ) {
     const e = m.event;
     if (e.type === "message_start" && e.message) {
       blocks.set("current", e.message.id);
+      calls?.forgetAsked();
       const u = e.message.usage ?? {};
       const used = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
       if (used) usage.lastUsed = used;
       return;
     }
     const itemId = `${blocks.get("current")}:${e.index}`;
+    if (e.type === "content_block_start" && e.content_block?.type === "tool_use") calls?.asked(e.content_block.id!);
     if (e.type === "content_block_start" && e.content_block?.type === "text") blocks.set(itemId, "");
     else if (e.type === "content_block_delta" && e.delta?.type === "text_delta" && blocks.has(itemId)) {
       const text = (blocks.get(itemId) ?? "") + (e.delta.text ?? "");

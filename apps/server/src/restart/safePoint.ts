@@ -12,15 +12,32 @@ export const NOT_RUN =
   "Chitti is restarting for an update, so this call did not run and nothing happened. You carry on in a moment.";
 
 export type CallGate = {
+  asked(id: string): void;
+  forgetAsked(): void;
   start(id: string, tool: string): Promise<boolean>;
+  refusal(): string;
   started(id: string, tool: string): void;
   ended(id: string): void;
 };
 
-export type Session = CallGate & { waiting(): boolean; close(): void };
+export type Session = CallGate & {
+  waiting(): boolean;
+  leave(reason: string, limitMs: number): Promise<void>;
+  turnedAway(): boolean;
+  close(): void;
+};
 
 type Call = { tool: string; since: number };
-type Open = { botId: string; worker?: string; heldByServer: boolean; calls: Map<string, Call>; held: number };
+type Open = {
+  botId: string;
+  worker?: string;
+  heldByServer: boolean;
+  asked: Set<string>;
+  calls: Map<string, Call>;
+  held: number;
+  leaving: string | null;
+  turnedAway: boolean;
+};
 
 export type SafePoint = ReturnType<typeof createSafePoint>;
 
@@ -96,37 +113,69 @@ export function createSafePoint(log: EventLog, now: () => number = Date.now) {
     return holds;
   }
 
+  function turnAway(session: Open): false {
+    session.turnedAway = true;
+    return false;
+  }
+
   async function pass(session: Open): Promise<boolean> {
+    if (session.leaving) return turnAway(session);
     if (!holding()) return true;
     session.held++;
     changed();
     try {
-      while (holding() && !refusing) await change();
+      while (holding() && !refusing && !session.leaving) await change();
     } finally {
       session.held--;
       if (session.heldByServer) for (const call of session.calls.values()) call.since = now();
     }
-    return !refusing;
+    return session.leaving ? turnAway(session) : !refusing;
   }
 
   function open(botId: string, worker?: string, heldByServer = false): Session {
-    const session: Open = { botId, worker, heldByServer, calls: new Map(), held: 0 };
+    const session: Open = {
+      botId,
+      worker,
+      heldByServer,
+      asked: new Set(),
+      calls: new Map(),
+      held: 0,
+      leaving: null,
+      turnedAway: false,
+    };
     sessions.add(session);
     const started = (id: string, tool: string) => void session.calls.set(id, { tool, since: now() });
+    const waiting = () => session.held > 0 || session.calls.size > 0 || session.asked.size > 0;
     return {
+      asked: (id) => void session.asked.add(id),
+      forgetAsked() {
+        session.asked.clear();
+        changed();
+      },
       started,
       async start(id, tool) {
-        if (!(await pass(session))) return false;
-        started(id, tool);
-        return true;
+        const may = await pass(session);
+        if (may) started(id, tool);
+        session.asked.delete(id);
+        changed();
+        return may;
       },
+      refusal: () => session.leaving ?? NOT_RUN,
       ended(id) {
-        if (!session.calls.delete(id)) return;
+        session.asked.delete(id);
+        if (!session.calls.delete(id)) return changed();
         const settling = approved.get(botId);
         if (settling) settling.calls++;
         changed();
       },
-      waiting: () => session.held > 0 || session.calls.size > 0,
+      waiting,
+      async leave(reason, limitMs) {
+        const until = now() + limitMs;
+        session.leaving = reason;
+        changed();
+        while (sessions.has(session) && waiting() && now() < until) await change();
+      },
+      turnedAway: () => session.turnedAway,
       close() {
         sessions.delete(session);
         changed();
@@ -134,12 +183,16 @@ export function createSafePoint(log: EventLog, now: () => number = Date.now) {
     };
   }
 
+  const atServer = (botId: string, worker?: string) =>
+    [...sessions].find((one) => one.heldByServer && one.botId === botId && one.worker === worker);
+
   return {
     open,
     async atServer(botId: string, worker?: string): Promise<boolean> {
-      const session = [...sessions].find((one) => one.heldByServer && one.botId === botId && one.worker === worker);
+      const session = atServer(botId, worker);
       return session ? pass(session) : true;
     },
+    refusal: (botId: string, worker?: string) => atServer(botId, worker)?.leaving ?? NOT_RUN,
     begin(botId: string, tool: string): (() => void) | null {
       if (stopping) return null;
       const session = open(botId);

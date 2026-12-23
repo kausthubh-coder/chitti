@@ -5,7 +5,7 @@ EXTENDS Naturals, Sequences
 \* and the bot.update (paused), turn.stop and restart paths in apps/server/src/app.ts.
 \* Take over is not here: it leaves the turn and the worker running (screen/TakeOver.tla).
 \* A queued card answer is also steered into the running manager and leaves the queue when that turn completes; card/CardLife.tla
-\* checks that delivery.
+\* and bot/Delivery.tla check that delivery.
 \* The queue, held reports, cut-off tasks and Stop live in the event log, so they survive a restart.
 \* Every message and report is counted when it is made. It is then heard by the manager, waiting in the queue
 \* or held, or dropped by Stop. Nothing else may make it disappear.
@@ -172,34 +172,42 @@ YouPressStop ==
   /\ queue' = <<>> /\ held' = 0 /\ waitTimer' = FALSE
   /\ UNCHANGED <<paused, cutOffUntold, made, subs, believe, outs>>
 
-\* app.ts skips a generic wake when a matching report already has resume set.
+\* app.ts skips a generic wake when a matching report already has resume set and the bot hasn't read it (readIn). A report
+\* the bot has read stays heard, and the resumed turn goes on from there.
 ChittiRestarts ==
-  LET resumes == Busy /\ ~stopLogged /\ InFlight = 0
+  \E read \in {FALSE, TRUE} :
+  LET resumes == Busy /\ ~stopLogged /\ (InFlight = 0 \/ read)
       free == ~paused /\ believe
-      base == IF resumes /\ ~free THEN Append(Recovered, None) ELSE Recovered
+      kept == IF read THEN queue ELSE Recovered
+      count == IF read THEN heard ELSE BeforeReport
+      base == IF resumes /\ ~free THEN Append(kept, None) ELSE kept
       q == IF held > 0 THEN Append(base, Reports(held)) ELSE base
   IN /\ IF resumes /\ free
-          THEN manager' = "run" /\ queue' = q /\ turnItem' = None /\ waitTimer' = FALSE /\ heard' = BeforeReport
+          THEN manager' = "run" /\ queue' = q /\ turnItem' = None /\ waitTimer' = FALSE /\ heard' = count
           ELSE IF q # <<>> /\ free
-            THEN /\ manager' = "run" /\ turnItem' = Head(q) /\ heard' = Plus(BeforeReport, Head(q))
+            THEN /\ manager' = "run" /\ turnItem' = Head(q) /\ heard' = Plus(count, Head(q))
                  /\ queue' = Tail(q) /\ waitTimer' = FALSE
-            ELSE manager' = "none" /\ queue' = q /\ waitTimer' = (q # <<>> /\ ~paused) /\ heard' = BeforeReport /\ turnItem' = None
+            ELSE manager' = "none" /\ queue' = q /\ waitTimer' = (q # <<>> /\ ~paused) /\ heard' = count /\ turnItem' = None
      /\ worker' = "none" /\ held' = 0
      /\ cutOffUntold' = (cutOffUntold /\ manager' # "run")
      /\ stopLogged' = FALSE
      /\ UNCHANGED <<paused, stopped, made, dropped, subs, believe, outs>>
 
 \* An update stopped the bot between two calls (SafeRestart.tla). runner.park() saves the turn and carryOn() starts the
-\* manager and the worker again in their own sessions. A manager that was given a report directly, or that a pause had
-\* already cut off, doesn't come back: drain() goes on with the queue, where the report still is. A worker that was
+\* manager and the worker again in their own sessions. A manager that was given a report directly and hasn't
+\* read it, or that a pause had already cut off, doesn't come back: drain() goes on with the queue, where the report still is. A worker that was
 \* being cut off ends. app.ts picks up the held reports.
 ChittiCarriesOn ==
   /\ Busy /\ ~stopLogged /\ ~paused
-  /\ LET q == IF held > 0 THEN Append(Recovered, Reports(held)) ELSE Recovered
-     IN IF manager = "run" /\ (turnItem.m > 0 \/ turnItem.r = 0)
-          THEN /\ manager' = "run" /\ turnItem' = [turnItem EXCEPT !.r = 0]
-               /\ queue' = q /\ heard' = BeforeReport /\ waitTimer' = FALSE
-          ELSE DrainItems("none", q, BeforeReport)
+  /\ \E read \in {FALSE, TRUE} :
+     LET kept == IF read THEN queue ELSE Recovered
+         count == IF read THEN heard ELSE BeforeReport
+         q == IF held > 0 THEN Append(kept, Reports(held)) ELSE kept
+     IN /\ read => manager = "run"
+        /\ IF manager = "run" /\ (turnItem.m > 0 \/ turnItem.r = 0 \/ read)
+             THEN /\ manager' = "run" /\ turnItem' = [turnItem EXCEPT !.r = 0]
+                  /\ queue' = q /\ heard' = count /\ waitTimer' = FALSE
+             ELSE DrainItems("none", q, count)
   /\ worker' = IF worker = "run" THEN "run" ELSE "none"
   /\ held' = 0 /\ stopLogged' = FALSE
   /\ cutOffUntold' = (cutOffUntold /\ (manager = "run" \/ manager' # "run"))

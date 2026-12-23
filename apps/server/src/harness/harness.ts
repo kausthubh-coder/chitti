@@ -3,7 +3,7 @@ import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 import type { WorkerKind } from "../bots/workers.logic.ts";
 import type { CallGate } from "../restart/safePoint.ts";
 
-export type ToolServer = { url: string; token: string; agent: string; waiting?: () => number };
+export type ToolServer = { url: string; token: string; agent: string; endWaits?: (reason: string | null) => void };
 
 export type TurnRequest = {
   model?: WorkerKind;
@@ -41,6 +41,7 @@ ${request.text}`;
 
 export type HarnessEvent =
   | { type: "accepted" }
+  | { type: "read"; id: string }
   | { type: "session"; session: string }
   | { type: "text"; itemId: string; text: string; done: boolean }
   | { type: "step"; itemId: string; step: Step; browserPending?: true }
@@ -70,7 +71,7 @@ export interface Harness {
   readonly name: HarnessName;
   readonly computerUse?: boolean;
   run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult>;
-  steer(session: string, text: string, images: string[]): Promise<boolean>;
+  steer(session: string, text: string, images: string[], id?: string): Promise<boolean>;
   quick?(request: { instructions: string; text: string; signal: AbortSignal }): Promise<string>;
   limits(): Promise<Limits | null>;
   account(): Promise<Account | null>;

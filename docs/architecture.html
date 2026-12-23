@@ -307,7 +307,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 </svg></div>
 <ol class="steps">
 <li>The app sends <code>chat.send</code>. <code>forModel()</code> tags your message <code>[msg 1a2b3c4d]</code> and adds any replies, reactions and images.</li>
-<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn in your chat, THEN it steers your message into that turn instead. IF it is running a routine, THEN the routine steps aside first (16).</li>
+<li><code>runner.send()</code> starts a manager turn. IF the manager is already mid-turn in your chat, THEN it hands your message to that turn instead. IF it is running a routine, THEN the routine finishes its tool call and steps aside first (16).</li>
 <li>The runner builds the prompt: shared text, manager role, the bot’s short memory. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
@@ -338,7 +338,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Parallel workers share the bot's Chrome. Each uses its own tabs. The runner refuses a second helper with the same brief.</li>
 <li>A helper holds each page whose full address is in its brief, each page it asks to submit on, and the Mac's apps from its first call there. Everyone else in the bot is refused until it finishes, and hears who has it (<code>claim</code> in <code>runner.ts</code>). The manager holds things the same way until its turn ends or it hands the job over.</li>
 <li>A worker’s report is final. A command a Claude worker left running in the background stops when it reports.</li>
-<li> A correction increments the worker’s revision and stops the old attempt. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
+<li> A correction increments the worker’s revision and stops the old attempt once its tool call is over, after two minutes at most. Its replacement waits for that attempt to exit and keeps the same claims. The runner drops late reports. A manager retry carries forward chat updates and images. A failure reaches the manager while unrelated workers continue.</li>
 <li><span class="if">IF</span> one worker finishes while others still run, <span class="if">THEN</span> its report waits. All reports reach the manager together when the last worker ends, or after 2 minutes with a "Still working" note (<code>HOLD_REPORTS_MS</code>).</li>
 <li>The manager sees running assignments, pending decisions and the last eight outcomes. Chitti records accepted changes as <code>work.updated</code> and saves a brief report on <code>work.ended</code>. A report still needs verification.</li>
 <li>Every thread survives a restart. <code>sol</code> and the Opus manager keep theirs in <code>session.started</code>. The Astra manager (<code>manager</code>) and every other worker name keep theirs in <code>thread.changed</code>. A thread the harness no longer has is cleared, and the next follow-up starts fresh with that worker's last assignment as background.</li>
@@ -348,15 +348,17 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s4-2"><span class="n">4.2</span>Talking while workers work</h3>
 <ol class="steps">
-<li>IF the manager is mid-turn in your chat, THEN your message steers into that turn. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
-<li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). Claude also gives a result when your message interrupts it, and the tools stay open past that one. An answer your message cut off is dropped.</li>
-<li>IF a Chitti, Chrome or Mac call is running when you write, THEN Claude gets your message when that call has its result, so nothing is sent or clicked twice. IF the call only waits for you or for the screen, THEN your message goes in right away. A script stops right away too, unless it has internet.</li>
+<li>IF the manager is mid-turn in your chat, THEN your message joins that turn. The bot reads it with the result of the tool call in hand. A message never cancels a call: only Stop does. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
+<li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). If you write while the bot is writing its answer, it finishes that text, reads your message and answers again. The chat keeps only the last text of a turn.</li>
+<li>IF any tool call is running when you write, a script too, THEN the bot gets your message together with that call’s result, so nothing is sent or clicked twice.</li>
 <li>IF Claude goes idle and none of its results names your message, THEN Chitti first checks that Claude has read everything it was sent, and the turn ends.</li>
 <li>IF Chitti is cut off before Claude read a message you sent during a call, THEN the bot gets that message again when it picks its work back up.</li>
 <li>IF you write before a send that a rule allows has left, THEN it doesn't go out.</li>
 <li>IF only workers run, THEN your message starts a new manager turn on the same session.</li>
 <li>To change a job, the manager calls <code>work</code> with the worker's name. The worker gets "Update from the manager: …".</li>
 <li>If a manager fails after taking a worker report mid-turn, its replacement receives the report.</li>
+<li>Card answers, your messages and worker reports each have an ID. The model program says which ones the bot has read, and Chitti saves that. After an update the bot gets only what it hasn’t read.</li>
+<li>A call that only waits for you, such as a card or Take over, ends when a message comes in. The card stays open, and the bot calls again if it still needs you.</li>
 <li>To cancel, the manager calls <code>stop_work</code>, with a name or for all. No report comes back.</li>
 </ol>
 

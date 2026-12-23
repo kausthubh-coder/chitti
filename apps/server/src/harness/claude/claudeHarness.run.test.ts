@@ -6,10 +6,11 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { createRunner } from "../../bots/runner.ts";
 import { openEventLog } from "../../events/eventLog.ts";
 import { createLeases } from "../../leases/leases.ts";
+import { MESSAGE_CAME } from "../../tools/runContext.ts";
 import { FakeHarness } from "../fakeHarness.ts";
 import type { HarnessEvent, Limits, TurnRequest } from "../harness.ts";
 
-type Sent = { uuid?: string; message: { content: unknown } };
+type Sent = { uuid?: string; priority?: string; message: { content: unknown } };
 type Prompt = string | AsyncIterable<Sent>;
 type Call = { resume: string | undefined; prompts: unknown[] };
 
@@ -22,6 +23,7 @@ let profileScript: ((options: Options, prompt: string) => unknown[]) | undefined
 let conversation: ((prompt: AsyncIterable<Sent>, options: Options) => AsyncGenerator<unknown>) | undefined;
 let stopTask = async (_id: string) => {};
 let mcpServerStatus = async () => {};
+const takenBack: string[] = [];
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: Options }) => {
@@ -29,6 +31,7 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
       return Object.assign(conversation(prompt, options), {
         stopTask: (id: string) => stopTask(id),
         mcpServerStatus: () => mcpServerStatus(),
+        cancelAsyncMessage: async (uuid: string) => takenBack.push(uuid) > 0,
       });
     return (async function* () {
       const call: Call = { resume: options.resume, prompts: [] };
@@ -193,67 +196,52 @@ test("tools stay open through one correction, two close together, and until the 
   expect(await harness.steer("s", "Too late", [])).toBe(false);
 });
 
-test("a correction in the middle of the answer leaves one answer, without the sentence it cut off", async () => {
+test("a correction in the middle of the answer lets that sentence end, then gets its own answer", async () => {
   const harness = new ClaudeHarness();
   claudeTalks(async function* (inbox) {
     const first = await inbox.next();
-    const [start, open, delta, stop] = says("cut", "The red one is the b");
+    const [start, open, delta, stop] = says("first", "The red one is the best");
     yield* [start, open, delta];
     await harness.steer("s", "Use the blue one", []);
     const second = await inbox.next();
-    yield { type: "assistant", aborted: true, parent_tool_use_id: null, message: { content: [{ type: "text" }] } };
     yield stop;
-    yield { ...answered(first), terminal_reason: "aborted_streaming" };
-    yield* says("whole", "The blue one is best");
-    yield answered(second);
+    yield* says("second", "The blue one it is");
+    yield answered(first, second);
   });
   const events: HarnessEvent[] = [];
   const result = await harness.run(request("s", new AbortController().signal), (event) => events.push(event));
   expect(result.status).toBe("completed");
-  expect(finished(events)).toEqual(["The blue one is best"]);
+  expect(finished(events)).toEqual(["The red one is the best", "The blue one it is"]);
 });
 
-const toolResult = (id: string) => ({
-  type: "user",
-  message: { content: [{ type: "tool_result", tool_use_id: id, content: "Sent" }] },
-});
-
-test("a correction during a Chitti, Chrome or Mac call waits until that call has its result", async () => {
+test("nothing sent into a running turn may cancel its call, and Chitti learns when Claude has read it", async () => {
   const harness = new ClaudeHarness();
-  const heard: boolean[] = [];
+  const sent: (string | undefined)[] = [];
+  const events: HarnessEvent[] = [];
+  const waits: (string | null)[] = [];
+  const reads = () => events.filter(({ type }) => type === "read");
   claudeTalks(async function* (inbox) {
     const first = await inbox.next();
-    await inbox.calls("mcp__chitti__use_account", "send");
-    expect(await harness.steer("s", "End with PLUM", [])).toBe(true);
-    heard.push(await inbox.heard());
-    yield toolResult("send");
-    heard.push(await inbox.heard());
+    await inbox.calls("mcp__chitti__need_you", "call");
+    expect(await harness.steer("s", "End with PLUM", [], "answer-1")).toBe(true);
     const second = await inbox.next();
+    sent.push(first.priority, second.priority);
+    yield { type: "system", subtype: "status", session_id: "s", user_message_uuids: [first.uuid] };
+    await inbox.open();
+    waits.push("sent");
+    expect(reads()).toEqual([]);
+    yield { type: "system", subtype: "status", session_id: "s", user_message_uuids: [first.uuid, second.uuid] };
+    expect(reads()).toEqual([{ type: "read", id: "answer-1" }]);
+    waits.push("read");
     yield answered(first, second);
   });
-  const result = await harness.run(request("s", new AbortController().signal), () => {});
+  const turn = request("s", new AbortController().signal);
+  const endWaits = (reason: string | null) => void (waits.at(-1) !== reason && waits.push(reason));
+  const result = await harness.run({ ...turn, tools: { ...turn.tools, endWaits } }, (event) => events.push(event));
   expect(result.status).toBe("completed");
-  expect(heard).toEqual([false, true]);
-});
-
-test("a correction gets through at once while the call only waits for him, and during a script", async () => {
-  for (const [name, waiting] of [
-    ["mcp__chitti__need_you", 1],
-    ["Bash", 0],
-  ] as const) {
-    const harness = new ClaudeHarness();
-    const heard: boolean[] = [];
-    claudeTalks(async function* (inbox) {
-      const first = await inbox.next();
-      await inbox.calls(name, "call");
-      await harness.steer("s", "Never mind", []);
-      heard.push(await inbox.heard());
-      yield answered(first, await inbox.next());
-    });
-    const turn = request("s", new AbortController().signal);
-    await harness.run({ ...turn, tools: { ...turn.tools, waiting: () => waiting } }, () => {});
-    expect(heard).toEqual([true]);
-  }
+  expect(sent).toEqual([undefined, "next"]);
+  expect(waits).toEqual([MESSAGE_CAME, "sent", null, "read", null]);
+  expect(reads()).toHaveLength(1);
 });
 
 const session = (state: "idle" | "running") => ({ type: "system", subtype: "session_state_changed", state });
@@ -311,16 +299,18 @@ test("a correction that crosses Claude going idle still gets its answer with too
   expect(finished(events)).toEqual(["Two blue ones"]);
 });
 
-test("a turn stopped between two calls for an update ends there, also with a correction not answered yet", async () => {
+test("a turn stopped between two calls ends there, and Claude gives back a message it has not read", async () => {
   const harness = new ClaudeHarness();
   const open: boolean[] = [];
   const asked: string[] = [];
   const refusals: unknown[] = [];
   claudeTalks(async function* (inbox) {
     const first = await inbox.next();
-    refusals.push(await inbox.gate("mcp__chitti__use_account", "send"));
     await harness.steer("s", "Two of them", []);
-    await inbox.next();
+    const second = await inbox.next();
+    refusals.push(await inbox.gate("mcp__chitti__use_account", "send"));
+    expect(takenBack).toEqual([second.uuid!]);
+    expect(await harness.steer("s", "And a third", [])).toBe(false);
     yield { ...answered(first), terminal_reason: "hook_stopped" };
     open.push(await inbox.open());
   });
@@ -329,6 +319,9 @@ test("a turn stopped between two calls for an update ends there, also with a cor
       asked.push(id);
       return false;
     },
+    asked() {},
+    forgetAsked() {},
+    refusal: () => "Not run",
     started() {},
     ended() {},
   };
@@ -336,7 +329,7 @@ test("a turn stopped between two calls for an update ends there, also with a cor
   const result = await harness.run({ ...turn, calls: gate }, () => {});
   expect(result.status).toBe("completed");
   expect(asked).toEqual(["send"]);
-  expect(refusals).toEqual([expect.objectContaining({ continue: false })]);
+  expect(refusals).toEqual([expect.objectContaining({ continue: false, stopReason: "Not run" })]);
   expect(open).toEqual([false]);
 });
 

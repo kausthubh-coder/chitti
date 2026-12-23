@@ -1839,6 +1839,7 @@ export const QueuedMessage = z.object({
     )
     .optional(),
   answerId: z.string().optional(),
+  readIn: z.array(z.string()).optional(),
   answerRetry: z.object({ count: z.number().int().positive(), at: z.number() }).optional(),
   answerHarness: z.literal("codex").optional(),
   answerAcceptedBy: z.array(z.object({ harness: HarnessName, session: z.string().nullable() })).optional(),

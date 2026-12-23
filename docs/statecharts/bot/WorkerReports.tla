@@ -28,6 +28,12 @@ Begin ==
   /\ manager' = IF manager = "idle" THEN "direct" ELSE "steering"
   /\ UNCHANGED <<finished, held, settled, stopped, update>>
 
+\* markRead saves that the bot's session read the report. It stays in the queue until the turn is over.
+ReadReport ==
+  /\ manager \in {"direct", "accepted"} /\ queue = "unconfirmed"
+  /\ queue' = "read"
+  /\ UNCHANGED <<finished, held, manager, settled, stopped, update>>
+
 SteerReturns ==
   /\ manager = "steering" /\ manager' \in {"accepted", "busy"}
   /\ UNCHANGED <<report, update>>
@@ -47,31 +53,37 @@ AcceptCorrection ==
 NoBackup ==
   /\ manager = "direct" /\ correction # "none"
   /\ manager' = "idle" /\ deferred' = TRUE /\ correction' = "none" /\ copies' = Retain
-  /\ UNCHANGED report
+  /\ queue' = "unconfirmed"
+  /\ UNCHANGED <<finished, held, settled, stopped>>
 
-\* runManager retires a direct delivery on a terminal result. A steer needs a completed manager.
+\* runManager retires a direct delivery on a terminal result. A steer needs a completed manager. A turn that carried on
+\* after an update or a crash has read the report already, so drain drops it. Any other turn that ends early brings a
+\* read report back (bringBack).
 End(result) ==
   /\ manager # "idle"
   /\ result # "retry" \/ correction = "none"
-  /\ LET retire == (manager = "direct" /\ result # "retry") \/ (manager = "accepted" /\ result = "done")
-     IN queue' = IF retire THEN "empty" ELSE queue
-  /\ settled' = (settled \/ (manager = "direct" /\ result # "retry") \/ (manager = "accepted" /\ result = "done"))
+  /\ LET retire == \/ (manager = "direct" /\ result # "retry")
+                    \/ (manager = "accepted" /\ result = "done")
+                    \/ (manager \in {"busy", "resume"} /\ queue = "read")
+     IN /\ queue' = IF retire THEN "empty" ELSE IF queue = "read" THEN "unconfirmed" ELSE queue
+        /\ settled' = (settled \/ retire)
   /\ manager' = "idle" /\ correction' = "none"
   /\ copies' = IF settled' THEN 0 ELSE copies
   /\ UNCHANGED <<finished, held, stopped, deferred>>
 
-\* app.ts suppresses the generic resume for this origin. A queued delivery still needs drain.
+\* app.ts suppresses the generic resume for this origin while the bot hasn't read the report. A queued delivery still
+\* needs drain.
 Restart ==
   /\ manager' = IF manager # "idle" /\ queue # "unconfirmed" /\ ~stopped THEN "resume" ELSE "idle"
   /\ correction' = "none"
   /\ UNCHANGED <<report, copies, deferred>>
 
-\* An update stopped the bot between two calls (SafeRestart.tla). A manager that was given the report directly doesn't
-\* carry on: the report is still in the queue, and drain delivers it. A manager that had it steered in carries on, and
-\* the unconfirmed report is offered again after that turn. The correction stays with the saved report.
+\* An update stopped the bot between two calls (SafeRestart.tla). A manager that was given the report directly and
+\* hasn't read it doesn't carry on: the report is still in the queue, and drain delivers it. Any other manager carries
+\* on, and a report it hasn't read is offered again after that turn. The correction stays with the saved report.
 CarryOn ==
   /\ manager # "idle" /\ ~stopped
-  /\ manager' = IF manager = "direct" THEN "idle" ELSE "busy"
+  /\ manager' = IF manager = "direct" /\ queue # "read" THEN "idle" ELSE "busy"
   /\ correction' = "none"
   /\ UNCHANGED <<report, copies, deferred>>
 
@@ -81,7 +93,7 @@ Stop ==
   /\ correction' = "none" /\ copies' = 0
   /\ UNCHANGED <<finished, settled, deferred>>
 
-Next == FinishWorker \/ Flush \/ Begin \/ SteerReturns \/ Restart \/ CarryOn \/ Stop
+Next == FinishWorker \/ Flush \/ Begin \/ ReadReport \/ SteerReturns \/ Restart \/ CarryOn \/ Stop
         \/ UserCorrects \/ AcceptCorrection \/ NoBackup
         \/ \E result \in {"done", "terminal", "retry"} : End(result)
 
@@ -89,5 +101,7 @@ Count(b) == IF b THEN 1 ELSE 0
 PendingReportSurvives == ~stopped => Count(finished) = Count(held) + Count(queue # "empty") + Count(settled)
 StoppedReportsStayStopped == stopped => manager = "idle" /\ ~held /\ queue = "empty"
 OneResume == manager = "resume" => queue # "unconfirmed"
+\* A report the bot has read is with a turn. It never waits alone, where drain would drop it unfinished.
+ReadReportHasATurn == queue = "read" => manager # "idle"
 CorrectionSurvivesLimit == (deferred \/ correction = "accepted") /\ ~settled /\ ~stopped => copies = 1
 ====

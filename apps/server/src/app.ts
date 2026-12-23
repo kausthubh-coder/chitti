@@ -728,7 +728,7 @@ export function createChitti(options: AppOptions) {
     screenTools.guard,
     runner.origin,
     permissions.sawResult,
-    safePoint.atServer,
+    async (botId, worker) => ((await safePoint.atServer(botId, worker)) ? null : safePoint.refusal(botId, worker)),
   );
   const approved = approvedCalls({
     log,
@@ -995,7 +995,12 @@ export function createChitti(options: AppOptions) {
     const pending = log
       .state()
       .bots[botId]?.queue?.some(
-        (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
+        (m) =>
+          m.reportId &&
+          m.resume &&
+          !m.readIn?.length &&
+          !m.routineRunIds &&
+          originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
       );
     if (pending) continue;
     const s = log.state().bots[botId]!;
