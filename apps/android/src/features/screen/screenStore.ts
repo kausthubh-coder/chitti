@@ -1,4 +1,10 @@
-import { type BrowserHold, type BrowserOutcome, browserHold, reopenedHold } from "@chitti/core/browserViewer.logic";
+import {
+  type BrowserHold,
+  type BrowserOutcome,
+  browserHold,
+  hasControl,
+  reopenedHold,
+} from "@chitti/core/browserViewer.logic";
 import { browserResource, HUMAN } from "@chitti/core/protocol";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
@@ -95,6 +101,9 @@ export const screens = {
       cancel,
     });
     if (!receipt.ok && current?.botId === botId && view === current) set({ ...current, error: receipt.error });
+  },
+  uncoverChat(botId: string) {
+    if (view?.botId === botId && !hasControl(getClient().getSnapshot().state, botId, view.control)) screens.show(false);
   },
   show(full: boolean) {
     if (view && view.full !== full) set({ ...view, full });

@@ -21,6 +21,10 @@ export function browserHold(state: AppState, botId: string, claimId: string): Br
   return { takeoverSeq: takeover.seq, epoch: takeover.epoch, claimId };
 }
 
+export function hasControl(state: AppState, botId: string, control?: BrowserHold) {
+  return !!control && browserHold(state, botId, control.claimId)?.takeoverSeq === control.takeoverSeq;
+}
+
 export function reopenedHold(state: AppState, botId: string, claimId: string, current?: BrowserHold) {
   const held = browserHold(state, botId, claimId);
   if (!held) return undefined;
