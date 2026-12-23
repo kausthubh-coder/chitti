@@ -103,6 +103,7 @@ export type RunnerDeps = {
   sessions?: Sessions;
   compactAfterMs?: number;
   holdReportsMs?: number;
+  onCall?: (botId: string) => boolean;
   answerRetryMs?: number;
   safePoint?: SafePoint;
 };
@@ -1888,7 +1889,7 @@ export function createRunner(deps: RunnerDeps) {
           log.append(done.event, { type: "reports.changed", botId, reports: [...held(botId), report] });
         } else log.append(done.event);
         const still = [...b.workers.values()].some((w) => !w.quiet);
-        if (still && held(botId).length && done.status !== "failed") holdReports(botId, b);
+        if (still && held(botId).length && done.status !== "failed" && !deps.onCall?.(botId)) holdReports(botId, b);
         else {
           const note = still
             ? `\n\nStill working: ${[...b.workers.values()]

@@ -184,6 +184,19 @@ export const GREET_HIM =
 
 const STOP_LIMIT_MS = 6000;
 
+const WORK_EVENTS = new Set([
+  "turn.started",
+  "turn.stopped",
+  "turn.ended",
+  "steps.updated",
+  "work.started",
+  "work.updated",
+  "work.ended",
+  "list.changed",
+  "list.marked",
+  "card.closed",
+]);
+
 export function createChitti(options: AppOptions) {
   mkdirSync(options.home, { recursive: true });
   const log = openEventLog(join(options.home, "events.sqlite"));
@@ -396,6 +409,7 @@ export function createChitti(options: AppOptions) {
     sessions,
     compactAfterMs: options.compactAfterMs,
     holdReportsMs: options.holdReportsMs,
+    onCall: (botId) => calls.busy().includes(botId),
     answerRetryMs: options.answerRetryMs,
     safePoint,
   });
@@ -486,6 +500,8 @@ export function createChitti(options: AppOptions) {
     },
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),
+    stopJob: (botId, stop) =>
+      dispatch(newId(), "workId" in stop ? { type: "work.stop", botId, ...stop } : { type: "turn.stop", botId }),
     privateTurn: (botId) => runner.privateTurn(botId),
     modelOf: (botId) => MODEL_NAMES[runner.managerHarness(botId) ?? ""] ?? null,
     report: options.report,
@@ -713,11 +729,11 @@ export function createChitti(options: AppOptions) {
     if (event.type === "bot.updated" && event.patch.voiceSettings) calls.voiceChanged(event.botId);
     if (event.type === "item.added" && event.item.kind === "bot" && !event.item.voiceNote) calls.botSaid(event.item);
     if (event.type === "item.added" && event.item.kind === "error") calls.problem(event.item.botId);
-    if (event.type === "turn.started" || event.type === "turn.ended" || event.type === "steps.updated")
-      calls.activity(event.botId);
+    if (WORK_EVENTS.has(event.type) && "botId" in event) calls.activity(event.botId);
     if (event.type === "item.added" && event.item.kind === "card" && !event.item.answer) {
       if (needsHim(event.item.card)) runner.markPrivateTurn(event.item.botId);
       calls.cardShown(event.item);
+      calls.activity(event.item.botId);
     }
     if (event.type === "card.closed") calls.cardClosed(event.botId, event.itemId);
     if (event.type === "turn.started") browsers.setBusy(event.botId, true);

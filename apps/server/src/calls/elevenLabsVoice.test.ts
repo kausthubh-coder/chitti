@@ -24,8 +24,11 @@ async function until(check: () => unknown, what: string) {
 
 const VOICES: object[] = [{ voice_id: "v2" }, { voice_id: "v1" }];
 
-function elevenLabs(broken?: { status: number; body: string }, voices = VOICES) {
-  const agents: { agent_id: string; name: string }[] = [];
+function elevenLabs(
+  broken?: { status: number; body: string },
+  voices = VOICES,
+  agents: { agent_id: string; name: string }[] = [],
+) {
   const created: Record<string, unknown>[] = [];
   const got: Record<string, unknown>[] = [];
   const far = { send: (_: unknown) => {}, close: (_reason = "") => {} };
@@ -38,8 +41,17 @@ function elevenLabs(broken?: { status: number; body: string }, voices = VOICES) 
       if (broken) return new Response(broken.body, { status: broken.status });
       if (req.headers.get("xi-api-key") !== KEY) return new Response("bad key", { status: 401 });
       if (pathname === "/v1/voices") return Response.json({ voices });
-      if (pathname === "/v1/convai/agents")
-        return Response.json({ agents: agents.filter((a) => a.name.includes(searchParams.get("search")!)) });
+      if (pathname === "/v1/convai/agents") {
+        if (searchParams.has("search")) return Response.json({ agents: agents.slice(0, 1), has_more: false });
+        const from = Number(searchParams.get("cursor") ?? 0);
+        const next = from + Number(searchParams.get("page_size") ?? 30);
+        const more = next < agents.length;
+        return Response.json({
+          agents: agents.slice(from, next),
+          has_more: more,
+          next_cursor: more ? `${next}` : null,
+        });
+      }
       if (pathname === "/v1/convai/agents/create") {
         const body = await req.json();
         created.push(body);
@@ -74,6 +86,7 @@ const brief = {
   speed: "faster",
   language: "es",
   prompt: "You are school.",
+  opener: "Hey, it's school.",
 } as const;
 
 test("an ElevenLabs call sets up one private agent, speaks as the bot and hands work to Chitti", async () => {
@@ -86,7 +99,11 @@ test("an ElevenLabs call sets up one private agent, speaks as the bot and hands 
   expect(got[0]).toEqual({
     type: "conversation_initiation_client_data",
     conversation_config_override: {
-      agent: { prompt: { prompt: expect.stringMatching(/^You are school\.\n\n/) }, language: "es" },
+      agent: {
+        prompt: { prompt: expect.stringMatching(/^You are school\.\n\n/) },
+        first_message: "Hey, it's school.",
+        language: "es",
+      },
       tts: { speed: 1.15, voice_id: expect.stringMatching(/^v[12]$/) },
     },
   });
@@ -315,6 +332,27 @@ test("a voice ElevenLabs refuses in calls is never picked, and the bots on other
   expect(after).toEqual(before.map((voice) => (voice === "v3" ? "v1" : voice)));
 });
 
+test("a job he calls off is handed over with its name, and the voice is told it isn't stopped yet", async () => {
+  const { api, got, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  const line = await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  expect(line.saysOpener).toBe(true);
+  const parameters = { request: "Stop the taxi.", jobs: ["airport taxi"], kind: "stop" };
+  far.send({
+    type: "client_tool_call",
+    client_tool_call: { tool_name: "hand_off", tool_call_id: "t1", parameters },
+  });
+  await until(() => got.length === 2, "the answer to the tool");
+  expect(events).toEqual([{ type: "handoff", ...parameters, kind: "stop" }]);
+  expect(got[1]).toEqual({
+    type: "client_tool_result",
+    tool_call_id: "t1",
+    result:
+      "Being stopped, not confirmed yet. Say in a few words that you're stopping it. The app tells you when it has stopped.",
+    is_error: false,
+  });
+});
+
 test("the agent is found before he calls, once, so the call itself doesn't wait for it", async () => {
   const { api, created } = elevenLabs();
   const voice = elevenLabsVoice(store(KEY), api);
@@ -328,4 +366,68 @@ test("the agent is found before he calls, once, so the call itself doesn't wait 
   expect(await hurried.blocked()).toBeNull();
   await hurried.open(brief, () => {});
   expect(other.created).toHaveLength(1);
+});
+
+test("when he says nothing for a while, the turn ElevenLabs makes up for him has no line, sound or work", async () => {
+  const { api, got, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  const line = await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  far.send({ type: "tentative_user_transcript", tentative_user_transcription_event: { user_transcript: "..." } });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "..." } });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "Are you still there?" } });
+  far.send({ type: "audio", audio_event: { audio_base_64: base64(tone(20)), event_id: 1 } });
+  far.send({ type: "agent_response_complete" });
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "Yes." } });
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "Good." } });
+  far.send({ type: "audio", audio_event: { audio_base_64: base64(tone(20)), event_id: 2 } });
+  far.send({ type: "agent_response_complete" });
+  await until(() => events.at(-1)?.type === "said" && events.length >= 4, "the real answer");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Yes." },
+    { type: "caption", role: "bot", text: "Good." },
+    { type: "audio", pcm: tone(20) },
+    { type: "said", role: "bot", text: "Good." },
+  ]);
+
+  far.send({ type: "user_transcript", user_transcription_event: { user_transcript: "..." } });
+  far.send({ type: "ping", ping_event: { event_id: 7 } });
+  await until(() => got.some(({ type }) => type === "pong"), "the empty turn to arrive");
+  line.say("Your taxi is booked.", false);
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "Your taxi is booked." } });
+  far.send({ type: "agent_response_complete" });
+  await until(() => events.length >= 6, "the result");
+  expect(events.slice(4)).toEqual([
+    { type: "caption", role: "bot", text: "Your taxi is booked." },
+    { type: "said", role: "bot", text: "Your taxi is booked." },
+  ]);
+});
+
+test("a quiet mark he talks over never shows up as something the bot said", async () => {
+  const { api, far } = elevenLabs();
+  const events: VoiceEvent[] = [];
+  await elevenLabsVoice(store(KEY), api).open(brief, (event) => events.push(event));
+  const heard = (text: string) =>
+    far.send({ type: "user_transcript", user_transcription_event: { user_transcript: text } });
+  heard("Sam, pass me the salt.");
+  far.send({ type: "agent_response", agent_response_event: { agent_response: "[quiet]" } });
+  far.send({ type: "interruption", interruption_event: { event_id: 1 } });
+  far.send({
+    type: "agent_response_correction",
+    agent_response_correction_event: { corrected_agent_response: "[quiet..." },
+  });
+  heard("One more thing.");
+  await until(() => events.filter((e) => e.type === "said").length >= 2 && events.at(-1)?.type === "said", "his words");
+  expect(events).toEqual([
+    { type: "said", role: "you", text: "Sam, pass me the salt." },
+    { type: "aside" },
+    { type: "flush" },
+    { type: "said", role: "you", text: "One more thing." },
+  ]);
+});
+
+test("after a restart a call uses the agent it already made, though ElevenLabs' search misses it", async () => {
+  const others = Array.from({ length: 150 }, (_, i) => ({ agent_id: `other${i}`, name: `Chitti calls old${i}` }));
+  const { api, created } = elevenLabs(undefined, VOICES, others);
+  for (let start = 0; start < 3; start++) (await elevenLabsVoice(store(KEY), api).open(brief, () => {})).close();
+  expect(created).toHaveLength(1);
 });

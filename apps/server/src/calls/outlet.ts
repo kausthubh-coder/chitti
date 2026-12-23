@@ -9,6 +9,7 @@ export type Outlet = ReturnType<typeof createOutlet>;
 
 export function createOutlet(deps: {
   send: (pcm: Int16Array, position: number) => void;
+  heard: () => boolean;
   sounded: () => void;
   quieted: (end: number) => void;
   now?: () => number;
@@ -40,6 +41,7 @@ export function createOutlet(deps: {
   }
 
   function pump() {
+    if (!deps.heard()) return;
     const at = now();
     const played = clockFrom + (at - clockAt);
     if (pcmMs(sent) < played) {

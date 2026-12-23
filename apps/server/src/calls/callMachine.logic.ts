@@ -25,6 +25,25 @@ import {
   spokenDecision,
 } from "./calls.logic.ts";
 import { type Heard, hearRoom, mayTell, mostlyHeard, newRoom, type Room } from "./floor.logic.ts";
+import {
+  board,
+  finishedFirst,
+  hasStopped,
+  helperOf,
+  type Job,
+  type JobKind,
+  jobNamed,
+  mayStillRun,
+  mentions,
+  NO_WORK,
+  nameOf,
+  newJob,
+  rightNow,
+  type Stop,
+  saysStop,
+  type Work,
+  whatToStop,
+} from "./jobs.logic.ts";
 import { type LevelOf, LOUD } from "./pcm.logic.ts";
 import type { VoiceEvent } from "./voice.ts";
 
@@ -69,15 +88,16 @@ type Request = { words: string[]; meant: string[]; maybeAside: string[]; since: 
 
 type Talk = {
   utterances: Utterance[];
-  handing: { meant: string; until: number }[];
+  handing: { meant: string; jobs: string[]; kind: JobKind; until: number }[];
   request: Request | null;
   lastRequest: { text: string; at: number } | null;
   askedBefore: boolean;
-  pending: string[];
+  jobs: Job[];
+  work: Work;
+  idleSince: number | null;
   owed: Owed[];
   cue: { cardId: string; question: string; asked: boolean; endsAt: number | null } | null;
   outcome: { turnId: string; text: string } | null;
-  step: string | null;
 };
 
 type Sound = {
@@ -108,7 +128,7 @@ export type Call = {
   talk: Talk;
   sound: Sound;
   report: Report;
-  shown: { state: string; running: string };
+  shown: { state: string; running: string; board: string };
 };
 
 export type Skipped = CallRunning["skipped"];
@@ -117,7 +137,7 @@ export type CallInput =
   | { type: "tick" }
   | { type: "picked-up" }
   | { type: "hung-up"; by: CallEnder; declined?: true }
-  | { type: "line-opened"; attempt: number; voice: SpeakingVoice; skipped: Skipped }
+  | { type: "line-opened"; attempt: number; voice: SpeakingVoice; saysOpener: boolean; skipped: Skipped }
   | { type: "line-refused"; attempt: number; skipped: Skipped; tried: string[] }
   | { type: "voice"; attempt: number; event: Exclude<VoiceEvent, { type: "audio" } | { type: "flush" }> }
   | { type: "talked-over"; attempt: number; heard: Heard }
@@ -131,7 +151,7 @@ export type CallInput =
   | { type: "hold"; on: boolean }
   | { type: "replied"; itemId: string; text: string; privateToChat: boolean; turnId: string }
   | { type: "problem" }
-  | { type: "step"; title: string | null }
+  | { type: "work"; work: Work }
   | { type: "card-shown"; cardId: string }
   | { type: "card-closed"; cardId: string }
   | { type: "typed"; text: string }
@@ -150,7 +170,8 @@ export type Effect =
   | { do: "note"; text: string }
   | { do: "let-him-in" }
   | { do: "forget-mic" }
-  | { do: "judge"; words: string };
+  | { do: "judge"; words: string }
+  | { do: "stop"; stop: Stop };
 
 export type World = {
   now: number;
@@ -177,6 +198,9 @@ const MOST_TELLS = 2;
 const STEADY_MS = 30_000;
 const TRY_AGAIN_MS = [0, 500, 1_500];
 export const AWAY_MS = 30_000;
+const IDLE_MS = 1_500;
+const LATE_MS = 60_000;
+const STOPPING_MS = 10_000;
 const DROPPED = "Sorry, I dropped for a second.";
 
 export function newCall(facts: Facts, phase: Phase, now: number): Call {
@@ -192,11 +216,12 @@ export function newCall(facts: Facts, phase: Phase, now: number): Call {
       request: null,
       lastRequest: null,
       askedBefore: false,
-      pending: [],
+      jobs: [],
+      work: NO_WORK,
+      idleSince: null,
       owed: [],
       cue: null,
       outcome: null,
-      step: null,
     },
     sound: {
       room: newRoom(),
@@ -209,7 +234,7 @@ export function newCall(facts: Facts, phase: Phase, now: number): Call {
       played: [],
     },
     report: { startedAt: now, answeredMs: null, repliesMs: [], voices: [], skipped: [] },
-    shown: { state: "", running: "" },
+    shown: { state: "", running: "", board: "[]" },
   };
 }
 
@@ -238,6 +263,10 @@ export function resumedCall(state: AppState, facts: Facts, now: number, resumeMs
       call.talk.owed.push(owe(replyOf(item), now));
     if (item.kind === "card" && !item.answer && needsHim(item.card)) call.talk.owed.push(owe({ cardId: item.id }, now));
   }
+  const asked = items[lastAsked];
+  const { turn, works = [] } = state.bots[facts.botId]!;
+  if (works.length) call.talk.jobs = works.map(({ id, task }) => ({ ...newJob(nameOf(task), task, now), workId: id }));
+  else if (turn && asked?.kind === "user") call.talk.jobs = [newJob(nameOf(asked.text), asked.text, now)];
   return call;
 }
 
@@ -312,7 +341,7 @@ function take(s: Step, input: CallInput) {
       if (c.phase.at !== "live") return;
       c.phase.device = { at: "here" };
       c.sound.played = [];
-      c.shown = { state: "", running: "" };
+      c.shown = { ...c.shown, state: "", running: "" };
       return;
     case "device-left":
       if (c.phase.at !== "live" || c.phase.device.at !== "here") return;
@@ -339,15 +368,11 @@ function take(s: Step, input: CallInput) {
       return replied(s, input);
     case "problem":
       if (c.phase.at !== "live") return;
-      c.talk.pending = [];
+      c.talk.jobs = [];
       c.talk.owed.push(owe({ text: "I hit a problem. The details are in chat.", exact: false }, w.now));
       return;
-    case "step":
-      if (c.phase.at !== "live") return;
-      if (input.title && input.title !== c.talk.step && voiceOf(s))
-        s.out.push({ do: "note", text: `Still working. Right now: ${input.title}` });
-      c.talk.step = input.title;
-      return;
+    case "work":
+      return workChanged(s, input.work);
     case "card-shown":
       if (c.phase.at !== "live") return;
       c.talk.cue = null;
@@ -361,7 +386,7 @@ function take(s: Step, input: CallInput) {
       const text = scrubSpeech(input.text);
       c.talk.cue = null;
       c.talk.owed = c.talk.owed.filter(({ what }) => !("cardId" in what));
-      c.talk.pending.push(text);
+      startJobs(s, [], text, true);
       if (voiceOf(s)) s.out.push({ do: "note", text: `He typed this in chat and it's already being handled: ${text}` });
       return;
     }
@@ -391,6 +416,7 @@ function carryOn(s: Step) {
   if (line.at === "open" && line.ears.at === "shut" && w.now >= line.ears.until) openEars(s, line);
   takeHandoffs(s, false);
   sendWhenDone(s);
+  watchJobs(s);
   sayNext(s);
   showChanges(s);
 }
@@ -399,7 +425,8 @@ function showChanges(s: Step) {
   const { c, w } = s;
   if (!deviceHere(s)) return;
   const line = voiceOf(s);
-  const working = c.talk.pending.length > 0 && !!botOf(s)?.turn;
+  const { step: activity } = c.talk.work;
+  const working = c.talk.jobs.length > 0 && !!botOf(s)?.turn;
   const state: CallEvent =
     line?.mouth.at === "sounding"
       ? { type: "state", state: "speaking" }
@@ -407,7 +434,7 @@ function showChanges(s: Step) {
         ? { type: "state", state: "hearing" }
         : line && !working
           ? { type: "state", state: "listening" }
-          : { type: "state", state: "thinking", ...(c.talk.step ? { activity: c.talk.step } : {}) };
+          : { type: "state", state: "thinking", ...(activity ? { activity } : {}) };
   if (JSON.stringify(state) !== c.shown.state) show(s, state);
   c.shown.state = JSON.stringify(state);
   if (!line) return;
@@ -470,12 +497,21 @@ function wrapUp({ c, out }: Step, nextTurn: string | null) {
   c.talk.outcome = null;
 }
 
+export function openerOf({ phase, facts }: Call, { bots }: AppState): Opener {
+  if (phase.at === "live") return phase.line.at === "opening" ? phase.line.opener : null;
+  if (phase.at !== "connecting" || facts.assistant) return null;
+  const { from, reason, botId } = facts;
+  const text = from === "bot" ? (reason ?? "Hey, it's me. Got a sec?") : `Hey, it's ${botName(bots[botId]!.bot)}.`;
+  return { text, exact: true };
+}
+
 function lineOpened(s: Step, input: Extract<CallInput, { type: "line-opened" }>) {
   const { c, w } = s;
   if (!waitingFor(c, input.attempt)) return;
   const phase = c.phase as Extract<Phase, { at: "connecting" | "live" }>;
   const opening = phase.line as Extract<Line, { at: "opening" }>;
-  const line: Line = {
+  const opener = openerOf(c, w.state);
+  const line: Extract<Line, { at: "open" }> = {
     at: "open",
     attempt: input.attempt,
     since: w.now,
@@ -486,6 +522,7 @@ function lineOpened(s: Step, input: Extract<CallInput, { type: "line-opened" }>)
   noteSkipped(c, input.skipped);
   c.report.skipped = c.report.skipped.filter((skip) => skip.voice !== input.voice.label);
   c.report.voices.push({ voice: input.voice.label });
+  c.shown.board = JSON.stringify(board(c.talk.jobs, c.talk.work));
   if (phase.at === "connecting") {
     c.report.answeredMs = w.now - c.report.startedAt;
     c.phase = { at: "live", line, device: { at: "away", until: w.now + w.awayMs, afterRestart: false } };
@@ -495,15 +532,9 @@ function lineOpened(s: Step, input: Extract<CallInput, { type: "line-opened" }>)
       voice: input.voice.label,
       answeredMs: c.report.answeredMs,
     });
-    const { from, reason, assistant } = c.facts;
-    if (assistant) return;
-    const name = botName(botOf(s)!.bot);
-    const text = from === "bot" ? (reason ?? "Hey, it's me. Got a sec?") : `Hey, it's ${name}.`;
-    c.talk.owed.unshift(owe({ text, exact: true }, w.now));
-    return;
-  }
-  phase.line = line;
-  if (opening.opener) c.talk.owed.unshift(owe(opening.opener, w.now));
+  } else phase.line = line;
+  if (opener && input.saysOpener) line.mouth = { at: "asked", owed: owe(opener, w.now), until: w.now + SAID_BY_MS };
+  else if (opener) c.talk.owed.unshift(owe(opener, w.now));
   if (opening.dropped) show(s, { type: "switched", text: "The line dropped. You're still on." });
 }
 
@@ -746,7 +777,12 @@ function fromVoice(s: Step, attempt: number, event: Extract<CallInput, { type: "
       return;
     }
     case "handoff":
-      talk.handing.push({ meant: event.request, until: w.now + TRANSCRIPT_MS });
+      talk.handing.push({
+        meant: event.request,
+        jobs: event.jobs ?? [],
+        kind: event.kind ?? "new",
+        until: w.now + TRANSCRIPT_MS,
+      });
       return;
     case "aside":
       return aside(talk);
@@ -818,29 +854,124 @@ function takeHandoffs(s: Step, now: boolean) {
   const { talk } = s.c;
   while (talk.handing[0]) {
     if (!now && talk.utterances.some((u) => !u.final) && s.w.now < talk.handing[0].until) return;
-    const { meant } = talk.handing.shift()!;
+    const { meant, jobs, kind } = talk.handing.shift()!;
     const words = hisWords(talk);
-    if (words || !talk.utterances.length) addToRequest(s, words, meant.replace(/\s+/g, " ").trim());
+    const meaning = meant.replace(/\s+/g, " ").trim();
+    if (!words && talk.utterances.length) continue;
+    if (kind === "stop" && !now && stopJobs(s, jobs, words || meaning)) continue;
+    if (!addToRequest(s, words, meaning)) continue;
+    if (kind === "change") dropOutdated(s, jobs);
+    startJobs(s, jobs, meaning || words, false);
   }
 }
 
 function rescue(s: Step) {
   const { talk } = s.c;
   if (!talk.utterances.some((u) => u.text && !u.handed && !u.answered)) return false;
-  addToRequest(s, hisWords(talk), "");
+  const words = hisWords(talk);
+  if (addToRequest(s, words, "")) startJobs(s, [], words, false);
   return true;
 }
 
-function addToRequest({ c, w }: Step, words: string, meaning: string) {
+function addToRequest({ c, w }: Step, words: string, meaning: string): boolean {
   if ([words, meaning].some((text) => scrubSpeech(text) === "[removed]")) {
     const text = "Please don't say passwords or codes out loud. Use the private form in chat.";
     c.talk.owed.push(owe({ text, exact: true }, w.now));
-    return;
+    return false;
   }
   c.talk.request ??= { words: [], meant: [], maybeAside: [], since: w.now };
   if (words) c.talk.request.words.push(words);
   if (meaning) c.talk.request.meant.push(meaning);
-  c.talk.pending.push(meaning || words);
+  return true;
+}
+
+function startJobs({ c, w }: Step, names: string[], asked: string, sent: boolean) {
+  const { jobs } = c.talk;
+  for (const name of names.length ? names : [nameOf(asked)]) {
+    const same = jobNamed(
+      name,
+      jobs.filter((job) => !job.stopping),
+    );
+    if (same) Object.assign(same, { asked, sent, since: w.now, lateTold: false });
+    else jobs.push(newJob(name, asked, w.now, sent));
+  }
+}
+
+function dropOutdated(s: Step, names: string[]) {
+  const { talk } = s.c;
+  const outdated = ({ what }: Owed) => "replyId" in what && names.some((name) => mentions(what.text, name, talk.jobs));
+  talk.owed = talk.owed.filter((owed) => !outdated(owed));
+  const line = voiceOf(s);
+  if (line?.mouth.at === "asked" && outdated(line.mouth.owed)) line.mouth = { at: "quiet" };
+}
+
+function stopJobs(s: Step, names: string[], words: string): boolean {
+  const { talk } = s.c;
+  if (talk.request || !names.length || !saysStop(words)) return false;
+  const open = talk.jobs.filter((job) => !job.stopping);
+  const chosen = names.map((name) => jobNamed(name, open));
+  const stops = chosen.map((job) => job && whatToStop(job, talk.jobs, talk.work));
+  if (stops.some((stop) => !stop)) return false;
+  write(s, {
+    type: "item.added",
+    item: { kind: "user", id: s.w.id, botId: s.c.facts.botId, at: s.w.now, text: scrubSpeech(words), spoken: true },
+  });
+  for (const [i, stop] of stops.entries()) {
+    chosen[i]!.stopping = { ...stop!, words, at: s.w.now };
+    s.out.push({ do: "stop", stop: stop! });
+  }
+  return true;
+}
+
+function workChanged(s: Step, work: Work) {
+  const { c, w } = s;
+  if (c.phase.at !== "live") return;
+  const { talk } = c;
+  const idle = !work.turnId && !work.helpers.length;
+  if (!idle) talk.idleSince = null;
+  else if (talk.work.turnId || talk.work.helpers.length) talk.idleSince = w.now;
+  talk.work = work;
+  for (const job of talk.jobs.filter((job) => hasStopped(job, work))) {
+    if (finishedFirst(job, work)) {
+      job.stopping = null;
+      talk.owed.push(owe({ text: `Too late to stop ${job.name}. It had just finished.`, exact: true }, w.now));
+      continue;
+    }
+    talk.jobs = talk.jobs.filter((other) => other !== job);
+    dropOutdated(s, [job.name]);
+    talk.owed.push(owe({ text: `Stopped. No more work on ${job.name}.`, exact: true }, w.now));
+  }
+}
+
+function watchJobs(s: Step) {
+  const { c, w } = s;
+  const { talk } = c;
+  for (const job of talk.jobs) {
+    if (!job.stopping || w.now - job.stopping.at < STOPPING_MS) continue;
+    addToRequest(s, job.stopping.words, `Stop this: ${job.asked}`);
+    job.stopping = null;
+  }
+  if (talk.idleSince !== null && w.now - talk.idleSince >= IDLE_MS && !talk.request) {
+    talk.jobs = talk.jobs.filter((job) => !job.sent || job.since > talk.idleSince!);
+    talk.idleSince = null;
+  }
+  const active = talk.work.turnId || talk.work.helpers.length;
+  const late = talk.jobs.filter((job) => job.sent && !job.stopping && !job.lateTold && w.now - job.since >= LATE_MS);
+  if (late.length && active && !talk.owed.length && !c.facts.assistant) {
+    for (const job of late) job.lateTold = true;
+    const names = late.map(({ name }) => name).join(" and ");
+    talk.owed.push(owe({ text: `Still working on ${names}. No result yet.`, exact: true }, w.now));
+  }
+  const lines = rightNow(talk.jobs, talk.work);
+  const shown = JSON.stringify(lines);
+  if (shown === c.shown.board || !voiceOf(s)) return;
+  c.shown.board = shown;
+  s.out.push({
+    do: "note",
+    text: lines.length
+      ? `Your work right now, only for when he asks how it's going: ${lines.join(" ")}`
+      : "Nothing you started on this call is running now.",
+  });
 }
 
 function aside(talk: Talk) {
@@ -866,6 +997,7 @@ function sendRequest(s: Step) {
   const { request } = talk;
   if (!request) return;
   talk.request = null;
+  for (const job of talk.jobs) job.sent = true;
   const last = scrubSpeech(hisWords(talk));
   if (last && last !== "[removed]") request.words.push(last);
   pass(s, request.words.join(" "), request.meant.join(" Then he added: "), request.maybeAside.join(" "));
@@ -901,10 +1033,18 @@ function spokenId(s: Step) {
   return assistant && last >= 0 ? spokenItem({ id, botId }, last, lines[last]!).id : null;
 }
 
+function settleJobs(talk: Talk, reply: string) {
+  const { jobs, work } = talk;
+  const open = jobs.filter((job) => job.sent && !helperOf(job, jobs, work) && !mayStillRun(job, jobs, work));
+  const nobodyLeft = work.helpers.every((helper) => jobs.some((job) => helperOf(job, jobs, work) === helper));
+  const done = jobs.length === 1 && nobodyLeft ? open : open.filter((job) => mentions(reply, job.name, jobs));
+  talk.jobs = talk.jobs.filter((job) => !done.includes(job));
+}
+
 function replied(s: Step, input: Extract<CallInput, { type: "replied" }>) {
   const { c, w } = s;
   if (c.phase.at !== "live" || (c.facts.assistant && !c.talk.askedBefore)) return;
-  c.talk.pending = [];
+  settleJobs(c.talk, input.text);
   wrapUp(s, input.turnId);
   if (!input.privateToChat) c.talk.outcome = { turnId: input.turnId, text: outcomeOf(input.text) };
   c.talk.owed.push(owe(replyOf({ id: input.itemId, ...input }), w.now));

@@ -31,10 +31,12 @@ export function boot(
   home = mkdtempSync(join(tmpdir(), "chitti-calls-")),
   callJoinMs: number | undefined = 100,
   more: { callResumeMs?: number } = {},
+  prepare: (harnesses: { codex: FakeHarness; claude: FakeHarness }) => void = () => {},
 ) {
   const reservation = reserveTestPort();
   const port = reservation.port;
   const harnesses = { codex: new FakeHarness("codex", 5), claude: new FakeHarness("claude", 5) };
+  prepare(harnesses);
   const chitti = createChitti({
     home,
     toolsBaseUrl: `http://127.0.0.1:${port}`,
@@ -61,12 +63,12 @@ export function boot(
     idle: () => Object.values(chitti.log.state().bots).every((b) => !b.turn),
   };
   running.push(app);
-  const restart = async (how: { forAnUpdate?: boolean } = {}) => {
+  const restart = async (how: { forAnUpdate?: boolean; prepare?: typeof prepare } = {}) => {
     running.splice(running.indexOf(app), 1);
     if (how.forAnUpdate) await chitti.park();
     app.stop();
     await app.close();
-    return boot(undefined, ringMs, home, callJoinMs, more);
+    return boot(undefined, ringMs, home, callJoinMs, more, how.prepare);
   };
   return { port, chitti, restart, voice: voices[0] as FakeVoice, harnesses, home };
 }
@@ -124,8 +126,9 @@ export async function solAsks(
   botId: string,
   args: unknown,
   name = "confirm_action",
+  agent: "worker" | "manager" = "worker",
 ) {
-  const { url, token } = chitti.gateway.endpoint(botId, "worker");
+  const { url, token } = chitti.gateway.endpoint(botId, agent);
   const res = await fetch(url.replace(/^http:\/\/127\.0\.0\.1:\d+/, `http://127.0.0.1:${port}`), {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -164,3 +167,10 @@ export async function says(voice: FakeVoice, phone: Phone, text: string) {
 export const asked = (s: AppState) => s.bots.school!.items.flatMap((i) => (i.kind === "user" ? [i.text] : []));
 export const replied = (s: AppState) => !s.bots.school!.turn && s.bots.school!.items.some((i) => i.kind === "bot");
 export const lines = (s: AppState) => callOf(s, "school").lines.map((l) => [l.role, l.text]);
+
+export const extensionEmail = (title: string) => ({
+  action: "send",
+  title,
+  details: [{ label: "To", value: "Professor Lee" }],
+  site: "https://mail.example.test",
+});

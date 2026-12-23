@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SecretStore } from "../logins/keychain.ts";
 import { hearRoom, newRoom } from "./floor.logic.ts";
+import type { JobKind } from "./jobs.logic.ts";
 import { fromBytes, levelOf, pcmMs, samplesIn, toBytes } from "./pcm.logic.ts";
 import { type Blocked, type Voice, VoiceBlocked } from "./voice.ts";
 
@@ -49,8 +50,21 @@ export const AGENT = {
             pre_tool_speech: "force",
             parameters: {
               type: "object",
-              required: ["request"],
-              properties: { request: { type: "string", description: "Everything he asked for, in plain words." } },
+              required: ["request", "jobs", "kind"],
+              properties: {
+                request: { type: "string", description: "Everything he asked for, in plain words." },
+                jobs: {
+                  type: "array",
+                  description:
+                    'A short name for each separate job in it, two to four words, like "lab report date". For a change or a stop, the name the job already has.',
+                  items: { type: "string", description: "One job's short name." },
+                },
+                kind: {
+                  type: "string",
+                  enum: ["new", "change", "stop"],
+                  description: "new starts work. change corrects or adds to a job under way. stop calls a job off.",
+                },
+              },
             },
           },
           {
@@ -68,7 +82,7 @@ export const AGENT = {
     privacy: { record_voice: false, delete_audio: true, delete_transcript_and_pii: true, retention_days: 0 },
     overrides: {
       conversation_config_override: {
-        agent: { prompt: { prompt: true }, language: true },
+        agent: { prompt: { prompt: true }, first_message: true, language: true },
         tts: { voice_id: true, speed: true },
       },
     },
@@ -90,7 +104,7 @@ const HOW = [
   `Messages that start with ${FROM_APP} come from the app, not from him. Never mention them.`,
   `"${FROM_APP} Say exactly" means say that line word for word and nothing else. "${FROM_APP} Tell him" means tell him that in your own voice, with every fact, and add nothing.`,
   `Hand off with the ${HAND_OFF} tool. Your one short line comes first, in the same reply, then the tool. After ${HAND_OFF} answers, call ${SILENCE} and say nothing.`,
-  `This is an open line, so you sometimes hear him talk to people near him, or them talking. Answer everything he says to you: questions, work, small talk, thanks, and sentences with pauses in them. "Tell Sam I'm late" and "ask Ana for the file" are work for you. So is a sentence that goes on from what he just asked, like "and ask her to bring it", "for the second week" or "actually, make that Friday": hand off what changes. Calling something off, like "never mind the taxi", is work too: hand it off. Only when the words are clearly for or from someone else, the whole reply is the one word ${QUIET} and nothing else: he speaks to another person by name, orders something, talks about what's around him, or a stranger, a TV or an announcement speaks. When it could be for you, answer. "Thanks", "nice" and "that's good to hear" are for you unless he was just talking to someone else: answer in a word or two. Never say that something wasn't for you. Your line to him only names the job, like "On it, Friday then." It never says that something is new, a change or a follow-up, or that you pass it along.`,
+  `This is an open line, so you sometimes hear him talk to people near him, or them talking. Answer everything he says to you: questions, work, small talk, thanks, and sentences with pauses in them. "Tell Sam I'm late" and "ask Ana for the file" are work for you. So is a sentence that goes on from what he just asked, like "and ask her to bring it", "for the second week" or "actually, make that Friday": hand off what changes. Calling something off, like "never mind the taxi", is work too: hand it off as a stop, with the job's name, and say you're stopping it. Only when the words are clearly for or from someone else, the whole reply is the one word ${QUIET} and nothing else: he speaks to another person by name, orders something, talks about what's around him, or a stranger, a TV or an announcement speaks. When it could be for you, answer. "Thanks", "nice" and "that's good to hear" are for you unless he was just talking to someone else: answer in a word or two. Never say that something wasn't for you. Your line to him only names the job, like "On it, Friday then." It never says that something is new, a change or a follow-up, or that you pass it along.`,
 ].join("\n");
 
 const Event = z.discriminatedUnion("type", [
@@ -132,6 +146,25 @@ const Event = z.discriminatedUnion("type", [
     error_event: z.object({ message: z.string().default(""), error_name: z.string() }),
   }),
 ]);
+
+const Agents = z.object({
+  agents: z.array(z.object({ agent_id: z.string(), name: z.string() })),
+  has_more: z.boolean().nullish(),
+  next_cursor: z.string().nullish(),
+});
+const HandOff = z.object({
+  request: z.string(),
+  jobs: z.array(z.string()).optional().catch(undefined),
+  kind: z.enum(["new", "change", "stop"]).optional().catch(undefined),
+});
+
+function handedOff(kind: JobKind | undefined, saidSo: boolean): string {
+  const now = kind === "stop" ? "Being stopped, not confirmed yet." : "Started, not done yet.";
+  const next = saidSo
+    ? `He already heard you say so. Call ${SILENCE} now and say nothing.`
+    : `Say in a few words that you're ${kind === "stop" ? "stopping it" : "on it"}.`;
+  return `${now} ${next} ${kind === "stop" ? "The app tells you when it has stopped." : "The result comes later as a message."}`;
+}
 
 const wordsOf = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 const maybeQuiet = (start: string) => QUIET.startsWith(start.slice(0, QUIET.length).toLowerCase());
@@ -179,17 +212,24 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
     return found;
   }
 
-  async function find(secret: string): Promise<Ready> {
-    const [{ agents }, { voices }] = await Promise.all([
-      request(
+  async function agentNamed(secret: string): Promise<string | undefined> {
+    let cursor = "";
+    while (true) {
+      const page = await request(
         secret,
-        `/v1/convai/agents?search=${encodeURIComponent(name)}`,
-        z.object({ agents: z.array(z.object({ agent_id: z.string(), name: z.string() })) }),
-      ),
-      request(secret, "/v1/voices", Voices),
-    ]);
+        `/v1/convai/agents?page_size=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`,
+        Agents,
+      );
+      const found = page.agents.find((made) => made.name === name);
+      if (found || !page.has_more || !page.next_cursor) return found?.agent_id;
+      cursor = page.next_cursor;
+    }
+  }
+
+  async function find(secret: string): Promise<Ready> {
+    const [made, { voices }] = await Promise.all([agentNamed(secret), request(secret, "/v1/voices", Voices)]);
     const agentId =
-      agents.find((found) => found.name === name)?.agent_id ??
+      made ??
       (
         await request(secret, "/v1/convai/agents/create", z.object({ agent_id: z.string() }), {
           name,
@@ -210,7 +250,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       prepare(secret).catch(() => {});
       return null;
     },
-    async open({ prompt, voice, speed, language }, on) {
+    async open({ prompt, voice, speed, language, opener }, on) {
       const secret = await key.read();
       if (!secret) throw new VoiceBlocked({ why: "has no key" });
       const { agentId, voices } = await prepare(secret);
@@ -228,6 +268,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       let voiced = "";
       let lineEnds: number | null = null;
       let muted = false;
+      let unprompted = false;
       let unsure: Int16Array[] = [];
       let room = newRoom();
       let pause: Int16Array[] | null = null;
@@ -243,6 +284,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
         voiced = "";
         lineEnds = null;
         muted = false;
+        unprompted = false;
         unsure = [];
       };
       const hear = (pcm: Int16Array) => send({ user_audio_chunk: Buffer.from(toBytes(pcm)).toString("base64") });
@@ -264,6 +306,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
           conversation_config_override: {
             agent: {
               prompt: { prompt: `${prompt}\n\n${HOW}` },
+              ...(opener ? { first_message: opener } : {}),
               ...(language === "auto" ? {} : { language }),
             },
             tts: {
@@ -289,7 +332,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
             const chars = alignment?.chars.join("") ?? "";
             if (chars && lineEnds !== null && voiced.length >= lineEnds) muted = true;
             voiced += chars;
-            if (event_id <= silentAfter || muted) return;
+            if (event_id <= silentAfter || muted || unprompted) return;
             const pcm = fromBytes(Buffer.from(audio_base_64, "base64"));
             if (voiced && maybeQuiet(voiced)) return void unsure.push(pcm);
             for (const held of unsure.splice(0)) on({ type: "audio", pcm: held });
@@ -299,6 +342,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
             silentAfter = event.interruption_event.event_id;
             return on({ type: "flush" });
           case "tentative_user_transcript":
+            if (!wordsOf(event.tentative_user_transcription_event.user_transcript)) return;
             return on({
               type: "caption",
               role: "you",
@@ -307,9 +351,11 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
           case "user_transcript":
             finishBot();
             newTurn();
+            unprompted = !wordsOf(event.user_transcription_event.user_transcript);
+            if (unprompted) return;
             return on({ type: "said", role: "you", text: event.user_transcription_event.user_transcript });
           case "agent_response":
-            if (lineEnds !== null) return;
+            if (lineEnds !== null || unprompted) return;
             finishBot();
             if (["quiet", "silence"].includes(wordsOf(event.agent_response_event.agent_response)))
               return on({ type: "aside" });
@@ -317,25 +363,23 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
             bot = event.agent_response_event.agent_response;
             return on({ type: "caption", role: "bot", text: bot });
           case "agent_response_correction":
+            if (unprompted) return;
             bot = event.agent_response_correction_event.corrected_agent_response;
+            if (maybeQuiet(bot.replace(/[.…]+$/, ""))) bot = "";
             return finishBot();
           case "agent_response_complete":
             return finishBot();
           case "client_tool_call": {
             const { tool_name, tool_call_id, parameters } = event.client_tool_call;
-            const known = tool_name === HAND_OFF && typeof parameters.request === "string";
+            const handed = tool_name === HAND_OFF ? HandOff.safeParse(parameters).data : undefined;
             send({
               type: "client_tool_result",
               tool_call_id,
-              result: known
-                ? bot
-                  ? `Started, not done yet. He already heard you say so. Call ${SILENCE} now and say nothing. The result comes later as a message.`
-                  : "Started, not done yet. Say in a few words that you're on it. The result comes later as a message."
-                : `There's no ${tool_name}.`,
-              is_error: !known,
+              result: handed ? handedOff(handed.kind, !!bot) : `There's no ${tool_name}.`,
+              is_error: !handed,
             });
-            if (known && bot) lineEnds = bot.trim().length;
-            if (known) on({ type: "handoff", request: String(parameters.request) });
+            if (handed && bot) lineEnds = bot.trim().length;
+            if (handed) on({ type: "handoff", ...handed });
             return;
           }
           case "client_error":
@@ -351,6 +395,7 @@ export function elevenLabsVoice(key: SecretStore, api = API, agent: object = AGE
       };
       await started.promise;
       return {
+        saysOpener: !!opener,
         hear: (pcm) => {
           hear(pcm);
           const heard = hearRoom(room, levelOf(pcm));

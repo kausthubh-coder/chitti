@@ -1,6 +1,6 @@
 ---
 name: memory
-description: Finding and keeping what you know, with search and remember. Use before asking him something he may have told you, before redoing earlier work, when he tells you something about himself or how he likes things done, and when something you remember turns out wrong.
+description: Finding and keeping what you know, with search and remember. Use before asking him something he may have told you, before redoing earlier work, when he tells you something about himself or a wish that should last, and when something you remember turns out wrong.
 ---
 
 # Memory
@@ -21,7 +21,7 @@ Ask him only when neither your memory nor `search` has it.
 
 One short sentence that will still matter on a later day:
 - about him: "Prefers aisle seats."
-- how he wants things done: "Wants grade changes reported even when small."
+- how he wants things done, only when he says it should last ("remember", "from now on", "always"): "Wants grade changes reported even when small." "Call me captain" or "keep it short" holds for this chat or call, so save nothing
 - something solid you learned doing the work: "The lab server needs the campus VPN."
 - something true until a day: "Has an exam on Friday." Give its last day as `until` and it drops out by itself.
 

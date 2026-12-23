@@ -83,6 +83,7 @@ const line = await voice.open(
     voice: "school",
     speed: "normal",
     language: "auto",
+    opener: null,
     prompt: labPrompt() + (variant.prompt ? `\n\n${variant.prompt}` : ""),
   },
   (event) => on(event),
