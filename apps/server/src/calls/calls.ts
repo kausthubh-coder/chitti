@@ -27,6 +27,7 @@ import {
   NO_VOICE,
   newCall,
   onHold,
+  openerOf,
   type Phase,
   passLeftover,
   resumedCall,
@@ -35,10 +36,11 @@ import {
   waitingFor,
 } from "./callMachine.logic.ts";
 import { fromTheCall, RING_MS, screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
+import { board, type Stop } from "./jobs.logic.ts";
 import { LEFTOVER, saidToBot } from "./leftover.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
 import { levelOf, pcmMs } from "./pcm.logic.ts";
-import type { VoiceEvent, VoiceLine } from "./voice.ts";
+import type { VoiceBrief, VoiceEvent, VoiceLine } from "./voice.ts";
 import type { Voices } from "./voices.ts";
 
 export type CallsDeps = {
@@ -48,6 +50,7 @@ export type CallsDeps = {
   newId: () => string;
   tell: (botId: string, text: string, itemId: string | null, origin: RunOrigin) => void;
   answerCard: (botId: string, itemId: string, answer: CardAnswer) => void;
+  stopJob: (botId: string, stop: Stop) => void;
   privateTurn: (botId: string) => boolean;
   modelOf: (botId: string) => string | null;
   report?: (line: string) => void;
@@ -151,6 +154,8 @@ export function createCalls(deps: CallsDeps) {
       case "forget-mic":
         r.mic = [];
         return;
+      case "stop":
+        return deps.stopJob(botId, effect.stop);
       case "judge":
         return void judge(r.call, effect.words);
     }
@@ -197,15 +202,17 @@ export function createCalls(deps: CallsDeps) {
     r.line = opened.line;
     for (const pcm of r.mic) r.line.hear(pcm);
     const { label, thinks } = opened.voice;
-    send(r, { type: "line-opened", attempt, voice: { label, thinks }, skipped: opened.skipped });
+    const { saysOpener } = opened.line;
+    send(r, { type: "line-opened", attempt, voice: { label, thinks }, saysOpener, skipped: opened.skipped });
   }
 
-  function briefFor({ facts, talk, phase }: Call) {
+  function briefFor(call: Call): VoiceBrief {
+    const { facts, talk, phase } = call;
     const state = log.state();
     const { voice, speed, language } = voiceSettingsOf(state.bots[facts.botId]!.bot);
     const prompt = voicePrompt(state, facts, {
       lines: (recordOf(facts)?.lines ?? []).filter((l) => !l.typed),
-      pending: talk.pending,
+      pending: board(talk.jobs, talk.work).map((now, i) => `${talk.jobs[i]!.asked} (${now})`),
       restarted: phase.at === "live" && !talk.askedBefore,
     });
     return {
@@ -215,6 +222,7 @@ export function createCalls(deps: CallsDeps) {
       speed,
       language,
       prompt,
+      opener: openerOf(call, state)?.text ?? null,
     };
   }
 
@@ -248,6 +256,7 @@ export function createCalls(deps: CallsDeps) {
       call,
       outlet: createOutlet({
         send: (pcm, position) => r.client?.audio(pcm, position),
+        heard: () => r.client !== null,
         sounded: () => send(r, { type: "sounded" }),
         quieted: (end) => send(r, { type: "quieted", end }),
       }),
@@ -277,6 +286,23 @@ export function createCalls(deps: CallsDeps) {
     const { phase, facts } = r.call;
     if (phase.at !== "over") return { ok: true, callId: facts.callId };
     return phase.error ? { ok: false, error: phase.error, noVoice: true } : { ok: false, error: "The call ended." };
+  }
+
+  function activity(botId: string) {
+    const r = byBot(botId);
+    if (!r) return;
+    const { items } = log.state().bots[botId]!;
+    const steps = items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open)?.steps;
+    const { turn, works = [], recentWork = [], queue = [] } = log.state().bots[botId]!;
+    const step = answering(botId) && !deps.privateTurn(botId) ? (steps?.at(-1)?.title ?? null) : null;
+    const helpers = works.map(({ id, revision = 0, label, task }) => ({
+      workId: id,
+      revision,
+      about: `${label} ${task}`,
+    }));
+    const finished = recentWork.flatMap(({ id, status }) => (status === "completed" ? [id] : []));
+    const turnId = turn && !turn.stopped && answering(botId) ? turn.id : null;
+    send(r, { type: "work", work: { turnId, step, helpers, waiting: queue.length, finished } });
   }
 
   return {
@@ -406,14 +432,7 @@ export function createCalls(deps: CallsDeps) {
       if (r) send(r, { type: "voice-changed" });
     },
 
-    activity(botId: string) {
-      const r = byBot(botId);
-      if (!r) return;
-      const { items } = log.state().bots[botId]!;
-      const steps = items.findLast((i): i is ChatItemOf<"steps"> => i.kind === "steps" && i.open)?.steps;
-      const title = answering(botId) && !deps.privateTurn(botId) ? steps?.at(-1)?.title : null;
-      send(r, { type: "step", title: title ?? null });
-    },
+    activity,
 
     cardShown(card: ChatItemOf<"card">) {
       const r = byBot(card.botId);
@@ -445,6 +464,7 @@ export function createCalls(deps: CallsDeps) {
           screen: undefined,
         };
         run(resumedCall(state, facts, Date.now(), deps.resumeMs));
+        activity(s.bot.id);
       }
     },
 

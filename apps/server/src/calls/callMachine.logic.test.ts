@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { AppState, ChittiEvent, EventBody } from "@chitti/core/protocol";
 import { applyEvent, emptyState } from "@chitti/core/state.logic";
 import { type Call, type CallInput, connecting, type Effect, type Facts, newCall, step } from "./callMachine.logic.ts";
+import type { JobKind, Stop, Work } from "./jobs.logic.ts";
 
 const facts: Facts = {
   callId: "call-1",
@@ -31,6 +32,8 @@ function room() {
   const heard: string[] = [];
   const told: string[] = [];
   const judged: string[] = [];
+  const notes: string[] = [];
+  const stopped: Stop[] = [];
   const write = (event: EventBody) => {
     log.push(event);
     state = applyEvent(state, { ...event, seq: ++seq, at: now } as ChittiEvent);
@@ -63,7 +66,11 @@ function room() {
         expect(line!.sounding).toBeNull();
         line!.saying = effect.text;
         return;
+      case "stop":
+        return void stopped.push(effect.stop);
       case "note":
+        notes.push(effect.text);
+        return void expect(line).not.toBeNull();
       case "let-him-in":
         return void expect(line).not.toBeNull();
       case "tell":
@@ -92,6 +99,8 @@ function room() {
     heard,
     told,
     judged,
+    notes,
+    stopped,
     log,
     call: () => call,
     line: () => line,
@@ -103,7 +112,7 @@ function room() {
       const attempt = asked;
       asked = null;
       line = { attempt, saying: null, sounding: null };
-      send({ type: "line-opened", attempt, voice: { label: "Codex", thinks: null }, skipped: [] });
+      send({ type: "line-opened", attempt, voice: { label: "Codex", thinks: null }, saysOpener: false, skipped: [] });
     },
     refuses() {
       if (asked === null) return;
@@ -146,6 +155,7 @@ function room() {
         type: "line-opened",
         attempt: attempts - 1,
         voice: { label: "Old", thinks: null },
+        saysOpener: false,
         skipped: [],
       });
     },
@@ -181,13 +191,24 @@ const happens: ((w: Walk, roll: (sides: number) => number) => void)[] = [
   (w) => w.send({ type: "mic", level: { loudness: 0.2, ms: 60 } }),
   (w) => w.send({ type: "mic", level: { loudness: 0, ms: 60 } }),
   (w, roll) => w.waits(100 * (1 + roll(40))),
-  (w) => {
+  (w, roll) => {
     if (!w.line()) return;
     const words = `please do job ${String.fromCharCode(97 + (w.asks.length % 26))}${"x".repeat(w.asks.length)}`;
     w.asks.push(words);
     w.voice({ type: "said", role: "you", text: words });
-    w.voice({ type: "handoff", request: words });
+    w.voice({ type: "handoff", request: words, jobs: [words], kind: (["new", "change", "stop"] as const)[roll(3)] });
   },
+  (w, roll) =>
+    w.send({
+      type: "work",
+      work: {
+        turnId: roll(3) ? `turn-${roll(3)}` : null,
+        step: null,
+        helpers: w.asks.slice(-roll(3)).map((about, revision) => ({ workId: about, revision, about })),
+        waiting: roll(2),
+        finished: [],
+      },
+    }),
   (w) => {
     if (w.call().phase.at !== "live") return;
     const text = `result ${"y".repeat(w.replies.length + 1)}.`;
@@ -227,3 +248,110 @@ test("in 800 random calls no request is lost or sent twice, every result is said
   }
   expect(lasted).toBeGreaterThan(100);
 }, 60_000);
+
+const helper = (about: string) => ({ workId: `work-${about}`, revision: 1, about });
+const working = (...helpers: string[]): Work => ({
+  turnId: "turn-1",
+  step: null,
+  helpers: helpers.map(helper),
+  waiting: 0,
+  finished: [],
+});
+
+function talking() {
+  const w = room();
+  w.opens();
+  w.send({ type: "device-joined" });
+  const finishes = () => {
+    for (let i = 0; i < 6; i++) {
+      w.speaks();
+      w.stopsSpeaking();
+      w.waits(600);
+    }
+  };
+  const asks = (words: string, jobs: string[], kind: JobKind) => {
+    w.voice({ type: "said", role: "you", text: words });
+    w.voice({ type: "handoff", request: words, jobs, kind });
+    w.waits(3_000);
+  };
+  const replies = (text: string) =>
+    w.send({ type: "replied", itemId: `reply-${text}`, text, privateToChat: false, turnId: "turn-1" });
+  finishes();
+  return { ...w, finishes, asks, replies };
+}
+
+test("a result he changed the job for before hearing it is dropped", () => {
+  const w = talking();
+  w.asks("Book a taxi for five.", ["airport taxi"], "new");
+  w.send({ type: "work", work: working() });
+  w.send({ type: "mic", level: { loudness: 0.2, ms: 60 } });
+  w.replies("Your taxi is booked for five.");
+  w.asks("Actually make the taxi six.", ["airport taxi"], "change");
+  w.finishes();
+  expect(w.heard).toEqual(["Hey, it's school."]);
+  w.replies("Your taxi is booked for six.");
+  w.finishes();
+  expect(w.heard.slice(1)).toEqual(["Your taxi is booked for six."]);
+  expect(w.told).toHaveLength(2);
+});
+
+test("a result the voice was given but never said is not said again after he calls the job off", () => {
+  const w = talking();
+  w.asks("Check the lab report and book a taxi.", ["lab report", "airport taxi"], "new");
+  w.send({ type: "work", work: working("airport taxi") });
+  w.replies("The taxi company has two cars.");
+  w.line()!.saying = null;
+  w.asks("Forget the taxi.", ["airport taxi"], "stop");
+  w.send({ type: "work", work: working() });
+  w.waits(20_000);
+  w.finishes();
+  expect(w.heard.slice(1)).toEqual(["Stopped. No more work on airport taxi."]);
+});
+
+test("a stop nobody confirms in ten seconds goes to the manager, and the voice never says it stopped", () => {
+  const w = talking();
+  w.asks("Check the lab report and book a taxi.", ["lab report", "airport taxi"], "new");
+  w.send({ type: "work", work: working("lab report", "airport taxi") });
+  w.asks("Cancel the taxi.", ["airport taxi"], "stop");
+  expect(w.stopped).toEqual([{ workId: "work-airport taxi", revision: 1 }]);
+  expect(w.notes.at(-1)).toContain("airport taxi: being stopped, not confirmed yet");
+  w.waits(14_000);
+  w.finishes();
+  expect(w.told.at(-1)).toContain("Cancel the taxi.");
+  expect(w.heard.filter((line) => line.startsWith("Stopped"))).toEqual([]);
+});
+
+test("a job that finishes just before the stop lands is never called stopped, and its result is said", () => {
+  const w = talking();
+  w.asks("Check the lab report and email Lee.", ["lab report", "email to Lee"], "new");
+  w.send({ type: "work", work: working("lab report", "email to Lee") });
+  w.asks("Don't send the email to Lee.", ["email to Lee"], "stop");
+  w.send({ type: "work", work: { ...working("lab report"), finished: ["work-email to Lee"] } });
+  w.replies("The email to Lee is sent.");
+  w.finishes();
+  expect(w.heard.slice(1)).toEqual([
+    "Too late to stop email to Lee. It had just finished.",
+    "The email to Lee is sent.",
+  ]);
+});
+
+test("a stop with something else waiting in the chat goes to the manager, not to the whole turn", () => {
+  const w = talking();
+  w.asks("Book a taxi.", ["airport taxi"], "new");
+  w.send({ type: "work", work: { ...working(), waiting: 1 } });
+  w.asks("Cancel the taxi.", ["airport taxi"], "stop");
+  expect(w.stopped).toEqual([]);
+  expect(w.told.at(-1)).toContain("Cancel the taxi.");
+});
+
+test("a job that takes over a minute gets one line, not a running commentary", () => {
+  const w = talking();
+  w.asks("Check the lab report.", ["lab report"], "new");
+  w.send({ type: "work", work: working("lab report") });
+  for (let i = 0; i < 40; i++) {
+    w.waits(5_000);
+    w.speaks();
+    w.stopsSpeaking();
+  }
+  expect(w.heard.slice(1)).toEqual(["Still working on lab report. No result yet."]);
+});

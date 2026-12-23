@@ -82,6 +82,7 @@ const brief = {
   speed: "faster",
   language: "es",
   prompt: "You are school.",
+  opener: "Hey, it's school.",
 } as const;
 
 test("a Codex call carries his voice there and the bot's back, with its words and handoffs", async () => {

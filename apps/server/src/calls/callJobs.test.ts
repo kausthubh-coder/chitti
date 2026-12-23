@@ -1,0 +1,168 @@
+import { afterEach, expect, test } from "bun:test";
+import type { FakeHarness } from "../harness/fakeHarness.ts";
+import { boot, calling, callOf, closeAll, post, says, settle, solAsks, until, withBot } from "./callAppFixture.ts";
+import { phoneOn } from "./callFixture.ts";
+import type { FakeVoice } from "./fakeVoice.ts";
+import type { JobKind } from "./jobs.logic.ts";
+
+const releases: (() => void)[] = [];
+afterEach(async () => {
+  for (const release of releases.splice(0)) release();
+  await closeAll();
+});
+
+function slowHelpers(harness: FakeHarness) {
+  const gates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+  let open = false;
+  releases.push(() => {
+    open = true;
+    for (const gate of gates.values()) gate.resolve();
+  });
+  const gateFor = (task: string) => {
+    if (!gates.has(task)) gates.set(task, Promise.withResolvers<void>());
+    if (open) gates.get(task)!.resolve();
+    return gates.get(task)!;
+  };
+  const run = harness.run.bind(harness);
+  harness.run = async (request, emit) => {
+    const stopped = new Promise<void>((done) => request.signal.addEventListener("abort", () => done()));
+    await Promise.race([gateFor(request.text).promise, stopped]);
+    return run(request, emit);
+  };
+  return {
+    finish: (task: string) => {
+      gateFor(task).resolve();
+      for (const [text, gate] of gates) if (text.includes(task)) gate.resolve();
+    },
+  };
+}
+
+async function twoJobs() {
+  const app = boot();
+  const helpers = slowHelpers(app.harnesses.codex);
+  const c = await withBot(app.port);
+  const { callId, phone } = await calling(app.port, app.voice);
+  const asks = async (words: string, jobs: string[], kind: JobKind) => {
+    await says(app.voice, phone, words);
+    app.voice.emit({ type: "handoff", request: words, jobs, kind });
+  };
+  await asks("split: check the lab report | book the airport taxi", ["lab report", "airport taxi"], "new");
+  await c.until((s) => s.bots.school!.works?.length === 2);
+  const working = () => (c.state().bots.school!.works ?? []).map(({ task }) => task);
+  const board = () => app.voice.notes.findLast((note) => note.startsWith("Your work right now")) ?? "";
+  return { ...app, c, callId, phone, helpers, asks, working, board };
+}
+
+const saidAbout = (voice: FakeVoice, words: string) => voice.said.filter((line) => line.includes(words));
+
+test("two jobs run at once, and the voice always has a true line for each", async () => {
+  const { voice, helpers, board, c } = await twoJobs();
+  await until(() => board().match(/a helper is working on it, no result yet/g)?.length === 2, "both jobs on the board");
+  helpers.finish("check the lab report");
+  await until(() => saidAbout(voice, "Got it: check the lab report").length === 1, "the first result");
+  await until(() => !board().includes("lab report:") && board().includes("airport taxi"), "the other job alone");
+  helpers.finish("book the airport taxi");
+  await until(() => saidAbout(voice, "Got it: book the airport taxi").length === 1, "the second result");
+  await c.until((s) => !s.bots.school!.turn);
+  await until(() => voice.notes.at(-1) === "Nothing you started on this call is running now.", "an empty board");
+}, 15_000);
+
+test("a job he calls off is stopped, the voice says so only once it has, and the other job goes on", async () => {
+  const { voice, helpers, asks, working, c, harnesses } = await twoJobs();
+  const before = harnesses.claude.heard.length;
+  await asks("Never mind the taxi.", ["airport taxi"], "stop");
+  expect(saidAbout(voice, "Stopped")).toEqual([]);
+  await c.until(() => working().join() === "check the lab report");
+  await until(() => saidAbout(voice, "Stopped").length === 1, "the word that it stopped");
+  expect(saidAbout(voice, "Stopped")).toEqual(["Stopped. No more work on airport taxi."]);
+  helpers.finish("check the lab report");
+  await until(() => saidAbout(voice, "Got it: check the lab report").length === 1, "the other result");
+  expect(saidAbout(voice, "Got it: book the airport taxi")).toEqual([]);
+  expect(harnesses.claude.heard.slice(before).filter((text) => text.includes("Never mind"))).toEqual([]);
+  expect(
+    c
+      .state()
+      .bots.school!.items.filter((i) => i.kind === "user")
+      .at(-1),
+  ).toMatchObject({
+    text: "Never mind the taxi.",
+  });
+}, 15_000);
+
+test("a stop by voice never answers a card", async () => {
+  const { port, chitti, asks, working, c } = await twoJobs();
+  void solAsks(port, chitti, "school", {
+    action: "send",
+    title: "Send the email?",
+    details: [{ label: "To", value: "Lee" }],
+    site: "https://mail.example.test",
+  });
+  await c.until((s) => Object.values(s.cards).some((card) => card.status === "open"));
+  await asks("Stop the taxi.", ["airport taxi"], "stop");
+  await c.until(() => working().join() === "check the lab report");
+  await settle(300);
+  expect(Object.values(c.state().cards).map(({ status }) => status)).toEqual(["open"]);
+}, 15_000);
+
+test("a stop that could mean either job goes to the manager in his own words", async () => {
+  const { asks, working, harnesses } = await twoJobs();
+  await asks("Stop that one.", ["errand"], "stop");
+  await until(() => harnesses.claude.heard.some((text) => text.includes("Stop that one.")), "the manager to read it");
+  expect(working()).toHaveLength(2);
+}, 15_000);
+
+test("work still running when he hangs up finishes, and its result lands in chat", async () => {
+  const { voice, phone, callId, helpers, c } = await twoJobs();
+  c.send({ type: "call.end", botId: "school", callId });
+  await phone.closed;
+  const said = voice.said.length;
+  helpers.finish("check the lab report");
+  helpers.finish("book the airport taxi");
+  await c.until((s) => !s.bots.school!.turn && !s.bots.school!.works?.length);
+  const chat = c
+    .state()
+    .bots.school!.items.flatMap((i) => (i.kind === "bot" ? [i.text] : []))
+    .join("\n");
+  expect(chat).toContain("Got it: check the lab report");
+  expect(chat).toContain("Got it: book the airport taxi");
+  expect(voice.said).toHaveLength(said);
+  expect(callOf(c.state(), "school").status).toBe("ended");
+}, 15_000);
+
+test("after an update the call still knows its jobs, and one can be called off by voice", async () => {
+  const before = await twoJobs();
+  let helpers = before.helpers;
+  const next = await before.restart({
+    forAnUpdate: true,
+    prepare: ({ codex }) => {
+      helpers = slowHelpers(codex);
+    },
+  });
+  const { voice, chitti } = next;
+  const phone = await phoneOn(next.port, before.callId);
+  await until(() => voice.said.length > 0 && phone.state() === "thinking", "the voice after the update");
+  const works = () => (chitti.log.state().bots.school!.works ?? []).map(({ task }) => task);
+  expect(works()).toHaveLength(2);
+  const prompt = voice.briefs.at(-1)!.prompt;
+  expect(prompt).toContain("check the lab report: a helper is working on it, no result yet.");
+  expect(prompt).toContain("book the airport taxi: a helper is working on it, no result yet.");
+  await says(voice, phone, "Cancel the taxi.");
+  voice.emit({ type: "handoff", request: "Cancel the taxi.", jobs: ["airport taxi"], kind: "stop" });
+  await until(() => saidAbout(voice, "Stopped. No more work on").length === 1, "the word that it stopped");
+  expect(works()).toEqual(["check the lab report"]);
+  helpers.finish("check the lab report");
+  await until(() => saidAbout(voice, "check the lab report").length === 1, "the other result");
+}, 20_000);
+
+test("a voice that says its own opening line is heard once, even when his device joins after it started", async () => {
+  const { port, voice } = boot();
+  voice.saysOpener = true;
+  await withBot(port);
+  const { body } = await post(port, "/api/calls", { botId: "school" });
+  await settle(150);
+  const phone = await phoneOn(port, String(body.callId));
+  await until(() => phone.audio > 0, "the greeting");
+  await until(() => phone.state() === "listening", "the end of the greeting");
+  expect(voice.briefs[0]!.opener).toBe("Hey, it's school.");
+  expect(voice.said).toEqual([]);
+});

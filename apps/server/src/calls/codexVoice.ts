@@ -101,6 +101,7 @@ export function codexVoice(label: string, login: CodexLogin, peerCommand = [proc
       ready = true;
       const { say, note } = live;
       return {
+        saysOpener: false,
         hear: (pcm) => send({ type: "mic", pcm: toBytes(pcm) }),
         say: (text) => say(text),
         note: (text) => note(text),

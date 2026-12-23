@@ -16,6 +16,7 @@ export class FakeVoice implements Voice {
   out: Blocked | null = null;
   failing: Blocked | null = null;
   soundMs = 60;
+  saysOpener = false;
   onSay: ((text: string) => string | null) | null = null;
   private on: ((event: VoiceEvent) => void) | null = null;
 
@@ -33,7 +34,9 @@ export class FakeVoice implements Voice {
     if (this.failing) throw new VoiceBlocked(this.failing);
     this.on = on;
     this.lines++;
+    if (this.saysOpener && brief.opener) setTimeout(() => this.speaks(brief.opener!), 10);
     return {
+      saysOpener: this.saysOpener,
       hear: (pcm) => {
         this.heard += pcm.length;
       },
