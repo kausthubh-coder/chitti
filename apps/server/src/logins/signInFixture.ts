@@ -52,6 +52,11 @@ export function startSignInSite(options: {
         sent ? "<p>We texted a code to •••-4282.</p>" : "<p>Enter the code from your authenticator app.</p>"
       }${error}<form method="post" action="${base}/login/code"><label>Code<input name="code" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
     );
+  const otherWayPage = (title: string, text: string, next: string) =>
+    page(
+      title,
+      `<h1>${title}</h1><p>${options.email}</p><p>${text}</p><button onclick="location.href = '${next}'">Try another way</button>`,
+    );
   const welcome = (email: string) =>
     page("Welcome", `<h1>Welcome, ${email}</h1><p>You are signed in to the test site.</p>`);
   const server = Bun.serve({
@@ -60,7 +65,9 @@ export function startSignInSite(options: {
     async fetch(req) {
       const url = new URL(req.url);
       const base =
-        ["/captcha", "/2fa", "/sms", "/mailed"].find((prefix) => url.pathname.startsWith(`${prefix}/`)) ?? "";
+        ["/captcha", "/2fa", "/sms", "/mailed", "/passkey", "/phone"].find((prefix) =>
+          url.pathname.startsWith(`${prefix}/`),
+        ) ?? "";
       const path = url.pathname.slice(base.length) || "/";
       const jar = cookies(req);
       const post = req.method === "POST" ? await req.formData() : null;
@@ -68,8 +75,12 @@ export function startSignInSite(options: {
         if (!post) return emailPage(base);
         const email = String(post.get("email") ?? "");
         seen.push(`${base}/login email=${email === options.email ? "ok" : "wrong"}`);
-        return redirect(`${base}/login/password`, `pending=${encodeURIComponent(email)}; Path=/`);
+        const next = ["/passkey", "/phone"].includes(base) ? "passkey" : "password";
+        return redirect(`${base}/login/${next}`, `pending=${encodeURIComponent(email)}; Path=/`);
       }
+      if (path === "/login/passkey")
+        return otherWayPage("Use your passkey", "Your device will ask for it.", "password");
+      if (path === "/login/phone") return otherWayPage("Check your phone", "Tap Yes on your phone.", "code");
       if (path === "/login/password") {
         const email = jar.pending ?? "";
         if (!post) return passwordPage(base, email);
@@ -78,6 +89,7 @@ export function startSignInSite(options: {
         seen.push(`${base}/login/password password=${right ? "ok" : "wrong"} human=${human ? "yes" : "no"}`);
         if (!right) return passwordPage(base, email, "<p role=alert>Wrong password.</p>");
         if (!human) return passwordPage(base, email, "<p role=alert>Tick the box to show you're not a robot.</p>");
+        if (base === "/phone") return redirect(`${base}/login/phone`);
         if (["/2fa", "/sms", "/mailed"].includes(base)) return redirect(`${base}/login/code`);
         return redirect(`${base}/welcome`, `session=${encodeURIComponent(email)}; Path=/`);
       }
@@ -86,7 +98,8 @@ export function startSignInSite(options: {
         const code = String(post.get("code") ?? "");
         const right =
           (base === "/mailed" && code === MAILED_CODE) ||
-          (base === "/2fa" && (code === totpNow(options.totp) || code === totpNow(options.totp, Date.now() - 30_000)));
+          (["/2fa", "/phone"].includes(base) &&
+            (code === totpNow(options.totp) || code === totpNow(options.totp, Date.now() - 30_000)));
         seen.push(`${base}/login/code code=${right ? "ok" : "wrong"}`);
         if (!right) return codePage(base, base === "/sms", "<p role=alert>Wrong code.</p>");
         return redirect(`${base}/welcome`, `session=${encodeURIComponent(jar.pending ?? "")}; Path=/`);

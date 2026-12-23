@@ -79,6 +79,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   let loader = 1;
   let openedAt = Date.now();
   const tabs = { all: [target], shown: target.id };
+  const visited = [target.url];
   const typed: Record<string, string>[] = [];
   const current = () => steps[0] ?? null;
   const cdp = {
@@ -98,6 +99,8 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       const controls = step ? [...step.fields, "submit" as const] : [];
       if (method === "Runtime.evaluate")
         return { result: { value: params.expression === "performance.timeOrigin" ? openedAt : "complete" } };
+      if (method === "Page.getNavigationHistory")
+        return { currentIndex: visited.length - 1, entries: visited.map((url, id) => ({ id, url })) };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { loaderId: `document${loader}`.slice(-8) } } };
       if (method === "DOM.getDocument")
         return {
@@ -267,6 +270,13 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     },
     openPage: (at: number) => {
       openedAt = at;
+    },
+    refresh: () => {
+      loader++;
+    },
+    visit: (url: string) => {
+      visited.push(url);
+      target.url = url;
     },
   };
 }
@@ -456,6 +466,120 @@ test("another bot gets an allow card naming who saved it; Once fills once, then 
     setSystemTime();
   }
   expect(f.card("inbox")).toBeUndefined();
+});
+
+const LOGIN = "https://accounts.cengage.com/signin";
+const PASSKEY: Step = null;
+
+async function saysOnce(f: ReturnType<typeof setup>, site = f.target.url) {
+  const waiting = f.fill("school", { site });
+  f.answer("school", (await f.waitCard()).id, { type: "login-permission", decision: "once" });
+  return await waiting;
+}
+
+async function asksAgain(f: ReturnType<typeof setup>, site = f.target.url) {
+  const before = f.typed.length;
+  const waiting = f.fill("school", { site });
+  const card = await f.waitCard();
+  expect(card.card.type).toBe("login-permission");
+  expect(f.typed).toHaveLength(before);
+  f.answer("school", card.id, { type: "login-permission", decision: "no" });
+  expect(await waiting).toBe(DECLINED);
+}
+
+for (const url of [LOGIN, "https://account.cengage.com/login"])
+  test(`one yes carries email, passkey, password and code pages on ${new URL(url).host}`, async () => {
+    const f = setup([SAVED]);
+    f.visit(url);
+    f.setSteps([{ fields: ["username"] }, PASSKEY]);
+    const passkey = await saysOnce(f);
+    expect(passkey).toContain("may still be a step of the sign-in");
+    const looked = await f.run("school", { site: url });
+    expect(looked).toContain("may still be a step of the sign-in");
+    expect(looked).not.toContain("signed in");
+    f.visit(`${url}/password`);
+    f.setSteps([{ fields: ["password"] }, { fields: ["code"] }, null]);
+    expect(await f.fill("school", { site: f.target.url })).toContain('text "code"');
+    expect(await f.fill("school", { site: f.target.url })).toStartWith(DONE);
+    expect(f.typed.map((values) => Object.keys(values))).toEqual([["username"], ["password"], ["code"]]);
+    expect(Object.keys(f.log.state().cards)).toHaveLength(1);
+  });
+
+test("on a host only for signing in, a phone page after the password keeps the yes for the code, not for a new sign-in", async () => {
+  const f = setup([SAVED]);
+  f.visit(LOGIN);
+  f.setSteps([{ fields: ["username", "password"] }, null]);
+  expect(await saysOnce(f)).toContain("may still be a step of the sign-in");
+  f.setSteps([{ fields: ["password"] }]);
+  await asksAgain(f);
+  f.say("school", "Try again");
+  f.setSteps([{ fields: ["username", "password"] }, null]);
+  await saysOnce(f);
+  f.setSteps([{ fields: ["code"] }, null]);
+  expect(await f.fill("school", { site: LOGIN })).toStartWith(DONE);
+  expect(Object.keys(f.typed.at(-1)!)).toEqual(["code"]);
+  f.setSteps([{ fields: ["code"] }, null]);
+  await asksAgain(f);
+});
+
+for (const [what, app] of [
+  ["no fields", null],
+  ["a search box", { fields: ["username"], label: "Search" }],
+] as [string, Step][])
+  test(`a finished sign-in asks again next time when the site's own page has ${what}`, async () => {
+    for (const next of ["username", "password", "code"] as const) {
+      const f = setup([SAVED]);
+      f.setSteps([{ fields: ["username", "password"] }, app]);
+      await saysOnce(f);
+      f.visit("https://account.cengage.com/home");
+      f.setSteps([null]);
+      expect(await f.run()).toStartWith(SIGNED_IN);
+      f.setSteps([{ fields: [next], host: "account.cengage.com" }, null]);
+      f.refresh();
+      await asksAgain(f);
+    }
+  });
+
+test("a yes ends when the tab went anywhere else, even if it came back to the sign-in", async () => {
+  const f = setup([SAVED]);
+  f.visit(LOGIN);
+  f.setSteps([{ fields: ["username"] }, PASSKEY]);
+  await saysOnce(f);
+  f.visit("https://reader.cengage.com/shelf");
+  f.visit(LOGIN);
+  f.setSteps([{ fields: ["password"] }, null]);
+  await asksAgain(f);
+});
+
+test("a yes is for its own tab and ends after ten minutes", async () => {
+  const f = setup([SAVED]);
+  f.visit(LOGIN);
+  f.setSteps([{ fields: ["username"] }, PASSKEY]);
+  await saysOnce(f);
+  f.setSteps([{ fields: ["password"] }, null]);
+  const { id } = f.target;
+  f.target.id = "another-tab";
+  await asksAgain(f);
+  f.say("school", "Try again");
+
+  f.target.id = id;
+  f.setSteps([{ fields: ["username"] }, PASSKEY]);
+  await saysOnce(f);
+  f.setSteps([{ fields: ["password"] }, null]);
+  try {
+    setSystemTime(Date.now() + 10 * 60_000 + 1);
+    await asksAgain(f);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a form the site shows again after a wrong password needs no second yes", async () => {
+  const f = setup([SAVED]);
+  f.setSteps([{ fields: ["username", "password"] }, { fields: ["username", "password"], text: "Tick the box." }, null]);
+  expect(await saysOnce(f)).toContain("Tick the box.");
+  expect(await f.fill()).toStartWith(DONE);
+  expect(Object.keys(f.log.state().cards)).toHaveLength(1);
 });
 
 test("Always is remembered for that bot", async () => {

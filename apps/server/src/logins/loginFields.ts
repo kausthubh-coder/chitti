@@ -1,5 +1,6 @@
 import { sharedByEmployers } from "@chitti/core/jobSites.logic";
 import type { Cdp } from "./cdp.ts";
+import { hostOf } from "./hosts.logic.ts";
 import { passwordRules } from "./newPassword.logic.ts";
 
 export type FieldName = "username" | "password" | "code";
@@ -382,6 +383,16 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
       );
       const visited = entries.slice(0, currentIndex + 1).map(({ url }) => url);
       return [address, ...visited.reverse()];
+    },
+    async visited() {
+      const { currentIndex, entries } = await cdp.send<{
+        currentIndex: number;
+        entries: { id: number; url: string }[];
+      }>("Page.getNavigationHistory", {}, undefined, signal);
+      return {
+        host: hostOf(entries[currentIndex]?.url ?? "") ?? "",
+        entries: entries.map(({ id, url }) => ({ id, host: hostOf(url) ?? "" })),
+      };
     },
     fill(host: string, values: LoginValues, found: FoundControls) {
       typedSecrets.push(...[values.password, values.code].filter((value) => value !== undefined));

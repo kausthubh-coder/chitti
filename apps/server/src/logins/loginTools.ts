@@ -34,6 +34,16 @@ import {
   signInPage,
 } from "./loginFields.ts";
 import type { PasskeyStore } from "./passkeys.ts";
+import {
+  firstStep,
+  hasFields,
+  mayFill,
+  onlyForSigningIn,
+  type SignInStep,
+  stepAfter,
+  stillThere,
+  type Visited,
+} from "./signInSteps.logic.ts";
 import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
@@ -46,6 +56,9 @@ const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
 const IF_REJECTED =
   "If it rejected that, don't fill it again: set ask_him, or call need_you for a captcha, a passkey or a tap on his phone.";
 const NEW_ACCOUNT = "If he has no account with this employer yet, find create_account with ToolSearch.";
+
+const MAYBE_A_STEP =
+  "This page has no fields, but it may still be a step of the sign-in. If it asks for a passkey or a tap on his phone, press its other way in, like the password, then call sign_in with only the site. If there is no other way, call need_you. If it asks which account, press his. Go on with your task only when the page shows the site itself.";
 
 type Typed = FillResult | "failed";
 type Box = {
@@ -96,8 +109,6 @@ function forThisAccount(items: LoginItem[], host: string, account: string | null
   return mine.length && account !== host ? mine : anyones;
 }
 
-const hasFields = (page: PageFields) => page.controls.some((control) => control.kind === "field");
-
 export function loginTools(deps: {
   chromeFor: (botId: string) => Promise<ChittiChrome>;
   leases: Leases;
@@ -113,7 +124,7 @@ export function loginTools(deps: {
 }) {
   const pickers = new Map<string, Map<string, LoginItem>>();
   const active = new Set<string>();
-  const picks = new Map<string, { login: LoginItem; until: number }>();
+  const signIns = new Map<string, { login: LoginItem | null; until: number; step: SignInStep }>();
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
   const steps = new Map<string, { at: number; refs: string }[]>();
@@ -277,6 +288,13 @@ export function loginTools(deps: {
     );
   }
 
+  function openSignIn(key: string, tab: string, visited: Visited) {
+    const open = signIns.get(key);
+    if (open && open.until > Date.now() && stillThere(open.step, tab, visited)) return open;
+    signIns.delete(key);
+    return null;
+  }
+
   const codeTyped = (key: string) => steps.set(key, [{ at: Date.now() + 1000, refs: "" }]);
 
   function codeSent(key: string, code: string, typed: Typed) {
@@ -361,7 +379,10 @@ export function loginTools(deps: {
       if (!hasFields(page) && page.botCheck) return BOT_CHECK;
       if (!hasFields(page) && fields)
         return `The form closed, so nothing was filled. Open it again, then call ${tool.retry} with only the site.`;
-      if (!hasFields(page)) return tool.nothingHere(host);
+      if (!hasFields(page)) {
+        const open = openSignIn(`${botId}:${siteOf(host)}`, target.id, await tab.visited());
+        return tool.nothingHere(host, (open !== null && !open.step.codeRefs) || onlyForSigningIn(host));
+      }
       if (!fields) return controlLines(page, host);
       const locate = async () => {
         const found: FoundControls = {};
@@ -379,6 +400,9 @@ export function loginTools(deps: {
       if (!found) return await changed();
       loginHost = (found.username ?? found.password ?? found.code)!.host;
       check();
+      const signInKey = `${botId}:${siteOf(loginHost)}`;
+      const going = openSignIn(signInKey, target.id, await tab.visited());
+      if (going && !mayFill(going.step, fields)) signIns.delete(signInKey);
       return await tool.fill({
         tab,
         page,
@@ -406,10 +430,17 @@ export function loginTools(deps: {
           const account = found.password && accountAt(await tab.addresses(found.password));
           if (account && deps.log.state().signUps[account]) signUpWent(botId, account, after);
           const check = after.botCheck ? ` ${BOT_CHECK}` : "";
-          if (!hasFields(after)) {
-            picks.delete(`${botId}:${siteOf(loginHost)}`);
-            return `Chitti filled ${what} and the sign-in form is gone. Look at the page before you continue.${check}`;
-          }
+          const open = signIns.get(signInKey) ?? {
+            login: null,
+            until: Date.now() + ONE_SIGN_IN_MS,
+            step: firstStep(target.id, { host: hostOf(target.url) ?? "", entries: [] }),
+          };
+          const filled = (["username", "password", "code"] as const).filter((name) => found[name]);
+          const step = stepAfter(open.step, filled, after, await tab.visited());
+          if (step) signIns.set(signInKey, { ...open, step });
+          else signIns.delete(signInKey);
+          if (!hasFields(after))
+            return `Chitti filled ${what} and the sign-in form is gone. Look at the page before you continue.${step ? ` ${MAYBE_A_STEP}` : ""}${check}`;
           return `Chitti filled ${what}. This is on the page now. Name the next fields. ${next}${check}\n${controlLines(after, host)}`;
         },
       });
@@ -480,8 +511,10 @@ export function loginTools(deps: {
     run({ site, reason, fields, ask_him }, context) {
       const { botId, origin = CHAT_ORIGIN } = context;
       return onForm({ site, fields }, context, {
-        nothingHere: (host) =>
-          `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account or press Sign in, do that first.`,
+        nothingHere: (host, signingIn) =>
+          signingIn
+            ? MAYBE_A_STEP
+            : `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account, press Sign in or approve on a phone, do that first.`,
         retry: "sign_in",
         async fill({ tab, page, target, host, found: seen, since, signal, ...form }) {
           const { permitted, check, locate, changed, shown } = form;
@@ -541,9 +574,9 @@ export function loginTools(deps: {
           if (!items.length && codeOnly) return await fillEmailedCode(null);
           if (!items.length) return `No saved login for ${host}. ${ASK_HIM}${isJobHost(host) ? ` ${NEW_ACCOUNT}` : ""}`;
           const allowed = items.filter((item) => loginAccessFor(deps.log.state(), botId, item.id) === "allow");
-          const kept = picks.get(siteKey);
+          const kept = signIns.get(siteKey)?.login;
           let login: LoginItem;
-          if (kept && kept.until > Date.now() && items.some((item) => item.id === kept.login.id)) login = kept.login;
+          if (kept && items.some((item) => item.id === kept.id)) login = kept;
           else if (allowed.length === 1) login = allowed[0]!;
           else {
             const picked = await askPermission(botId, host, items, target, reason, signal);
@@ -551,7 +584,11 @@ export function loginTools(deps: {
             if (picked === "waiting") return UNANSWERED;
             if (!picked) return DECLINED;
             login = picked;
-            picks.set(siteKey, { login, until: Date.now() + ONE_SIGN_IN_MS });
+            signIns.set(siteKey, {
+              login,
+              until: Date.now() + ONE_SIGN_IN_MS,
+              step: firstStep(target.id, await tab.visited()),
+            });
           }
           form.use(login);
           check();
@@ -563,7 +600,7 @@ export function loginTools(deps: {
           if (result === "changed") return await changed();
           if (result === "no-code") {
             if (codeOnly) return await fillEmailedCode(login.account);
-            picks.delete(siteKey);
+            signIns.delete(siteKey);
             return `The saved login has no authenticator code. ${ASK_HIM}`;
           }
           used(botId, host);

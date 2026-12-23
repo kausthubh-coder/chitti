@@ -344,6 +344,63 @@ try {
   console.log("inbox once:", allowed);
   check((await pageText()).text.includes("Welcome"), "after Once, Chitti fills the login for the other bot");
 
+  await go(`${site.url}/welcome`);
+  check((await run("inbox", host)).includes("looks signed in"), "the finished sign-in reads as signed in");
+
+  const accounts = "accounts.localhost";
+  op.logins.push({
+    id: "accounts-login",
+    title: "Accounts",
+    url: onHost(accounts, "/"),
+    username: email,
+    password,
+    totp,
+  });
+  const permissionCards = () =>
+    Object.values(log.state().cards).filter(({ botId, card }) => botId === "inbox" && card.type === "login-permission")
+      .length;
+  const yes = async () => {
+    const { id } = await openCard("inbox");
+    command({
+      type: "card.answer",
+      botId: "inbox",
+      itemId: id,
+      answer: { type: "login-permission", decision: "once" },
+    });
+  };
+  const anotherWay = async () => {
+    const cdp = await chrome.connect(tab);
+    await cdp.send("Runtime.evaluate", { expression: "document.querySelector('button').click()" });
+    cdp.close();
+    await Bun.sleep(500);
+  };
+  for (const [name, base] of [
+    [host, "/passkey"],
+    [accounts, "/phone"],
+  ] as const) {
+    const before = permissionCards();
+    await go(onHost(name, `${base}/login`));
+    const emailStep = signInOn("inbox", name, 1);
+    await yes();
+    const passkey = await emailStep;
+    check(passkey.includes("may still be a step"), `${base}: the passkey page is not taken for signed in`);
+    check((await run("inbox", name)).includes("may still be a step"), `${base}: nor when the bot looks again`);
+    await anotherWay();
+    const passwordStep = await signInOn("inbox", name, 1);
+    if (base === "/phone") {
+      check(passwordStep.includes("may still be a step"), "/phone: the check-your-phone page is still a step");
+      await anotherWay();
+      await signInOn("inbox", name, 1);
+    }
+    check((await pageText()).text.includes("Welcome"), `${base}: the sign-in lands on Welcome`);
+    check(permissionCards() === before + 1, `${base}: he was asked once`);
+    await go(onHost(name, `${base}/login`));
+    const next = signInOn("inbox", name, 1);
+    await yes();
+    await next;
+    check(permissionCards() === before + 2, `${base}: the next sign-in asks him again`);
+  }
+
   log.close();
   const leaked = readdirSync(dir)
     .filter((name) => name.startsWith("events"))
