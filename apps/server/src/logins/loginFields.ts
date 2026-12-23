@@ -1,12 +1,15 @@
+import { sharedByEmployers } from "@chitti/core/jobSites.logic";
 import type { Cdp } from "./cdp.ts";
+import { passwordRules } from "./newPassword.logic.ts";
 
 export type FieldName = "username" | "password" | "code";
+export type StepField = FieldName | "repeat" | "submit";
 export type LoginValues = Partial<Record<FieldName, string>>;
 export type FillResult = "submitted" | "filled" | "changed" | "disabled";
 export type PageControl = { ref: string; host: string; kind: "field" | "button"; type: string; label: string };
-export type PageFields = { controls: PageControl[]; text: string; settled: boolean };
-export type FoundControl = { sessionId: string | undefined; objectId: string; host: string };
-export type FoundControls = Partial<Record<FieldName | "submit", FoundControl>>;
+export type PageFields = { controls: PageControl[]; text: string; settled: boolean; botCheck: boolean };
+export type FoundControl = { sessionId: string | undefined; objectId: string; host: string; address: string };
+export type FoundControls = Partial<Record<StepField, FoundControl>>;
 
 type DomNode = {
   backendNodeId: number;
@@ -21,6 +24,10 @@ type PageDocument = { sessionId: string | undefined; loaderId: string };
 const FIELD_TYPES = ["text", "email", "tel", "number", "password"];
 const CARD_FIELD_TYPES = [...FIELD_TYPES, "month", "select"];
 const MAX_CONTROLS = 60;
+const BOT_CHECK_FRAME =
+  "recaptcha|hcaptcha|challenges\\.cloudflare|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-captcha";
+const BOT_CHECK_WORDS =
+  /\bnot a robot\b|\b(?:verify|confirm|check(?:ing)?|make sure)\b[^.\n]{0,40}\b(?:you are|you're|you’re) (?:a )?human\b|\bsecurity check\b|\bpress (?:and|&) hold\b/i;
 
 export async function followFrames(cdp: Cdp, signal: AbortSignal) {
   const sessions = new Set<string | undefined>([undefined]);
@@ -114,12 +121,47 @@ function describeControl(this: HTMLElement, fieldTypes: string[]) {
   };
 }
 
+function lookForBotCheck(checks: string) {
+  const inside = (root: Document | ShadowRoot): boolean =>
+    [...root.querySelectorAll("*")].some((element) => {
+      if (element.shadowRoot && inside(element.shadowRoot)) return true;
+      if (element.tagName !== "IFRAME") return false;
+      const { src } = element as HTMLIFrameElement;
+      const { width, height } = element.getBoundingClientRect();
+      return (
+        new RegExp(checks, "i").test(src) &&
+        !src.includes("size=invisible") &&
+        width > 100 &&
+        height > 40 &&
+        element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      );
+    });
+  return { frame: inside(document), words: `${document.title}\n${document.body?.innerText.slice(0, 4000) ?? ""}` };
+}
+
+function passwordHints(this: HTMLElement) {
+  const field = this as HTMLInputElement;
+  const form = field.form ?? this.closest("form, [role=dialog], main, section") ?? this.ownerDocument.body;
+  const described = (this.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .map((id) => (id ? this.ownerDocument.getElementById(id)?.textContent : ""));
+  return {
+    text: [...described, field.title, field.placeholder, (form as HTMLElement).innerText].join("\n").slice(0, 6000),
+    min: field.minLength,
+    max: field.maxLength,
+  };
+}
+
 function hideSecret(this: HTMLElement) {
   this.style.setProperty("-webkit-text-security", "disc", "important");
   this.setAttribute("autocomplete", `${this.getAttribute("autocomplete") ?? ""} one-time-code`.trim());
 }
 
-export function hideField(cdp: Cdp, { sessionId, objectId }: Omit<FoundControl, "host">, signal: AbortSignal) {
+export function hideField(
+  cdp: Cdp,
+  { sessionId, objectId }: Pick<FoundControl, "sessionId" | "objectId">,
+  signal: AbortSignal,
+) {
   return readFrom(cdp, sessionId, objectId, hideSecret, [], signal);
 }
 
@@ -133,6 +175,7 @@ async function readFields(
   const withoutSecrets = (text: string) => typedSecrets.reduce((kept, secret) => kept.replaceAll(secret, "••••"), text);
   const controls: PageControl[] = [];
   const texts = new Set<string>();
+  let botCheck = false;
   const ready = await cdp.send<{ result: { value?: string } }>(
     "Runtime.evaluate",
     { expression: "document.readyState", returnByValue: true },
@@ -140,6 +183,13 @@ async function readFields(
     signal,
   );
   for (const { sessionId, loaderId } of await documentsOf()) {
+    const check = await cdp.send<{ result: { value?: { frame: boolean; words: string } } }>(
+      "Runtime.evaluate",
+      { expression: `(${lookForBotCheck})(${JSON.stringify(BOT_CHECK_FRAME)})`, returnByValue: true },
+      sessionId,
+      signal,
+    );
+    botCheck ||= check.result.value?.frame === true || BOT_CHECK_WORDS.test(check.result.value?.words ?? "");
     const { root } = await cdp.send<{ root: DomNode }>(
       "DOM.getDocument",
       { depth: -1, pierce: true },
@@ -163,10 +213,12 @@ async function readFields(
     }
   }
   const hosts = new Set(controls.filter((control) => control.kind === "field").map((control) => control.host));
+  const text = [...texts].join("\n").slice(0, 1600);
   return {
     controls: controls.filter((control) => hosts.has(control.host)),
-    text: [...texts].join("\n").slice(0, 1600),
+    text,
     settled: ready.result.value !== "loading",
+    botCheck,
   };
 }
 
@@ -197,12 +249,12 @@ async function readFrom<T>(
   return result.value ?? null;
 }
 
-function secureHost(this: HTMLElement) {
+function securePage(this: HTMLElement) {
   const page = this.isConnected ? this.ownerDocument.defaultView : null;
   if (!page) return null;
-  const { hostname, protocol } = page.location;
+  const { hostname, protocol, href } = page.location;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname) || hostname.endsWith(".localhost");
-  return protocol === "https:" || (local && protocol === "http:") ? hostname : null;
+  return protocol === "https:" || (local && protocol === "http:") ? { host: hostname, address: href } : null;
 }
 
 async function findControl(
@@ -216,8 +268,8 @@ async function findControl(
   if (!document || !/^\d+$/.test(node ?? "")) return null;
   try {
     const objectId = await objectFor(cdp, document.sessionId, Number(node), signal);
-    const host = await readFrom(cdp, document.sessionId, objectId, secureHost, [], signal);
-    return host ? { sessionId: document.sessionId, objectId, host } : null;
+    const page = await readFrom(cdp, document.sessionId, objectId, securePage, [], signal);
+    return page ? { sessionId: document.sessionId, objectId, ...page } : null;
   } catch {
     signal.throwIfAborted();
     return null;
@@ -229,12 +281,14 @@ async function typeLogin(
   values: LoginValues,
   username: HTMLInputElement | null,
   password: HTMLInputElement | null,
+  repeat: HTMLInputElement | null,
   code: HTMLInputElement | null,
   submit: HTMLButtonElement | null,
 ) {
   const fields = [
     [username, values.username, false],
     [password, values.password, true],
+    [repeat, values.password, true],
     [code, values.code, false],
   ] as const;
   for (const [field, , secret] of fields)
@@ -276,7 +330,7 @@ async function fillFields(
 ): Promise<FillResult> {
   const first = found.username ?? found.password ?? found.code;
   if (!first) return "changed";
-  for (const field of [found.password, found.code]) if (field) await hideField(cdp, field, signal);
+  for (const field of [found.password, found.repeat, found.code]) if (field) await hideField(cdp, field, signal);
   const { result, exceptionDetails } = await cdp.send<{ result: { value?: FillResult }; exceptionDetails?: unknown }>(
     "Runtime.callFunctionOn",
     {
@@ -285,7 +339,7 @@ async function fillFields(
       arguments: [
         { value: host },
         { value: values },
-        ...([found.username, found.password, found.code, found.submit] as const).map((control) =>
+        ...([found.username, found.password, found.repeat, found.code, found.submit] as const).map((control) =>
           control ? { objectId: control.objectId } : { value: null },
         ),
       ],
@@ -314,6 +368,21 @@ export async function signInPage(cdp: Cdp, signal: AbortSignal) {
     read: () => readFields(cdp, documentsOf, FIELD_TYPES, signal, typedSecrets),
     readCardForm: () => readFields(cdp, documentsOf, CARD_FIELD_TYPES, signal, typedSecrets),
     find: (ref: string) => findControl(cdp, documentsOf, ref, signal),
+    async passwordRules({ sessionId, objectId }: FoundControl) {
+      const hints = await readFrom(cdp, sessionId, objectId, passwordHints, [], signal);
+      return passwordRules(hints ?? { text: "", min: -1, max: -1 });
+    },
+    async addresses({ address, host }: FoundControl) {
+      if (!sharedByEmployers(host)) return [address];
+      const { currentIndex, entries } = await cdp.send<{ currentIndex: number; entries: { url: string }[] }>(
+        "Page.getNavigationHistory",
+        {},
+        undefined,
+        signal,
+      );
+      const visited = entries.slice(0, currentIndex + 1).map(({ url }) => url);
+      return [address, ...visited.reverse()];
+    },
     fill(host: string, values: LoginValues, found: FoundControls) {
       typedSecrets.push(...[values.password, values.code].filter((value) => value !== undefined));
       return fillFields(cdp, host, values, found, signal);

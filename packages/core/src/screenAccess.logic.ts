@@ -86,6 +86,20 @@ export function screenControls(access: ScreenAccess): ScreenControl[] {
           },
         ]
       : []),
+    {
+      key: "jobAccounts",
+      label: "Create accounts on job sites",
+      detail: access.jobAccounts === false ? "Asks you before each one" : "Saves logins in 1Password",
+      options: [
+        { value: "on", label: "On" },
+        { value: "off", label: "Off" },
+      ],
+      value: access.jobAccounts === false ? "off" : "on",
+      pick: (value) => {
+        const { jobAccounts: _, ...rest } = access;
+        return value === "off" ? { ...rest, jobAccounts: false } : rest;
+      },
+    },
   ];
 }
 

@@ -1,4 +1,5 @@
 import { appName } from "./brands.ts";
+import { isJobSite } from "./jobSites.logic.ts";
 import { mcpIdOf } from "./mcp.logic.ts";
 import { startedByHim } from "./origin.logic.ts";
 import { pluginOfApp } from "./phone.logic.ts";
@@ -18,12 +19,18 @@ import type {
 
 export type ActKind = RuleKind | "pay" | "merge";
 export type Place = { site: string } | { app: string; account?: string };
-export type Act = { botId: string; kinds: readonly ActKind[]; place: Place; origin: RunOrigin };
+export type Act = {
+  botId: string;
+  kinds: readonly (ActKind | "account")[];
+  place: Place;
+  origin: RunOrigin;
+  jobAccounts?: boolean;
+};
 export type Judged = Readonly<Record<string, "yes" | "no" | "unsure">>;
 export type Decision = { says: RuleSays; rule?: Rule; judge: Rule[]; hisRequestCounts?: true };
 
 type Rules = Readonly<Record<string, Rule>>;
-type OneAct = Omit<Act, "kinds"> & { kind: ActKind };
+type OneAct = Omit<Act, "kinds"> & { kind: Act["kinds"][number] };
 
 const STRICT: Record<RuleSays, number> = { does: 0, asks: 1, never: 2 };
 const stricter = (a: RuleSays, b: RuleSays) => (STRICT[a] >= STRICT[b] ? a : b);
@@ -52,12 +59,15 @@ function covers(where: RuleWhere, place: Place): boolean {
 
 const matches = (rule: Rule, act: OneAct) =>
   (rule.botId === null || rule.botId === act.botId) &&
-  rule.kinds.some((kind) => kind === act.kind) &&
+  (act.kind === "account"
+    ? rule.says === "never" && rule.kinds.includes("submit")
+    : rule.kinds.some((kind) => kind === act.kind)) &&
   covers(rule.where, act.place);
 
 export const HIS_REQUEST_COVERS: readonly ActKind[] = ["send", "post", "submit", "edit", "other"];
 
-function withoutARule({ kind, place }: OneAct): RuleSays {
+function withoutARule({ kind, place, jobAccounts }: OneAct): RuleSays {
+  if (kind === "account") return jobAccounts && "site" in place && isJobSite(place.site) ? "does" : "asks";
   if ("site" in place) return "asks";
   const phone = pluginOfApp(place.app);
   const plugin = chittiPluginOfApp(place.app);
@@ -70,7 +80,9 @@ function withoutARule({ kind, place }: OneAct): RuleSays {
 }
 
 const runsAnyway = ({ kind, place, origin }: OneAct) =>
-  startedByHim(origin) || ((kind === "read" || kind === "edit") && !isPhone(place));
+  startedByHim(origin) ||
+  (kind === "account" && origin.type === "routine") ||
+  ((kind === "read" || kind === "edit") && !isPhone(place));
 
 function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   if (act.kind === "pay" || act.kind === "merge") return { says: "asks", judge: [] };
@@ -97,7 +109,9 @@ function decideOne(rules: Rules, act: OneAct, judged: Judged): Decision {
   const says = unsure ? stricter(settled, "asks") : settled;
   return {
     says,
-    ...(says === "asks" && !unsure && HIS_REQUEST_COVERS.includes(act.kind) ? { hisRequestCounts: true as const } : {}),
+    ...(says === "asks" && !unsure && HIS_REQUEST_COVERS.some((kind) => kind === act.kind)
+      ? { hisRequestCounts: true as const }
+      : {}),
     ...(does && says === "does" && base !== "does" ? { rule: does } : {}),
     judge: [...open("never"), ...open("asks"), ...(settled === "does" ? [] : open("does"))],
   };

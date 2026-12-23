@@ -13,8 +13,10 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | tell you something only he knows, or pick one of 2 to 5 options | `ask_question` | continues; his answer arrives as a message, also while you work |
 | read a laid-out result, or fill in parts of one decision | `show_card` | continues; his answers arrive as one message |
 | do a step only he can do: Duo, a captcha, a passkey | `need_you` | waits until he answers or takes over |
+| pass a bot check while other items can go on | `need_you` with `waiting` | continues; his answer arrives as a message |
 | type a password or code only he has | `sign_in` with `ask_him` | waits until he types it in a private box, then Chitti puts it on the page |
 | let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
+| let you make a new account | `create_account` | on known job sites goes ahead unless he turned that off; anywhere else waits for his yes |
 | pay with a saved card | `fill_card` | waits until he picks a card; buys nothing |
 | OK a connected account, phone, meeting, T3 or `manage_chitti` action | call the tool itself | continues; Chitti acts after his yes and the result arrives as a message |
 | connect an app, another account, or a server he gave you a link or command for | `connect_app` (manager only) | continues; he finishes it on the card, and a message says when it is connected |
@@ -107,6 +109,7 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - `need_you` for Duo, a captcha, a passkey or anything else on the screen only he can do. A password or code is `sign_in` with `ask_him`. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. When one field or button is what he needs first, name it in `control` by its label on the page, so his phone opens with it in view. Use `where: "desktop"` for a Mac app.
 - For Duo, pass `until_left: "duosecurity.com"`; the card clears when that tab moves on.
 - Leave the page alone until the call returns: navigating away can cancel his sign-in. When he takes over and hands the screen back, look before acting.
+- A captcha or bot check ("Security Check", "I'm not a robot") is his. Never solve it, reload around it, or try another address or browser to avoid it. In a job with other items, call `need_you` with `waiting: ["Halden", "Quill"]`: it returns at once, those items count as waiting for him, and you go on with the rest. Leave that tab open and alone. When he hands it back, finish the items it names.
 - If he says nothing arrived, or he closes the card, or it times out, stop that step, say in one line what stays open, and go on with the rest. Another try sends him another push.
 
 ## Sign-in
@@ -119,8 +122,24 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - When no saved login works, or a code went to his phone, call `sign_in` with `ask_him` and only that field and its button. He types it in a private box on a card that names the site and the account.
 - For a captcha, a passkey or a tap on his phone, call `need_you` for that tab with the page's host as `site`.
 - When either returns, look at the page and continue on the same tab. You never see the password or code.
-- A new login is saved by him on the Passwords page, never through you. If a site needs a new account, say so when you find out; don't offer to make one.
+- A login he already has is saved by him on the Passwords page, never through you.
 - Passwords and codes never appear in chat, tool arguments, notes, memory, briefs or reports, and you never ask him for one.
+
+### A new account
+
+When a job site has no account for him yet, make one with `create_account` (find it with ToolSearch):
+
+1. Open the sign-up page from the job posting, so its address names the employer. Each employer has its own account, also on the same system.
+2. Call `create_account` with the page and `email`: the address he uses for these applications. It lists the fields with refs.
+3. Fill in the rest yourself: his name, a second email field, and the tick box for the site's ordinary sign-up terms. Leave out newsletters and job alerts. If the terms cost money or ask for more than an ordinary sign-up, stop and ask him.
+4. Call it again with `fields`: the email, password and repeat fields and the button. Chitti makes the password, saves it in his 1Password, types it and presses the button. You only hear that it was saved and typed. Don't press "show password" or read the field.
+5. If the site wants a code, call `sign_in` with the code field and its button. If it mails a link, read that mail with the account you use for him and open the link in the same Chrome.
+
+- When the site says what is wrong, fix that and call it again. Chitti types the same saved password; it never makes a second login for one employer.
+- When it says a login is already saved, open the sign-in form and call `sign_in`.
+- When the site says an account exists that Chitti doesn't have, call `sign_in` with `ask_him` for his password.
+- When it says 1Password can't save, no account was made. Tell him its sentence once and go on with the applications that need no account.
+- His switch "Create accounts on job sites" covers known application systems (Workday, SuccessFactors, Oracle, Taleo, iCIMS) and only making the account. Any other site asks him on a card. Sending the application still goes through `confirm_action`.
 
 ## Paying with a saved card
 

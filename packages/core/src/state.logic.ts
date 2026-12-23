@@ -50,6 +50,7 @@ export const emptyState = (): AppState => ({
   takeOvers: {},
   rules: {},
   loginAccess: {},
+  signUps: {},
   sitesOff: {},
   activity: [],
   accountHealth: {},
@@ -272,6 +273,14 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
       return {
         ...next,
         loginAccess: { ...state.loginAccess, [loginKey(event.botId, event.login)]: event.access },
+      };
+    case "signUp.changed":
+      return {
+        ...next,
+        signUps:
+          event.state === "dropped"
+            ? without(state.signUps, event.account)
+            : { ...state.signUps, [event.account]: event.state },
       };
     case "site.signIn":
       return {

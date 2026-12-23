@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatItemOf } from "@chitti/core/protocol";
+import { testPermissions } from "../approvals/testPermissions.ts";
 import { createCards } from "../cards/cards.ts";
 import { decide } from "../commands/commands.logic.ts";
 import { openEventLog } from "../events/eventLog.ts";
@@ -32,6 +33,8 @@ const { tools, enter } = loginTools({
   passkeys: passkeyStore(join(dir, "passkeys.enc"), async () => Buffer.alloc(32, 7)),
   log,
   cards,
+  permissions: testPermissions(log),
+  accounts: null,
   emailedCode: async () => null,
 });
 const signIn = tools[0]!;

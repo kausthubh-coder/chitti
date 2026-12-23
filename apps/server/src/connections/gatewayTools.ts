@@ -13,7 +13,7 @@ import {
   type RunOrigin,
   type ToolUse,
 } from "@chitti/core/protocol";
-import type { Act } from "@chitti/core/rules.logic";
+import type { Act, ActKind } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Permissions, Ruling } from "../approvals/permissions.ts";
 import { APPROVAL_SHOWN, askedReply, type Cards, UNANSWERED } from "../cards/cards.ts";
@@ -41,8 +41,7 @@ import { mcpToolKinds, toolKinds } from "./toolKinds.logic.ts";
 
 class AccountRevoked extends Error {}
 
-const actionOf = (kind: Act["kinds"][number]): ApprovalCard["action"] =>
-  kind === "read" || kind === "edit" ? "other" : kind;
+const actionOf = (kind: ActKind): ApprovalCard["action"] => (kind === "read" || kind === "edit" ? "other" : kind);
 
 const MAX_RESULT = 12_000;
 const ALREADY_WENT = "This request_id already went ahead once. Don't repeat it; check the result instead.";
@@ -91,7 +90,12 @@ export function gatewayTools(
   const record = (use: Omit<ToolUse, "id" | "at">) =>
     log.append({ type: "tool.used", use: { ...use, id: newId(), at: Date.now() } });
 
-  const accountAct = (botId: string, { app, account }: ToolAddress, kinds: Act["kinds"], origin: RunOrigin): Act => ({
+  const accountAct = (
+    botId: string,
+    { app, account }: ToolAddress,
+    kinds: readonly ActKind[],
+    origin: RunOrigin,
+  ): Act => ({
     botId,
     kinds,
     place: { app, account },

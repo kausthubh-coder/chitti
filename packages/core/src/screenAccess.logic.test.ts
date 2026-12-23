@@ -43,7 +43,7 @@ test("an old event with the retired Forms setting still replays, without it", ()
 
 test("script internet flips both ways, and the folders row shows only while folders are allowed", () => {
   const keys = (access: ScreenAccess) => screenControls(access).map((control) => control.key);
-  expect(keys(NEW_BOT_SCREEN_ACCESS)).toEqual(["browser", "mac", "downloads", "internet"]);
+  expect(keys(NEW_BOT_SCREEN_ACCESS)).toEqual(["browser", "mac", "downloads", "internet", "jobAccounts"]);
   const internet = screenControls(NEW_BOT_SCREEN_ACCESS)[3]!;
   expect([internet.label, internet.value, internet.detail]).toEqual([
     "Internet for scripts",
@@ -69,7 +69,7 @@ test("script internet flips both ways, and the folders row shows only while fold
   ]);
   expect(folders.options.map((o) => o.label)).toEqual(["Allowed", "Remove"]);
   expect(folders.pick("remove")).toEqual({ ...NEW_BOT_SCREEN_ACCESS, scripts: { internet: true } });
-  expect(keys(folders.pick("remove"))).toEqual(["browser", "mac", "downloads", "internet"]);
+  expect(keys(folders.pick("remove"))).toEqual(["browser", "mac", "downloads", "internet", "jobAccounts"]);
   expect(screenControls(granted)[3]!.pick("off")).toEqual({
     ...NEW_BOT_SCREEN_ACCESS,
     scripts: { folders: ["/Users/k/dev/career-ops", "/Users/k/dev/notes"] },
@@ -93,4 +93,16 @@ test("a grant adds only what was asked, keeps at most four folders, and knows wh
   expect(scriptsMissing({ ...base, scripts: { internet: true } }, { internet: true })).toBeNull();
   expect(ScreenAccess.safeParse({ ...base, scripts: { folders: ["/a", "/b", "/c", "/d", "/e"] } }).success).toBe(false);
   expect(ScreenAccess.safeParse({ ...base, scripts: { internet: false } }).success).toBe(false);
+});
+
+test("accounts on job sites are on until he turns the switch off", () => {
+  const row = (access: ScreenAccess) => screenControls(access).find(({ key }) => key === "jobAccounts")!;
+  const shown = ({ label, value, detail }: ReturnType<typeof row>) => [label, value, detail];
+  const label = "Create accounts on job sites";
+  expect(shown(row(NEW_BOT_SCREEN_ACCESS))).toEqual([label, "on", "Saves logins in 1Password"]);
+  const off = row(NEW_BOT_SCREEN_ACCESS).pick("off");
+  expect(off).toEqual({ ...NEW_BOT_SCREEN_ACCESS, jobAccounts: false });
+  expect(ScreenAccess.parse(off)).toEqual(off);
+  expect(shown(row(off))).toEqual([label, "off", "Asks you before each one"]);
+  expect(row(off).pick("on")).toEqual(NEW_BOT_SCREEN_ACCESS);
 });

@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "@chitti/core/protocol";
+import { stepLine, waitingOn } from "@chitti/core/questions.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { createApprovals } from "../approvals/approvals.ts";
 import { testPermissions } from "../approvals/testPermissions.ts";
@@ -520,4 +521,45 @@ test("need_you keeps the exact tab it is about, and asks which one when it can't
   ]);
   stop.abort();
   await Promise.all(waiting);
+});
+
+test("a bot check that other items don't wait for shows its card and lets the bot go on, and his answer names what it frees", async () => {
+  const log = openEventLog(join(mkdtempSync(join(tmpdir(), "chitti-cards-")), "events.sqlite"));
+  log.append({ type: "bot.created", bot: school });
+  const cards = createCards(log, () => crypto.randomUUID(), 60_000, {
+    leaving: async () => null,
+    tabs: async () => [
+      { id: "h", url: "https://halden.example/login", title: "Security Check" },
+      { id: "q", url: "https://quill.example/login", title: "Security Check" },
+    ],
+  });
+  const needYou = cards.tools.find((t) => t.name === "need_you")!;
+  const ask = (site: string, waiting: string[]) =>
+    needYou.run(needYou.input.parse({ reason: "Halden wants a security check.", site, waiting }), {
+      botId: "school",
+      signal: new AbortController().signal,
+    });
+  expect(await ask("halden.example", ["Halden Lab"])).toStartWith("Card shown with Take over.");
+  await ask("halden.example", ["Halden Lab", "Halden Works"]);
+  await ask("quill.example", ["Quill"]);
+  const open = Object.values(log.state().cards);
+  expect(
+    open.map(({ card, waiter, status }) => [card.type === "blocked" && card.tab, waitingOn(waiter), status]),
+  ).toEqual([
+    ["h", ["Halden Lab", "Halden Works"], "open"],
+    ["q", ["Quill"], "open"],
+  ]);
+  expect(stepLine(open[0]!, "Scout")).toBe(
+    "This is for Halden Lab and Halden Works. Scout goes on with everything else.",
+  );
+  closeCard(log, open[0]!.id, {
+    status: "answered",
+    why: "took-over",
+    by: "you",
+    via: "web",
+    answer: { type: "handled", how: "took-over", heldMs: 9000, outcome: "finished" },
+  });
+  expect(log.state().bots.school!.queue!.map(({ text }) => text)).toEqual([
+    "Kausthubh took over for 9 seconds and finished the step. Look at the screen, don't repeat what he did, and continue the task. This isn't an approval to pay, send or submit. This was for Halden Lab and Halden Works: finish them now.",
+  ]);
 });

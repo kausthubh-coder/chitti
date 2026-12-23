@@ -9,7 +9,7 @@ CONSTANT StableAnswerIds, FailoverChecksHistory
 \* kind: "wait" is a blocked or sign-in card; its tool call waits (waiter "tool").
 \*       "gate" is an approval through cards.ask (send mail, plugin rule on Ask); its tool call waits too.
 \*       "later" is ask_question, show_card with answer blocks, or confirm_action; the bot hears the answer
-\*       as a message (waiter "message").
+\*       as a message (waiter "message"). So is need_you with waiting, which a typed message doesn't close.
 \* status: the ledger's CardStatus. "none" means not posted yet.
 \* waiter: who the ledger says waits on the answer. live: the tool call's promise is alive in this process
 \*         (a restart loses it), or the bot carries on after an update and asks again for this same card

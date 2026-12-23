@@ -26,6 +26,7 @@ import {
   type PrivateBox,
   WebhookSecret,
 } from "@chitti/core/protocol";
+import { stepLine } from "@chitti/core/questions.logic";
 import { alwaysOffer, thingLine, thingTitle } from "@chitti/core/settled.logic";
 import { threadAskLabel } from "@chitti/core/t3Card.logic";
 import { holderLine, screenHolder } from "@chitti/core/today.logic";
@@ -463,7 +464,7 @@ function CardBody({ asked }: { asked: CardState }) {
           <LivePicture botId={botId} screen={card.screen} itemId={id} name={name} />
           <p className="ct">{card.reason}</p>
           {screenHolder(state, botId, card.screen)?.kind === "you" ? null : (
-            <p className="cd">{card.goal ?? `${name} keeps going after that.`}</p>
+            <p className="cd">{stepLine(asked, name)}</p>
           )}
           {card.link ? (
             <a className="cmore" href={card.link.url} target="_blank" rel="noreferrer">

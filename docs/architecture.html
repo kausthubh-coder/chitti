@@ -865,7 +865,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>When the page wants a code and the login has no authenticator code, <code>logins/emailedCode.ts</code> looks in the Gmail accounts the bot may read without asking. It takes a code only from mail that came from the site's own domain after this step began, or after the bot opened the page if it pressed Continue itself. IF the site's own script opened the code page, THEN it counts from the page before it. It looks for up to 30 seconds. With no mail, two codes or any doubt, you get the private box.</li>
 <li>When no saved login works, or a code went to your phone, the bot calls <code>sign_in</code> with <code>ask_him</code> and that one field. <code>sign_in</code> tells it to when no login is saved for the site, or 1Password isn't connected or doesn't answer.</li>
 <li>The card names the site and the account and has one private box. What you type goes to <code>/api/sign-in/enter</code>, and <code>enter</code> in <code>logins/loginTools.ts</code> types it into the page while the call waits. If the field moved to another host, nothing is typed.</li>
-<li>For a captcha, a passkey or a tap on your phone, the bot calls <code>need_you</code> (section 9) and you take over.</li>
+<li>For a captcha, a passkey or a tap on your phone, the bot calls <code>need_you</code> (section 9) and you take over. With <code>waiting</code>, the card names the jobs that wait for it and the bot goes on with the others.</li>
+<li>When a site wants a new account, the bot calls <code>create_account</code> (<code>logins/createAccount.ts</code>). Chitti makes a password that fits the page's rules (<code>logins/newPassword.logic.ts</code>), saves it in 1Password, and only then types it and presses the button.</li>
 <li>At a checkout, the bot calls <code>fill_card</code> the same way (<code>logins/cardTools.ts</code>). You pick a saved card in the chat every time, Chitti types it, and the bot never sees the number. It presses no button. Paying needs its own approval card.</li>
 </ol>
 <h3>Keys Chitti uses</h3>
@@ -885,6 +886,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>A list of accounts</td><td>Leaves it to the bot, which clicks the account like any other link.</td></tr>
 <tr><td>An authenticator code field</td><td>Types the saved TOTP code if the login has one. If not, looks for an emailed code, then shows you the private box.</td></tr>
 <tr><td>A password or code only you have</td><td>Shows you a card with one private box.</td></tr>
+<tr><td>A sign-up form on a job application system from the fixed list (<code>core/jobSites.logic.ts</code>)</td><td>Creates the account if "Create accounts on job sites" is on for that bot. IF it is off, or you have never used that email address with Chitti, THEN it asks you first.</td></tr>
+<tr><td>A sign-up form anywhere else</td><td>Asks you on a card first.</td></tr>
+<tr><td>A sign-up form for an employer that already has a saved login</td><td>Types nothing and tells the bot to sign in.</td></tr>
 <tr><td>A captcha, a passkey, anything else</td><td>Nothing. The bot calls <code>need_you</code>.</td></tr>
 </tbody></table></div>
 <ul class="rules">
@@ -892,6 +896,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A form with no method would put the password in the address, so Chitti sets it to POST before the button is pressed.</li>
 <li>The secret goes from <code>op item get</code> to the page inside <code>logins/vault.ts</code>. The model and the event log see only the result.</li>
 <li>You connect 1Password once on the Passwords page: paste a service account token, and <code>onePassword().connect</code> checks it before it goes into the keychain (<code>logins/keychain.ts</code>). The row shows the vaults bots can use, or why it stopped working. Limits: <code>docs/research/sign-in-1password-dec.md</code>.</li>
+<li>IF a new login can't be saved, THEN nothing is typed and no account is made. IF the site refuses a saved one, THEN the next try types the same login. <code>signUp.changed</code> in the event log keeps that across a restart.</li>
 <li>You save new logins on the Passwords page. It also sets each bot's access per login, lists sites bots are signed in to (with Sign out), lists Chitti's passkeys (with Remove), and turns a site off.</li>
 <li>Old event logs hold sign-in cards that nothing creates now. <code>events/oldEvents.logic.ts</code> turns them into hand-off cards when the log is read.</li>
 </ul>

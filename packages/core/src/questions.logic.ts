@@ -114,4 +114,10 @@ export function questionLine(asked: CardState, open: readonly CardState[]): stri
   return [place, waitingLine(waitingOn(asked.waiter))].filter(Boolean).join(" · ");
 }
 
+export function stepLine({ card, waiter }: CardState, name: string): string {
+  const { length } = waitingOn(waiter);
+  if (length) return `This is ${waitingLine(waitingOn(waiter))}. ${name} goes on with everything else.`;
+  return ("goal" in card && card.goal) || `${name} keeps going after that.`;
+}
+
 export const OTHERS_SHOWN = 2;

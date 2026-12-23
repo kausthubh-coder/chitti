@@ -9,7 +9,17 @@ import { loginAccessFor } from "@chitti/core/rules.logic";
 import { screenAccessOf, screenControls } from "@chitti/core/screenAccess.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 
-import { AppWindow, Download, Folder, Globe, type LucideIcon, Plus, Sparkles, Terminal } from "lucide-react-native";
+import {
+  AppWindow,
+  Download,
+  Folder,
+  Globe,
+  type LucideIcon,
+  Plus,
+  Sparkles,
+  Terminal,
+  UserPlus,
+} from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useChitti } from "../../lib/store";
@@ -30,6 +40,7 @@ const MAC_ICONS: Record<string, LucideIcon> = {
   browser: Globe,
   mac: AppWindow,
   downloads: Download,
+  jobAccounts: UserPlus,
   internet: Terminal,
   folders: Folder,
 };

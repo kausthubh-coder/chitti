@@ -3,6 +3,7 @@ import { pickedText } from "@chitti/core/chat.logic";
 import { routineOf } from "@chitti/core/origin.logic";
 import {
   type AppState,
+  type BlockedCard,
   type Card,
   type CardClose,
   type CardState,
@@ -27,7 +28,24 @@ export function postCard(log: EventLog, botId: string, id: string, card: Card, w
 export function postQuestion(log: EventLog, botId: string, id: string, card: Card, waiter: CardWaiter) {
   const state = log.state();
   const origin = toolOrigin(botId) ?? state.bots[botId]?.turn?.origin;
-  const open = sameQuestion(state, botId, card, waiter, origin && routineOf(origin));
+  joinOrPost(log, sameQuestion(state, botId, card, waiter, origin && routineOf(origin)), botId, id, card, waiter);
+}
+
+export function postStep(log: EventLog, botId: string, id: string, card: BlockedCard, waiter: CardWaiter) {
+  const open = Object.values(log.state().cards).find(
+    (other) =>
+      other.botId === botId &&
+      other.status === "open" &&
+      other.card.type === "blocked" &&
+      other.card.tab === card.tab &&
+      other.card.target === card.target &&
+      other.card.screen === card.screen &&
+      waitingOn(other.waiter).length > 0,
+  );
+  joinOrPost(log, open ?? null, botId, id, card, waiter);
+}
+
+function joinOrPost(log: EventLog, open: CardState | null, botId: string, id: string, card: Card, waiter: CardWaiter) {
   if (!open) return postCard(log, botId, id, card, waiter);
   const [asker] = askersOf(waiter);
   log.append({
