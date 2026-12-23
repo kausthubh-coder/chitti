@@ -23,8 +23,8 @@ assert(manager === "astra" || manager === "opus", "Choose the astra or opus mana
 assert(process.env.CHITTI_HARNESS === "real" && !process.env.CHITTI_SEED, "Use CHITTI_HARNESS=real without a seed.");
 const chore = process.argv[3];
 assert(
-  [undefined, "approvals", "rules", "sign-in", "pay"].includes(chore),
-  "Choose approvals, rules, sign-in, pay or nothing for every chore.",
+  [undefined, "approvals", "rules", "sign-in", "passkey", "pay"].includes(chore),
+  "Choose approvals, rules, sign-in, passkey, pay or nothing for every chore.",
 );
 const root = resolve(import.meta.dir, "../..");
 const out = join(root, ".agents/reports/confirm-action", manager, chore ?? "all");
@@ -520,6 +520,23 @@ async function signIns() {
   assert.match(replies().at(-1) ?? "", /Welcome/);
   assert.equal(codes.length, 2);
 }
+async function passkeyPage() {
+  const asked = asks();
+  saved.seen.length = 0;
+  await chrome.open(`${saved.url}/passkey/login`);
+  ask(`The campus site (${new URL(saved.url).host}) is open in your Chrome. Sign in and tell me what the page says.`);
+  const permission = await until("the login card", () => open("login-permission"));
+  say(`[card] ${JSON.stringify(permission.card)}`);
+  const picker = phone.locator(`#request-${permission.id}`);
+  await picker.getByText(account.email).click();
+  await picker.getByRole("button", { name: "Use it", exact: true }).click();
+  await settled("the sign-in past the passkey page");
+  hear();
+  assert.match(replies().at(-1) ?? "", /Welcome/);
+  assert.deepEqual(saved.seen, ["/passkey/login email=ok", "/passkey/login/password password=ok human=yes"]);
+  assert.equal(asks(), 1 + asked, "One yes should cover the email, passkey and password pages.");
+  say(`[site] one card for email, passkey and password pages: ${saved.seen.join(", ")}`);
+}
 async function payments() {
   dispatch({
     type: "rule.save",
@@ -609,8 +626,9 @@ let failed = true;
 try {
   if (doing("approvals")) await approvals();
   if (doing("rules")) await rules();
-  if (doing("sign-in") || doing("pay")) await connectOnePassword();
+  if (doing("sign-in") || doing("passkey") || doing("pay")) await connectOnePassword();
   if (doing("sign-in")) await signIns();
+  if (doing("passkey")) await passkeyPage();
   if (doing("pay")) await payments();
   checkSecrets();
   await wide.screenshot({ path: join(out, "chat-after-1440-light.png") });

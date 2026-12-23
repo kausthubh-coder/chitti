@@ -30,6 +30,6 @@ export type Form = {
 
 export type FormTool = {
   retry: string;
-  nothingHere: (host: string) => string;
+  nothingHere: (host: string, signingIn: boolean) => string;
   fill: (form: Form) => Promise<string>;
 };
