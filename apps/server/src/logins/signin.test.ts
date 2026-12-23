@@ -57,6 +57,8 @@ const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
 const BOX_CLOSED =
   "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
+const ANOTHER_CODE =
+  "This page has no button for a new code, so get one the way you got this one, once: press the button that asked for the code again with the code field empty, or reload the form and fill it in again. If that button submits something he already allowed, his yes still covers it: call confirm_action with exactly the same details and it goes through without a card. Then call sign_in again with the code field.";
 const NOT_WAITING = { ok: false as const, error: "This card is no longer waiting." };
 
 function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token", boxEveryMs = 10_000) {
@@ -206,7 +208,14 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
       mail.reads.push(path);
       mail.args = args;
       if (mail.unreadable) return { text: "null", isError: false, structuredResult: undefined };
-      const messages = structuredClone(mail.inbox[name]!);
+      const asked = String((args as { query: string }).query);
+      const edge = (word: string, none: number) => Number(new RegExp(`${word}:(\\d+)`).exec(asked)?.[1] ?? none) * 1000;
+      const messages = structuredClone(mail.inbox[name]!).filter((message) => {
+        const { messageTimestamp, subject, messageText } = message as Record<string, string>;
+        const at = Number(messageTimestamp);
+        const words = !asked.includes("{code codes passcode otp pin}") || /\bcode/i.test(`${subject} ${messageText}`);
+        return words && at >= edge("after", 0) && at < edge("before", Number.POSITIVE_INFINITY);
+      });
       mail.onRead();
       const start = Number((args as { page_token?: string }).page_token ?? 0);
       const next = start + mail.perPage;
@@ -973,6 +982,8 @@ test("a code from before this sign-in, from another site, or one of two goes to 
     f.giveMail("school");
     await atCodeStep(f);
     fill(f);
+    if (Date.now() - (f.mail.inbox.school![0] as { messageTimestamp: number }).messageTimestamp > 50_000)
+      expect(await f.fill()).toEndWith(ANOTHER_CODE);
     const waiting = f.fill();
     const card = await f.waitCard();
     expect(card.card).toMatchObject({ box: { kind: "code", account: "student" } });
@@ -1066,6 +1077,7 @@ test("a rejected emailed code is never typed twice; he gets the box", async () =
   await f.fill();
   f.mailTo("school", "482913");
   expect(await f.fill()).toContain("Wrong code.");
+  expect(await f.fill()).toEndWith(ANOTHER_CODE);
   const waiting = f.fill();
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await waiting;
@@ -1086,16 +1098,17 @@ test("a code that came after the bot opened the page and pressed Continue itself
   }
 });
 
-test("a code from an earlier try is never typed: before this page opened, or too old on a page left open", async () => {
+test("a code from an earlier try is never typed: before this page opened, now or on a page left open", async () => {
   for (const [opened, mailed] of [
     [30_000, 40_000],
-    [60 * 60_000, 11 * 60_000],
+    [60 * 60_000, 61 * 60_000],
   ] as const) {
     const f = setup();
     f.giveMail("school");
     f.setSteps([{ fields: ["code"] }, null]);
     f.openPage(Date.now() - opened);
     f.mailTo("school", "482913", { messageTimestamp: Date.now() - mailed });
+    expect(await f.fill()).toEndWith(ANOTHER_CODE);
     const waiting = f.fill();
     f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
     await waiting;
@@ -1112,6 +1125,7 @@ test("a code he typed himself and the page rejected is not typed again from the 
   const asked = f.fill("school", { ask_him: { account: null } });
   await f.service.enter((await f.waitCard()).id, "482913");
   expect(await asked).toContain("Wrong code.");
+  expect(await f.fill()).toEndWith(ANOTHER_CODE);
   const waiting = f.fill();
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await waiting;
@@ -1292,6 +1306,7 @@ test("a Greenhouse form inside an employer's page takes Greenhouse's code; the e
   f.mailTo("school", "", { ...at, messageText: greenhouseWords("aB3dE6gH") });
   expect(await f.fill("school", { site: "careers.halden.example" })).toContain("Wrong code.");
   expect(f.typed).toEqual([{ code: "aB3dE6gH" }]);
+  expect(await f.fill("school", { site: "careers.halden.example" })).toEndWith(ANOTHER_CODE);
   const again = f.fill("school", { site: "careers.halden.example" });
   f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
   await again;
@@ -1379,7 +1394,7 @@ test("an expired code sends the bot to the page's new-code button once, then he 
   f.giveMail("school");
   f.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
   f.openPage(Date.now() - 60 * 60_000);
-  f.mailTo("school", "482913", { messageTimestamp: Date.now() - 12 * 60_000 });
+  f.mailTo("school", "482913", { messageTimestamp: Date.now() - 61 * 60_000 });
   const why = "The code from cengage.com is older than this step, so it has probably expired.";
   expect(await f.fill()).toBe(
     `${why} Press "Send New Code" on the page once, then call sign_in again with the code field.`,
@@ -1396,11 +1411,90 @@ test("an expired code sends the bot to the page's new-code button once, then he 
   g.giveMail("school");
   g.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
   g.openPage(Date.now() - 60 * 60_000);
-  g.mailTo("school", "482913", { messageTimestamp: Date.now() - 12 * 60_000 });
+  g.mailTo("school", "482913", { messageTimestamp: Date.now() - 61 * 60_000 });
   await g.fill();
   g.mailTo("school", "551902");
   expect(await g.fill()).toBe(MAILED);
   expect(g.typed).toEqual([{ code: "551902" }]);
+});
+
+const GREENHOUSE_STEP = {
+  fields: ["code"] as Field[],
+  host: "job-boards.eu.greenhouse.io",
+  text: "Enter the 8-character code to confirm you're a human.",
+  hints: { boxes: 8, maxLength: 1, title: "Job Application for Analyst at Halden" },
+};
+
+function parkedForm(minutesOpen: number) {
+  const f = setup([], undefined, 20);
+  f.giveMail("school");
+  f.visit("https://job-boards.eu.greenhouse.io/halden/jobs/4481");
+  f.setSteps([GREENHOUSE_STEP, { ...GREENHOUSE_STEP, text: "That code is wrong." }]);
+  const opened = Date.now() - minutesOpen * 60_000;
+  f.openPage(opened);
+  const site = "job-boards.eu.greenhouse.io";
+  const mailAt = (minute: number, code: string) =>
+    f.mailTo("school", "", {
+      ...byGreenhouse,
+      messageTimestamp: opened + minute * 60_000,
+      messageText: greenhouseWords(code),
+    });
+  return { ...f, mailAt, site };
+}
+
+test("a form left open two hours gets the code its site mailed after six minutes, once, with no card", async () => {
+  const f = parkedForm(120);
+  for (let n = 0; n < 60; n++)
+    f.mailTo("school", "", { subject: "News", messageText: "Hello.", messageTimestamp: Date.now() - 60 * 60_000 });
+  f.mailAt(6, "aB3dE6gH");
+  f.mail.perPage = 10;
+  expect(await f.fill("school", { site: f.site })).toContain("That code is wrong.");
+  expect(f.typed).toEqual([{ code: "aB3dE6gH" }]);
+  expect(f.card()).toBeUndefined();
+  expect(await f.fill("school", { site: f.site })).toBe(
+    `The code from us.greenhouse-mail.io is older than this step, so it has probably expired. ${ANOTHER_CODE}`,
+  );
+  expect(f.typed).toHaveLength(1);
+  f.mailTo("school", "", { ...byGreenhouse, messageText: greenhouseWords("kL5mN7pQ") });
+  f.setSteps([GREENHOUSE_STEP, null]);
+  expect(await f.fill("school", { site: f.site })).toBe(MAILED);
+  expect(f.typed).toEqual([{ code: "aB3dE6gH" }, { code: "kL5mN7pQ" }]);
+  expect(f.written()).not.toMatch(/aB3dE6gH|kL5mN7pQ/);
+});
+
+test("work on another form of the same site, or a code typed there, leaves the parked form's code good", async () => {
+  const f = parkedForm(120);
+  f.mailAt(6, "aB3dE6gH");
+  f.tabs.all.push({ ...f.target, id: "other", url: "https://job-boards.eu.greenhouse.io/quill/jobs/77" });
+  await f.run("school", { site: "https://job-boards.eu.greenhouse.io/quill/jobs/77" });
+  await f.run("school", { site: "https://job-boards.eu.greenhouse.io/halden/jobs/4481" });
+  expect(await f.fill("school", { site: f.site })).toContain("That code is wrong.");
+  expect(f.typed).toEqual([{ code: "aB3dE6gH" }]);
+  f.mailAt(4, "rS4tU6vW");
+  f.target.id = "second";
+  f.tabs.shown = "second";
+  f.setSteps([GREENHOUSE_STEP, null]);
+  expect(await f.fill("school", { site: f.site })).toBe(MAILED);
+  expect(f.typed).toEqual([{ code: "aB3dE6gH" }, { code: "rS4tU6vW" }]);
+});
+
+test("an expired code on a page with no new-code button is the bot's to ask for again once a form, then his", async () => {
+  const f = parkedForm(120);
+  expect(await f.fill("school", { site: f.site })).toBe(
+    `The code this page asked for has probably expired. ${ANOTHER_CODE}`,
+  );
+  expect(f.card()).toBeUndefined();
+  const page = "job-boards.eu.greenhouse.io/halden/jobs/4481";
+  expect(f.service.takeSendAgain("school", page)).toEqual(expect.any(Number));
+  expect(f.service.takeSendAgain("school", page)).toBeNull();
+  const again = f.fill("school", { site: f.site });
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  expect(await again).toBe(BOX_CLOSED);
+  expect(f.service.takeSendAgain("school", page)).toBeNull();
+  expect(f.typed).toEqual([]);
+  expect(f.reports.every((line) => /outcome=expired page_opened=\S+ /.test(line))).toBe(true);
+  const said = Date.parse(/page_opened=(\S+)/.exec(f.reports[0]!)![1]!);
+  expect(Math.round((Date.now() - said) / 60_000)).toBe(120);
 });
 
 test("a page left open longer than a code lasts asks for a new code, even with its old mail long gone", async () => {
@@ -1409,7 +1503,7 @@ test("a page left open longer than a code lasts asks for a new code, even with i
   f.setSteps([{ fields: ["code"], text: "Enter the code. Send New Code" }, null]);
   f.openPage(Date.now() - 3 * 60 * 60_000);
   expect(await f.fill()).toBe(
-    'This page has been open longer than a code lasts, so its code has probably expired. Press "Send New Code" on the page once, then call sign_in again with the code field.',
+    'The code this page asked for has probably expired. Press "Send New Code" on the page once, then call sign_in again with the code field.',
   );
   f.mailTo("school", "551902");
   expect(await f.fill()).toBe(MAILED);

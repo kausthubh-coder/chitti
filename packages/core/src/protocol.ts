@@ -457,6 +457,7 @@ export const ApprovalCard = z.object({
   origin: RunOrigin.optional(),
   title: z.string(),
   site: z.string().max(300).optional(),
+  page: z.string().max(2048).optional(),
   rows: z.array(z.tuple([z.string(), z.string()])),
   now: z.array(z.tuple([z.string(), z.string()])).optional(),
   onlyHeSees: z

@@ -44,6 +44,7 @@ run bot StoppedJob.tla StoppedJob.cfg ""
 run card CardLife.tla CardLife-stages-1-2.cfg view.ts
 run card CardLife.tla CardLife.cfg view.ts
 run card ApprovalExecution.tla ApprovalExecution.cfg ""
+run card CodeStep.tla CodeStep.cfg ""
 run card ApprovedCall.tla ApprovedCall.cfg ""
 run card RunApproval.tla RunApproval.cfg ""
 run card EmailEdit.tla EmailEdit.cfg ""

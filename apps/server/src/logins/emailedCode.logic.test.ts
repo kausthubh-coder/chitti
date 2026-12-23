@@ -14,7 +14,7 @@ const mail = (extra: Partial<Mail> = {}): Mail => ({
 const UNSAID = { boxes: 1, maxLength: -1, pattern: "", inputMode: "", type: "text", near: "", title: "" };
 function codeFrom(mails: Mail[], host: string, since: number) {
   const page = codePage({ host, address: `https://${host}/`, ownTab: true }, UNSAID);
-  const found = judge(mails, page, { step: since, page: since, outwaited: false });
+  const found = judge(mails, page, { opened: since, step: since, recent: since, used: new Set() });
   if ("code" in found) return found.code;
   return ["several_codes", "unclear"].includes(found.why) ? "unsure" : "none";
 }
@@ -93,7 +93,7 @@ test("a job application system mails its codes from its own domain, and only tha
 });
 
 const OPENED = SINCE - 60_000;
-const starts = { step: SINCE, page: OPENED, outwaited: false };
+const starts = { opened: OPENED, step: SINCE, recent: OPENED, used: new Set<string>() };
 const look = (page: CodePage, ...mails: Mail[]) => judge(mails, page, starts);
 const [greenhouse, , , , oracle] = FAMILIES as [Family, Family, Family, Family, Family];
 const family = (name: string) => FAMILIES.find((each) => each.name.startsWith(name))!;
@@ -335,4 +335,35 @@ test("giving up says why in plain words, and the log keeps counts and sender dom
   expect(counts(mails, page, starts)).toBe(
     "read=3 without_code=1 unexpected=1(mail.quill.example) too_early=1(workflow.email.us-ashburn-1.ocs.oraclecloud.com)",
   );
+});
+
+test("a page's own code lasts as long as the page: the newest one is taken, never a used one or one from before", () => {
+  const hour = 60 * 60_000;
+  const parked = {
+    opened: SINCE - 2 * hour,
+    step: SINCE - 2 * hour,
+    recent: SINCE - 10 * 60_000,
+    used: new Set<string>(),
+  };
+  const at = (minutes: number) => parked.opened + minutes * 60_000;
+  const page = pageFor(greenhouse, "split boxes");
+  const older = { ...greenhouse, text: greenhouse.text.replace(greenhouse.code, "zZ9yY8xX") };
+  const judged = (mails: Mail[], starts = parked, on = page) => judge(mails, on, starts);
+  expect(judged([mailFor(greenhouse, at(6))])).toEqual({ code: greenhouse.code, sure: true });
+  expect(judged([mailFor(older, at(6)), mailFor(greenhouse, at(40)), mailFor(older, at(20))])).toEqual({
+    code: greenhouse.code,
+    sure: true,
+  });
+  const used = { ...parked, used: new Set([greenhouse.code]) };
+  expect(judged([mailFor(older, at(6)), mailFor(greenhouse, at(40))], used)).toEqual({ code: "zZ9yY8xX", sure: true });
+  expect(judged([mailFor(greenhouse, at(40))], used)).toMatchObject({ why: "expired" });
+  expect(judged([mailFor(greenhouse, at(-1))])).toMatchObject({ why: "expired" });
+  expect(judged([mailFor(greenhouse, at(6))], { ...parked, step: at(20) })).toMatchObject({ why: "expired" });
+  const other = { ...greenhouse, subject: "Security code for your application to Quill" };
+  expect(judged([mailFor(other, at(6))])).toMatchObject({ why: "expired" });
+  const unnamed = { ...greenhouse, subject: "Your security code" };
+  expect(judged([mailFor(unnamed, at(6))])).toMatchObject({ why: "expired" });
+  const vouched = pageFor(itself, "split boxes");
+  expect(judged([mailFor(itself, SINCE)], parked, vouched)).toEqual({ code: itself.code, sure: false });
+  expect(judged([mailFor(itself, at(6))], parked, vouched)).toMatchObject({ why: "expired" });
 });

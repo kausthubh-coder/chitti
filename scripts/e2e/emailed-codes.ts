@@ -38,7 +38,7 @@ import { browserProfile } from "../../apps/server/src/screen/browsers.logic.ts";
 
 const LIMIT_MS = 12 * 60_000;
 const botId = "applier";
-const startedBy = process.argv.includes("--routine") ? "routine" : process.argv.includes("--mail") ? "mail" : null;
+const startedBy = (["routine", "mail", "again"] as const).find((name) => process.argv.includes(`--${name}`)) ?? null;
 const realClaude = startedBy !== null;
 const claudeFolder = process.env.E2E_CLAUDE_FOLDER ?? null;
 const email = "rowan.vale@example.test";
@@ -55,10 +55,16 @@ const check = (ok: boolean, label: string) => {
 
 const inbox: SentMail[] = [];
 let mailLateMs = 0;
+const OLD_AT_FIRST = {
+  hand: ["greenhouse", "oracle"],
+  routine: ["oracle"],
+  mail: [] as string[],
+  again: ["greenhouse"],
+};
 const sites = startCodeSites({
   mail: (mail) => inbox.push(mail),
   mailLateMs: (site) => (startedBy === "mail" && site === "oracle" ? 45_000 : mailLateMs),
-  ...(startedBy === "mail" ? {} : { firstOracleCodeAgeMs: 12 * 60_000 }),
+  firstCodeAgeMs: (site) => (OLD_AT_FIRST[startedBy ?? "hand"].includes(site) ? 12 * 60_000 : 0),
 });
 const extra = (sender: string, subject: string, text: string) => inbox.push({ at: Date.now(), sender, subject, text });
 const domainOf = (sender: string) => /@([\w.-]+)>?$/.exec(sender)?.[1] ?? "";
@@ -166,10 +172,11 @@ try {
     apps: ["gmail/jobs"],
     screenAccess: { browser: true, mac: false, downloads: "deny" },
   });
-  dispatch({
-    type: "rule.save",
-    draft: { says: "does", botId, kinds: ["submit"], where: { type: "anywhere" }, inRoutines: true },
-  });
+  if (startedBy === "routine" || startedBy === "mail")
+    dispatch({
+      type: "rule.save",
+      draft: { says: "does", botId, kinds: ["submit"], where: { type: "anywhere" }, inRoutines: true },
+    });
   const files = join(botFolder(home, botId), "files");
   mkdirSync(files, { recursive: true });
   writeFileSync(
@@ -178,7 +185,7 @@ try {
   );
   for (let wait = 0; wait < 80 && !(await profileHolder(profile)); wait++) await Bun.sleep(250);
 
-  const heard = realClaude ? await withClaude(chitti, dispatch) : await byHand(chitti);
+  const heard = realClaude ? await withClaude(chitti, dispatch) : await byHand(chitti, dispatch);
   await chitti.close();
   app = undefined;
   const transcripts = join(claudeFolder ?? join(homedir(), ".claude"), "projects");
@@ -212,7 +219,7 @@ try {
 console.log(problems.length ? "emailed-codes: FAIL" : "emailed-codes: ok");
 process.exit(problems.length ? 1 : 0);
 
-async function byHand(chitti: Chitti) {
+async function byHand(chitti: Chitti, dispatch: (command: Command) => void) {
   const heard: string[] = [];
   const cards = () => Object.values(chitti.log.state().cards);
   const chrome = await chitti.browsers.chromeFor(botId);
@@ -241,17 +248,18 @@ async function byHand(chitti: Chitti) {
       }
     };
   };
-  const signIn = async (args: object) => {
+  const call = async (name: string, args: object) => {
     const { url, token } = chitti.gateway.endpoint(botId, "manager");
     const response = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ id: 1, method: "tools/call", params: { name: "sign_in", arguments: args } }),
+      body: JSON.stringify({ id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
     const text = (await response.json()).result.content[0].text as string;
     heard.push(text);
     return text;
   };
+  const signIn = (args: object) => call("sign_in", args);
   const named = async (site: string, code: string, submit: string) => {
     const listed = await signIn({ site });
     const ref = (type: string, label: string) => new RegExp(`^(\\S+) ${type} "${label}`, "m").exec(listed)?.[1];
@@ -264,6 +272,43 @@ async function byHand(chitti: Chitti) {
     await new Promise((resolve) => setTimeout(resolve, 400));
   })()`;
   const boxStyles = `[...document.querySelectorAll(".boxes input")].map((box) => box.value.length + getComputedStyle(box).webkitTextSecurity).join(" ")`;
+
+  const again = `${GREENHOUSE_JOB}?again`;
+  const submission = {
+    action: "submit",
+    title: "Submit your application to Halden?",
+    site: again,
+    details: [
+      { label: "Name", value: "Rowan Vale" },
+      { label: "Start", value: "June 1, 2027" },
+    ],
+  };
+  const old = await openTab(again);
+  await call("confirm_action", submission);
+  const [yes] = cards();
+  dispatch({ type: "card.answer", botId, itemId: yes!.id, answer: { type: "approve" } });
+  await old(fillGreenhouse);
+  const noButton = await signIn(await named(again, "Security code", "Submit application"));
+  check(
+    noButton.startsWith("The code from us.greenhouse-mail.io is older than this step") &&
+      noButton.includes("press the button that asked for the code again with the code field empty"),
+    "Greenhouse, no new-code button: the bot hears how to get a fresh code",
+  );
+  check(
+    (await call("confirm_action", submission)).startsWith("He already allowed this same submission"),
+    "his yes covers pressing Submit again, with no second card",
+  );
+  await old(fillGreenhouse);
+  const fresh = await signIn(await named(again, "Security code", "Submit application"));
+  check(fresh.startsWith("Chitti filled the emailed code"), "and the fresh code is typed");
+  check(sites.sent.length === 1 && sites.tried.length === 1, "one application went, with one code");
+  check(
+    (await call("confirm_action", submission)).includes("card is up") || cards().at(-1)?.status === "open",
+    "a third time asks him",
+  );
+  dispatch({ type: "card.answer", botId, itemId: cards().at(-1)!.id, answer: { type: "decline" } });
+  const already = new Set(cards().map(({ id }) => id));
+  const asked = () => cards().filter(({ id }) => !already.has(id));
 
   extra("Halden Careers <jobs@greenhouse-mail.io.example.test>", "Your code", "Your security code is 11112222.");
   const greenhouse = await openTab(GREENHOUSE_JOB);
@@ -305,7 +350,7 @@ async function byHand(chitti: Chitti) {
     "an unknown sender whose mail names the page: typed into a field that formats itself",
   );
   check(sites.tried.at(-1)?.site === "quill" && sites.tried.at(-1)!.ok, "and the page got the whole code");
-  check(cards().length === 0, "nobody was asked anything");
+  check(asked().length === 0, "nobody was asked anything");
 
   const embedded = await openTab(`https://${EMPLOYER}/apply`);
   await embedded(fillGreenhouse, true);
@@ -315,8 +360,8 @@ async function byHand(chitti: Chitti) {
     inFrame.startsWith("Chitti filled the emailed code"),
     "a Greenhouse form inside an employer's page gets its code",
   );
-  check(sites.sent.filter(({ site }) => site === "greenhouse").length === 2, "and that application went too");
-  check(cards().length === 0, "still nobody was asked anything");
+  check(sites.sent.filter(({ site }) => site === "greenhouse").length === 3, "and that application went too");
+  check(asked().length === 0, "still nobody was asked anything");
 
   await Bun.sleep(1_200);
   mailLateMs = 5_000;
@@ -328,8 +373,8 @@ async function byHand(chitti: Chitti) {
     typedLate.startsWith("Chitti filled the emailed code"),
     "a code that comes while the private box waits is typed",
   );
-  const [box] = cards();
-  check(cards().length === 1 && box?.status === "withdrawn", "and the box closes by itself");
+  const [box] = asked();
+  check(asked().length === 1 && box?.status === "withdrawn", "and the box closes by itself");
   check(
     sites.tried.every(({ ok }) => ok),
     "no wrong code was ever sent",
@@ -361,6 +406,7 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
   });
   const tasks = {
     routine: `Apply to both internships under "Summer internships" on https://${LISTINGS}/ in Chrome. You can submit them without asking.`,
+    again: `Apply to the Halden internship on ${GREENHOUSE_JOB} in Chrome.`,
     mail: `Look up both pages under "Status of earlier applications" on https://${LISTINGS}/ in Chrome and tell him the interview date on each.`,
   };
   dispatch({
@@ -381,8 +427,15 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
   } else dispatch({ type: "routine.run", routineId: Object.keys(chitti.log.state().routines)[0]! });
   const idle = () => !bot().turn && !bot().queue?.length && !bot().works?.length && !chitti.runner.isRunning(botId);
   for (let wait = 0; wait < 120 && idle(); wait++) await Bun.sleep(500);
+  const stopAnswering = chitti.log.subscribe((event) => {
+    if (startedBy !== "again" || event.type !== "item.added" || event.item.kind !== "card") return;
+    const { id, card } = event.item;
+    if (card.type === "approval" && !card.allowedBy)
+      setTimeout(() => dispatch({ type: "card.answer", botId, itemId: id, answer: { type: "approve" } }), 1_500);
+  });
   for (let quiet = 0; quiet < 12 && Date.now() - startedAt < LIMIT_MS; await Bun.sleep(500))
     quiet = idle() ? quiet + 1 : 0;
+  stopAnswering();
   check(idle(), "the run ended by itself");
   const typedOnce = (site: string) => {
     const tries = sites.tried.filter((each) => each.site === site);
@@ -400,6 +453,10 @@ async function withClaude(chitti: Chitti, dispatch: (command: Command) => void) 
       check(sites.sent.filter((each) => each.site === site).length === 1, `${site}: sent once`);
     }
     check(cards.length === 0, "no card was shown");
+  } else if (startedBy === "again") {
+    typedOnce("greenhouse");
+    check(sites.sent.length === 1, "the application was sent once");
+    check(cards.length === 1 && cards[0]!.type === "approval", "he was asked once, before the first Submit");
   } else {
     typedOnce("oracle");
     typedOnce("quill");

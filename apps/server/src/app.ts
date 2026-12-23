@@ -360,6 +360,7 @@ export function createChitti(options: AppOptions) {
       return chrome ? captureApprovalShot(chrome, options.home, botId, cardId, site, address) : null;
     },
     claim: (botId, page) => runner.claim(botId, toolRun.getStore()?.worker, page),
+    takeSendAgain: (botId, page) => signIns?.takeSendAgain(botId, page) ?? null,
   });
   const prompts = screenPrompts(log, approvals, options.hostName ?? "This Mac");
   const screenTools = createScreenTools(

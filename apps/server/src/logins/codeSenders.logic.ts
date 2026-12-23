@@ -33,7 +33,7 @@ const SLUG_END = /^(?:inc|llc|ltd|corp|careers|jobs)?\d{0,2}$/;
 const JOB_NUMBER = /\b(?:job|requisition)\b[^\d\n]{0,15}(\d{4,})/gi;
 
 const mailerOf = (host: string) => MAILERS.find(({ hosts }) => hosts.test(host));
-const servesManyEmployers = (host: string) => isJobHost(host) || mailerOf(host)?.manyEmployers === true;
+export const servesManyEmployers = (host: string) => isJobHost(host) || mailerOf(host)?.manyEmployers === true;
 const squashed = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 const labelOf = (site: string) => squashed(site.split(".")[0] ?? "");
 

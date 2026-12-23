@@ -11,6 +11,7 @@ import {
 import { loginAccessFor } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import type { Permissions } from "../approvals/permissions.ts";
+import { pageOf } from "../bots/workers.logic.ts";
 import { CARD_WAIT_MS, type Cards, STILL_UNANSWERED, UNANSWERED } from "../cards/cards.ts";
 import { actionDigest, CHANGED, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard } from "../cards/ledger.ts";
@@ -49,6 +50,7 @@ import {
 import { checkLogin, type LoginItem, type Vault, VaultProblem } from "./vault.ts";
 
 const ONE_SIGN_IN_MS = 10 * 60_000;
+const ONE_FORM_MS = 24 * 60 * 60_000;
 const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
 const BOX_CLOSED =
@@ -56,7 +58,9 @@ const BOX_CLOSED =
 const CODE_USED = "This code was already used. Type a newer one, or close this if you didn't get one.";
 const wrongLength = (length: number) => `This page takes ${length} characters.`;
 const CODE_REJECTED =
-  "If it says the code is wrong or expired, press the page's button for a new code once, then call sign_in again with the code field: Chitti finds the newer one. With no such button, set ask_him.";
+  "If it says the code is wrong or expired, press the page's button for a new code once. Then, or when it has no such button, call sign_in again with the code field: Chitti finds the newer one or says how to get it.";
+const ASK_FOR_ANOTHER =
+  "This page has no button for a new code, so get one the way you got this one, once: press the button that asked for the code again with the code field empty, or reload the form and fill it in again. If that button submits something he already allowed, his yes still covers it: call confirm_action with exactly the same details and it goes through without a card. Then call sign_in again with the code field.";
 const PARTLY_TYPED =
   "The page didn't keep the whole code, so Chitti sent nothing. Look at the page and name the fields again. If it happens twice, call need_you.";
 const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
@@ -84,6 +88,8 @@ async function readWhenLoaded(tab: SignInPage) {
   return page;
 }
 
+type CodeKeys = { site: string; tab: string; form: string };
+const namesOf = ({ ref, type, label }: PageFields["controls"][number]) => [ref, ...(label ? [`${type} ${label}`] : [])];
 const refsOf = (page: PageFields) => page.controls.map((control) => control.ref).join();
 
 async function readAfterSubmit(tab: SignInPage, before: PageFields, signal: AbortSignal) {
@@ -135,10 +141,11 @@ export function loginTools(deps: {
   const signIns = new Map<string, { login: LoginItem | null; until: number; step: SignInStep }>();
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
-  const steps = new Map<string, { at: number; refs: string }[]>();
+  const steps = new Map<string, { at: number; has: Set<string> }[]>();
   const codesTypedAt = new Map<string, number>();
   const askedForNewCode = new Map<string, number>();
-  const usedCodes = new Map<string, { code: string; at: number }[]>();
+  const usedCodes = new Map<string, Set<string>>();
+  const sendsAgain = new Map<string, number>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -310,14 +317,12 @@ export function loginTools(deps: {
 
   const enter = (cardId: string, value: string) => typeInBox(cardId, value, "him");
 
-  function stepBegan(key: string, page: PageFields, openedAt: number, codeRef: string | undefined) {
+  function stepBegan(tab: string, page: PageFields, openedAt: number, codeRef: string | undefined) {
     const now = Date.now();
-    const earlier = (steps.get(key) ?? []).filter((step) => now - step.at < ONE_SIGN_IN_MS);
-    steps.set(key, [...earlier, { at: now, refs: refsOf(page) }]);
-    return (
-      earlier.findLast((step) => !codeRef || !step.refs.split(",").includes(codeRef))?.at ??
-      Math.max(openedAt, now - ONE_SIGN_IN_MS)
-    );
+    const code = page.controls.find((control) => control.ref === codeRef);
+    const earlier = (steps.get(tab) ?? []).filter((step) => now - step.at < ONE_SIGN_IN_MS);
+    steps.set(tab, [...earlier, { at: now, has: new Set(page.controls.flatMap(namesOf)) }]);
+    return earlier.findLast(({ has }) => !code || !namesOf(code).some((name) => has.has(name)))?.at ?? openedAt;
   }
 
   function openSignIn(key: string, tab: string, visited: Visited) {
@@ -327,32 +332,35 @@ export function loginTools(deps: {
     return null;
   }
 
-  function startsOf(key: string, stepBeganAt: number, openedAt: number): Starts {
-    const opened = Math.max(openedAt, codesTypedAt.get(key) ?? 0);
-    const page = Math.max(opened, Date.now() - ONE_SIGN_IN_MS);
+  function usedOn(site: string) {
+    const codes = usedCodes.get(site) ?? new Set<string>();
+    usedCodes.set(site, codes);
+    return codes;
+  }
+
+  function startsOf({ site, tab, form }: CodeKeys, stepBeganAt: number, openedAt: number): Starts {
+    const since = Math.max(openedAt, codesTypedAt.get(tab) ?? 0);
     return {
-      page,
-      step: Math.max(page, stepBeganAt, askedForNewCode.get(key) ?? 0),
-      outwaited: opened < page,
+      opened: openedAt,
+      step: Math.max(since, stepBeganAt, askedForNewCode.get(form) ?? 0),
+      recent: Math.max(since, Date.now() - ONE_SIGN_IN_MS),
+      used: usedOn(site),
     };
   }
 
-  async function typingCode(key: string, code: string, type: () => Promise<FillResult>) {
-    const typedBefore = codesTypedAt.get(key);
-    codesTypedAt.set(key, Date.now() + 1000);
+  async function typingCode({ site, tab }: CodeKeys, code: string, type: () => Promise<FillResult>) {
+    const typedBefore = codesTypedAt.get(tab);
+    const used = usedOn(site);
+    codesTypedAt.set(tab, Date.now());
+    used.add(plainCode(code));
     const typed = await type();
-    if (typed === "changed" || typed === "not held") {
-      if (typedBefore) codesTypedAt.set(key, typedBefore);
-      else codesTypedAt.delete(key);
-    } else if (typed !== "disabled") {
-      const recent = (usedCodes.get(key) ?? []).filter(({ at }) => Date.now() - at < ONE_SIGN_IN_MS);
-      usedCodes.set(key, [...recent, { code: code.trim(), at: Date.now() }]);
-    }
+    if (typed === "submitted" || typed === "filled") return typed;
+    used.delete(plainCode(code));
+    if (typed === "disabled") return typed;
+    if (typedBefore) codesTypedAt.set(tab, typedBefore);
+    else codesTypedAt.delete(tab);
     return typed;
   }
-
-  const codeWasUsed = (key: string, code: string) =>
-    (usedCodes.get(key) ?? []).some((used) => used.code === code.trim() && Date.now() - used.at < ONE_SIGN_IN_MS);
 
   function refused(botId: string, host: string, savedCard: boolean) {
     const answer = deps.cards.refusal(
@@ -423,7 +431,7 @@ export function loginTools(deps: {
       const tab = await signInPage(cdp, permit.signal);
       const page = await readWhenLoaded(tab);
       const openedAt = deps.scriptPageAt?.(botId, target.id) ?? (await tab.openedAt());
-      const began = stepBegan(`${botId}:${siteOf(host)}`, page, openedAt, fields?.code);
+      const began = stepBegan(`${botId}:${target.id}`, page, openedAt, fields?.code);
       if (!hasFields(page) && page.botCheck) return BOT_CHECK;
       if (!hasFields(page) && fields)
         return `The form closed, so nothing was filled. Open it again, then call ${tool.retry} with only the site.`;
@@ -449,6 +457,11 @@ export function loginTools(deps: {
       loginHost = (found.username ?? found.password ?? found.code)!.host;
       check();
       const signInKey = `${botId}:${siteOf(loginHost)}`;
+      const codeKeys = {
+        site: signInKey,
+        tab: `${botId}:${target.id}`,
+        form: `${botId}:${pageOf(target.url) ?? target.url}`,
+      };
       const going = openSignIn(signInKey, target.id, await tab.visited());
       if (going && !mayFill(going.step, fields)) signIns.delete(signInKey);
       return await tool.fill({
@@ -457,7 +470,8 @@ export function loginTools(deps: {
         target,
         host: loginHost,
         found,
-        starts: startsOf(signInKey, began, openedAt),
+        codeKeys,
+        starts: startsOf(codeKeys, began, openedAt),
         signal: permit.signal,
         permitted: permit.check,
         check,
@@ -565,14 +579,14 @@ export function loginTools(deps: {
             ? MAYBE_A_STEP
             : `No sign-in fields on ${host}, so this tab looks signed in. Continue on it. If the page asks you to pick an account, press Sign in or approve on a phone, do that first.`,
         retry: "sign_in",
-        async fill({ tab, page, target, host, found: seen, starts, signal, ...form }) {
+        async fill({ tab, page, target, host, found: seen, codeKeys, starts, signal, ...form }) {
           const { permitted, check, locate, changed, shown } = form;
           const names = (["username", "password", "code"] as const).filter((name) => fields![name]);
           const siteKey = `${botId}:${siteOf(host)}`;
           const codeOnly = names.length === 1 && names[0] === "code";
           const codePage = codeOnly ? await tab.codePage(seen.code!, signInHost(site)!) : null;
           const typeCode = (code: string, found: FoundControls) =>
-            typingCode(siteKey, code, () => tab.fill(host, { code }, found));
+            typingCode(codeKeys, code, () => tab.fill(host, { code }, found));
           const askHim = async (kind: PrivateBox["kind"], account: string | null, why = "") => {
             let before = page;
             const asked = await askInBox(
@@ -585,7 +599,7 @@ export function loginTools(deps: {
               {
                 problem: (value) => {
                   if (!codePage) return null;
-                  if (codeWasUsed(siteKey, value)) return CODE_USED;
+                  if (starts.used.has(plainCode(value))) return CODE_USED;
                   const { boxes, length } = codePage;
                   return boxes && length && plainCode(value).length !== length ? wrongLength(length) : null;
                 },
@@ -628,11 +642,14 @@ export function loginTools(deps: {
             if (!looked) return await askHim("code", account);
             if ("why" in looked) {
               const why = whyNoCode(looked, wanted);
-              const button = looked.why === "expired" ? newCodeButton(page) : null;
-              if (!button || Date.now() - (askedForNewCode.get(siteKey) ?? 0) < ONE_SIGN_IN_MS)
-                return await askHim("code", account, why);
-              askedForNewCode.set(siteKey, Date.now());
-              return `${why} Press ${JSON.stringify(button)} on the page once, then call sign_in again with the code field.`;
+              const asked = Date.now() - (askedForNewCode.get(codeKeys.form) ?? 0) < ONE_FORM_MS;
+              if (looked.why !== "expired" || asked) return await askHim("code", account, why);
+              askedForNewCode.set(codeKeys.form, Date.now());
+              const button = newCodeButton(page);
+              if (button)
+                return `${why} Press ${JSON.stringify(button)} on the page once, then call sign_in again with the code field.`;
+              sendsAgain.set(codeKeys.form, deps.log.state().seq);
+              return `${why} ${ASK_FOR_ANOTHER}`;
             }
             check();
             const found = await locate();
@@ -705,6 +722,12 @@ export function loginTools(deps: {
   return {
     tools: [signIn, createAccount, savedCards.tool],
     enter,
+    takeSendAgain(botId: string, page: string) {
+      const form = `${botId}:${page}`;
+      const since = sendsAgain.get(form) ?? null;
+      sendsAgain.delete(form);
+      return since;
+    },
     choices(cardId: string): LoginChoices | null {
       const cards = savedCards.choices(cardId);
       if (cards) return cards;

@@ -127,14 +127,19 @@ const quillPage = () =>
 export function startCodeSites(options: {
   mail: (mail: SentMail) => void;
   mailLateMs?: (site: SiteName) => number;
-  firstOracleCodeAgeMs?: number;
+  firstCodeAgeMs?: (site: SiteName) => number;
 }) {
   const codes: string[] = [];
   const tried: { site: SiteName; ok: boolean }[] = [];
   const sent: { site: SiteName; name: string; start: string }[] = [];
   let greenhouseCode = "";
   let oracleCode = "";
-  let oracleMails = 0;
+  const mailed = new Map<SiteName, number>();
+  const ageOf = (site: SiteName) => {
+    const before = mailed.get(site) ?? 0;
+    mailed.set(site, before + 1);
+    return before ? 0 : (options.firstCodeAgeMs?.(site) ?? 0);
+  };
   let quillCode = "";
   const mail = (site: SiteName, sender: string, subject: string, text: string, ageMs = 0) =>
     setTimeout(() => options.mail({ at: Date.now() - ageMs, sender, subject, text }), options.mailLateMs?.(site) ?? 0);
@@ -157,13 +162,16 @@ export function startCodeSites(options: {
       sent.push({ site: "greenhouse", name: body.name, start: body.start });
       return Response.json({ sent: true });
     }
+    const ageMs = ageOf("greenhouse");
     greenhouseCode = keep(pick(letters, 8));
     mail(
       "greenhouse",
       "Greenhouse <no-reply@us.greenhouse-mail.io>",
       "Security code for your application to Halden",
       `Hi Rowan,\n\nCopy and paste this code into the security code field on your application:\n\n${greenhouseCode}\n\nAfter you enter the code, resubmit your application.\n\n${FOOTER}`,
+      ageMs,
     );
+    if (ageMs) greenhouseCode = "";
     return Response.json({ asks: true });
   }
 
@@ -187,7 +195,7 @@ export function startCodeSites(options: {
   async function oracle(path: string, body: Record<string, string>, status: boolean) {
     switch (path) {
       case "/pin": {
-        const ageMs = oracleMails++ ? 0 : (options.firstOracleCodeAgeMs ?? 0);
+        const ageMs = ageOf("oracle");
         oracleCode = keep(`${1 + Math.floor(Math.random() * 9)}${pick("0123456789", 5)}`);
         mail(
           "oracle",

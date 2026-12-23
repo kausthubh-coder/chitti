@@ -19,7 +19,7 @@ import { APPROVAL_ASKED, askedReply, type Cards, DEFERRED_APPROVAL_MS } from "..
 import { actionDigest } from "../cards/execution.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { type ApprovalAction, siteOf } from "./approvals.logic.ts";
+import { type ApprovalAction, sameSubmission, siteOf, yesFor } from "./approvals.logic.ts";
 import { saysAmount } from "./pageTotal.logic.ts";
 import type { Permissions } from "./permissions.ts";
 
@@ -52,8 +52,17 @@ export function createApprovals(deps: {
   botsHome: string;
   shoot?: Shoot;
   claim?: (botId: string, page: string) => string | null;
+  takeSendAgain?: (botId: string, page: string) => number | null;
 }) {
   const { log, cards, permissions, newId } = deps;
+
+  function sentAgain(botId: string, card: ApprovalCard, page: string, id: string) {
+    const yes = yesFor(Object.values(log.state().cards), botId, page, Date.now());
+    if (!yes || !sameSubmission(card, yes)) return false;
+    const since = deps.takeSendAgain?.(botId, page) ?? null;
+    if (since === null) return false;
+    return permissions.letThroughAgain(botId, card, yes, id, () => !log.writtenSince(botId, since));
+  }
 
   async function review(
     botId: string,
@@ -70,12 +79,14 @@ export function createApprovals(deps: {
     signal.throwIfAborted();
     if (generation === undefined || generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
-    const { address: _, email, editable, confirm, ...shown } = request;
+    const { address, email, editable, confirm, ...shown } = request;
     const { payment } = request;
     const pageTotal = payment && shot?.total && !saysAmount([payment.amount], shot.total) ? shot.total : null;
+    const page = address ? pageOf(address) : null;
     const card: ApprovalCard = {
       type: "approval",
       ...shown,
+      ...(page ? { page } : {}),
       ...(payment && pageTotal ? { payment: { ...payment, pageTotal } } : {}),
       origin,
       ...(email ? { about: { kind: "email" as const, email, ...(editable ? { editable } : {}) } } : {}),
@@ -83,7 +94,7 @@ export function createApprovals(deps: {
       confirm: confirm ?? "Allow once",
       decline: "Deny",
     };
-    const { shot: _shot, confirm: _confirm, decline: _decline, ...content } = card;
+    const { shot: _shot, confirm: _confirm, decline: _decline, page: _page, ...content } = card;
     let ruling = await permissions.check(
       { botId, kinds: [request.action], place: { site: request.site }, origin },
       card,
@@ -94,12 +105,14 @@ export function createApprovals(deps: {
     if (generation !== log.state().bots[botId]?.createdSeq || !sameWork())
       throw new Error("The assignment changed before the card was shown. Check the new request first.");
     if (ruling.says === "does" && request.written?.length) {
-      if (!ruling.request) return { id, card, ...ruling, says: "unseen" as const };
+      if (!ruling.request) return { id, card, ...ruling, says: "unseen" as const, before: false };
       ruling = { says: "asks", again: ruling.again };
     }
     if (ruling.says === "does" && !permissions.letThrough(botId, card, ruling, id))
       ruling = { says: "asks", again: ruling.again };
-    return { id, card, ...ruling };
+    if (ruling.says === "asks" && page && sentAgain(botId, card, page, id))
+      return { id, card, ...ruling, says: "does" as const, before: true };
+    return { id, card, ...ruling, before: false };
   }
 
   async function ask(botId: string, request: ApprovalRequest, origin: RunOrigin, signal: AbortSignal) {
@@ -196,7 +209,7 @@ export function createApprovals(deps: {
         return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
       const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
-      const { id, card, says, rule, request } = await review(
+      const { id, card, says, rule, request, before } = await review(
         ctx.botId,
         {
           action,
@@ -225,6 +238,8 @@ export function createApprovals(deps: {
       if (says === "never") return permissions.refusal(rule, `do this on ${where}`);
       if (says === "unseen")
         return `Not yet: his rule lets this go without a card, so he wouldn't see what you wrote for ${(written ?? []).map(({ question }) => `"${question}"`).join(", ")}. Ask him with ask_question first, with your text in body and an option like 'Send it as written'. Then call this again without written, using his answer.`;
+      if (before)
+        return "He already allowed this same submission, and the page wants it sent again. Do it now yourself, once, with nothing changed. Then check the result on screen.";
       if (says === "does")
         return `${request ? "He asked for exactly this, so no card is needed." : "His rule allows this."} Do it now yourself, once, just as you described it. Then check the result on screen.`;
       cards.show(
