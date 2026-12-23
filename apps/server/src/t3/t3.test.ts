@@ -346,7 +346,7 @@ test("a follow-up queued behind a running turn reports when its own turn ends", 
   expect(await tools.t3_send!.run({ thread: "mcp:t1", message: "Also cover the expired token." }, ctx)).toBe(
     "Queued on mcp:t1; it runs after the current turn. The result will arrive as a [T3] message.",
   );
-  expect(calls().at(-1)!.args).toEqual(["thread", "send", "--json", "mcp:t1", "-"]);
+  expect(calls().findLast((c) => c.args[1] === "send")!.args).toEqual(["thread", "send", "--json", "mcp:t1", "-"]);
   expect(log.state().t3Threads["mcp:t1"]).toMatchObject({ status: "queued", runId: "run:thread:mcp:t1:ordinal:2" });
   await until(() => log.state().t3Threads["mcp:t1"]?.status === "queued");
 
