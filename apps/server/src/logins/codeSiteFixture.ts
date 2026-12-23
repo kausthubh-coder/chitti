@@ -8,6 +8,7 @@ export const LISTINGS = "board.example.test";
 export const GREENHOUSE_JOB = `https://${GREENHOUSE}/halden/jobs/4012`;
 export const QUILL_STATUS = `https://${QUILL}/status`;
 export const ORACLE_STATUS = `https://${ORACLE}/hcmUI/CandidateExperience/en/sites/CX/my-profile/status`;
+export const TESSEL_JOB = `https://${ORACLE}/hcmUI/CandidateExperience/en/sites/TesselStudentCareers/job/77/apply/email`;
 export const ORACLE_JOB = `https://${ORACLE}/hcmUI/CandidateExperience/en/sites/CX/job/1234/apply/email`;
 
 type SiteName = "greenhouse" | "oracle" | "quill";
@@ -71,9 +72,9 @@ const greenhousePage = () =>
     </script>`,
   );
 
-const oraclePage = (status: boolean) =>
+const oraclePage = (status: boolean, named: boolean) =>
   page(
-    status ? "My Applications - Marlow Careers" : "1234 Summer Intern - Marlow Careers",
+    !named ? "Apply" : status ? "My Applications - Marlow Careers" : "1234 Summer Intern - Marlow Careers",
     `<h1>${status ? "My applications" : "1234 Summer Intern"}</h1><div id=step><label>Email Address <input class=wide id=email type=email></label><button id=next>Next</button></div>
     <script>${BOXES}
       const send = async (path, body) => (await fetch(path, { method: "POST", body: JSON.stringify(body) })).json();
@@ -127,14 +128,19 @@ const quillPage = () =>
 export function startCodeSites(options: {
   mail: (mail: SentMail) => void;
   mailLateMs?: (site: SiteName) => number;
-  firstOracleCodeAgeMs?: number;
+  firstCodeAgeMs?: (site: SiteName) => number;
 }) {
   const codes: string[] = [];
   const tried: { site: SiteName; ok: boolean }[] = [];
   const sent: { site: SiteName; name: string; start: string }[] = [];
   let greenhouseCode = "";
   let oracleCode = "";
-  let oracleMails = 0;
+  const mailed = new Map<SiteName, number>();
+  const ageOf = (site: SiteName) => {
+    const before = mailed.get(site) ?? 0;
+    mailed.set(site, before + 1);
+    return before ? 0 : (options.firstCodeAgeMs?.(site) ?? 0);
+  };
   let quillCode = "";
   const mail = (site: SiteName, sender: string, subject: string, text: string, ageMs = 0) =>
     setTimeout(() => options.mail({ at: Date.now() - ageMs, sender, subject, text }), options.mailLateMs?.(site) ?? 0);
@@ -157,13 +163,16 @@ export function startCodeSites(options: {
       sent.push({ site: "greenhouse", name: body.name, start: body.start });
       return Response.json({ sent: true });
     }
+    const ageMs = ageOf("greenhouse");
     greenhouseCode = keep(pick(letters, 8));
     mail(
       "greenhouse",
       "Greenhouse <no-reply@us.greenhouse-mail.io>",
       "Security code for your application to Halden",
       `Hi Rowan,\n\nCopy and paste this code into the security code field on your application:\n\n${greenhouseCode}\n\nAfter you enter the code, resubmit your application.\n\n${FOOTER}`,
+      ageMs,
     );
+    if (ageMs) greenhouseCode = "";
     return Response.json({ asks: true });
   }
 
@@ -184,11 +193,21 @@ export function startCodeSites(options: {
     return Response.json(ok ? { status: "Interview on January 14" } : { problem: "That code is wrong." });
   }
 
-  async function oracle(path: string, body: Record<string, string>, status: boolean) {
+  async function oracle(path: string, body: Record<string, string>, from: string) {
+    const status = from.includes("my-profile");
     switch (path) {
       case "/pin": {
-        const ageMs = oracleMails++ ? 0 : (options.firstOracleCodeAgeMs ?? 0);
         oracleCode = keep(`${1 + Math.floor(Math.random() * 9)}${pick("0123456789", 5)}`);
+        if (from.includes("/TesselStudentCareers/")) {
+          mail(
+            "oracle",
+            "Tessel <no-reply@notifications.tessel.example>",
+            "Confirm your identity",
+            `Hello Rowan,\nUse this code to confirm your identity: ${oracleCode}\nThe code expires in 10 minutes.`,
+          );
+          return Response.json({});
+        }
+        const ageMs = ageOf("oracle");
         mail(
           "oracle",
           "marlow.fa.sender@workflow.email.us-ashburn-1.ocs.oraclecloud.com",
@@ -209,7 +228,7 @@ export function startCodeSites(options: {
         sent.push({ site: "oracle", name: body.name ?? "", start: body.start ?? "" });
         return Response.json({});
       default:
-        return oraclePage(path.endsWith("/status"));
+        return oraclePage(path.endsWith("/status"), !path.includes("/TesselStudentCareers/"));
     }
   }
 
@@ -224,11 +243,7 @@ export function startCodeSites(options: {
         request.method === "POST" ? ((await request.json().catch(() => ({}))) as Record<string, string>) : {};
       if (host === GREENHOUSE) return greenhouse(pathname, body);
       if (host === ORACLE)
-        return oracle(
-          pathname,
-          body,
-          new URL(request.headers.get("referer") ?? request.url).pathname.includes("my-profile"),
-        );
+        return oracle(pathname, body, new URL(request.headers.get("referer") ?? request.url).pathname);
       if (host === QUILL) return quill(pathname, body);
       if (host === EMPLOYER)
         return page("Careers at Halden", `<h1>Careers at Halden</h1><iframe src="${GREENHOUSE_JOB}"></iframe>`);

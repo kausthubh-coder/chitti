@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type CodePage, fits, plainCode } from "./codePage.logic.ts";
-import { domainOf, type Letter, type Tie, tieOf } from "./codeSenders.logic.ts";
+import { domainOf, type Letter, type Refusal, servesManyEmployers, type Tie, tieOf } from "./codeSenders.logic.ts";
 
 type Part = { mimeType?: string | null; body?: { data?: string | null } | null; parts?: Part[] | null };
 const Part: z.ZodType<Part> = z.lazy(() =>
@@ -26,7 +26,7 @@ const Mail = z.object({
 export const MailPage = z.object({ messages: z.array(Mail).default([]), nextPageToken: z.string().nullish() });
 export type Mail = z.infer<typeof Mail>;
 
-export type Starts = { step: number; page: number; outwaited: boolean };
+export type Starts = { opened: number; step: number; recent: number; used: ReadonlySet<string> };
 export type Why =
   | "no_mail"
   | "several_codes"
@@ -88,9 +88,9 @@ function checkedByGmail({ payload }: Mail): Letter["checked"] {
   const result = payload?.headers?.find(
     ({ name, value }) => /^authentication-results$/i.test(name) && /^\s*mx\.google\.com\s*;/i.test(value),
   )?.value;
-  const dmarc = result && /\bdmarc=(\w+)/i.exec(result)?.[1]?.toLowerCase();
-  if (dmarc === "pass" || dmarc === "fail") return dmarc;
-  return null;
+  if (!result) return "no_check";
+  const dmarc = /\bdmarc=(\w+)/i.exec(result)?.[1]?.toLowerCase();
+  return dmarc === "pass" || dmarc === "fail" ? dmarc : "no_dmarc";
 }
 
 const letterOf = (mail: Mail): Letter => ({
@@ -153,12 +153,12 @@ function codesInText(subject: string, body: string, page: CodePage): { fitting: 
   return { fitting: [...(pointedAt.size ? pointedAt : mentioned)], doubtful };
 }
 
-type Read = { from: string; tie: Tie; codes: string[]; doubtful: boolean; at: number };
+type Read = { from: string; tie: Tie; refusals: Refusal[]; codes: string[]; doubtful: boolean; at: number };
 
 function readMail(mail: Mail, page: CodePage): Read {
   const read = {
     from: domainOf(mail.sender ?? "") ?? "an address it can't read",
-    tie: tieOf(letterOf(mail), page),
+    ...tieOf(letterOf(mail), page),
     at: arrivedAt(mail),
   };
   let doubtful = false;
@@ -183,17 +183,31 @@ function onlyCode(reads: readonly Read[], page: CodePage): string | NoCode {
   return code ?? none("unclear", reads);
 }
 
+const cameBy = (at: number, start: number) => at >= Math.floor(start / 1000) * 1000;
+const wasUsed = ({ codes }: Read, { used }: Starts) => codes.some((code) => used.has(code));
+const lastsAsLongAsThePage = (tie: Tie, page: CodePage) =>
+  tie === "own_named" || (tie === "own" && !servesManyEmployers(page.host));
+
 export function judge(mails: readonly Mail[], page: CodePage, starts: Starts): Found | NoCode {
   const all = mails.map((mail) => readMail(mail, page)).filter(({ codes, doubtful }) => codes.length || doubtful);
-  const after = (reads: readonly Read[], start: number) =>
-    reads.filter(({ at }) => at >= Math.floor(start / 1000) * 1000);
+  const unused = all.filter((read) => !wasUsed(read, starts));
+  const after = (reads: readonly Read[], start: number) => reads.filter(({ at }) => cameBy(at, start));
   const tied = (reads: readonly Read[], ...ties: Tie[]) => reads.filter(({ tie }) => ties.includes(tie));
-  const now = after(all, starts.page);
+  const now = after(unused, starts.recent);
+  const lasting = after(unused, starts.step).filter(
+    ({ tie, codes }) => codes.length && lastsAsLongAsThePage(tie, page),
+  );
+  const newest = (tie: Tie) =>
+    tied(lasting, tie)
+      .toSorted((a, b) => b.at - a.at)
+      .slice(0, 1);
 
-  const own = [tied(now, "own_named"), tied(now, "own")].find((reads) => reads.length);
+  const own = [tied(now, "own_named"), newest("own_named"), tied(now, "own"), newest("own")].find(
+    (reads) => reads.length,
+  );
   if (own) {
-    const newest = after(own, starts.step);
-    const code = onlyCode(newest.length ? newest : own, page);
+    const sinceStep = after(own, starts.step);
+    const code = onlyCode(sinceStep.length ? sinceStep : own, page);
     return typeof code === "string" ? { code, sure: true } : code;
   }
   const others = now.filter(({ codes }) => codes.length);
@@ -209,20 +223,24 @@ export function judge(mails: readonly Mail[], page: CodePage, starts: Starts): F
     if (those.length) return none(why, those);
   }
   if (others.length) return none("unexpected_sender", others);
-  return none(starts.outwaited ? "expired" : "no_mail");
+  return none(starts.opened < starts.recent ? "expired" : "no_mail");
 }
 
 export function counts(mails: readonly Mail[], page: CodePage, starts: Starts): string {
   const reads = mails.map((mail) => readMail(mail, page));
   const withCode = reads.filter(({ codes, doubtful }) => codes.length || doubtful);
-  const outcome = ({ tie, at, codes }: Read) => {
-    if (!(at >= Math.floor(starts.page / 1000) * 1000)) return "too_early";
+  const outcome = (read: Read) => {
+    const { tie, at, codes } = read;
+    if (wasUsed(read, starts)) return "used";
+    if (!cameBy(at, lastsAsLongAsThePage(tie, page) ? Math.min(starts.step, starts.recent) : starts.recent))
+      return "too_early";
     if (!codes.length) return "unclear";
     return tie;
   };
   const grouped = [...new Set(withCode.map(outcome))].map((name) => {
     const those = withCode.filter((read) => outcome(read) === name);
-    return `${name}=${those.length}(${[...new Set(those.map(({ from }) => from))].join()})`;
+    const senders = those.map(({ from, refusals }) => (name === "unexpected" ? `${from}:${refusals.join("+")}` : from));
+    return `${name}=${those.length}(${[...new Set(senders)].join()})`;
   });
   return [`read=${mails.length}`, `without_code=${mails.length - withCode.length}`, ...grouped].join(" ");
 }
@@ -239,7 +257,7 @@ export function whyNoCode({ why, from }: NoCode, page: Pick<CodePage, "sentTo">)
     case "expired":
       return senders
         ? `The code from ${senders} is older than this step, so it has probably expired.`
-        : "This page has been open longer than a code lasts, so its code has probably expired.";
+        : "The code this page asked for has probably expired.";
     case "other_employer":
       return `The code from ${senders} is for another employer.`;
     case "unexpected_sender":

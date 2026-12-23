@@ -13,6 +13,7 @@ import { createApprovals } from "./approvals.ts";
 import { testPermissions } from "./testPermissions.ts";
 
 function fixture(total: string | null = null, small: unknown = null) {
+  const sendsAgain = new Map<string, number>();
   const home = mkdtempSync(join(tmpdir(), "chitti-approvals-"));
   const log = openEventLog(join(home, "events.sqlite"));
   log.append({
@@ -33,6 +34,11 @@ function fixture(total: string | null = null, small: unknown = null) {
       shots.push(`${site} ${address}`);
       return { url: `/api/cards/${cardId}/shot`, total };
     },
+    takeSendAgain: (botId, page) => {
+      const since = sendsAgain.get(`${botId}:${page}`) ?? null;
+      sendsAgain.delete(`${botId}:${page}`);
+      return since;
+    },
   });
   const confirm = (args: object, origin: RunOrigin = CHAT_ORIGIN) =>
     approvals.tool.run(approvals.tool.input.parse(args), {
@@ -48,7 +54,19 @@ function fixture(total: string | null = null, small: unknown = null) {
     return card;
   };
   const heard = () => log.state().bots.jobs!.queue?.at(-1)?.text;
-  return { log, confirm, answer, open, run, heard, shots, [Symbol.dispose]: () => log.close() };
+  const wantsAnotherCode = (page: string) => sendsAgain.set(`jobs:${page}`, log.state().seq);
+  return {
+    log,
+    confirm,
+    answer,
+    open,
+    run,
+    heard,
+    shots,
+    wantsAnotherCode,
+    files: join(botFolder(home, "jobs"), "files"),
+    [Symbol.dispose]: () => log.close(),
+  };
 }
 
 const submit = {
@@ -73,6 +91,7 @@ test("confirm_action shows what, where, the values, the file and a live picture,
     action: "submit",
     title: "Submit your application to Acme?",
     site: "https://jobs.lever.co",
+    page: "jobs.lever.co/acme/123/apply",
     rows: [
       ["Role", "Product Designer"],
       ["Email", "k@example.test"],
@@ -89,6 +108,65 @@ test("confirm_action shows what, where, the values, the file and a live picture,
   expect(f.heard()).toBe(
     'Kausthubh allowed "Submit your application to Acme?" once. Do it now yourself, then check the result on screen.',
   );
+});
+
+const PAGE = "jobs.lever.co/acme/123/apply";
+const AGAIN =
+  "He already allowed this same submission, and the page wants it sent again. Do it now yourself, once, with nothing changed. Then check the result on screen.";
+
+test("his yes to an application covers sending it again when its page wants another code, once, and leaves a record", async () => {
+  using f = fixture();
+  await f.confirm(submit);
+  const first = f.answer({ type: "approve" });
+  f.wantsAnotherCode(PAGE);
+  expect(await f.confirm({ ...submit, title: "Send the Acme application again?" })).toBe(AGAIN);
+  expect(f.open()).toEqual([]);
+  const record = Object.values(f.log.state().cards).at(-1)!;
+  expect(record).toMatchObject({
+    card: { page: PAGE, allowedBy: { rule: first.id } },
+    close: { by: "chitti", answer: { type: "approve" } },
+  });
+  expect(whyAllowed(record.card as ApprovalCard)).toBe(
+    "You allowed this one before. The page wanted it sent again for a new code.",
+  );
+  expect(await f.confirm(submit)).toBe(APPROVAL_ASKED);
+});
+
+test("an earlier yes covers nothing else: another page, a changed answer, a no, a later message or a page that wants no code", async () => {
+  const changed = [submit.details[0]!, { label: "Email", value: "other@example.test" }];
+  for (const [what, second, between] of [
+    ["another page", { ...submit, site: "https://jobs.lever.co/acme/456/apply" }, () => {}],
+    ["a changed answer", { ...submit, details: changed }, () => {}],
+    ["a new answer", { ...submit, details: [...submit.details, { label: "Salary", value: "$1" }] }, () => {}],
+    ["words he hasn't seen", { ...submit, written: [{ question: "Why us?", text: "Because." }] }, () => {}],
+    ["words that go out", { ...submit, preview: "Hire me." }, () => {}],
+    ["another file", { ...submit, file: "files/other.pdf" }, () => {}],
+    ["a payment", { ...submit, action: "pay", payment: { amount: "$1", card: "Visa" } }, () => {}],
+    [
+      "a later message",
+      submit,
+      (f: ReturnType<typeof fixture>) =>
+        f.log.append({ type: "item.added", item: { kind: "user", id: "m", botId: "jobs", at: 3, text: "Wait." } }),
+    ],
+  ] as const) {
+    using f = fixture();
+    writeFileSync(join(f.files, "other.pdf"), "%PDF-1.4 another");
+    await f.confirm(submit);
+    f.answer({ type: "approve" });
+    f.wantsAnotherCode(PAGE);
+    f.wantsAnotherCode("jobs.lever.co/acme/456/apply");
+    between(f);
+    expect([what, await f.confirm(second)]).toEqual([what, APPROVAL_ASKED]);
+  }
+  using noCode = fixture();
+  await noCode.confirm(submit);
+  noCode.answer({ type: "approve" });
+  expect(await noCode.confirm(submit)).toBe(APPROVAL_ASKED);
+  using no = fixture();
+  await no.confirm(submit);
+  no.answer({ type: "decline" });
+  no.wantsAnotherCode(PAGE);
+  expect(await no.confirm(submit)).toBe(APPROVAL_ASKED);
 });
 
 test("Deny tells the bot not to act, and an email shows as an email card", async () => {

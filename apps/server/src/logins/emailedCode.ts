@@ -21,6 +21,9 @@ const BOX_EVERY_MS = 15_000;
 const LISTED = 10;
 const PAGES = 5;
 const LOOK_BACK_S = 15 * 60;
+const ABOUT_A_CODE = "{code codes passcode otp pin}";
+
+const lookFrom = (at: number) => Math.floor(at / 1000) - LOOK_BACK_S;
 
 const nextLook = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -59,7 +62,11 @@ export function emailedCode(deps: {
     return canUse(log.state().bots[botId]?.bot.apps ?? [], "gmail", account) && says === "does" && !judge.length;
   }
 
-  async function mailsIn(mailbox: Connection, { botId, starts, origin, signal }: Search): Promise<Mail[] | null> {
+  async function mailsIn(
+    mailbox: Connection,
+    { botId, origin, signal }: Search,
+    query: string,
+  ): Promise<{ mails: Mail[]; all: boolean } | null> {
     const mails: Mail[] = [];
     let pageToken: string | null | undefined;
     for (let page = 0; page < PAGES; page++) {
@@ -70,7 +77,7 @@ export function emailedCode(deps: {
           max_results: LISTED,
           verbose: true,
           include_payload: true,
-          query: `after:${Math.floor(starts.page / 1000) - LOOK_BACK_S} -in:sent -in:drafts -in:chats`,
+          query: `${query} -in:sent -in:drafts -in:chats`,
           ...(pageToken ? { page_token: pageToken } : {}),
         },
         signal,
@@ -83,9 +90,21 @@ export function emailedCode(deps: {
       if (!read) return null;
       mails.push(...read.messages);
       pageToken = read.nextPageToken;
-      if (!pageToken) return mails;
+      if (!pageToken) return { mails, all: true };
     }
-    return null;
+    return { mails, all: false };
+  }
+
+  const recentMail = async (mailbox: Connection, search: Search) => {
+    const read = await mailsIn(mailbox, search, `after:${lookFrom(search.starts.recent)}`);
+    return read?.all ? read.mails : null;
+  };
+
+  async function earlierMail(mailbox: Connection, search: Search) {
+    const { opened, recent } = search.starts;
+    if (opened >= recent) return [];
+    const query = `after:${lookFrom(opened)} before:${lookFrom(recent)} ${ABOUT_A_CODE}`;
+    return (await mailsIn(mailbox, search, query))?.mails ?? null;
   }
 
   function used(botId: string, mailbox: Connection) {
@@ -111,7 +130,7 @@ export function emailedCode(deps: {
     const none = (why: Why, mails: Mail[] = [], from: string[] = []): NoCode => {
       if (!whileHeIsAsked && !signal.aborted)
         deps.report?.(
-          `${new Date().toISOString()} emailed_code bot=${botId} host=${page.host} outcome=${why} page_opened=${new Date(starts.page).toISOString()} wants=${page.length ?? `up to ${page.upTo}`}${page.digits ? " digits" : ""} ${counts(mails, page, starts)}`,
+          `${new Date().toISOString()} emailed_code bot=${botId} host=${page.host} outcome=${why} page_opened=${new Date(starts.opened).toISOString()} wants=${page.length ?? `up to ${page.upTo}`}${page.digits ? " digits" : ""} ${counts(mails, page, starts)}`,
         );
       return { why, from };
     };
@@ -124,6 +143,7 @@ export function emailedCode(deps: {
     );
     if (connected.length && !named.length) return none("other_mailbox");
     const looked = new Set<string>();
+    const earlier = new Map<string, Mail[]>();
     let unsure: string | null = null;
     while (!signal.aborted) {
       const readable = named.filter(({ name }) => mayRead(botId, name, origin));
@@ -135,11 +155,13 @@ export function emailedCode(deps: {
           looked.add(mailbox.id);
           used(botId, mailbox);
         }
-        const read = await mailsIn(mailbox, search).catch(() => null);
-        missed = !read;
-        if (!read) break;
+        const recent = await recentMail(mailbox, search).catch(() => null);
+        const before = earlier.get(mailbox.id) ?? (recent && (await earlierMail(mailbox, search).catch(() => null)));
+        missed = !recent || !before;
+        if (!recent || !before) break;
         if (!mayRead(botId, mailbox.name, origin)) return none("no_mailbox");
-        mails.push(...read);
+        earlier.set(mailbox.id, before);
+        mails.push(...recent, ...before);
       }
       const found: Found | NoCode = missed ? { why: "unreadable", from: [] } : judge(mails, page, starts);
       if ("code" in found && (found.sure || found.code === unsure)) return { code: found.code };

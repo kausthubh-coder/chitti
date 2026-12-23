@@ -1,5 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import type { ApprovalCard, Rule, RuleSays } from "@chitti/core/protocol";
+import type { ApprovalCard, CardState, Rule, RuleSays } from "@chitti/core/protocol";
 import { type Act, decide, ruleSentence } from "@chitti/core/rules.logic";
 import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -7,6 +7,8 @@ import { toolRun } from "../tools/runContext.ts";
 import { createHisRequests, type HisRequest, isEditing, requestSpent } from "./hisRequest.ts";
 import { judgeConditions } from "./judge.ts";
 import type { AskQuick } from "./quick.ts";
+
+const SAME_SUBMISSION = "You allowed this one before. The page wanted it sent again for a new code.";
 
 export type Ruling = { says: RuleSays; rule?: Rule; request?: HisRequest; again: () => RuleSays };
 
@@ -73,6 +75,18 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
       if (!posted.ok) return null;
       if (rule) log.append({ type: "rule.used", ruleId: rule.id });
       return id;
+    },
+    letThroughAgain(botId: string, card: ApprovalCard, yes: CardState, id: string, stillTrue: () => boolean) {
+      const allowedBy = { rule: yes.id, text: SAME_SUBMISSION };
+      return postDecided(
+        log,
+        botId,
+        id,
+        { ...card, allowedBy },
+        { kind: "none" },
+        { status: "answered", why: "answer", by: "chitti", via: "chitti", answer: { type: "approve" } },
+        stillTrue,
+      ).ok;
     },
     didNotFinish(botId: string, { request }: Ruling, itemId: string) {
       if (request) log.append({ type: "card.failed", botId, itemId });

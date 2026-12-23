@@ -99,6 +99,73 @@ export const FAMILIES: readonly Family[] = [
     from: "outside",
   },
   {
+    name: "Oracle, mailed by an employer only the career site's address names",
+    address:
+      "https://qvzkjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/BrindlemoorStudentCareers/job/6606/apply/email",
+    title: "Apply for this job",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "Brindlemoor <no-reply@notifications.brindlemoor.com>",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
+    name: "Taleo, mailed by the employer itself",
+    address: "https://corvanta.taleo.net/careersection/2/jobapply.ftl?job=6606",
+    title: "Job Application",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "careers@corvanta.com",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
+    name: "iCIMS, mailed by the employer itself",
+    address: "https://careers-dunmarrow.icims.com/jobs/6606/login",
+    title: "Candidate login",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "Dunmarrow <talent@mail.dunmarrow.com>",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
+    name: "Workday, mailed by the employer itself",
+    address: "https://elster-field.wd5.myworkdayjobs.com/en-US/External/login",
+    title: "Sign In",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "no-reply@elsterfield.com",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
+    name: "Workday's shared address, mailed by the employer itself",
+    address: "https://wd5.myworkdaysite.com/en-US/recruiting/fennimark/careers/login",
+    title: "Sign In",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "no-reply@fennimark.com",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
+    name: "SuccessFactors, mailed by the employer its title names",
+    address: "https://career8.successfactors.com/career?company=gorsewickP",
+    title: "Career Opportunities at Gorsewick",
+    code: "482913",
+    near: ORACLE_NEAR,
+    sender: "no-reply@gorsewick.com",
+    subject: "Confirm your identity",
+    text: "Hello Rowan,\n\nUse this code to confirm your identity: 482913\n\nThe code expires in 10 minutes.",
+    from: "outside",
+  },
+  {
     name: "SuccessFactors",
     address: "https://career8.successfactors.com/career?company=haldenlabs",
     title: "Career Opportunities: Create an Account",
@@ -205,7 +272,10 @@ export function pageFor(family: Pick<Family, "address" | "title" | "code" | "nea
     title: family.title,
   };
   const { hostname } = new URL(family.address);
-  return codePage({ host: hostname, address: family.address, ownTab: field !== "a frame" }, hints);
+  return codePage(
+    { host: hostname, address: family.address, loadedAt: family.address, ownTab: field !== "a frame" },
+    hints,
+  );
 }
 
 const encoded = (text: string) => ({ data: Buffer.from(text).toString("base64url") });

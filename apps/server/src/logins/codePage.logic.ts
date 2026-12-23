@@ -10,6 +10,7 @@ export type CodeHints = {
 export type CodePage = {
   host: string;
   address: string;
+  loadedAt: string | null;
   title: string;
   ownTab: boolean;
   boxes: boolean;
@@ -36,7 +37,10 @@ function saidLength({ boxes, pattern, near }: CodeHints): number | null {
   return possible(Number(/^\^?(?:\\d|\[0-9\]|\[A-Za-z0-9\]|\[a-zA-Z0-9\])\{(\d+)\}\$?$/.exec(pattern)?.[1] ?? 0));
 }
 
-export function codePage(place: Pick<CodePage, "host" | "address" | "ownTab">, hints: CodeHints): CodePage {
+export function codePage(
+  place: Pick<CodePage, "host" | "address" | "loadedAt" | "ownTab">,
+  hints: CodeHints,
+): CodePage {
   const { maxLength, pattern, inputMode, type, near, title } = hints;
   const letters = /\b(?:character|letter|alphanumeric)/i.test(near) || /a-z/i.test(pattern);
   const digits = ["numeric", "decimal", "tel"].includes(inputMode) || ["number", "tel"].includes(type);

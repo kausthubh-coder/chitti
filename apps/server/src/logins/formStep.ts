@@ -18,6 +18,7 @@ export type Form = {
   target: Target;
   host: string;
   found: FoundControls;
+  codeKeys: { site: string; tab: string; form: string };
   starts: Starts;
   signal: AbortSignal;
   permitted: () => void;
