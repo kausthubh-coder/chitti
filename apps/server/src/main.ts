@@ -37,12 +37,13 @@ import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
 const report = (line: string) => line && console.error(`[chitti] ${line}`);
+const loginFolders = new Set<string>();
 const denyRead = () =>
   scriptReadDenials({
     chittiHome: config.home,
     secretsDir: config.secretsDir,
     userHome: homedir(),
-    loginFolders: subscriptionsOf(chitti.log.state()).flatMap(({ folder }) => folder ?? []),
+    loginFolders: [...loginFolders],
   });
 const botsCodex =
   config.harness === "fake" ? null : prepareCodexHome(join(config.home, "codex"), homedir(), undefined, denyRead);
@@ -50,6 +51,7 @@ if (botsCodex && !botsCodex.computerUse)
   report("bots' Codex has no computer use: ChatGPT's unified-computer-use plugin isn't in ~/.codex/plugins/cache");
 const openHarness = ({ id, harness, folder }: Subscription) => {
   if (!botsCodex) return new FakeHarness(harness, 400);
+  if (folder) loginFolders.add(folder);
   if (harness === "claude") return new ClaudeHarness(report, botsCodex.cuaRepl, folder, denyRead);
   const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder, denyRead) : botsCodex;
   return new CodexHarness(report, undefined, home);
@@ -163,14 +165,17 @@ console.log(
   `chitti listening on http://${server.hostname}:${server.port} (home ${config.home}, harnesses ${config.harness}, ${login}, push ${push.enabled ? "fcm" : "off: no firebase-service-account.json"})`,
 );
 
+let stopping = false;
 const shutdown = async (restarting: boolean) => {
+  if (stopping) return;
+  stopping = true;
   scheduler.stop();
   stopAccountWatch();
   clearInterval(sampler);
-  if (restarting) chitti.keepWaitingTabs();
+  if (restarting) await chitti.park();
   await server.stop(true);
   devices?.close();
-  await chitti.close({ restarting });
+  await chitti.close();
   process.exit(0);
 };
 process.on("SIGTERM", () => shutdown(config.version !== "dev"));

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import {
+  type HookInput,
   type McpSdkServerConfigWithInstance,
   query,
   type SDKAssistantMessageError,
@@ -10,6 +11,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { limitEndsAt, UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import { FULL_SHARE, WORKING_WINDOW_TOKENS } from "../../bots/session.logic.ts";
+import { NOT_RUN } from "../../restart/safePoint.ts";
 import { browserServer, computerServer, withScreenLease } from "../browserUse.logic.ts";
 import { COMPUTER_USE_SERVER } from "../codex/codexHome.logic.ts";
 import {
@@ -111,6 +113,19 @@ function afterCompaction({ openWork, browser }: TurnRequest) {
   return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: notes.join("\n\n") } };
 }
 
+async function beforeCall(calls: TurnRequest["calls"], input: HookInput, id: string | undefined) {
+  if (!calls || !id || input.hook_event_name !== "PreToolUse" || (await calls.start(id, input.tool_name))) return {};
+  return {
+    continue: false,
+    stopReason: NOT_RUN,
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse" as const,
+      permissionDecision: "deny" as const,
+      permissionDecisionReason: NOT_RUN,
+    },
+  };
+}
+
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
   private corrections: SDKUserMessage[] = [];
@@ -120,6 +135,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   private closed = false;
   steered = false;
   dispatched = false;
+  pushed = 0;
   readonly unanswered = new Set<string>();
 
   constructor(private readonly waiting: () => number = () => 0) {}
@@ -152,6 +168,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   push(content: UserContent, priority?: "now") {
     if (this.closed) return false;
     if (priority) this.steered = true;
+    this.pushed++;
     const uuid = crypto.randomUUID();
     this.unanswered.add(uuid);
     (priority ? this.corrections : this.queue).push({
@@ -263,6 +280,7 @@ export class ClaudeHarness implements Harness {
     const isHelper = request.tools.agent !== "manager";
     let stillRunning: string[] = [];
     let reported = false;
+    let idle = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -318,7 +336,12 @@ export class ClaudeHarness implements Harness {
             ],
           },
           skills: botSkills(request.cwd),
-          hooks: { SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }] },
+          hooks: {
+            SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }],
+            PreToolUse: [
+              { timeout: TOOL_WAIT_MS / 1000, hooks: [(input, id) => beforeCall(request.calls, input, id)] },
+            ],
+          },
           strictMcpConfig: true,
           systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
@@ -353,6 +376,7 @@ export class ClaudeHarness implements Harness {
             MCP_TIMEOUT: "120000",
             CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(FULL_SHARE * 100),
             CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
+            CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
             ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
           },
           stderr: (line) => {
@@ -362,6 +386,32 @@ export class ClaudeHarness implements Harness {
           },
         },
       });
+
+      const finish = async () => {
+        if (isHelper) {
+          reported = true;
+          await Promise.all(
+            stillRunning.map((task) =>
+              run
+                .stopTask(task)
+                .catch((error: unknown) => this.log(`Couldn't stop a finished helper's command: ${error}`)),
+            ),
+          );
+        }
+        inbox.close();
+      };
+      const finishIfNothingFollows = async () => {
+        let pushed: number;
+        do {
+          pushed = inbox.pushed;
+          await Bun.sleep(0);
+          await run.mcpServerStatus().catch(() => {});
+          await Bun.sleep(0);
+          if (!idle || !inbox.unanswered.size) return;
+        } while (pushed !== inbox.pushed);
+        this.log(`Claude went idle with ${inbox.unanswered.size} messages it never matched to a result`);
+        await finish();
+      };
 
       for await (const message of run as AsyncIterable<SDKMessage>) {
         if (reported) continue;
@@ -389,6 +439,7 @@ export class ClaudeHarness implements Harness {
           for (const block of m.message.content) {
             if (block.type === "tool_result") {
               markStarted();
+              request.calls?.ended(block.tool_use_id);
               inbox.callEnded(block.tool_use_id);
             }
             if (block.type === "tool_result" && browsing.delete(block.tool_use_id) && !block.is_error)
@@ -426,6 +477,9 @@ export class ClaudeHarness implements Harness {
           });
         } else if (m.type === "system" && m.subtype === "background_tasks_changed") {
           stillRunning = m.tasks.map((task) => task.task_id);
+        } else if (m.type === "system" && m.subtype === "session_state_changed") {
+          idle = m.state === "idle";
+          if (idle && inbox.unanswered.size) void finishIfNothingFollows();
         } else if (m.type === "result") {
           inbox.allCallsEnded();
           failure = resultFailure(m, hint);
@@ -455,18 +509,8 @@ export class ClaudeHarness implements Harness {
           else status = failure ? "failed" : "completed";
           if (status === "completed") markStarted();
           for (const uuid of m.user_message_uuids ?? []) inbox.unanswered.delete(uuid);
-          if (inbox.unanswered.size && !failure) continue;
-          if (isHelper) {
-            reported = true;
-            await Promise.all(
-              stillRunning.map((task) =>
-                run
-                  .stopTask(task)
-                  .catch((error: unknown) => this.log(`Couldn't stop a finished helper's command: ${error}`)),
-              ),
-            );
-          }
-          inbox.close();
+          const parked = m.terminal_reason === "hook_stopped";
+          if (!inbox.unanswered.size || failure || parked) await finish();
         }
       }
     } catch (caught) {

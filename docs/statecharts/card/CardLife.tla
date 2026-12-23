@@ -12,7 +12,8 @@ CONSTANT StableAnswerIds, FailoverChecksHistory
 \*       as a message (waiter "message").
 \* status: the ledger's CardStatus. "none" means not posted yet.
 \* waiter: who the ledger says waits on the answer. live: the tool call's promise is alive in this process
-\*         (a restart loses it). hold: his takeover holds this card, from takeover.started in the log.
+\*         (a restart loses it), or the bot carries on after an update and asks again for this same card
+\*         (stillAsking in cards.ts). hold: his takeover holds this card, from takeover.started in the log.
 \* queued: the answer sits in the bot's durable queue (queue.changed in the same commit as card.closed).
 \* reply: what the phone shows after he answers from a notification; "lost" means the HTTP response was lost.
 \* Provider receipt can precede runner.ts acceptAnswer(); acceptance removes the durable queue entry.
@@ -216,11 +217,14 @@ YouCloseTakeOver ==
   /\ UNCHANGED <<delivery, reask>>
 
 \* A restart loses the process: tool calls and their promises. Startup reads the ledger and withdraws every
-\* open card whose waiter is a tool call. He keeps his takeover and a held card that waits for a message.
+\* open card whose waiter is a tool call, except the need_you card of a bot that carries on (SafeRestart.tla). That one
+\* stays up, and its answer, also one given while Chitti was stopping, is what the bot's next need_you returns. If the
+\* bot's turn ends without asking, the card is withdrawn as in YouPressStop. He keeps his takeover and a held card that waits for a message.
 \* The bot's durable queue survives.
-ChittiRestarts ==
-  /\ live' = FALSE /\ flight' = "none"
-  /\ IF status = "open" /\ waiter = "tool"
+ChittiRestarts == \E carriesOn \in BOOLEAN :
+  LET keeps == carriesOn /\ kind = "wait" /\ status = "open" /\ hold = "no" IN
+  /\ live' = (live /\ keeps) /\ flight' = "none"
+  /\ IF status = "open" /\ waiter = "tool" /\ ~keeps
        THEN Close("withdrawn") /\ hold' = "no"
        ELSE UNCHANGED <<status, closes, hold>>
   /\ outcome' = IF outcome = "ready" THEN "refused" ELSE outcome

@@ -21,11 +21,15 @@ let browserTranscript = false;
 let profileScript: ((options: Options, prompt: string) => unknown[]) | undefined;
 let conversation: ((prompt: AsyncIterable<Sent>, options: Options) => AsyncGenerator<unknown>) | undefined;
 let stopTask = async (_id: string) => {};
+let mcpServerStatus = async () => {};
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: Prompt; options: Options }) => {
     if (conversation && typeof prompt !== "string")
-      return Object.assign(conversation(prompt, options), { stopTask: (id: string) => stopTask(id) });
+      return Object.assign(conversation(prompt, options), {
+        stopTask: (id: string) => stopTask(id),
+        mcpServerStatus: () => mcpServerStatus(),
+      });
     return (async function* () {
       const call: Call = { resume: options.resume, prompts: [] };
       calls.push(call);
@@ -112,11 +116,13 @@ type Talk = {
   open: () => Promise<boolean>;
   heard: () => Promise<boolean>;
   calls: (name: string, id: string) => Promise<unknown>;
+  gate: (name: string, id: string) => Promise<unknown>;
 };
 function claudeTalks(script: (inbox: Talk) => AsyncGenerator) {
   onTestFinished(() => {
     conversation = undefined;
     stopTask = async () => {};
+    mcpServerStatus = async () => {};
   });
   conversation = async function* (prompt, options) {
     const messages = prompt[Symbol.asyncIterator]();
@@ -137,6 +143,10 @@ function claudeTalks(script: (inbox: Talk) => AsyncGenerator) {
       },
       calls: (name, id) =>
         options.canUseTool!(name, {}, { signal: new AbortController().signal, toolUseID: id } as never),
+      gate: (name, id) =>
+        options.hooks!.PreToolUse![0]!.hooks[0]!({ hook_event_name: "PreToolUse", tool_name: name } as never, id, {
+          signal: new AbortController().signal,
+        }),
     });
   };
 }
@@ -244,6 +254,90 @@ test("a correction gets through at once while the call only waits for him, and d
     await harness.run({ ...turn, tools: { ...turn.tools, waiting: () => waiting } }, () => {});
     expect(heard).toEqual([true]);
   }
+});
+
+const session = (state: "idle" | "running") => ({ type: "system", subtype: "session_state_changed", state });
+const unmatched = { type: "result", subtype: "success", session_id: "s", result: "Two blue ones" };
+
+test("a turn whose results never name his messages ends when Claude goes idle", async () => {
+  for (const agent of ["manager", "opus"] as const) {
+    const open: boolean[] = [];
+    const harness = new ClaudeHarness();
+    claudeTalks(async function* (inbox) {
+      yield session("running");
+      await inbox.next();
+      await harness.steer("s", "Two of them", []);
+      await inbox.next();
+      yield* says("m", "Two blue ones");
+      yield unmatched;
+      open.push(await inbox.open());
+      yield session("idle");
+      open.push(await inbox.open());
+    });
+    const events: HarnessEvent[] = [];
+    const turn = request("s", new AbortController().signal);
+    const result = await harness.run({ ...turn, tools: { ...turn.tools, agent } }, (event) => events.push(event));
+    expect(result).toEqual({ session: "s", status: "completed", error: null });
+    expect(open).toEqual([true, false]);
+    expect(finished(events)).toEqual(["Two blue ones"]);
+  }
+});
+
+test("a correction that crosses Claude going idle still gets its answer with tools open", async () => {
+  const harness = new ClaudeHarness();
+  const open: boolean[] = [];
+  claudeTalks(async function* (inbox) {
+    yield session("running");
+    await inbox.next();
+    yield unmatched;
+    await harness.steer("s", "Two of them", []);
+    const read = Promise.withResolvers<void>();
+    mcpServerStatus = () => read.promise;
+    yield session("idle");
+    const second = await inbox.next();
+    await Bun.sleep(20);
+    read.resolve();
+    yield session("running");
+    open.push(await inbox.open());
+    yield* says("m", "Two blue ones");
+    yield answered(second);
+    yield session("idle");
+    open.push(await inbox.open());
+  });
+  const events: HarnessEvent[] = [];
+  const result = await harness.run(request("s", new AbortController().signal), (event) => events.push(event));
+  expect(result.status).toBe("completed");
+  expect(open).toEqual([true, false]);
+  expect(finished(events)).toEqual(["Two blue ones"]);
+});
+
+test("a turn stopped between two calls for an update ends there, also with a correction not answered yet", async () => {
+  const harness = new ClaudeHarness();
+  const open: boolean[] = [];
+  const asked: string[] = [];
+  const refusals: unknown[] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    refusals.push(await inbox.gate("mcp__chitti__use_account", "send"));
+    await harness.steer("s", "Two of them", []);
+    await inbox.next();
+    yield { ...answered(first), terminal_reason: "hook_stopped" };
+    open.push(await inbox.open());
+  });
+  const gate = {
+    start: async (id: string) => {
+      asked.push(id);
+      return false;
+    },
+    started() {},
+    ended() {},
+  };
+  const turn = request("s", new AbortController().signal);
+  const result = await harness.run({ ...turn, calls: gate }, () => {});
+  expect(result.status).toBe("completed");
+  expect(asked).toEqual(["send"]);
+  expect(refusals).toEqual([expect.objectContaining({ continue: false })]);
+  expect(open).toEqual([false]);
 });
 
 test("a leftover result from the turn before doesn't close the tools of this one", async () => {

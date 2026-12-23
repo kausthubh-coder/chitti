@@ -99,11 +99,17 @@ ChittiRestarts ==
   /\ inbox' = inbox + asked /\ asked' = 0 /\ call' = "none"
   /\ UNCHANGED <<wrote, stops>>
 
+\* An update stopped the bot between two calls (bot/SafeRestart.tla). The run stays open, the call and the helper go on in
+\* their own sessions, and what waited in the queue still waits.
+ChittiCarriesOn ==
+  /\ restarts = 0 /\ restarts' = 1 /\ ~closing /\ (call # "none" \/ helper = "working")
+  /\ UNCHANGED <<call, run, parked, helper, report, inbox, asked, wrote, closing, stops, ends>>
+
 Done == Free /\ inbox = 0 /\ run \in {"done", "skipped"} /\ UNCHANGED vars
 
 Next ==
   \/ YouWrite \/ StepAside \/ AnswerHim \/ ChatEnds \/ RunStarts \/ RunResumes \/ RunHandsOff \/ HelperReports
-  \/ RunCallEnds \/ RunEnds \/ YouStop \/ CallCloses \/ ChittiRestarts \/ Done
+  \/ RunCallEnds \/ RunEnds \/ YouStop \/ CallCloses \/ ChittiRestarts \/ ChittiCarriesOn \/ Done
 
 Fair ==
   /\ WF_vars(StepAside) /\ WF_vars(AnswerHim) /\ WF_vars(ChatEnds) /\ WF_vars(RunStarts) /\ WF_vars(RunResumes)

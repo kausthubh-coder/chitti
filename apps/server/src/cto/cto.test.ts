@@ -78,6 +78,7 @@ function team() {
     gateway,
     newId: useId,
     pickUp: () => {},
+    begin: () => () => {},
     toThread: async (threadId, text) => {
       delivered.push({ threadId, text });
     },

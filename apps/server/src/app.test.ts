@@ -18,8 +18,9 @@ import type {
 import { applyEvent, emptyState, openCard, summarize } from "@chitti/core/state.logic";
 import { appDraft, appRule, saved } from "@chitti/core/testRules";
 import { attachmentUpload } from "../../android/src/features/chat/upload.logic.ts";
-import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE, RESUME_AFTER_RESTART } from "./app.ts";
+import { type AppOptions, createChitti, GREET_HIM, RESTARTED_NOTE } from "./app.ts";
 import { UNCONFIRMED_TURN } from "./bots/crew.logic.ts";
+import { RESUME_AFTER_RESTART } from "./bots/runner.ts";
 import { hisAnswer } from "./cards/approvedCalls.fixture.ts";
 import { APPROVAL_ASKED, ASKED, CARD_ASKED, CARD_SHOWN } from "./cards/cards.ts";
 import { datedTag } from "./chat/chat.logic.ts";
@@ -2015,6 +2016,8 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   await c.until((s) => Boolean(s.bots.inbox));
   c.send({ type: "chat.send", botId: "school", text: "work: sign in to WebAssign and list what's due" });
   await c.until((s) => Boolean(s.bots.school!.works?.length));
+  c.send({ type: "chat.send", botId: "school", text: "Only what's due this week" });
+  await c.until((s) => s.bots.school!.items.some((i) => i.kind === "user" && i.text.startsWith("Only")));
   c.close();
 
   const harnesses = { codex: new FakeHarness("codex", 5, 0), claude: new FakeHarness("claude", 5, 0) };
@@ -2023,7 +2026,9 @@ test("a bot cut off by a restart is told so and picks its work back up", async (
   const deadline = Date.now() + 5_000;
   while (!harnesses.claude.heard.some((text) => text.includes(RESUME_AFTER_RESTART)) && Date.now() < deadline)
     await Bun.sleep(20);
-  expect(harnesses.claude.heard.filter((text) => text.includes(RESUME_AFTER_RESTART))).toHaveLength(1);
+  const resumed = harnesses.claude.heard.filter((text) => text.includes(RESUME_AFTER_RESTART));
+  expect(resumed).toEqual([expect.stringMatching(/Skip any you already read:\n\n.*Only what's due this week/)]);
+  expect(resumed[0]).not.toContain("sign in to WebAssign");
   const notes = (botId: string) =>
     again.log.state().bots[botId]!.items.flatMap((i) => (i.kind === "note" ? [i.text] : []));
   expect(notes("school")).toEqual([RESTARTED_NOTE]);

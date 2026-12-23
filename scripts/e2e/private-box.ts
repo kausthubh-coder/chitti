@@ -54,8 +54,8 @@ const base = `http://127.0.0.1:${port}`;
 const botId = "school";
 assert(chitti.dispatch("school", { type: "bot.create", id: botId, job: "Check courses", apps: [] }).ok);
 
-async function signIn(args: object): Promise<string> {
-  const { url, token } = chitti.gateway.endpoint(botId, "manager");
+async function signIn(args: object, who = botId): Promise<string> {
+  const { url, token } = chitti.gateway.endpoint(who, "manager");
   const response = await fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -115,15 +115,56 @@ const browser = await (engine === "chrome"
   : firefox.launch({ headless: true }));
 const heard: string[] = [];
 let failed = false;
-try {
-  assert(chitti.dispatch("mail", { type: "bot.update", botId, patch: { apps: ["gmail/school"] } }).ok);
-  await go(`${site.url}/mailed/login/code`);
+const mail = (code: string) =>
   inbox.push({
     messageTimestamp: Date.now(),
     sender: `Test site <no-reply@${host}>`,
     subject: "Your code",
-    messageText: `Your code is ${MAILED_CODE}.`,
+    messageText: `Your code is ${code}.`,
   });
+async function codeAfter(
+  who: string,
+  openCodePage: (cdp: Awaited<ReturnType<typeof chrome.connect>>) => Promise<unknown>,
+) {
+  assert(chitti.dispatch(who, { type: "bot.create", id: who, job: "Check courses", apps: ["gmail/school"] }).ok);
+  const own = await chitti.browsers.chromeFor(who);
+  const cdp = await own.connect(await own.open(`${site.url}/mailed/login`));
+  await Bun.sleep(1_500);
+  mail(MAILED_CODE);
+  await openCodePage(cdp);
+  await Bun.sleep(3_000);
+  cdp.close();
+  const listed = await signIn({ site: host }, who);
+  const [, code] = /^(\S+) text "Code"/m.exec(listed)!;
+  const [, submit] = /^(\S+) button /m.exec(listed)!;
+  return Promise.race([
+    signIn({ site: host, fields: { code, submit } }, who),
+    Bun.sleep(8_000).then(() => "still looking, or waiting for him"),
+  ]);
+}
+try {
+  mail("111222");
+  await Bun.sleep(1_500);
+  const afterScript = await codeAfter("library", (cdp) =>
+    cdp.send("Runtime.evaluate", {
+      expression: `setTimeout(() => { location.href = "/mailed/login/code"; }, 2000)`,
+    }),
+  );
+  assert(afterScript.startsWith("Chitti filled the emailed code"), afterScript);
+  console.log(
+    "ok a code mailed by a script that opens the code page two seconds later is typed, and the older one isn't",
+  );
+  await Bun.sleep(1_500);
+  const startedOver = await codeAfter("garden", async (cdp) => {
+    await Bun.sleep(1_500);
+    await cdp.send("Page.navigate", { url: `${site.url}/mailed/login/code` });
+  });
+  assert.equal(startedOver, "still looking, or waiting for him");
+  console.log("ok a code from before the bot opened the page itself is not typed");
+  inbox.length = 0;
+  assert(chitti.dispatch("mail", { type: "bot.update", botId, patch: { apps: ["gmail/school"] } }).ok);
+  await go(`${site.url}/mailed/login/code`);
+  mail(MAILED_CODE);
   await Bun.sleep(3_000);
   const listed = await signIn({ site: host });
   const [, code] = /^(\S+) text "Code"/m.exec(listed)!;
