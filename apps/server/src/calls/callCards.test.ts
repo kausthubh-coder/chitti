@@ -222,3 +222,57 @@ test("only what comes from the call or the chat is read aloud, and a private rep
   ]);
   expect(c.state().bots.school!.items.filter((i) => i.kind === "bot")).toHaveLength(5);
 });
+
+const asksHim = (port: number, chitti: ReturnType<typeof boot>["chitti"], args: object) =>
+  solAsks(port, chitti, "school", args, "ask_question", "manager");
+
+test("a question that comes up on a call is said, and his spoken answer reaches the bot with the card still open", async () => {
+  const { port, voice, harnesses, chitti } = boot();
+  const c = await withBot(port);
+  const { phone } = await calling(port, voice);
+  await asksHim(port, chitti, {
+    question: "Which lab time?",
+    options: ["Morning", "Afternoon"],
+    waiting: ["Lab swap"],
+  });
+  await until(() => voice.said.length === 2, "the question");
+  expect(voice.said[1]).toBe("Choose an answer in chat. It's on your screen.");
+  await until(() => phone.state() === "listening", "the end of the question");
+  await says(voice, phone, "The morning one, please.");
+  voice.emit({ type: "handoff", request: "He picks the morning lab.", jobs: ["lab swap"], kind: "new" });
+  await until(() => harnesses.claude.heard.length === 1, "his answer to reach the bot");
+  expect(harnesses.claude.heard[0]).toEndWith(
+    "What he means, in short: He picks the morning lab.\n\nThe morning one, please.",
+  );
+  expect(cards(c.state())[0]!.answer).toBeNull();
+}, 15_000);
+
+for (const [how, args, answer, told] of [
+  [
+    "types",
+    { question: "Who can be your reference?" },
+    { type: "values", values: { answer: "Dr. Rowan" } },
+    'On your question "Who can be your reference?", Kausthubh answered: Dr. Rowan',
+  ],
+  [
+    "taps",
+    { question: "Which lab time?", options: ["Morning", "Afternoon"] },
+    { type: "option", key: "B" },
+    'On your question "Which lab time?", Kausthubh picked B: Afternoon.',
+  ],
+] as const)
+  test(`an answer he ${how} on the card during a call reaches the bot once, and the bot tells him on the call`, async () => {
+    const { port, voice, harnesses, chitti } = boot();
+    const c = await withBot(port);
+    const { phone } = await calling(port, voice);
+    await asksHim(port, chitti, { ...args, waiting: ["Lab swap"] });
+    await until(() => voice.said.length === 2 && phone.state() === "listening", "the question");
+    c.send({ type: "card.answer", botId: "school", itemId: cards(c.state())[0]!.id, answer });
+    await until(() => harnesses.claude.heard.length === 1, "the answer to reach the bot");
+    expect(harnesses.claude.heard[0]).toContain(told);
+    expect(harnesses.claude.heard[0]).toContain("That frees Lab swap");
+    await until(() => voice.said.length === 3, "the bot's word on the call");
+    await settle(300);
+    expect(harnesses.claude.heard).toHaveLength(1);
+    expect(callOf(c.state(), "school").status).toBe("live");
+  }, 15_000);
