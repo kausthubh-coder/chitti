@@ -10,6 +10,7 @@ import { CHROME_WORKS, MAX_STARTS, STOPPED_TRYING } from "./stoppedJobs.ts";
 
 const TEST_MS = 15;
 const JOB = "Apply to the three jobs";
+const HELPER_JOB = "Give this to a helper";
 const homes: string[] = [];
 const apps: ReturnType<typeof createChitti>[] = [];
 afterEach(async () => {
@@ -35,9 +36,13 @@ const cut = (signal: AbortSignal) =>
   new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
 
 class Applicant extends FakeHarness {
-  useChrome: (signal: AbortSignal) => Promise<string | null> = async () => null;
-  constructor(readonly world: World) {
-    super("claude", 1, 0);
+  useChrome: (request: TurnRequest) => Promise<string | null> = async () => null;
+  startHelper: (request: TurnRequest) => Promise<unknown> = async () => null;
+  constructor(
+    readonly world: World,
+    name: "claude" | "codex" = "claude",
+  ) {
+    super(name, 1, 0);
   }
   override async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
     const { world } = this;
@@ -50,6 +55,11 @@ class Applicant extends FakeHarness {
       return { session, status: "completed", error: null };
     };
     if (request.text.includes("Hello")) return say("Hi.");
+    if (request.text.includes(HELPER_JOB) && this.name === "claude") {
+      await this.startHelper(request);
+      return say("A helper is on it.");
+    }
+    if (request.text.includes("[Sol]")) return say(world.sent.length === 3 ? "All three are in." : LEFT);
     if (request.text.includes(CARRY_ON)) return say(LEFT);
     if (request.text.includes("Read this")) {
       await cut(request.signal);
@@ -60,7 +70,7 @@ class Applicant extends FakeHarness {
       return { session, status: "interrupted", error: null };
     }
     for (const job of ["Skydio", "AiDash", "Bright Machines"].filter((name) => !world.sent.includes(name))) {
-      const refusal = await this.useChrome(request.signal);
+      const refusal = await this.useChrome(request);
       if (request.signal.aborted) return { session, status: "interrupted", error: null };
       if (refusal) {
         world.refusals.push(refusal);
@@ -79,12 +89,13 @@ class Applicant extends FakeHarness {
 function boot(scene: World, home = mkdtempSync(join(tmpdir(), "chitti-stopped-"))) {
   if (!homes.includes(home)) homes.push(home);
   const claude = new Applicant(scene);
+  const codex = new Applicant(scene, "codex");
   let tests = 0;
   let calling = false;
   const app = createChitti({
     home,
     toolsBaseUrl: "http://127.0.0.1:1",
-    harnesses: { claude, codex: new FakeHarness("codex", 1) },
+    harnesses: { claude, codex },
     testChromeMs: TEST_MS,
     connectChrome: async () => {
       if (!calling) tests++;
@@ -93,17 +104,24 @@ function boot(scene: World, home = mkdtempSync(join(tmpdir(), "chitti-stopped-")
     },
   });
   apps.push(app);
-  claude.useChrome = async (signal) => {
-    const endpoint = app.gateway.endpoint("career");
+  const post = (request: TurnRequest, body: object, signal = request.signal) =>
+    app.gateway.handle(
+      new Request(request.tools.url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${request.tools.token}` },
+        body: JSON.stringify(body),
+        signal,
+      }),
+    );
+  claude.startHelper = (request) =>
+    post(request, { id: 1, method: "tools/call", params: { name: "work", arguments: { brief: JOB } } });
+  claude.useChrome = codex.useChrome = async (request) => {
     const call = new AbortController();
     calling = true;
-    const response = await app.gateway.handle(
-      new Request(endpoint.url, {
-        method: "POST",
-        headers: { authorization: `Bearer ${endpoint.token}` },
-        body: JSON.stringify({ method: "screen/guard", params: { surface: "browser" } }),
-        signal: AbortSignal.any([call.signal, signal]),
-      }),
+    const response = await post(
+      request,
+      { method: "screen/guard", params: { surface: "browser" } },
+      AbortSignal.any([call.signal, request.signal]),
     );
     const { value } = await response.body!.pipeThrough(new TextDecoderStream()).getReader().read();
     calling = false;
@@ -121,6 +139,7 @@ function boot(scene: World, home = mkdtempSync(join(tmpdir(), "chitti-stopped-")
     send,
     bot,
     tests: () => tests,
+    codex,
     say: (text: string) => send({ type: "chat.send", botId: "career", text }),
     chat: () =>
       bot().items.flatMap((item) =>
@@ -345,6 +364,30 @@ test("a routine that stopped goes on after he talked about something else", asyn
   await idle();
   await Bun.sleep(TEST_MS * 4);
   expect(scene.sent).toEqual(["Skydio", "AiDash", "Bright Machines"]);
+  expect(scene.heard.filter((text) => text.includes(CHROME_WORKS))).toHaveLength(1);
+  expect(bot().stoppedJobs).toBeUndefined();
+});
+
+test("a job goes on when a helper's Chrome failed after the manager had ended its turn", async () => {
+  const scene = world();
+  const { codex, say, idle, bot, chat } = boot(scene);
+  const managerDone = Promise.withResolvers<void>();
+  const useChrome = codex.useChrome;
+  codex.useChrome = async (request) => {
+    await managerDone.promise;
+    return useChrome(request);
+  };
+  say(HELPER_JOB);
+  await until(() => chat().includes("A helper is on it."), "the manager to end its turn");
+  await Bun.sleep(TEST_MS);
+  managerDone.resolve();
+  await until(() => scene.refusals.length, "the helper's Chrome to fail");
+  expect(bot().stoppedJobs).toMatchObject([{ origin: { type: "chat" }, starts: 0, waiting: true }]);
+  await idle();
+  expect(chat()).toEqual([HELPER_JOB, "A helper is on it.", LEFT]);
+  scene.chrome = "works";
+  await until(() => scene.sent.length === 3, "the job to finish");
+  await idle();
   expect(scene.heard.filter((text) => text.includes(CHROME_WORKS))).toHaveLength(1);
   expect(bot().stoppedJobs).toBeUndefined();
 });

@@ -98,6 +98,7 @@ export type RunnerDeps = {
 
 export const HOLD_REPORTS_MS = 2 * 60_000;
 const MAX_ANSWER_RETRIES = 2;
+const MAX_OUTAGE_RETRIES = 12;
 const LAST_WORDS_MS = 1500;
 const STOP_LIMIT_MS = 4000;
 
@@ -316,6 +317,7 @@ export function createRunner(deps: RunnerDeps) {
   const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
   const managerWaits = new Map<string, ManagerWait>();
+  const outagesInARow = new Map<string, number>();
   const deferredSignals = new Map<string, SignalTurn>();
   const privateNextTurn = new Set<string>();
   const openTrails = new Map<string, string>();
@@ -1366,12 +1368,16 @@ export function createRunner(deps: RunnerDeps) {
     if (unconfirmed || result.status === "completed") startedWork = true;
     const steppedAside = manager.steppedAside && result.status !== "completed" && !b.stopped && !isPaused(botId);
     const isOut = failure !== null && !manager.controller.signal.aborted && takeOut(login, failure);
+    const outages = failure === "outage" && startedWork ? (outagesInARow.get(botId) ?? 0) + 1 : 0;
+    const triesAgain = isOut || (failure === "outage" && outages <= MAX_OUTAGE_RETRIES);
+    if (outages && triesAgain) outagesInARow.set(botId, outages);
+    else if (startedWork) outagesInARow.delete(botId);
     const usedSession = result.session || manager.session;
     if (result.status === "completed") acceptAnswer();
     b.status = b.stopped ? "interrupted" : result.status;
     if (b.reset) said.splice(0);
     else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
-    if (isOut || steppedAside) setAsideWords();
+    if (triesAgain || steppedAside) setAsideWords();
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
@@ -1471,16 +1477,14 @@ export function createRunner(deps: RunnerDeps) {
     const anotherLogin = subscriptions().some(
       ({ id }) => id !== login && readyAt(accessOf(id), Date.now()) <= Date.now(),
     );
-    if (isOut || failure === "outage" || (!startedWork && anotherLogin)) {
+    if (triesAgain || (!startedWork && anotherLogin)) {
       if (!isOut) rest(login);
       deps.report?.(`${botId}: ${login} manager unavailable (${result.error ?? "unknown error"})`);
-      if (isOut || !startedWork) {
-        if (pendingAnswer && !answerAccepted) {
-          const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
-          setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
-        }
-        return retry(false, true);
+      if (pendingAnswer && !answerAccepted) {
+        const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
+        setQueue(botId, [{ ...pendingAnswer, resume: true }, ...waiting]);
       }
+      return retry(false, true);
     }
     if (routineRunIds.length)
       b.routineOutcome = {
