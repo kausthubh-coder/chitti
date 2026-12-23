@@ -1,6 +1,6 @@
 import { stripSecrets } from "@chitti/core/assist.logic";
 import { cardCue } from "@chitti/core/cards.logic";
-import { needsFingerprint } from "@chitti/core/chat.logic";
+import { cardAsked, needsFingerprint, openRequests } from "@chitti/core/chat.logic";
 import { plainMarkdown } from "@chitti/core/markdown.logic";
 import type { AppState, AssistContext, Card, ChatItemOf, RunOrigin } from "@chitti/core/protocol";
 import { assistContext } from "../assist/assist.logic.ts";
@@ -121,6 +121,20 @@ export function askedAloud(said: string, question: string): boolean {
 export function fromTheCall(origin: RunOrigin | undefined): boolean {
   return !origin || origin.type === "chat" || origin.type === "card";
 }
+
+export const openQuestions = ({ cards }: AppState, botId: string) =>
+  openRequests(cards, botId).filter(({ card }) => card.type === "question");
+
+export const namesOneOption = (said: string, card: Card) =>
+  card.type === "question" && card.options.filter(({ label }) => askedAloud(said, label)).length === 1;
+
+export const answersOutLoud = (state: AppState, botId: string) =>
+  openQuestions(state, botId)
+    .map(
+      ({ id, card }) =>
+        `[Your question ${JSON.stringify(cardAsked(card))} is still open on his screen. If what he says here answers it, call close_card with ${id} right away.]\n`,
+    )
+    .join("");
 
 export function callMessage(
   words: string,

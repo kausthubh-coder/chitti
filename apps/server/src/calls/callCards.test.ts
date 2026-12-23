@@ -247,31 +247,40 @@ test("a question that comes up on a call is said, and his spoken answer reaches 
   expect(cards(c.state())[0]!.answer).toBeNull();
 }, 15_000);
 
-test("his spoken answer reaches the bot once when the voice only says okay to it", async () => {
-  const { port, voice, harnesses, chitti } = boot();
-  const asked: { words: string; question: string }[] = [];
-  harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = (text) => {
-    asked.push(JSON.parse(text));
-    return JSON.stringify({ forAssistant: "yes" });
-  };
-  const c = await withBot(port);
-  const { phone } = await calling(port, voice);
-  await asksHim(port, chitti, {
-    question: "Which lab time?",
-    options: ["Morning", "Afternoon"],
-    waiting: ["Lab swap"],
-  });
-  await until(() => voice.said.length === 2 && phone.state() === "listening", "the question");
-  await says(voice, phone, "The morning one, please.");
-  voice.speaks("Morning it is.");
-  await until(() => harnesses.claude.heard.length === 1, "his answer to reach the bot");
-  expect(asked).toMatchObject([{ words: "The morning one, please.", question: "Which lab time?" }]);
-  expect(harnesses.claude.heard[0]).toEndWith("The morning one, please.");
-  expect(voice.said).not.toContain("I got that, I'm on it.");
-  await c.until(() => !c.state().bots.school!.turn);
-  await settle(500);
-  expect(harnesses.claude.heard).toHaveLength(1);
-}, 15_000);
+test.each(["before the call", "during the call"])(
+  "his spoken answer to a question from %s reaches the bot once when the voice only says okay to it",
+  async (when) => {
+    const { port, voice, harnesses, chitti } = boot();
+    const asked: { words: string; question: string }[] = [];
+    harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = (text) => {
+      asked.push(JSON.parse(text));
+      return JSON.stringify({ forAssistant: "yes" });
+    };
+    const c = await withBot(port);
+    const asks = () =>
+      asksHim(port, chitti, { question: "Which lab time?", options: ["Morning", "Afternoon"], waiting: ["Lab swap"] });
+    if (when === "before the call") await asks();
+    const { phone } = await calling(port, voice);
+    if (when === "during the call") {
+      await asks();
+      await until(() => voice.said.length === 2, "the question");
+    }
+    await until(() => phone.state() === "listening", "his turn");
+    await says(voice, phone, "Before lunch, please.");
+    voice.speaks("Morning it is.");
+    await until(() => harnesses.claude.heard.length === 1, "his answer to reach the bot");
+    expect(harnesses.claude.heard[0]).toStartWith(
+      `[Your question "Which lab time?" is still open on his screen. If what he says here answers it, call close_card with ${cards(c.state())[0]!.id} right away.]`,
+    );
+    expect(asked).toMatchObject([{ words: "Before lunch, please.", question: "Which lab time?" }]);
+    expect(harnesses.claude.heard[0]).toEndWith("Before lunch, please.");
+    expect(voice.said).not.toContain("I got that, I'm on it.");
+    await c.until(() => !c.state().bots.school!.turn);
+    await settle(500);
+    expect(harnesses.claude.heard).toHaveLength(1);
+  },
+  15_000,
+);
 
 for (const [how, args, answer, told] of [
   [

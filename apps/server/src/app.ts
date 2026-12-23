@@ -39,7 +39,7 @@ import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
 import { createStoppedJobs } from "./bots/stoppedJobs.ts";
-import { didntTalk, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
+import { answersOutLoud, didntTalk, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
@@ -496,7 +496,9 @@ export function createChitti(options: AppOptions) {
     newId,
     tell: (botId, text, itemId, origin) => {
       const s = log.state().bots[botId];
-      if (s) runner.send(botId, itemId ? forModel(s, text, itemId) : text, itemId, [], false, undefined, origin);
+      if (!s) return;
+      const said = itemId ? answersOutLoud(log.state(), botId) + forModel(s, text, itemId) : text;
+      runner.send(botId, said, itemId, [], false, undefined, origin);
     },
     answerCard: (botId, itemId, answer) =>
       dispatch(`call-answer:${itemId}`, { type: "card.answer", botId, itemId, answer, via: "call" }, false, "voice"),

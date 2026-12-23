@@ -17,6 +17,8 @@ import {
   callMessage,
   cardSpeech,
   didntTalk,
+  namesOneOption,
+  openQuestions,
   outcomeOf,
   sayYesCard,
   type screenHints,
@@ -101,7 +103,6 @@ type Talk = {
   utterances: Utterance[];
   spoken: Spoken | null;
   toldAt: number | null;
-  questionId: string | null;
   handing: { meant: string; jobs: string[]; kind: JobKind; until: number }[];
   request: Request | null;
   lastRequest: { text: string; at: number } | null;
@@ -233,7 +234,6 @@ export function newCall(facts: Facts, phase: Phase, now: number): Call {
       utterances: [],
       spoken: null,
       toldAt: null,
-      questionId: null,
       handing: [],
       request: null,
       lastRequest: null,
@@ -482,7 +482,8 @@ function finish(s: Step, status: "ended" | "missed" | "declined" | "failed", by:
   if (c.talk.request) sendRequest(s);
   else {
     const words = scrubSpeech(hisWords(c.talk, (u) => !u.answered));
-    if (words && words !== "[removed]") s.out.push({ do: "judge", words, question: openQuestion(s) });
+    if (picksOnCard(s, words)) pass(s, words, "");
+    else if (words && words !== "[removed]") s.out.push({ do: "judge", words, question: openQuestion(s) });
   }
   wrapUp(s, null);
   const { startedAt: _, answeredMs, ...report } = c.report;
@@ -713,7 +714,6 @@ function askAbout(s: Step, cardId: string) {
   const text = cardSpeech(card.card, canSayYes);
   if (!text) return null;
   if (card.card.type === "question") {
-    c.talk.questionId = cardId;
     s.out.push({
       do: "note",
       text: `You're asking him this on his screen: ${cardAsked(card.card)} When he answers it, hand his answer off.`,
@@ -844,11 +844,13 @@ function botSpoke(s: Step, line: Extract<Line, { at: "open" }>, text: string, wh
 const openWords = ({ c, w }: Step) =>
   c.talk.utterances.filter((u) => u.final && u.text && isOpen(u) && w.now - u.at < FRESH_WORDS_MS);
 
-function openQuestion({ c, w }: Step): string | null {
-  const { questionId } = c.talk;
-  const card = w.state.bots[c.facts.botId]?.items.find((i) => i.id === questionId);
-  return card?.kind === "card" && w.state.cards[card.id]?.status === "open" ? cardAsked(card.card) : null;
-}
+const picksOnCard = ({ c, w }: Step, words: string) =>
+  openQuestions(w.state, c.facts.botId).some(({ card }) => namesOneOption(words, card));
+
+const openQuestion = ({ c, w }: Step) =>
+  openQuestions(w.state, c.facts.botId)
+    .map(({ card }) => cardAsked(card))
+    .join(" ") || null;
 
 function voiceReplied(s: Step) {
   const spoken = s.c.talk.spoken!;
@@ -878,7 +880,7 @@ function catchCrossedWords(s: Step) {
   if (w.now - quietSince < ANSWER_BY_MS) return;
   for (const u of crossed) u.judging = true;
   const words = scrubSpeech(crossed.map((u) => u.text).join(" "));
-  if (words === "[removed]") judged(s, true);
+  if (words === "[removed]" || picksOnCard(s, words)) judged(s, true);
   else s.out.push({ do: "judge", words, question: openQuestion(s) });
 }
 
