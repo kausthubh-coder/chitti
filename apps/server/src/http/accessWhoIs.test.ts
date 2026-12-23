@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { createHash, generateKeyPairSync, randomBytes, sign as signChallenge } from "node:crypto";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -280,6 +280,7 @@ async function boot({
   };
   return {
     chitti,
+    home,
     server,
     path,
     headers,
@@ -398,6 +399,30 @@ test("Access blocks MCP, internal health, Kriyan setup and CDP while local bot M
     expect((await fetch(new URL(path, server.url), { headers: publicHeaders })).status).toBe(403);
   }
 });
+
+for (const useAccess of [false, true])
+  test(`a deploy on this Mac can ask for a safe point with ${useAccess ? "Access" : "public device sign-in"} on, and nobody else can`, async () => {
+    let enrolling = true;
+    const privateWhoIs: WhoIs = async (req, from) => (enrolling ? trustLocal(req, from) : null);
+    const { chitti, home, request, publicHeaders: signIn } = await boot({ useAccess, privateWhoIs });
+    const authorization = `Bearer ${readFileSync(join(home, "t3-mcp-token"), "utf8").trim()}`;
+    const ask = async (headers: Record<string, string>) =>
+      (await request("/api/restart", { method: "POST", headers })).status;
+    const device = await signIn();
+    enrolling = false;
+    expect(await ask({ authorization, ...device })).toBe(403);
+    expect(await ask({ authorization, host: publicHost })).toBe(403);
+    expect(await ask({ authorization, "x-chitti-public-origin": origin })).toBe(403);
+    expect(await ask({ authorization, "x-forwarded-proto": "https" })).toBe(403);
+    expect(await ask({ authorization, host: "chitti.other.example.test" })).toBe(403);
+    expect(await ask({})).toBe(401);
+    expect(await ask({ authorization: "Bearer wrong" })).toBe(401);
+    expect(await ask({ authorization: `Bearer ${chitti.gateway.endpoint("infra").token}` })).toBe(401);
+    expect((await request("/api/restart", { headers: { authorization } })).status).not.toBe(200);
+    const answer = await request("/api/restart", { method: "POST", headers: { authorization } });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ ready: true, waitingFor: [] });
+  });
 
 function upgrade(port: number, path: string, headers: Record<string, string>) {
   return new Promise<string>((resolve, reject) => {

@@ -70,7 +70,7 @@ async function askForSafePoint() {
     signal: AbortSignal.timeout(5000),
   }).catch(() => null);
   if (!response) return null;
-  return response.ok ? response.json() : "too old";
+  return response.ok ? response.json() : { refused: response.status };
 }
 
 async function deploy(ref, now) {

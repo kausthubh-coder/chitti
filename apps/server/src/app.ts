@@ -34,7 +34,7 @@ import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
 import { moveOldBots } from "./bots/jobs.ts";
-import { createRunner, originKey, RESUME_AFTER_RESTART } from "./bots/runner.ts";
+import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
 import { createStoppedJobs } from "./bots/stoppedJobs.ts";
@@ -197,14 +197,14 @@ export function createChitti(options: AppOptions) {
   const closeRoutineScheduleView = openRoutineScheduleView(log);
   const newId = () => randomUUID();
   restartCards(log, goesOn);
-  const cutOff: { botId: string; origin: RunOrigin }[] = [];
+  const cutOff: { botId: string; origin: RunOrigin; startedAt: number }[] = [];
   const missedCalls: { botId: string; reason: string | null }[] = [];
   for (const s of Object.values(log.state().bots)) {
     ensureBotFolder(options.home, s.bot, options.sharedSkills);
     const { turn } = s;
     if (turn && !goesOn.has(s.bot.id)) {
       if (!turn.stopped && (!routineHistory.interruptedBots.has(s.bot.id) || startedByHim(turn.origin ?? CHAT_ORIGIN)))
-        cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN });
+        cutOff.push({ botId: s.bot.id, origin: turn.origin ?? CHAT_ORIGIN, startedAt: turn.startedAt });
       log.append({
         type: "turn.ended",
         botId: s.bot.id,
@@ -929,7 +929,7 @@ export function createChitti(options: AppOptions) {
     browsers.setBusy(botId, true);
     runner.carryOn(botId, stoppedWork[botId]!);
   }
-  for (const { botId, origin } of cutOff) {
+  for (const { botId, origin, startedAt } of cutOff) {
     log.append({
       type: "item.added",
       item: { id: newId(), botId, at: Date.now(), kind: "note", text: RESTARTED_NOTE },
@@ -940,7 +940,13 @@ export function createChitti(options: AppOptions) {
         (m) => m.reportId && m.resume && !m.routineRunIds && originKey(m.origin ?? CHAT_ORIGIN) === originKey(origin),
       );
     if (pending) continue;
-    void runner.send(botId, RESUME_AFTER_RESTART, null, [], false, undefined, origin);
+    const s = log.state().bots[botId]!;
+    const heard = s.items.flatMap((item) =>
+      item.kind === "user" && item.at > startedAt && !s.queue?.some(({ itemId }) => itemId === item.id)
+        ? [forModel(s, item.text, item.id)]
+        : [],
+    );
+    void runner.send(botId, withHeard(RESUME_AFTER_RESTART, heard), null, [], false, undefined, origin);
   }
   for (const s of Object.values(log.state().bots)) if (s.queue?.length || s.reports?.length) runner.pickUp(s.bot.id);
   handoffs.restarted(Object.keys(log.state().bots).filter((botId) => runner.isRunning(botId)));

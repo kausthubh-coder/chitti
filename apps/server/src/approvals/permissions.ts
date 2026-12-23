@@ -3,6 +3,7 @@ import type { ApprovalCard, Rule, RuleSays } from "@chitti/core/protocol";
 import { type Act, decide, ruleSentence } from "@chitti/core/rules.logic";
 import { postDecided } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { toolRun } from "../tools/runContext.ts";
 import { createHisRequests, type HisRequest, isEditing, requestSpent } from "./hisRequest.ts";
 import { judgeConditions } from "./judge.ts";
 import type { AskQuick } from "./quick.ts";
@@ -25,6 +26,8 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
       signal: AbortSignal,
       approved = false,
     ): Promise<Ruling> {
+      const from = log.state().seq;
+      const heWrote = () => !approved && !toolRun.getStore()?.worker && log.writtenSince(act.botId, from);
       const asked = approved ? [] : decide(log.state().rules, act).judge;
       const words = new Map(asked.map((rule) => [rule.id, rule.when]));
       const answers = asked.length ? await judgeConditions(ask, asked, content, signal) : {};
@@ -38,7 +41,15 @@ export function createPermissions(log: EventLog, ask: AskQuick, newId: () => str
       const { says, rule, hisRequestCounts } = byRules();
       const request =
         hisRequestCounts && !approved ? await requests.find(act, card, content, signal).catch(() => null) : null;
-      if (!request) return { says, ...(rule ? { rule } : {}), again: () => byRules().says };
+      if (!request)
+        return {
+          says,
+          ...(rule ? { rule } : {}),
+          again: () => {
+            const now = byRules().says;
+            return now === "does" && heWrote() ? "asks" : now;
+          },
+        };
       const again = () => {
         const current = byRules();
         return current.hisRequestCounts && !log.writtenSince(act.botId, request.upTo) ? "does" : current.says;

@@ -110,6 +110,11 @@ export const WORKER_CARRY_ON =
 export const RESUME_AFTER_RESTART =
   "Chitti restarted for an update while you were working, which stopped your last turn partway. Pick up where you left off: first check where things stand (Chrome may have closed, so tabs and typed text can be gone; workers were stopped), then carry on. Don't redo anything that already went through. Check open decisions first. Ask again only if the decision is still needed and the original card closed without an answer.";
 
+export const withHeard = (text: string, heard: string[]) =>
+  heard.length
+    ? `${text}\n\nThese came in during this turn. Skip any you already read:\n\n${heard.join("\n\n")}`
+    : text;
+
 type Trail = {
   add: (step: Step, pendingBrowserId?: string) => void;
   browserFinished: (itemId: string) => void;
@@ -2178,12 +2183,9 @@ export function createRunner(deps: RunnerDeps) {
         itemId: null,
         images: [],
       };
-      const heard = manager.heard.length
-        ? `\n\nThese came in during this turn. Skip any you already read:\n\n${manager.heard.join("\n\n")}`
-        : "";
       startManager(
         botId,
-        text + heard,
+        withHeard(text, manager.heard),
         itemId,
         images,
         undefined,
