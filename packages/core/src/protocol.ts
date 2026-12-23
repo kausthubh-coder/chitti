@@ -354,6 +354,15 @@ export const StoppedJob = z.object({
 });
 export type StoppedJob = z.infer<typeof StoppedJob>;
 
+export const JobItemName = z.string().trim().min(1).max(60);
+
+export const JobMark = z.object({
+  name: JobItemName,
+  state: z.enum(["now", "done", "not-done"]),
+  note: z.string().optional(),
+});
+export type JobMark = z.infer<typeof JobMark>;
+
 const PhoneStep = z.object({
   kind: z.enum(["contact", "conversation", "texts", "send"]),
   forText: z.literal(true).optional(),
@@ -2075,6 +2084,21 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cutoff.changed"), botId: z.string(), tasks: z.array(z.string()) }),
   z.object({ type: z.literal("jobs.stopped"), botId: z.string(), jobs: z.array(StoppedJob) }),
   z.object({
+    type: z.literal("list.changed"),
+    botId: z.string(),
+    listId: z.string(),
+    title: z.string(),
+    verb: z.string(),
+    add: z.array(JobItemName),
+  }),
+  z.object({
+    type: z.literal("list.marked"),
+    botId: z.string(),
+    listId: z.string(),
+    workId: z.string().optional(),
+    marks: z.array(JobMark),
+  }),
+  z.object({
     type: z.literal("thread.changed"),
     botId: z.string(),
     thread: z.string(),
@@ -2599,6 +2623,16 @@ export const LiveNotice = z.object({
   startedAt: z.number(),
   since: z.number(),
   stops: z.array(z.object({ label: z.string(), botId: BotId })),
+  counted: z
+    .object({
+      title: z.string(),
+      text: z.string(),
+      lines: z.array(z.string()),
+      chip: z.string(),
+      done: z.number().int().nonnegative().optional(),
+      total: z.number().int().positive().optional(),
+    })
+    .optional(),
 });
 export type LiveNotice = z.infer<typeof LiveNotice>;
 
@@ -2673,6 +2707,7 @@ export type BotState = {
   managerNotice?: string;
   cutOff?: string[];
   stoppedJobs?: StoppedJob[];
+  lists?: JobList[];
   reports?: WorkerReport[];
   routineRan?: { title: string; at: number };
   signals?: { pending: PendingSignal[]; capped: number; runs: number[] };
@@ -2691,6 +2726,26 @@ export type BotState = {
   } | null;
   meeting?: z.infer<typeof ActiveMeeting> | null;
   partial?: true;
+};
+
+export type JobItem = {
+  name: string;
+  state: "left" | JobMark["state"];
+  workId?: string;
+  startedAt?: number;
+  at?: number;
+  note?: string;
+  card?: string;
+};
+
+export type JobList = {
+  id: string;
+  title: string;
+  verb: string;
+  startedAt: number;
+  changedAt: number;
+  endedAt?: number;
+  items: JobItem[];
 };
 
 export type WorkState = {

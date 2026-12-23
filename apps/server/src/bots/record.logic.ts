@@ -6,6 +6,7 @@ import type { AppState, ChatItem, ChatItemOf } from "@chitti/core/protocol";
 import { callNote, relayOnly } from "../calls/calls.logic.ts";
 import { attachedPaths } from "../chat/chat.logic.ts";
 import { clip, dayAndTime } from "../text.logic.ts";
+import { listStanding } from "./jobList.ts";
 import { workerLabel } from "./workers.logic.ts";
 
 export const SUMMARY_RULES = [
@@ -96,6 +97,7 @@ export function openWork(state: AppState, botId: string): string[] {
   if (!bot) return [];
   return [
     ...(bot.works ?? []).map((w) => `- ${workerLabel(w.worker)} is working on: ${clip(w.label ?? w.task, 200)}`),
+    ...listStanding(state, botId).map(({ title, standing }) => `- Your job list "${title}": ${standing}`),
     ...Object.values(state.cards)
       .filter((c) => c.botId === botId && c.status === "open" && c.waiter.kind === "message")
       .map((c) => `- Your card "${clip(cardAsked(c.card), 160)}" waits for his answer.`),

@@ -5,6 +5,7 @@ import { andList, handoffOpen, isTalk, needsHim, openHandoffs, talkText } from "
 import { connectTitle } from "./connections.logic.ts";
 import { cardAsSent } from "./emailEdit.logic.ts";
 import { pendingHandoff } from "./handoffs.logic.ts";
+import { listsAfter, liveList, rowLine } from "./jobList.logic.ts";
 import { refreshEnded, refreshStarted, saved, shared, withoutBot, withoutRoutine } from "./livePages.logic.ts";
 import { plainLine } from "./markdown.logic.ts";
 import { routineThread, startedByHim } from "./origin.logic.ts";
@@ -913,7 +914,9 @@ function withoutThread(s: BotState, thread: string): BotState {
   return Object.keys(others).length ? { ...rest, threads: others } : rest;
 }
 
-function reduceBot(s: BotState, event: ChittiEvent): BotState {
+function reduceBot(before: BotState, event: ChittiEvent): BotState {
+  const lists = listsAfter(before.lists ?? [], event);
+  const s = lists.length ? { ...before, lists } : before;
   switch (event.type) {
     case "bot.updated": {
       const { name, ...bot } = { ...s.bot, ...event.patch };
@@ -968,6 +971,7 @@ function reduceBot(s: BotState, event: ChittiEvent): BotState {
       const {
         cutOff: _cutOff,
         stoppedJobs: _stoppedJobs,
+        lists: _lists,
         recentWork: _recentWork,
         threads: _threads,
         reports: _reports,
@@ -1239,8 +1243,10 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
   if (s.turn) {
     const helping = openHandoffs(s, "helped");
     const watching = s.items.at(-1);
-    const line =
-      watching?.kind === "card" && watching.card.type === "watch" && !watching.answer
+    const list = liveList(s);
+    const line = list
+      ? rowLine(list)
+      : watching?.kind === "card" && watching.card.type === "watch" && !watching.answer
         ? watching.card.note
         : last?.kind === "steps" && last.at >= s.turn.startedAt
           ? `${last.steps.at(-1)?.title ?? "Working"}…`

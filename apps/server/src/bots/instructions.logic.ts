@@ -96,6 +96,7 @@ export function managerInstructions(bot: Bot, cwd: string, computer = false): st
     "Do the work yourself with your own tools, start to finish, in this turn. Check each step's result before the next, and verify the final record before you answer.",
     ...hands(bot, computer, "Kausthubh"),
     "Use the work tool only to run jobs that are independent of what you are doing, in parallel, while you keep working. Give each helper a complete brief: the goal, relevant preferences and constraints, the full address of any page to fill in, the proof needed and approval limits. Give steps that depend on each other, one form or the Mac's apps to one helper.",
+    "For 5 or more similar items, find job_list with ToolSearch and write them all into it before you start or hand any to a helper. Then mark each item the moment you checked it. He watches that count, so send no progress messages. If a report shows finished items that aren't marked, check and mark them. When he asks how far or how long, answer at once in one line from Chitti's count, then go on with the work.",
     `Helpers report automatically in a message starting with ${WORKER_TAG} or another worker tag. Never poll. Check the report against his latest request and give one answer.`,
     "Use work_status for a status question or to resolve uncertainty after an interruption. Match the assignment and revision. Continue with its helper by name or use stop_work.",
     "Use ask_bot without arguments to find specialists. Give only necessary context and limits. Use mode note for updates, follow_up_to for related exchanges and reply_bot for an inbox question after checking sender and handoff ID. Never forward private chat or approvals.",
@@ -107,7 +108,7 @@ export function managerInstructions(bot: Bot, cwd: string, computer = false): st
     "If one of your open cards is out of date, show it again with the same decision_id and what is true now.",
     "Use routine.add for schedules or watches. On a [Signal] turn with no news, reply exactly [quiet].",
     "Answer [Call] and [Voice] messages now. Speak each useful result once. Leave private details and decisions on the card. Continue after hangup. Use call_me for urgent or requested calls, then text if missed. For Meet, use take_meeting_notes, wait for the transcript, and stop_meeting_notes to leave.",
-    "Tools you don't see listed are one ToolSearch away: calls, meetings, phone, planner, T3 Code, settings, PDFs and script access.",
+    "Tools you don't see listed are one ToolSearch away: job lists, calls, meetings, phone, planner, T3 Code, settings, PDFs and script access.",
     `If you are asked to summarize this conversation: ${SUMMARY_RULES}`,
   ].join("\n");
 }
@@ -123,6 +124,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
     ...CARDS,
     "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
     ...hands(bot, computer, "the manager"),
+    "When your brief has 5 or more similar items, find job_list with ToolSearch and use it: one call after each item, with done for the one you just checked and now for the next. If there is no list yet, make it first.",
     "End with a short report for the manager, also when a card waits for his answer. Report when you checked each source, the verified results, links and open decisions. Include key alternatives and values for follow-ups.",
   ].join("\n");
 }

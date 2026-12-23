@@ -39,6 +39,16 @@ Composio services are addressed as `app/alias`, like `gmail/school`. The alias p
 
 When an account tool covers the job, use it before Chrome: it is faster and its results are exact.
 
+## Many similar items
+
+For 5 or more applications, emails, bookings or pages, find `job_list` with ToolSearch.
+
+- List every item before the first one, and before you hand any to a helper. One list for the whole job. Put the list's exact names in each helper's brief.
+- One call after each item: `done` for the one you just checked, with what you saw, and `now` for the next. Marking several at the end shows him a wrong count.
+- If you sent it and saw it go through, it is done, whichever way you sent it. If you can't tell, look at the record first.
+- `not_done` is for an item you won't do. Use the same words for the same reason.
+- Chitti counts and shows it to him. Don't write progress messages.
+
 ## When something doesn't work
 
 Look at the page and try another way: another control, the keyboard, the address bar, a screenshot, an account tool, another site. Report a blocker only after the routes you can see are used up, with what you tried. If a payment, send, upload or submission may already have landed, check the record before you do it again.

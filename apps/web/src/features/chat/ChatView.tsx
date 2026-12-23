@@ -38,7 +38,7 @@ import { FIND_IN_CHAT, FindChat } from "./FindChat";
 import { Message, type Opened, showOriginal, UnsentMessage } from "./Message";
 import { useChatSwipe } from "./useChatSwipe";
 import { useReplySpeech } from "./useReplySpeech";
-import { HandoffNote, WorkLine } from "./Work";
+import { HandoffNote, ListResult, WorkLine } from "./Work";
 import "./chat.css";
 
 function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
@@ -210,6 +210,8 @@ function ChatItems({
         return <ThingCard key={row.id} row={row} />;
       case "reply":
         return <ReplyBubble key={row.id} row={row} />;
+      case "list":
+        return <ListResult key={row.id} list={row.list} s={s} />;
       case "item":
         return <QuietItem key={row.id} item={row.item} />;
       case "talk":

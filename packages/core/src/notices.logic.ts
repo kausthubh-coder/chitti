@@ -9,6 +9,7 @@ import { activity, andList, cardAsked, needsHim, showsAsNew, talkText } from "./
 import { connectTitle } from "./connections.logic.ts";
 import { fieldsOf, hasFields } from "./dynamicCard.logic.ts";
 import { poseOf } from "./facePoses.ts";
+import { countLine, jobView, liveList, nowLine, pace } from "./jobList.logic.ts";
 import { plainMarkdown } from "./markdown.logic.ts";
 import { startedByHim } from "./origin.logic.ts";
 import { looksSecret } from "./phone.logic.ts";
@@ -288,7 +289,7 @@ const worksForHim = (s: BotState) =>
   s.turn &&
   !s.turn.stopped &&
   startedByHim(s.turn.origin ?? CHAT_ORIGIN) &&
-  !s.items.some((item) => item.kind === "card" && !item.answer && needsHim(item.card));
+  (liveList(s) || !s.items.some((item) => item.kind === "card" && !item.answer && needsHim(item.card)));
 
 function liveNotice(state: AppState, now: number): LiveNotice | null {
   const jobs = Object.values(state.bots)
@@ -299,6 +300,9 @@ function liveNotice(state: AppState, now: number): LiveNotice | null {
   const doing = (s: BotState) => (activity(s, false) ?? "Working").replace(/…$/, "");
   const names = jobs.map(({ s }) => botName(s.bot));
   const alone = jobs.length === 1;
+  const stops = jobs
+    .slice(0, 3)
+    .map(({ s }) => ({ label: alone ? "Stop" : `Stop ${botName(s.bot)}`, botId: s.bot.id }));
   return {
     title: alone ? `${names[0]} is working` : `${jobs.length} bots are working`,
     text: alone ? doing(first.s) : andList(names),
@@ -307,7 +311,49 @@ function liveNotice(state: AppState, now: number): LiveNotice | null {
     path: alone ? `/b/${first.s.bot.id}` : "/",
     startedAt: jobs.at(-1)!.at,
     since: first.at,
-    stops: jobs.slice(0, 3).map(({ s }) => ({ label: alone ? "Stop" : `Stop ${botName(s.bot)}`, botId: s.bot.id })),
+    stops,
+    ...countedJobs(
+      state,
+      jobs.map(({ s }) => s),
+      now,
+      doing,
+    ),
+  };
+}
+
+function countedJobs(
+  state: AppState,
+  jobs: BotState[],
+  now: number,
+  doing: (s: BotState) => string,
+): Pick<LiveNotice, "counted"> {
+  if (!jobs.some(liveList)) return {};
+  const [first] = jobs as [BotState];
+  const list = liveList(first);
+  if (jobs.length > 1 || !list) {
+    const lines = jobs.map((s) => {
+      const one = liveList(s);
+      return `${botName(s.bot)}: ${one ? countLine(one, state.cards) : doing(s)}`;
+    });
+    return {
+      counted: {
+        title: `${jobs.length} bots are working`,
+        text: andList(jobs.map((s) => botName(s.bot))),
+        lines,
+        chip: `${jobs.length} bots`,
+      },
+    };
+  }
+  const { done, total } = jobView(list, state.cards);
+  return {
+    counted: {
+      title: `${list.title}: ${countLine(list, state.cards)}`,
+      text: `${botName(first.bot)}: ${(nowLine(list, state.cards, now) || doing(first)).replace(/\.$/, "")}`,
+      lines: [],
+      chip: `${done.length} of ${total}`,
+      done: done.length,
+      total,
+    },
   };
 }
 
@@ -326,7 +372,13 @@ export function noticesOf(state: AppState, ledgerId: string, now: number, graceM
 export function nextNoticeAt(state: AppState, now: number, graceMs: number): number {
   const times = Object.values(state.bots).flatMap((s) => {
     const news = newsOf(state, s, Number.POSITIVE_INFINITY).at;
-    return [news && news + graceMs, worksForHim(s) ? s.turn!.startedAt + LIVE_AFTER_MS : 0];
+    const list = liveList(s);
+    const known = list && pace(list, state.cards);
+    return [
+      news && news + graceMs,
+      worksForHim(s) ? s.turn!.startedAt + LIVE_AFTER_MS : 0,
+      known ? known.until + 1 : 0,
+    ];
   });
   const reminders = Object.values(state.cards).map((card) =>
     wantsReminder(card) ? (card.postedAt ?? 0) + REMIND_AFTER_MS : 0,

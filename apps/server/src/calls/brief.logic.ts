@@ -2,6 +2,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { cardAsked, needsHim } from "@chitti/core/chat.logic";
 import { type AppState, type CallSpeaker, TEAM } from "@chitti/core/protocol";
 import { languageName, voiceSettingsOf } from "@chitti/core/voice.logic";
+import { listStanding } from "../bots/jobList.ts";
 import { currentMemory, longDay } from "../memory/botMemory.logic.ts";
 import { duration, type screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
 
@@ -62,7 +63,15 @@ function openWork(state: AppState, botId: string): string[] {
     i.kind === "card" && !i.answer && needsHim(i.card) ? [`Waiting for him: ${cardAsked(i.card)}`] : [],
   );
   const working = s.turn ? [`Working right now, started ${duration(Date.now() - s.turn.startedAt)} ago`] : [];
-  return [...cards, ...working, ...(s.works ?? []).map((w) => `In progress: ${w.assignment?.label ?? w.label}`)];
+  const lists = listStanding(state, botId).map(
+    ({ title, standing }) => `${title}, when this call started: ${standing}`,
+  );
+  return [
+    ...cards,
+    ...working,
+    ...lists,
+    ...(s.works ?? []).map((w) => `In progress: ${w.assignment?.label ?? w.label}`),
+  ];
 }
 
 const section = (title: string, lines: string[]) => (lines.length ? [`${title}\n${lines.join("\n")}`] : []);

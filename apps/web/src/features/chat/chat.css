@@ -524,6 +524,20 @@
   font: 400 13px / 18px var(--font);
   color: var(--ink3);
 }
+.cx .live-line .job-rows {
+  display: grid;
+  min-width: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+
+  b {
+    font: 500 15px / 20px var(--font);
+    color: var(--ink);
+  }
+  small {
+    font: 400 13px / 18px var(--font);
+  }
+}
 .cx :is(.live-line, .wk, .ev, .cit > button, .cmore) {
   position: relative;
 
@@ -560,6 +574,20 @@
     grid-template-columns: 1fr auto;
     gap: 12px;
   }
+  > .on > span {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  > .fold-row {
+    justify-self: start;
+    font: 400 15px / 20px var(--font);
+    color: var(--ink2);
+    min-height: 0;
+  }
+  > .names {
+    margin: 0;
+    color: var(--ink3);
+  }
   > .hp {
     grid-template-columns: 22px 1fr auto;
     gap: 8px;
@@ -573,6 +601,9 @@
   small {
     display: block;
   }
+}
+.cx .live-line:has(.job-rows) + .steps {
+  margin-top: 10px;
 }
 .cx .steps.did {
   width: min(78%, 520px);

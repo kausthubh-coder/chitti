@@ -1,8 +1,9 @@
 import { avatarFace, workingFace } from "@chitti/core/avatar.logic";
 import { botName } from "@chitti/core/bots.logic";
-import { activity, handoffLine } from "@chitti/core/chat.logic";
+import { activity, andList, handoffLine } from "@chitti/core/chat.logic";
 import { type Did as ChatDid, lasted, stepRows } from "@chitti/core/chatRows.logic";
-import type { BotState, Command, NoteHandoff, Step } from "@chitti/core/protocol";
+import { countLine, jobView, liveList, nowLine, reasons, resultLine } from "@chitti/core/jobList.logic";
+import type { BotState, Command, JobItem, JobList, NoteHandoff, Step } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
 import { ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
@@ -85,6 +86,100 @@ function Steps({ steps }: { steps: readonly Step[] }) {
   );
 }
 
+function Fold({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        onPress={() => {
+          feel.toggle();
+          setOpen(!open);
+        }}
+        style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 3 }}
+      >
+        <Quiet>{label}</Quiet>
+        <Turn open={open} />
+      </Pressable>
+      {open ? children : null}
+    </>
+  );
+}
+
+function Names({ label, items }: { label: string; items: readonly JobItem[] }) {
+  if (!items.length) return null;
+  return (
+    <Fold label={label}>
+      <Quiet small>{items.map(({ name }) => name).join(", ")}</Quiet>
+    </Fold>
+  );
+}
+
+function JobItems({ list, s }: { list: JobList; s: BotState }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const now = useNow();
+  const view = jobView(list, state.cards);
+  return (
+    <>
+      {view.now.map((item) => (
+        <Row key={item.name} side={<Quiet small>{lasted(now - item.startedAt!)}</Quiet>}>
+          <T color={c.ink} style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20 }}>
+            {s.works?.some(({ id }) => id === item.workId) ? `${item.name}, with a helper` : item.name}
+          </T>
+        </Row>
+      ))}
+      {view.waiting.length ? (
+        <Row side={<Quiet small>Waiting for you</Quiet>}>
+          <Quiet>{andList(view.waiting.map(({ name }) => name))}</Quiet>
+        </Row>
+      ) : null}
+      <Names label={`${view.left.length} left`} items={view.left} />
+      <Names label={`${view.done.length} ${list.verb}`} items={view.done} />
+      {reasons(view.notDone).map(({ why, items }) => (
+        <Names key={why} label={`${items.length} not ${list.verb}: ${why}`} items={items} />
+      ))}
+    </>
+  );
+}
+
+export function ListResult({ list, s }: { list: JobList; s: BotState }) {
+  const { c } = useTheme();
+  const { state } = useChitti();
+  const [open, setOpen] = useState(false);
+  const line = resultLine(list, state.cards);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${list.title} ${line}`}
+        hitSlop={8}
+        onPress={() => {
+          feel.toggle();
+          setOpen(!open);
+        }}
+        style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 4, minHeight: 30 }}
+      >
+        <T v="meta" color={c.ink3} style={{ flexShrink: 1 }}>
+          <T v="meta" color={c.ink2} style={{ fontFamily: FONTS.semibold }}>
+            {list.title}
+          </T>
+          {` ${line}`}
+        </T>
+        <Turn open={open} />
+      </Pressable>
+      {open ? (
+        <View style={[STEPS, { marginLeft: 4, marginTop: 6 }]}>
+          <JobItems list={list} s={s} />
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { c } = useTheme();
   const { state } = useChitti();
@@ -160,20 +255,24 @@ export const DidPanel = ({ did }: { did: ChatDid }) => (
 
 export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; streaming: boolean }) {
   const { c } = useTheme();
+  const { state } = useChitti();
   const now = useNow();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { id: botId, paused } = s.bot;
   const helpers = s.works ?? [];
-  const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : null);
+  const list = paused ? undefined : liveList(s);
+  const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : list ? "Working" : null);
   if (!s.items.length && !doing) return null;
-  if (!doing || (streaming && !open))
+  if (!doing || (streaming && !open && !list))
     return (
       <View style={{ marginTop: 6 }}>
         <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
       </View>
     );
   const words = paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
+  const count = list && countLine(list, state.cards);
+  const under = list && (nowLine(list, state.cards, now) || words);
   const stop = async (command: Command) => {
     feel.stop();
     const receipt = await getClient().send(command);
@@ -187,20 +286,36 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; str
           setOpen(!open);
         }}
         accessibilityRole="button"
-        accessibilityLabel={words}
+        accessibilityLabel={count ? `${count}. ${under}` : words}
         accessibilityState={{ expanded: open }}
         accessibilityLiveRegion="polite"
         hitSlop={8}
         style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 9, minHeight: 32 }}
       >
         <Avatar bot={s.bot} face={paused ? "resting" : workingFace(s)} size={26} />
-        <T lines={1} color={c.ink3} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20 }}>
-          {words}
-        </T>
+        {count ? (
+          <View style={{ flexShrink: 1 }}>
+            <T color={c.ink} style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20 }}>
+              {count}
+            </T>
+            <Quiet small>{under}</Quiet>
+          </View>
+        ) : (
+          <T lines={1} color={c.ink3} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20 }}>
+            {words}
+          </T>
+        )}
       </Pressable>
       {open ? (
         <View style={STEPS}>
-          <Did did={did} />
+          {list ? <JobItems list={list} s={s} /> : null}
+          {list && did.steps.length ? (
+            <Fold label="What it did">
+              <Did did={did} />
+            </Fold>
+          ) : (
+            <Did did={did} />
+          )}
           {helpers.map((work) => (
             <Row
               key={work.id}

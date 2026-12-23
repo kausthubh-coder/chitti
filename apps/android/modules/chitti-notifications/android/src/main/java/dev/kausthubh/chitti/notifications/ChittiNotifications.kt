@@ -338,18 +338,26 @@ object ChittiNotifications {
   private fun showLive(context: Context, live: JSONObject?) {
     val manager = NotificationManagerCompat.from(context)
     if (live == null || !tray(context).showsLive(live.getLong("startedAt"))) return manager.cancel(LIVE_ID)
-    val title = live.getString("title")
-    val lines = live.getJSONArray("lines").let { list -> (0 until list.length()).map(list::getString) }
+    val shown = live.optJSONObject("counted") ?: live
+    val title = shown.getString("title")
+    val text = shown.getString("text")
+    val lines = shown.getJSONArray("lines").let { list -> (0 until list.length()).map(list::getString) }
     val builder = NotificationCompat.Builder(context, CHANNEL_LIVE)
       .setSmallIcon(R.drawable.chitti_face_work)
       .setContentTitle(title)
-      .setContentText(live.getString("text"))
-      .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n").ifEmpty { live.getString("text") }))
+      .setContentText(text)
+      .setStyle(
+        if (shown.has("total"))
+          NotificationCompat.ProgressStyle()
+            .setProgressSegments(listOf(NotificationCompat.ProgressStyle.Segment(shown.getInt("total"))))
+            .setProgress(shown.getInt("done"))
+        else NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n").ifEmpty { text })
+      )
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_PROGRESS)
       .setRequestPromotedOngoing(true)
-      .setShortCriticalText(live.getString("chip"))
+      .setShortCriticalText(shown.getString("chip"))
       .setWhen(live.getLong("since"))
       .setUsesChronometer(true)
       .setTimeoutAfter(LIVE_TIMEOUT_MS)

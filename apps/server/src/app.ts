@@ -33,6 +33,7 @@ import { captureApprovalShot, forgetApprovalShots, readApprovalShot } from "./ap
 import { assistContext } from "./assist/assist.logic.ts";
 import { botTools } from "./bots/botTools.ts";
 import { botFolder, botSkillNames, ensureBotFolder, listSharedSkills, reviewSharedSkill } from "./bots/folders.ts";
+import { jobListTool } from "./bots/jobList.ts";
 import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
@@ -623,6 +624,7 @@ export function createChitti(options: AppOptions) {
       changeRuleTool({ log, cards, newId }),
       showRulesTool({ log, newId }),
       ...botTools(log, runner),
+      jobListTool({ log, newId, privateTurn: runner.privateTurn }),
       ...chatTools(log, newId, runner.privateTurn),
       voiceNoteTool({
         log,
