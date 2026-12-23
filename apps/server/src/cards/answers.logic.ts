@@ -1,29 +1,42 @@
-import { pickedText } from "@chitti/core/chat.logic";
+import { andList, cardAsked, pickedText } from "@chitti/core/chat.logic";
 import { answerLines } from "@chitti/core/dynamicCard.logic";
 import { emailWords } from "@chitti/core/emailEdit.logic";
 import type { ApprovalCard, Card, CardAnswer, ChatItem } from "@chitti/core/protocol";
+import { ownWords, questionOf } from "@chitti/core/questions.logic";
 import { askedGrant, scriptsCan } from "@chitti/core/screenAccess.logic";
 import { sensitiveText } from "../memory/safeText.logic.ts";
 
-export function answerForModel(card: Card, answer: CardAnswer, audience: "manager" | "voice" = "manager"): string {
+const frees = (waiting: readonly string[]) =>
+  waiting.length
+    ? ` That frees ${andList(waiting)}: finish ${waiting.length === 1 ? "it" : "them"} now, unless another answer is still missing. If this holds on another day too, save it so you never ask again.`
+    : "";
+
+const leftOpen = (waiting: readonly string[]) =>
+  waiting.length
+    ? ` Say in one line that ${andList(waiting)} ${waiting.length === 1 ? "stays" : "stay"} open for now, and go on with everything else.`
+    : "";
+
+export function answerForModel(card: Card, answer: CardAnswer, waiting: readonly string[] = []): string {
   if (answer.type === "option" && card.type === "question") {
     const label = card.options.find((o) => o.key === answer.key)?.label ?? answer.key;
-    return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.`;
+    return `On your question "${card.prompt}", Kausthubh picked ${answer.key}: ${label}.${frees(waiting)}`;
   }
+  const words = ownWords(card, answer);
+  if (words) return `On your question "${cardAsked(card)}", Kausthubh answered: ${words}${frees(waiting)}`;
   if (card.type === "dynamic" && answer.type === "values") {
     const lines = answerLines(card, answer.values).map((l) => `- ${l.label}: ${l.text}`);
     return `On your card "${card.title}", Kausthubh answered:\n${lines.join("\n")}`;
   }
+  if (questionOf(card) && answer.type === "dismissed")
+    return `Kausthubh closed your question "${cardAsked(card)}" without ${card.type === "question" ? "picking" : "answering"}.${leftOpen(waiting)} Don't ask again unless he brings it up.`;
   if (card.type === "dynamic" && answer.type === "dismissed")
     return `Kausthubh closed your card "${card.title}" without answering. Don't ask again unless he brings it up.`;
-  if (card.type === "question" && answer.type === "dismissed")
-    return `Kausthubh closed your question "${card.prompt}" without picking. Don't ask again unless he brings it up.`;
   if (card.type === "connect")
     return answer.type === "connected"
       ? `Kausthubh connected ${answer.title}. You can use it now: call account_tools with app="${answer.item}". Carry on with what he asked and don't ask him to repeat it.`
       : `Kausthubh closed the card to add ${card.target.name}. Do what you can without it. Don't ask again unless he brings it up.`;
   if (card.type === "blocked" && answer.type === "dismissed")
-    return "Kausthubh closed the card without doing the step. Stop here. Don't ask again for 12 hours unless he brings it up.";
+    return "Kausthubh closed the card without doing the step. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again for 12 hours unless he brings it up.";
   if (card.type === "login-permission" && card.saved && answer.type === "login-permission")
     return answer.decision === "no"
       ? "Kausthubh said no to using a saved card."
@@ -36,7 +49,7 @@ export function answerForModel(card: Card, answer: CardAnswer, audience: "manage
     return answer.decision === "no"
       ? "Kausthubh said no to that on his phone. Don't try it again; tell him briefly what you'll do instead."
       : "Kausthubh allowed it. Call the phone tool again.";
-  const asked = card.type === "approval" ? (audience === "voice" ? " the action on the card" : ` "${card.title}"`) : "";
+  const asked = card.type === "approval" ? ` "${card.title}"` : "";
   if (answer.type === "approve" && card.type === "approval" && card.scriptAccess)
     return `Kausthubh allowed it: your scripts can now ${scriptsCan(askedGrant(card.scriptAccess))}. Run the script again. If it still fails the same way, this turn started with the old limits: tell him in one line, and it works from his next message.`;
   if (answer.type === "approve" && card.type === "approval" && answer.written?.length)

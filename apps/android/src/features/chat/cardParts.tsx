@@ -227,6 +227,7 @@ export function Choice({
   first = false,
   role = "radio",
   off = false,
+  quiet = false,
   onPress,
 }: {
   mark: string;
@@ -236,6 +237,7 @@ export function Choice({
   first?: boolean;
   role?: "radio" | "checkbox" | "button";
   off?: boolean;
+  quiet?: boolean;
   onPress: () => void;
 }) {
   const { c } = useTheme();
@@ -280,7 +282,9 @@ export function Choice({
           borderTopColor: c.line,
         }}
       >
-        <T style={{ fontSize: 15, lineHeight: 21 }}>{title}</T>
+        <T color={quiet ? c.ink3 : c.ink} style={{ fontSize: 15, lineHeight: 21 }}>
+          {title}
+        </T>
         {note ? <Quiet small>{note}</Quiet> : null}
       </View>
     </Pressable>

@@ -71,7 +71,7 @@ function useExpired(at = Number.POSITIVE_INFINITY) {
   return expired;
 }
 
-const refused = (error: string | null) => error && `Your answer didn't go through. ${error}`;
+export const refused = (error: string | null) => error && `Your answer didn't go through. ${error}`;
 
 function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) {
   const { state } = useChitti();
@@ -302,40 +302,6 @@ function CardButtons({ asked }: { asked: CardState }) {
   }
 }
 
-function Question({ asked, card }: { asked: CardState; card: Extract<CardState["card"], { type: "question" }> }) {
-  const { c } = useTheme();
-  const { busy, error, answer } = useAnswer(asked);
-  const [picked, setPicked] = useState<string | null>(null);
-  return (
-    <>
-      <T v="sub">{card.prompt}</T>
-      {card.body ? (
-        <Clip text={card.body}>
-          <Markdown text={card.body} color={c.ink} botId={asked.botId} />
-        </Clip>
-      ) : null}
-      <Problem error={refused(error)} />
-      <Choices last label={card.prompt}>
-        {card.options.map((option, i) => (
-          <Choice
-            key={option.key}
-            role="button"
-            mark={option.key}
-            title={option.label}
-            first={!i}
-            on={picked === option.key && !error}
-            off={busy}
-            onPress={() => {
-              setPicked(option.key);
-              void answer({ type: "option", key: option.key });
-            }}
-          />
-        ))}
-      </Choices>
-    </>
-  );
-}
-
 function LoginPicker({ asked, saved }: { asked: CardState; saved: boolean }) {
   const { data, failed, retry } = useApiResult<LoginChoices>(
     `/api/sign-in/choices?card=${encodeURIComponent(asked.id)}`,
@@ -399,8 +365,6 @@ function CardBody({ asked }: { asked: CardState }) {
   const openScreen = useOpenScreen(botId);
   const name = nameOf(state, botId);
   switch (card.type) {
-    case "question":
-      return <Question asked={asked} card={card} />;
     case "connect":
       return <ConnectAsk asked={asked} card={card} />;
     case "approval":
@@ -481,7 +445,7 @@ function CardBody({ asked }: { asked: CardState }) {
   }
 }
 
-function WhoAsked({ asked }: { asked: CardState }) {
+export function WhoAsked({ asked }: { asked: CardState }) {
   const { state } = useChitti();
   const { card, fromThread, botId } = asked;
   const line = fromThread
@@ -494,7 +458,7 @@ function WhoAsked({ asked }: { asked: CardState }) {
 
 const shownAsks = new Set<string>();
 
-function useShown(ids: string) {
+export function useShown(ids: string) {
   useEffect(() => {
     for (const id of ids.split(" ")) shownAsks.add(id);
   }, [ids]);

@@ -45,7 +45,7 @@ const TAG = /^\[msg (\w+)(?:, [^\]]*)?\] /m;
 const RECORDS = [
   /\n\[Now: [^\n]*\]/,
   /\n\nThis chat goes on in a fresh session\.[\s\S]*?Use search for anything older\./,
-  /\n\nYour standing instructions changed\.[\s\S]*?If you are asked to summarize this conversation:[^\n]*/,
+  /\n\nYour standing instructions changed\.[\s\S]*?(?:If you are asked to summarize this conversation:|End with a short report for the manager)[^\n]*/,
   /\n\[Chitti's count for the job list [^\n]*\]/g,
   /\n\[Other bots working right now:[^\n]*\]/g,
   /\n\[He still sees your card from [^\n]*\]/g,
@@ -287,6 +287,7 @@ export class FakeHarness implements Harness {
     const list = this.steered.get(session);
     if (!list) return false;
     if (images.length) this.images.push(images);
+    this.heard.push(text);
     list.push(heardText(text) + sawImages(images));
     return true;
   }

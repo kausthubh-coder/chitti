@@ -6,6 +6,7 @@ import { answerLines } from "./dynamicCard.logic.ts";
 import { siteOff } from "./logins.logic.ts";
 import { botMayUsePhone, phonePlugin } from "./phone.logic.ts";
 import type { ApprovalCard, AppState, Card, CardAnswer, CardState, ChatItemOf, RuleDraft } from "./protocol.ts";
+import { ownWords, questionOf } from "./questions.logic.ts";
 import { loginAccessFor, ruleSentence, sameScope } from "./rules.logic.ts";
 
 type CardItem = ChatItemOf<"card">;
@@ -13,9 +14,9 @@ type CardItem = ChatItemOf<"card">;
 export type Settled = { thing: boolean; reply: string | null; late: boolean };
 
 export function askedText({ card }: Pick<CardItem, "card">): string {
+  const question = questionOf(card);
+  if (question) return [question.prompt, question.body].filter((text) => text?.trim()).join("\n");
   switch (card.type) {
-    case "question":
-      return [card.prompt, card.body].filter((text) => text?.trim()).join("\n");
     case "login-permission":
       return card.saved ? `Can I use a saved card on ${card.host}?` : `Can I use your ${card.site} login?`;
     case "phone-access":
@@ -70,6 +71,8 @@ function replyTo(card: Card, answer: CardAnswer): string {
     case "option":
       return (card.type === "question" && card.options.find((o) => o.key === answer.key)?.label.trim()) || answer.key;
     case "values": {
+      const words = ownWords(card, answer);
+      if (words) return words;
       const lines =
         card.type === "dynamic"
           ? answerLines(card, answer.values).filter((line) => !line.blank && line.text.trim())

@@ -21,11 +21,17 @@ const ONE_SIGN_IN_MS = 10 * 60_000;
 const DECLINED = "Login permission declined.";
 const ASK_HIM =
   "Call sign_in again with ask_him and only the password or code field and its button. He types it in a private box.";
-const BOX_CLOSED = "He closed the card without typing it. Stop here. Don't ask again unless he brings it up.";
+const BOX_CLOSED =
+  "He closed the card without typing it. Stop this step, say in one line what stays open, and go on with everything else. Don't ask again unless he brings it up.";
+const CODE_USED = "This code was already used. Type a newer one, or close this if you didn't get one.";
 const HE_DID_IT = "Kausthubh says he did this step himself. Look at the page.";
 
 type Typed = FillResult | "failed";
-type Box = { type: (value: string) => Promise<Typed>; typed: Promise<Typed> | null };
+type Box = {
+  type: (value: string) => Promise<Typed>;
+  wasUsed: (value: string) => boolean;
+  typed: Promise<Typed> | null;
+};
 
 class LoginRevoked extends Error {}
 
@@ -82,6 +88,7 @@ export function loginTools(deps: {
   const listedOn = new Map<string, string>();
   const boxes = new Map<string, Box>();
   const steps = new Map<string, { at: number; refs: string }[]>();
+  const usedCodes = new Map<string, { code: string; at: number }[]>();
 
   function revoked(botId: string, host: string, login: LoginItem | null) {
     const state = deps.log.state();
@@ -168,7 +175,7 @@ export function loginTools(deps: {
     box: PrivateBox,
     goal: string | undefined,
     signal: AbortSignal,
-    type: Box["type"],
+    { type, wasUsed }: Pick<Box, "type" | "wasUsed">,
   ) {
     const refusal = deps.cards.refusal(
       botId,
@@ -176,7 +183,7 @@ export function loginTools(deps: {
     );
     if (refusal) return refusal === "closed" ? BOX_CLOSED : STILL_UNANSWERED;
     const id = crypto.randomUUID();
-    const entry: Box = { type, typed: null };
+    const entry: Box = { type, wasUsed, typed: null };
     boxes.set(id, entry);
     try {
       const answer = await deps.cards.ask(
@@ -207,6 +214,7 @@ export function loginTools(deps: {
     const card = deps.log.state().cards[cardId];
     if (!box || box.typed || card?.status !== "open" || card.heldBy)
       return { ok: false, error: "This card is no longer waiting." };
+    if (box.wasUsed(value)) return { ok: false, error: CODE_USED };
     box.typed = box.type(value).catch(() => "failed" as const);
     const typed = await box.typed;
     const done = typed === "submitted" || typed === "filled" || typed === "disabled";
@@ -241,6 +249,15 @@ export function loginTools(deps: {
   }
 
   const codeTyped = (key: string) => steps.set(key, [{ at: Date.now() + 1000, refs: "" }]);
+
+  function codeSent(key: string, code: string, typed: Typed) {
+    if (typed !== "submitted" && typed !== "filled") return;
+    const recent = (usedCodes.get(key) ?? []).filter(({ at }) => Date.now() - at < ONE_SIGN_IN_MS);
+    usedCodes.set(key, [...recent, { code: code.trim(), at: Date.now() }]);
+  }
+
+  const codeWasUsed = (key: string, code: string) =>
+    (usedCodes.get(key) ?? []).some((used) => used.code === code.trim() && Date.now() - used.at < ONE_SIGN_IN_MS);
 
   function refused(botId: string, host: string, savedCard: boolean) {
     const answer = deps.cards.refusal(
@@ -384,23 +401,20 @@ export function loginTools(deps: {
         const tabId = target.id;
         const askHim = async (kind: PrivateBox["kind"], account: string | null) => {
           let before = page;
-          const asked = await askInBox(
-            botId,
-            loginHost,
-            tabId,
-            { kind, account },
-            reason,
-            permit.signal,
-            async (value) => {
+          const asked = await askInBox(botId, loginHost, tabId, { kind, account }, reason, permit.signal, {
+            wasUsed: (value) => kind === "code" && codeWasUsed(siteKey, value),
+            type: async (value) => {
               stage = "fill";
               check();
               const found = await locate();
               if (!found || found[kind]!.host !== loginHost) return "changed";
               before = await tab.read();
               if (kind === "code") codeTyped(siteKey);
-              return tab.fill(loginHost, { [kind]: value }, found);
+              const typed = await tab.fill(loginHost, { [kind]: value }, found);
+              if (kind === "code") codeSent(siteKey, value, typed);
+              return typed;
             },
-          );
+          });
           permit.check();
           if (typeof asked === "string") return asked;
           if (asked.typed === "failed") throw new Error("The private box could not be confirmed.");
@@ -419,6 +433,7 @@ export function loginTools(deps: {
           const before = await tab.read();
           codeTyped(siteKey);
           const typed = await tab.fill(loginHost, { code }, found);
+          codeSent(siteKey, code, typed);
           if (typed === "changed") return await changed();
           return await shown("the emailed code", typed, before);
         };

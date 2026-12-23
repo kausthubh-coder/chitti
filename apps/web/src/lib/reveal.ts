@@ -4,6 +4,7 @@ import { client } from "./store";
 
 let wanted: { botId: string; itemId: string } | null = null;
 const asked = "chitti-reveal";
+const landing = "chitti-landing";
 
 const isOpen = (itemId: string) => client.getSnapshot().state.cards[itemId]?.status === "open";
 
@@ -23,6 +24,7 @@ function placeOf(itemId: string) {
 }
 
 function land(itemId: string, showMessage: (itemId: string) => void) {
+  dispatchEvent(new CustomEvent(landing, { detail: itemId }));
   const jump = () => placeOf(itemId)?.scrollIntoView({ block: "center", behavior: "instant" });
   jump();
   requestAnimationFrame(() => {
@@ -33,6 +35,14 @@ function land(itemId: string, showMessage: (itemId: string) => void) {
     card.tabIndex = -1;
     card.focus({ preventScroll: true });
   });
+}
+
+export function useLanding(onLand: (itemId: string) => void) {
+  useEffect(() => {
+    const land = (event: Event) => onLand((event as CustomEvent<string>).detail);
+    addEventListener(landing, land);
+    return () => removeEventListener(landing, land);
+  }, [onLand]);
 }
 
 export function useReveal(botId: string, ready: boolean, show: (itemId: string) => void) {

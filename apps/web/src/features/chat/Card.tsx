@@ -129,7 +129,7 @@ export function Buttons({
   );
 }
 
-function Problem({ error }: { error: string | null }) {
+export function Problem({ error }: { error: string | null }) {
   return error ? (
     <p className="cwarn" role="alert">
       Your answer didn't go through. {error}
@@ -391,55 +391,6 @@ function CardButtons({ card: asked }: { card: CardState }) {
   }
 }
 
-function Question({ asked, card }: { asked: CardState; card: Extract<CardState["card"], { type: "question" }> }) {
-  const { busy, error, answer } = useAnswer(asked);
-  const [picked, setPicked] = useState<string | null>(null);
-  const pick = (key: string) => {
-    setPicked(key);
-    void answer({ type: "option", key });
-  };
-  const latest = useRef(pick);
-  latest.current = pick;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.target instanceof Element && event.target.closest("input,textarea,select,dialog,[contenteditable]"))
-        return;
-      const option = card.options.find((o) => o.key === event.key.toUpperCase());
-      if (option) latest.current(option.key);
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [card.options]);
-  return (
-    <>
-      <p className="ct">{card.prompt}</p>
-      {card.body ? (
-        <div className="ctext">
-          <Clip text={card.body}>
-            <Markdown text={card.body} botId={asked.botId} />
-          </Clip>
-        </div>
-      ) : null}
-      <div className="cops">
-        {card.options.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            className={picked === option.key && !error ? "cop on" : "cop"}
-            disabled={busy}
-            onClick={() => pick(option.key)}
-          >
-            <i>{option.key}</i>
-            <span>{option.label}</span>
-          </button>
-        ))}
-      </div>
-      <Problem error={error} />
-    </>
-  );
-}
-
 function LoginPicker({ asked, saved }: { asked: CardState; saved: boolean }) {
   const { data, failed, retry } = useRestView<LoginChoices>(
     "signIns",
@@ -491,8 +442,6 @@ function CardBody({ asked }: { asked: CardState }) {
   const { card, botId, id } = asked;
   const name = nameOf(state, botId);
   switch (card.type) {
-    case "question":
-      return <Question asked={asked} card={card} />;
     case "approval":
       return (
         <>
@@ -578,7 +527,7 @@ function CardBody({ asked }: { asked: CardState }) {
   }
 }
 
-function WhoAsked({ asked }: { asked: CardState }) {
+export function WhoAsked({ asked }: { asked: CardState }) {
   const { state } = useChitti();
   const { card, fromThread, botId } = asked;
   const line = fromThread
@@ -591,7 +540,7 @@ function WhoAsked({ asked }: { asked: CardState }) {
 
 const shownAsks = new Set<string>();
 
-function useShown(ids: string) {
+export function useShown(ids: string) {
   useEffect(() => {
     for (const id of ids.split(" ")) shownAsks.add(id);
   }, [ids]);

@@ -1,3 +1,4 @@
+import { asksForTypedAnswer } from "./cards.logic.ts";
 import type { CardDraft } from "./dynamicCard.logic.ts";
 import type { CardState, ChatItemOf } from "./protocol.ts";
 
@@ -10,7 +11,7 @@ export function createPromptDrafts(cards: () => Record<string, CardState>) {
   function current(item: Item) {
     const card = cards()[item.id];
     return card &&
-      card.type === "dynamic" &&
+      asksForTypedAnswer(card.card) &&
       card.status === "open" &&
       card.botId === item.botId &&
       (card.postedAt === undefined || card.postedAt === item.at)
@@ -36,7 +37,7 @@ export function createPromptDrafts(cards: () => Record<string, CardState>) {
           record?.status !== "open" ||
           record.botId !== saved.botId ||
           record.postedSeq !== saved.postedSeq ||
-          record.type !== "dynamic"
+          !asksForTypedAnswer(record.card)
         )
           entries.delete(id);
       }
