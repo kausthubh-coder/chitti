@@ -4,7 +4,7 @@ export type ThreadTextPart = { text: string } | { thread: ThreadRef };
 const HOSTED = "https://app.t3.codes/threads/";
 const TARGET = String.raw`t3-thread://v[12]/[^\s()<>\]]+|https://(?:nightly\.)?app\.t3\.codes/threads/[^\s()<>\]/]+/[^\s()<>\]/?#]+`;
 const LINK = new RegExp(
-  String.raw`\[Thread: (?<pasted>[^\n]*?); ref=thread_(?<ref>[^\s\]]+)\]|\[(?<label>[^\]\n]*)\]\((?<href>${TARGET})\)|(?<bare>${TARGET})`,
+  String.raw`\[Thread: ([^\n]*?); ref=thread_([^\s\]]+)\]|\[([^\]\n]*)\]\((${TARGET})\)|(${TARGET})`,
   "g",
 );
 
@@ -26,13 +26,13 @@ export function threadTextParts(text: string): ThreadTextPart[] {
   const parts: ThreadTextPart[] = [];
   let last = 0;
   for (const match of text.matchAll(LINK)) {
-    const { pasted, ref, label, href, bare } = match.groups!;
+    const [whole, pasted, ref, label, href, bare] = match;
     const target = ref ? { id: ref } : targetOf((href ?? bare)!);
     if (!target) continue;
     if (match.index > last) parts.push({ text: text.slice(last, match.index) });
     const title = (pasted ?? label)?.trim();
     parts.push({ thread: { ...target, ...(title ? { title } : {}) } });
-    last = match.index + (bare ? bare.replace(/[.,;:!?]+$/, "").length : match[0].length);
+    last = match.index + (bare ? bare.replace(/[.,;:!?]+$/, "").length : whole.length);
   }
   if (last < text.length || !parts.length) parts.push({ text: text.slice(last) });
   return parts;

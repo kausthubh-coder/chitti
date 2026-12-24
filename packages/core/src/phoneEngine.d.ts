@@ -29,3 +29,7 @@ interface Array<T> {
   toSpliced(start: number, deleteCount?: number): T[];
   with(index: number, value: T): T[];
 }
+
+interface String {
+  matchAll(regexp: RegExp): RegExpStringIterator<RegExpExecArray & { groups: undefined }>;
+}
