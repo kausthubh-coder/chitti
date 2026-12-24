@@ -16,7 +16,7 @@ const Spoken = VoiceNote.omit({ path: true });
 
 export type Speak = (job: Omit<SpeakJob, "wav">, m4a: string, signal: AbortSignal) => Promise<z.infer<typeof Spoken>>;
 
-async function run(command: string[], input: string, signal: AbortSignal): Promise<string> {
+export async function run(command: string[], input: string, signal: AbortSignal): Promise<string> {
   const child = Bun.spawn(command, {
     stdin: new Blob([input]),
     stdout: "pipe",

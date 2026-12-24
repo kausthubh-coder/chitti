@@ -8,11 +8,13 @@ import {
   assetPath,
   barWidths,
   cardProblem,
+  foldedTo,
   hasFields,
   monthGrid,
   numericColumns,
   promptStep,
   stepProblem,
+  tableList,
   typedAnswers,
   valuesFromDraft,
 } from "./dynamicCard.logic.ts";
@@ -325,4 +327,26 @@ test("unsent answers belong to the exact question and are forgotten on close, re
   forms.save(item, edited);
   forms.clear();
   expect(forms.read(item)).toEqual(blank);
+});
+
+test("a table too wide for a card becomes a list, with a short last column beside the name", () => {
+  expect(tableList(["To", "How", "When"], [["Bartholomew Featherstone", "LinkedIn message", "Tue, Dec 29"]])).toEqual([
+    { title: "Bartholomew Featherstone", aside: "Tue, Dec 29", lines: [{ label: "How", text: "LinkedIn message" }] },
+  ]);
+  expect(
+    tableList(["Name", "Job", "Opens"], [["Bartholomew Featherstone", "Software Engineer", "61"]])?.[0]?.lines.at(-1)
+      ?.text,
+  ).toBe("Opens: 61");
+});
+
+test("small tables and tables of numbers stay tables", () => {
+  expect(tableList(["Stand", "Price", "Fits"], [["Rain mStand", "$45", "Yes"]])).toBeNull();
+  expect(
+    tableList(["A very long name for a group", "Written to", "Replied"], [["Founders and CEOs", "61", "12%"]]),
+  ).toBeNull();
+  expect(tableList(["Name", "A long note"], [["Bartholomew", "Something that goes on well past the card"]])).toBeNull();
+});
+
+test("a long list folds only when that hides at least two rows", () => {
+  expect([5, 6, 7, 20].map(foldedTo)).toEqual([5, 6, 5, 5]);
 });

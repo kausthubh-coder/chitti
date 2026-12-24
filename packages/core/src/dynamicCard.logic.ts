@@ -401,6 +401,39 @@ const NUMERIC_CELL = /^[-+]?[$€£₹]?\d[\d,.]*\s?(%|[kKmMbB]|USD|EUR)?$/;
 export const numericColumns = (rows: readonly (readonly string[])[], columns: number): boolean[] =>
   Array.from({ length: columns }, (_, i) => rows.every((row) => NUMERIC_CELL.test(row[i]?.trim() ?? "")));
 
+const CARD_WIDTH = 306;
+const LETTER = 7.4;
+const CELL_GAP = 12;
+const SHORT_CELL = 14;
+
+export type TableRow = { title: string; aside: string; lines: { label: string; text: string }[] };
+
+export function tableList(columns: readonly string[], rows: readonly (readonly string[])[]): TableRow[] | null {
+  if (columns.length < 3) return null;
+  const longest = columns.map((column, i) => Math.max(column.length, ...rows.map((row) => row[i]?.trim().length ?? 0)));
+  if (longest.reduce((sum, letters) => sum + letters * LETTER + CELL_GAP, 0) <= CARD_WIDTH) return null;
+  const numeric = numericColumns(rows, columns.length);
+  if (numeric.slice(1).every(Boolean)) return null;
+  const last = columns.length - 1;
+  const beside = longest[last]! <= SHORT_CELL && !numeric[last];
+  return rows.map((row) => ({
+    title: row[0]?.trim() ?? "",
+    aside: beside ? (row[last]?.trim() ?? "") : "",
+    lines: columns.flatMap((label, i) => {
+      const text = row[i]?.trim();
+      return i === 0 || !text || (beside && i === last)
+        ? []
+        : [{ label, text: numeric[i] ? `${label}: ${text}` : text }];
+    }),
+  }));
+}
+
+const FOLD_OVER = 6;
+const FOLD_TO = 5;
+export const foldedTo = (rows: number): number => (rows > FOLD_OVER ? FOLD_TO : rows);
+
+export const statColumns = (items: number): number => (items === 4 ? 2 : items);
+
 export const barWidths = (items: readonly { value: number }[]): number[] => {
   const top = Math.max(...items.map((i) => i.value), 0);
   return items.map((i) => (top > 0 ? i.value / top : 0));

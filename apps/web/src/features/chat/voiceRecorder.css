@@ -1,39 +1,49 @@
-.cx .fld[hidden] {
+.cx :is(.fld, .plus)[hidden] {
   display: none;
 }
 .cx .vrec {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  height: 44px;
   margin: 0;
-  padding: 6px;
+  padding: 0 6px 0 16px;
   border: 0;
   border-radius: 22px;
   background: var(--field);
   box-shadow: var(--float);
 
-  button {
-    position: relative;
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    color: var(--ink2);
+  &:has(.vx) {
+    padding-left: 6px;
   }
-  button::after {
+  > button {
+    position: relative;
+    flex: none;
+  }
+  > button::after {
     content: "";
     position: absolute;
     inset: -6px -3px;
   }
+  .vx,
+  .vstop,
+  .snd {
+    display: grid;
+    place-items: center;
+    margin: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+  }
+  .vx {
+    color: var(--ink);
+  }
+  .vx svg {
+    fill: currentColor;
+  }
   .vx:hover {
     background: var(--hover);
-  }
-  .vdone {
-    background: var(--me);
-    color: var(--on-me);
   }
   .vstop {
     background: var(--decline);
@@ -48,13 +58,14 @@
     border-radius: 2.5px;
     background: #fff;
   }
-  .vlevels {
+  .vlevels,
+  .vheard {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex: 1;
     min-width: 0;
-    height: 28px;
+    height: 26px;
   }
   .vlevels i {
     width: 2px;
@@ -62,26 +73,32 @@
     border-radius: 1px;
     background: var(--decline);
   }
-  .vbar {
-    flex: 1;
-    min-width: 0;
-    height: 3px;
-    border-radius: 1.5px;
-    overflow: hidden;
-    background: var(--line);
+  .vheard i {
+    width: 2px;
+    border-radius: 1px;
+    background: var(--ink3);
+    opacity: 0.45;
   }
-  .vbar i {
-    display: block;
-    height: 100%;
+  .vheard i.on {
     background: var(--ink);
-    transform-origin: 0 50%;
+    opacity: 1;
   }
-  .vtime {
-    min-width: 40px;
+  .vlen {
     padding: 0 4px;
     font: 500 14px / 20px var(--font);
     font-variant-numeric: tabular-nums;
-    text-align: right;
     color: var(--ink2);
+  }
+  .vlen.on {
+    color: var(--decline);
+  }
+  .vmoretime {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 14px;
+    background: var(--hover);
+    font: 500 14px / 20px var(--font);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
   }
 }

@@ -166,6 +166,7 @@ export const isTalk = (item: ChatItem | undefined): item is Talk => item?.kind =
 export function talkText(item: Talk): string {
   if (item.kind === "bot" && item.voiceNote) return `Voice note: ${item.text}`;
   if (item.kind !== "user") return item.text;
+  if (item.voiceNote) return `Voice message: ${item.text}`;
   const said = withThreadTitles(item.text);
   if (!item.attachments?.length) return said;
   const names = item.attachments.map((a) => a.path.split("/").at(-1)).join(", ");

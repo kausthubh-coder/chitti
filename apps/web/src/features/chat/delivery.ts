@@ -17,12 +17,13 @@ export type Delivery = {
 };
 
 function chat(botId: string, draft: Draft): Extract<Command, { type: "chat.send" }> {
-  const { text, files, reply, part } = draft;
+  const { text, files, reply, part, voiceNote } = draft;
   return {
     type: "chat.send",
     botId,
     text: text.trim(),
     ...(files.length ? { attachments: files.map(({ path }) => ({ path })) } : {}),
+    ...(voiceNote ? { voiceNote } : {}),
     ...(reply ? { replyTo: reply.quote.id } : {}),
     ...(part ? { part } : {}),
     ...(reply?.selection ? { quoteText: reply.quote.text } : {}),

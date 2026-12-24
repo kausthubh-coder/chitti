@@ -738,11 +738,42 @@
     padding-right: 0;
   }
 }
+.cx .crows {
+  margin-top: 6px;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding: 9px 0;
+
+    + li {
+      border-top: 1px solid var(--line);
+    }
+  }
+  b {
+    font-weight: 500;
+  }
+  :is(span, small) {
+    font: 400 13px / 18px var(--font);
+    color: var(--ink3);
+  }
+  span {
+    line-height: 21px;
+  }
+  small {
+    grid-column: 1 / -1;
+  }
+}
 .cx .cstats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 12px;
   margin-top: 12px;
+
+  p {
+    display: flex;
+    flex-direction: column;
+  }
 
   small {
     display: block;
@@ -750,6 +781,7 @@
     color: var(--ink3);
   }
   b {
+    margin-top: auto;
     font: 600 22px / 28px var(--font);
     font-variant-numeric: tabular-nums;
   }
