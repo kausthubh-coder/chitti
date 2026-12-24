@@ -158,6 +158,15 @@ await checkChat(
     await page.setViewportSize({ width, height: 2700 });
     await page.waitForTimeout(1000);
     await shot("cards");
+    const covered = await page.locator(".t3card").evaluateAll(
+      (cards) =>
+        cards.filter((card) => {
+          const buttons = card.querySelector(":scope > .cbtns, :scope > .cops");
+          const above = buttons?.previousElementSibling;
+          return above && buttons.getBoundingClientRect().top < above.getBoundingClientRect().bottom - 1;
+        }).length,
+    );
+    assert.equal(covered, 0, "Buttons cover a thread card's text");
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(1000);
     await shot("chat");
