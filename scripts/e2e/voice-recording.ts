@@ -28,7 +28,10 @@ await checkChat(
       await button("Record a voice message").click();
       await button("Stop recording").waitFor();
     };
-    await page.getByRole("button", { name: /^Call / }).last().waitFor();
+    await page
+      .getByRole("button", { name: /^Call / })
+      .last()
+      .waitFor();
     await shot("message-box");
 
     await open();
