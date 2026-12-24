@@ -59,6 +59,11 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   db.run(`CREATE INDEX IF NOT EXISTS webhook_rate
     ON events(json_extract(payload, '$.routineId'), at)
     WHERE type = 'webhook.received'`);
+  db.run(`CREATE INDEX IF NOT EXISTS steps_of_item
+    ON events(json_extract(payload, '$.itemId'), seq)
+    WHERE type = 'steps.updated'`);
+  db.run(`CREATE INDEX IF NOT EXISTS untimed_steps ON events(seq)
+    WHERE type = 'steps.updated' AND instr(payload, '"at":') = 0`);
   db.run(`CREATE TABLE IF NOT EXISTS receipts (
     command_id TEXT PRIMARY KEY,
     ok INTEGER NOT NULL,
@@ -108,6 +113,12 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
   );
   const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
+  const replayed = db.prepare<Row, []>(`
+    SELECT seq, at, payload FROM events WHERE seq IN (
+      SELECT seq FROM events WHERE type != 'steps.updated'
+      UNION ALL SELECT max(seq) FROM events WHERE type = 'steps.updated' GROUP BY json_extract(payload, '$.itemId')
+      UNION ALL SELECT seq FROM events WHERE type = 'steps.updated' AND instr(payload, '"at":') = 0
+    ) ORDER BY seq`);
   const lastCommandEvent = db.prepare<Row, [string]>(
     "SELECT seq, at, payload FROM events WHERE command_id = ? ORDER BY seq DESC LIMIT 1",
   );
@@ -202,7 +213,8 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     at: row.at,
   });
 
-  let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
+  let state = emptyState();
+  for (const row of replayed.iterate()) state = applyEvent(state, decode(row));
   const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();
 
   const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) => {

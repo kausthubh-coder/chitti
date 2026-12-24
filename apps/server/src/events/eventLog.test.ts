@@ -29,6 +29,35 @@ test("state survives a restart by replaying the log", () => {
   expect(reopened.state().bots.school?.items.map((i) => i.id)).toEqual(["m1"]);
 });
 
+test("a restart loads each step list once and ends in the same state, old untimed steps included", () => {
+  const path = tempDb();
+  let now = 1_000;
+  const log = openEventLog(path, () => (now += 1_000));
+  log.append({ type: "bot.created", bot });
+  const step = (title: string, at?: number) => ({ kind: "browse" as const, title, ...(at ? { at } : {}) });
+  const run = (itemId: string, timed: boolean) => {
+    const steps = Array.from({ length: 6 }, (_, i) => step(`Page ${i} says "at": noon`, timed ? 50_000 + i : undefined));
+    log.append({
+      type: "item.added",
+      item: { kind: "steps", id: itemId, botId: "school", at: now, steps: steps.slice(0, 1), open: true },
+    });
+    for (let n = 2; n <= steps.length; n++)
+      log.append({ type: "steps.updated", botId: "school", itemId, steps: steps.slice(0, n), open: n < steps.length });
+  };
+  run("untimed", false);
+  run("timed", true);
+  log.append({ type: "steps.updated", botId: "school", itemId: "untimed", steps: [step("Only one")], open: false });
+  run("last", true);
+  const live = log.state();
+  log.close();
+
+  const reopened = openEventLog(path);
+  expect(reopened.state()).toEqual(live);
+  const steps = reopened.state().bots.school?.items.find(({ id }) => id === "last");
+  expect(steps?.kind === "steps" && steps.steps.length).toBe(6);
+  expect(reopened.since(0)).toHaveLength(live.seq);
+});
+
 test("a command retried with the same id writes its events once", () => {
   const log = openEventLog(tempDb());
   const seen: number[] = [];
