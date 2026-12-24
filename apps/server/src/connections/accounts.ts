@@ -24,6 +24,12 @@ export type CallResult = {
 
 export class AliasAlreadyUsed extends Error {}
 
+export class ResultUnconfirmed extends Error {
+  constructor(reason: string) {
+    super(`Composio didn't confirm the result (${reason}). Check what happened before trying again.`);
+  }
+}
+
 export function callerMistake(status: number | undefined): boolean {
   return status === 400 || status === 404 || status === 422;
 }

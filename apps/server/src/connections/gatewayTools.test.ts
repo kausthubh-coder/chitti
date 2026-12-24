@@ -443,6 +443,43 @@ test("an approved draft that didn't change is sent", async () => {
   ]);
 });
 
+test("an approved draft goes out once when the answer to its first send is lost", async () => {
+  for (const firstSendArrived of [false, true]) {
+    let sends = 0;
+    let inDrafts = true;
+    const accounts = accountsFixture((request) => {
+      if (request.params.name === "COMPOSIO_MANAGE_CONNECTIONS") return toolkitLists(request, inventory);
+      const [tool] = request.params.arguments.tools as { tool_slug: string }[];
+      if (tool!.tool_slug === "GMAIL_GET_DRAFT")
+        return inDrafts
+          ? toolResult(request, { id: "r-9", message: { raw: DRAFT } })
+          : toolResult(request, null, "Requested entity was not found.");
+      sends++;
+      if (sends > 1 || firstSendArrived) inDrafts = false;
+      return sends > 1 ? toolResult(request, { id: "sent-1" }) : new Response("Bad gateway", { status: 502 });
+    });
+    const { log, run } = setup(["gmail"], accounts);
+    const cards = () => Object.values(log.state().cards);
+    const pending = run(`${S}/GMAIL_SEND_DRAFT`, undefined, { draft_id: "r-9" });
+    while (!cards().length) await Bun.sleep(1);
+    closeCard(log, cards()[0]!.id, {
+      status: "answered",
+      why: "answer",
+      by: "you",
+      via: "web",
+      answer: { type: "approve" },
+    });
+    if (firstSendArrived)
+      await expect(pending).rejects.toThrow(
+        "Composio didn't confirm the result (HTTP 502). Check what happened before trying again.",
+      );
+    else expect(await pending).toBe('{"id":"sent-1"}');
+    expect(sends).toBe(firstSendArrived ? 1 : 2);
+    expect(cards()).toHaveLength(1);
+    log.close();
+  }
+});
+
 test("a Bcc added to the draft while his card waits stops the send", async () => {
   const { log, calls, run, editDraft } = setup();
   const pending = run(`${S}/GMAIL_SEND_DRAFT`, new AbortController().signal, { user_id: "me", draft_id: "r-9" });
@@ -717,7 +754,7 @@ test("retrying an approved request after Accounts times out returns the warning 
       content: [
         {
           type: "text",
-          text: "Composio didn't confirm the result. Check what happened before trying again.",
+          text: "Composio didn't confirm the result (it took too long). Check what happened before trying again.",
         },
       ],
     });
