@@ -62,7 +62,10 @@ await checkChat("question-card", async ({ page, chitti, base, shot, touch }) => 
   await mine().scrollIntoViewIfNeeded();
   await shot("essay");
   if (touch) await mine().getByRole("button", { name: "Something else" }).click();
-  else await page.keyboard.press("c");
+  else {
+    await mine().getByText("Send this answer to Halden?").click();
+    await page.keyboard.press("c");
+  }
   const own = mine().getByRole("textbox", { name: "Send this answer to Halden?" });
   await own.fill("Shorter, please");
   await shot("own-words");

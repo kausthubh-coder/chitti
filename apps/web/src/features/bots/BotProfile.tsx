@@ -254,8 +254,9 @@ function Body({
           icon={Plus}
           title="Add a routine"
           onAct={inChat(() => {
-            draftFor(bot).edit({ text: "Set up a routine to " });
-            requestAnimationFrame(() => document.querySelector<HTMLElement>(".composer textarea")?.focus());
+            const draft = draftFor(bot);
+            if (!draft.read().current.text) draft.edit({ text: "Set up a routine to " });
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(".comp textarea")?.focus());
           })}
         />
       </Group>
