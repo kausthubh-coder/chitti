@@ -11,6 +11,7 @@ import {
   type CardField,
   checklistCount,
   drawnBlocks,
+  foldedTo,
   hasFields,
   isField,
   isOutside,
@@ -22,7 +23,9 @@ import {
   promptStep,
   rangeText,
   sourceHost,
+  statColumns,
   stepProblem,
+  tableList,
   timeChoices,
   timelineGroups,
   valuesFromDraft,
@@ -98,20 +101,65 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
   );
 }
 
-function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type: "places" }>; botId: string }) {
+function Fold({ total, children }: { total: number; children: (shown: number) => ReactNode }) {
   const { c } = useTheme();
-  switch (block.type) {
-    case "text":
-      return <Markdown text={block.text} color={c.ink} botId={botId} />;
-    case "facts":
-      return <Rows rows={block.rows.map((row) => [row.label, row.value] as const)} />;
-    case "table": {
-      const numeric = numericColumns(block.rows, block.columns.length);
-      const widths = block.columns.map((column, i) => {
-        const longest = Math.max(column.length, ...block.rows.map((row) => row[i]?.length ?? 0));
-        return Math.min(Math.max(longest * 8 + 12, 56), 180);
-      });
-      return (
+  const [all, setAll] = useState(false);
+  const few = foldedTo(total);
+  return (
+    <View>
+      {children(all ? total : few)}
+      {few < total ? (
+        <Pressable
+          onPress={() => setAll(!all)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: all }}
+          hitSlop={{ top: 4, bottom: 8, left: 12, right: 12 }}
+          style={{ alignSelf: "flex-start", paddingTop: 10, paddingBottom: 4 }}
+        >
+          <T v="cap" color={c.ink2} style={{ textDecorationLine: "underline" }}>
+            {all ? "Show less" : `Show all ${total}`}
+          </T>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function Table({ columns, rows }: Omit<Extract<CardDisplay, { type: "table" }>, "type">) {
+  const { c } = useTheme();
+  const list = tableList(columns, rows);
+  if (list)
+    return (
+      <Fold total={list.length}>
+        {(shown) =>
+          list.slice(0, shown).map((row, i) => (
+            <View
+              key={i}
+              accessible
+              style={{ paddingVertical: 9, gap: 1, borderTopWidth: i ? 1 : 0, borderTopColor: c.line }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 12 }}>
+                <T style={[TEXT, { flex: 1, fontFamily: FONTS.semibold }]}>{row.title}</T>
+                {row.aside ? <Quiet small>{row.aside}</Quiet> : null}
+              </View>
+              {row.lines.map((line) => (
+                <Quiet key={line.label} small>
+                  {line.text}
+                </Quiet>
+              ))}
+            </View>
+          ))
+        }
+      </Fold>
+    );
+  const numeric = numericColumns(rows, columns.length);
+  const widths = columns.map((column, i) => {
+    const longest = Math.max(column.length, ...rows.map((row) => row[i]?.length ?? 0));
+    return Math.min(Math.max(longest * 8 + 12, 56), 180);
+  });
+  return (
+    <Fold total={rows.length}>
+      {(shown) => (
         <ScrollView
           horizontal
           nestedScrollEnabled
@@ -119,7 +167,7 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
           contentContainerStyle={{ minWidth: "100%", paddingHorizontal: 16 }}
         >
           <View style={{ flexGrow: 1 }}>
-            {[block.columns, ...block.rows].map((row, r) => (
+            {[columns, ...rows.slice(0, shown)].map((row, r) => (
               <View key={r} style={{ flexDirection: "row", borderTopWidth: r ? 1 : 0, borderTopColor: c.line }}>
                 {row.map((cell, i) => (
                   <T
@@ -139,13 +187,25 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
             ))}
           </View>
         </ScrollView>
-      );
-    }
+      )}
+    </Fold>
+  );
+}
+
+function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type: "places" }>; botId: string }) {
+  const { c } = useTheme();
+  switch (block.type) {
+    case "text":
+      return <Markdown text={block.text} color={c.ink} botId={botId} />;
+    case "facts":
+      return <Rows rows={block.rows.map((row) => [row.label, row.value] as const)} />;
+    case "table":
+      return <Table columns={block.columns} rows={block.rows} />;
     case "stats":
       return (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {block.items.map((stat, i) => (
-            <View key={i} style={{ flexGrow: 1, flexBasis: 90 }}>
+            <View key={i} style={{ flexGrow: 1, flexBasis: statColumns(block.items.length) === 2 ? "40%" : 90 }}>
               <Quiet small>{stat.label}</Quiet>
               <T v="title" style={{ fontVariant: ["tabular-nums"] }}>
                 {stat.value}
