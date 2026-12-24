@@ -1231,22 +1231,30 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>A server bot with Service health can read named endpoints from <code>health.json</code> through <code>service_health</code>. The plugin checks access and approval against the selected targets, ignores redirects and bodies, and reports HTTP status or a timeout. Use routines for repeated checks and Handoffs for requests from engineering.</li>
 <li>A bot with T3 Code hands coding work to T3 the way a Codex parent hands work to a coding agent. The bot decides from its <code>engineer</code> skill; nothing classifies his words first.</li>
-<li><code>t3_start</code> takes a project folder under <code>CHITTI_PROJECTS</code>, a title and a self-contained brief. Chitti adds the folder to T3 if T3 doesn't know it (<code>t3 project add</code>).</li>
+<li><code>t3_start</code> takes a project folder under <code>CHITTI_PROJECTS</code>, a title and a self-contained brief. Chitti adds the folder to T3 if T3 doesn't know it. With <code>machine</code> it starts on a linked computer instead, in a project T3 has there or in its scratch folder.</li>
 <li>Chitti checks the bot's Coding settings: is coding on, is this project allowed, may it start without asking. If it has to ask, you get a Start card with the brief.</li>
-<li>Chitti launches the thread through T3 Code's own app API, in the permission mode you set for that bot. The CLI can't set a mode. The bot's turn goes on; it doesn't wait.</li>
-<li>Chitti reads <code>t3 thread show</code> every 10 seconds for each running thread, and only for those.</li>
+<li>Chitti launches the thread through T3 Code's own app API, in the permission mode you set for that bot. The bot's turn goes on; it doesn't wait.</li>
+<li>Chitti reads each running thread every 10 seconds on the Mac and every 30 on a linked computer, and only those.</li>
 <li>When that run ends, or the thread asks him something, the bot gets one <code>[T3]</code> message: status, PR, T3's error, the thread's last message.</li>
 <li>The manager tells him the result. Corrections go to the same thread with <code>t3_send</code>, and Chitti waits on that new run the same way.</li>
 <li>After a restart Chitti starts waiting again on every thread still marked running.</li>
-<li>A failed <code>t3</code> command returns T3's own error line, not just its exit code.</li>
+<li>A failed start returns T3's own error line.</li>
 <li>New threads run on Opus 5.5 at high effort, or Astra at high when he asks or Claude is nearly out. Chitti refuses to start when both plans are known to be out. <code>CHITTI_T3_MODEL</code> fixes a model.</li>
 <li><code>t3_merge</code> asks you with a pull-request card, then verifies the approved commit and checks before merging and notifying the thread.</li>
 <li>The first <code>t3.thread</code> event for a bot adds one note to its chat with <code>t3Thread</code> set to the thread id. The chat draws that note as a live card from <code>state.t3Threads</code>, so later checks change the card in place.</li>
 <li>Each check also saves the first line of the current run's latest reply, the model and effort, the worktree folder, the plan's progress, an open question, an error, and how many files changed. <code>threadStage</code> turns those into the one state the card shows.</li>
 <li>After a thread opens a PR, Chitti asks GitHub about its checks every minute while they run and every 5 minutes after, for 3 days.</li>
 <li>Opening the card shows the thread at <code>/b/&lt;bot&gt;/thread/&lt;id&gt;</code>. <code>/api/t3/threads/&lt;id&gt;</code> reads messages, steps, plan, question, files and model choices from T3 each time. Chitti stores none of it.</li>
-<li>Reply, answer, Allow, Stop, Continue, Start building, model and Merge each post to <code>/api/t3/threads/&lt;id&gt;/&lt;action&gt;</code>. Reply and model use the CLI. The rest use T3's app API. Stop is a real stop and drops queued messages.</li>
+<li>Reply, answer, Allow, Stop, Continue, Start building, model and Merge each post to <code>/api/t3/threads/&lt;id&gt;/&lt;action&gt;</code>. All of them use T3's app API. Stop is a real stop and drops queued messages.</li>
 <li>What you do to a thread is saved on it (<code>heSaid</code>). The bot reads it at the start of its next turn, so it doesn't repeat or contradict you.</li>
+</ol>
+<p><b>How it reaches your laptop.</b> There is one client, <code>t3Api.ts</code>. It talks through a connection, and there are two kinds in <code>t3Connection.ts</code>: this Mac, and a linked computer. <code>t3Machines.ts</code> decides which one a thread needs.</p>
+<ol class="steps">
+<li>Chitti asks T3 Code on the Mac which computers are linked to it, at most once a minute.</li>
+<li>For a new one, T3 on the Mac gives Chitti a one-time code for that computer. Chitti checks the computer's id, trades the code for a 30-day sign-in and saves it in <code>t3-machines.json</code> in Chitti's folder. Only your user can read the file, and bots' scripts can't.</li>
+<li>If the sign-in is refused or the address stops answering, Chitti pairs again. If you unlink the computer in T3, Chitti forgets it.</li>
+<li>A thread is looked for on the Mac first, then on the linked computers. A link that names a computer is looked for only there.</li>
+<li>After three failed checks the bot is told once, the card says T3 Code there isn't answering, and Chitti waits longer between tries, up to 5 minutes.</li>
 </ol>
 <div class="wrap"><table><thead><tr><th scope="col">Card</th><th scope="col">When</th><th scope="col">Main button</th></tr></thead>
 <tbody>
@@ -1265,7 +1273,9 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>IF a bot posts a card during a turn that a thread started, THEN the card carries <code>fromThread</code>. The chat labels it "● &lt;thread&gt; asked &lt;bot&gt;" and the phone alert body says the same.</li>
 <li>IF that card is a sign-in, THEN Always allow is never offered, and the server rejects it.</li>
 <li>IF any text bound for a thread looks like a key, token or password, THEN <code>t3.ts</code> refuses it before T3 runs: briefs, follow-ups, replies from the card and answers.</li>
-<li>IF a bot reads or messages a thread it didn't start, THEN Chitti refuses. His own threads are his.</li>
+<li>IF a bot messages or stops a thread you started, THEN your chat message has to ask for it. Otherwise you get a card. Reading any thread needs no OK while Read threads is allowed.</li>
+<li>IF another bot started the thread, THEN Chitti refuses.</li>
+<li>IF work would start on your laptop and you didn't ask in chat, THEN you get a Start card, even for a bot that may start on its own.</li>
 <li>IF a bot is new to coding, THEN it asks before every start and its threads run in Auto. A bot that had T3 Code before these settings existed keeps starting on its own, in every project, with Full access, until you change it.</li>
 <li>IF text from a thread looks like a key, token, password or <code>NAME=value</code> secret, THEN Chitti hides it before it reaches the screen or the bot.</li>
 <li>IF a turn is still running, THEN no changed files show. T3 records them when the turn ends.</li>
