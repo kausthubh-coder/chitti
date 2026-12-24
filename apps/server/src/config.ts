@@ -85,6 +85,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             gh: env.CHITTI_GH ?? "gh",
             baseDir: env.CHITTI_T3_BASE_DIR ? resolve(env.CHITTI_T3_BASE_DIR) : null,
             dataDir: resolve(env.CHITTI_T3_BASE_DIR ?? join(homedir(), ".t3")),
+            machinesAt: join(home, "t3-machines.json"),
             projects: resolve(env.CHITTI_PROJECTS ?? join(homedir(), "dev")),
             model: env.CHITTI_T3_MODEL ?? "auto",
           },

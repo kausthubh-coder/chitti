@@ -34,7 +34,7 @@
   .t3-title svg {
     color: var(--ink3);
   }
-  :is(.t3-pr, form, .cops, .cbtns, .cmore) {
+  :is(.t3-pr, form, .cmore) {
     position: relative;
     z-index: 1;
   }

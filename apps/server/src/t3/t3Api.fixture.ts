@@ -10,7 +10,10 @@ export type FakeDetails = {
   thread?: Record<string, unknown>;
 };
 
-export function fakeT3Api(dir: string) {
+export type FakeMachine = { id: string; label: string; machine: string; links?: FakeT3[] };
+export type FakeT3 = ReturnType<typeof fakeT3Api>;
+
+export function fakeT3Api(dir: string, me: FakeMachine) {
   const statePath = join(dir, "state.json");
   const read = () => {
     try {
@@ -21,6 +24,9 @@ export function fakeT3Api(dir: string) {
   };
   const sent: { tag: string; payload: Record<string, unknown> }[] = [];
   const details = new Map<string, FakeDetails>();
+  const tokens = new Set(me.id === "env" ? ["fake-token"] : []);
+  let asleep = false;
+  let pairings = 0;
   const run = (id: string, n: number) => `run:thread:${id}:ordinal:${n}`;
   const detailsOf = (id: string) => {
     const known = details.get(id) ?? { items: [], requests: [] };
@@ -45,6 +51,8 @@ export function fakeT3Api(dir: string) {
       pullRequests: [],
       providerInstanceId: model.instanceId,
       model: model.model,
+      projectId: payload.projectId,
+      messageIds: {},
       worktreePath: null,
       branch: null,
       updatedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
@@ -69,6 +77,15 @@ export function fakeT3Api(dir: string) {
       Object.assign(request, { status: "resolved", decision: payload.decision, answers: payload.answers });
       thread.pendingRequestCount = 0;
     }
+    if (payload.type === "message.dispatch") {
+      thread.runs += 1;
+      const runId = run(id, thread.runs);
+      if (!thread.activeRunId) Object.assign(thread, { activeRunId: runId, status: "running" });
+      Object.assign(thread, { latestRunId: runId, messageIds: { ...thread.messageIds, [runId]: payload.messageId } });
+      state.messages[id].push({ role: "user", text: payload.text, runId });
+    }
+    if (payload.type === "thread.model-selection.set")
+      thread.model = (payload.modelSelection as { model: string }).model;
     if (payload.type === "thread.stop") Object.assign(thread, { activeRunId: null, status: "interrupted" });
     if (payload.type === "queued-run.cancel") {
       thread.runs -= 1;
@@ -80,8 +97,60 @@ export function fakeT3Api(dir: string) {
     return { sequence: 1 };
   }
 
+  function row(id: string) {
+    const { threads, messages } = read();
+    const thread = threads[id];
+    if (!thread) return null;
+    const said = messages[id]?.at(-1);
+    return {
+      id,
+      title: thread.title,
+      projectId: thread.projectId ?? "",
+      status: thread.status,
+      activityRunStatus: null,
+      modelSelection: {
+        instanceId: thread.providerInstanceId ?? "claudeAgent",
+        model: thread.model ?? "claude-opus-5-5",
+      },
+      pendingRuntimeRequest: thread.pendingRequestCount ? { id: "request" } : null,
+      pullRequests: (thread.pullRequests ?? []).map(({ state, ...pr }: { state: string }) => ({
+        ...pr,
+        source: "created",
+        snapshot: { state },
+      })),
+      worktreePath: thread.worktreePath,
+      branch: thread.branch,
+      latestRunId: thread.latestRunId,
+      activeRunId: thread.activeRunId,
+      lastError: thread.error ?? null,
+      latestVisibleMessage: said ? { role: said.role, text: said.text } : null,
+      lineage: { relationshipToParent: thread.parent ? "subagent" : null },
+      updatedAt: thread.updatedAt,
+      settledAt: thread.settledAt ?? null,
+      archivedAt: null,
+    };
+  }
+  const allRows = () => Object.keys(read().threads).map((id) => row(id)!);
+
   function answer(tag: string, payload: Record<string, unknown>) {
     sent.push({ tag, payload });
+    if (tag === "orchestration.getThreadFamily")
+      return { threads: [row(String(payload.threadId))].filter((found) => found !== null) };
+    if (tag === "orchestration.searchThreads") {
+      const query = String(payload.query).toLowerCase();
+      const inTalk = (id: string) =>
+        (read().messages[id] ?? []).some((m: { text: string }) => m.text.toLowerCase().includes(query));
+      const matches = allRows().filter(({ id }) => inTalk(id));
+      const settled = allRows().filter((t) => t.settledAt && (inTalk(t.id) || t.title.toLowerCase().includes(query)));
+      return { matches: matches.map(({ id }) => ({ threadId: id })), threads: settled };
+    }
+    if (tag === "projects.ensureScratch") return { projectId: "scratch" };
+    if (tag === "peerLinks.names")
+      return { links: (me.links ?? []).map(({ me: { id, label } }) => ({ environmentId: id, label })) };
+    if (tag === "peerLinks.pairClient") {
+      const other = me.links?.find((link) => link.me.id === payload.environmentId);
+      return other ? other.pairCode() : { type: "unsupported", reason: "refused" };
+    }
     if (tag === "orchestration.launchThread") return launch(payload);
     if (tag === "orchestration.dispatchCommand") return dispatch(payload);
     if (tag === "orchestration.getFullThreadDiff") return { diff: detailsOf(String(payload.threadId)).diff ?? "" };
@@ -128,39 +197,72 @@ export function fakeT3Api(dir: string) {
           : active !== null && index + 1 > active
             ? "queued"
             : (thread.status ?? "completed");
-      return { id: runId, ordinal: index + 1, status };
+      return { id: runId, ordinal: index + 1, status, userMessageId: thread.messageIds?.[runId] ?? null };
     });
+    const talk = known.items.some((item) => item.type.endsWith("_message")) ? [] : (state.messages[id] ?? []);
     return Response.json({
       hasMoreHistory: false,
       projection: {
         thread: {
-          providerInstanceId: thread.providerInstanceId,
-          modelSelection: { model: thread.model, options: [] },
+          providerInstanceId: thread.providerInstanceId ?? "claudeAgent",
+          modelSelection: { model: thread.model ?? "claude-opus-5-5", options: [] },
           ...known.thread,
         },
         runs,
         runtimeRequests: known.requests,
-        turnItems: known.items,
+        turnItems: [
+          ...talk.map((m: { role: string; text: string; runId: string }, index: number) => ({
+            id: `said-${index}`,
+            type: `${m.role}_message`,
+            runId: m.runId,
+            text: m.text,
+          })),
+          ...known.items,
+        ],
         checkpoints: known.diff ? [{ appRunOrdinal: thread.runs, status: "ready" }] : [],
       },
     });
   }
 
+  const asProject = (path: string) => ({
+    id: `project:${path}`,
+    title: path.split(/[\\/]/).at(-1)!,
+    workspaceRoot: path,
+  });
+
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch(req, self) {
+    async fetch(req, self) {
       const url = new URL(req.url);
+      if (asleep) return new Response("asleep", { status: 530 });
+      if (url.pathname === "/.well-known/t3/environment")
+        return Response.json({ environmentId: me.id, label: me.label, platform: { machine: me.machine } });
+      if (url.pathname === "/oauth/token") {
+        const form = new URLSearchParams(await req.text());
+        if (form.get("subject_token") !== `code-${pairings}`) return new Response("{}", { status: 400 });
+        const token = `${me.id}-token-${pairings}`;
+        tokens.add(token);
+        return Response.json({ access_token: token, expires_in: 3600, scope: form.get("scope") });
+      }
       if (url.pathname === "/ws")
         return url.searchParams.get("wsTicket") === "one-use" && self.upgrade(req)
           ? undefined
           : new Response("no", { status: 426 });
-      if (req.headers.get("authorization") !== "Bearer fake-token") return new Response("no", { status: 401 });
+      if (!tokens.has(req.headers.get("authorization")?.replace("Bearer ", "") ?? ""))
+        return new Response("no", { status: 401 });
       if (url.pathname === "/api/auth/websocket-ticket") return Response.json({ ticket: "one-use" });
       if (url.pathname === "/api/projects")
         return Response.json({
-          projects: read().projects.map((path: string) => ({ id: `project:${path}`, workspaceRoot: path })),
+          projects: read().projects.map(asProject),
         });
+      if (url.pathname === "/api/projects/mutate") {
+        const { workspaceRoot } = (await req.json()) as { workspaceRoot: string };
+        const state = read();
+        writeFileSync(statePath, JSON.stringify({ ...state, projects: [...state.projects, workspaceRoot] }));
+        return Response.json(asProject(workspaceRoot));
+      }
+      if (url.pathname === "/api/orchestration/shell") return Response.json({ threads: allRows() });
       const thread = /^\/api\/orchestration\/threads\/([^/]+)\/bounded$/.exec(url.pathname);
       return thread ? bounded(decodeURIComponent(thread[1]!)) : new Response("no", { status: 404 });
     },
@@ -178,10 +280,26 @@ export function fakeT3Api(dir: string) {
   });
   mkdirSync(join(dir, "userdata"), { recursive: true });
   writeFileSync(join(dir, "userdata", "server-runtime.json"), JSON.stringify({ port: server.port }));
+  const dispatched = () => sent.filter((s) => s.tag === "orchestration.dispatchCommand").map((s) => s.payload);
   return {
+    me,
     sent,
+    sleep: (now: boolean) => {
+      asleep = now;
+    },
+    signOut: () => tokens.clear(),
+    pairings: () => pairings,
+    pairCode() {
+      if (asleep) return { type: "unsupported", reason: "unreachable" };
+      pairings += 1;
+      return { type: "credential", urls: [`http://127.0.0.1:${server.port}`], credential: `code-${pairings}` };
+    },
     details: detailsOf,
-    commands: () => sent.filter((s) => s.tag === "orchestration.dispatchCommand").map((s) => s.payload),
+    commands: () => dispatched().filter((command) => command.type !== "message.dispatch"),
+    messages: () =>
+      dispatched()
+        .filter((command) => command.type === "message.dispatch")
+        .map(({ threadId, text }) => ({ threadId, text })),
     launches: () => sent.filter((s) => s.tag === "orchestration.launchThread").map((s) => s.payload),
     stop: () => server.stop(true),
   };

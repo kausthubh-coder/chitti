@@ -20,6 +20,7 @@ import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, useTheme } from "../../lib/
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { ThreadText } from "../threads/ThreadText";
 import { VoiceNote } from "../voiceNote/VoiceNote";
 import { useTimesPull } from "./timesPull";
 
@@ -59,7 +60,7 @@ export function Bubble({ item, last }: { item: Talk; last: boolean }) {
               </T>
             ) : null}
             <T v="msg" color={c.onMe}>
-              {item.text}
+              <ThreadText text={item.text} />
             </T>
           </>
         ) : item.kind === "bot" && item.voiceNote ? (

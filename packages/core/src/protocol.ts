@@ -1083,10 +1083,16 @@ export const Handoff = z.object({
 });
 export type Handoff = z.infer<typeof Handoff>;
 
+export const T3Machine = z.object({ id: z.string(), name: z.string() });
+export type T3Machine = z.infer<typeof T3Machine>;
+
 export const T3Thread = z.object({
   runId: z.string().optional(),
   id: z.string(),
   botId: z.string(),
+  machine: T3Machine.optional(),
+  his: z.literal(true).optional(),
+  away: z.literal(true).optional(),
   title: z.string(),
   project: z.string(),
   status: z.string(),

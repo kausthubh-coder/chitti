@@ -17,6 +17,8 @@ const QUESTION = {
 };
 const APPROVAL = { id: "ask-2", kind: "approval" as const, text: "Run bun add papaparse" };
 
+const LAPTOP = { id: "env-laptop", name: "laptop" };
+
 const states: [string, string, Partial<T3Thread>][] = [
   ["running", "Running", { status: "running", line: "Writing the CSV writer", progress: { done: 1, total: 3 } }],
   ["question", "Question for you", { status: "waiting", waiting: true, ask: QUESTION }],
@@ -26,6 +28,7 @@ const states: [string, string, Partial<T3Thread>][] = [
   ["failing", "Checks failed", { ...DONE, checks: { passed: 2, failed: 1, pending: 0 }, line: "PR #7 is up." }],
   ["ready", "Ready to merge", { ...DONE, checks: { passed: 3, failed: 0, pending: 0 }, line: "PR #7 is up." }],
   ["merged", "Merged", { ...DONE, pr: { ...PR, state: "merged" }, line: "PR #7 is up." }],
+  ["laptop", "Running", { status: "running", machine: LAPTOP, his: true, away: true, line: "Reading your prompts" }],
   ["failed", "Failed", { status: "failed", error: "The model's usage limit was reached." }],
 ];
 
@@ -131,13 +134,42 @@ await checkChat(
         },
       });
 
+    log.append({
+      type: "item.added",
+      item: {
+        kind: "user",
+        id: "pasted",
+        botId: "coder",
+        at: Date.now(),
+        text: "Is [Thread: Export notes as CSV; ref=thread_laptop] stuck? Compare it with [Thread: Prompting vocabulary gaps; ref=thread_elsewhere] and https://app.t3.codes/threads/env-laptop/other-thread.",
+      },
+    });
+
     await page.goto(`${base}/b/coder`);
     for (const [, status] of states)
-      await page.getByRole("article", { name: `Coding thread Export notes as CSV: ${status}`, exact: true }).waitFor();
+      await page
+        .getByRole("article", { name: `Coding thread Export notes as CSV: ${status}`, exact: true })
+        .first()
+        .waitFor();
+    await page.getByText("Coding in notes on the laptop").waitFor();
+    await page.getByText("T3 Code on the laptop isn't answering", { exact: false }).waitFor();
+    assert.equal(await page.getByText("ref=thread_", { exact: false }).count(), 0);
     assert.equal(await page.locator(".t3card").count(), states.length);
     await page.setViewportSize({ width, height: 2700 });
+    await page.waitForTimeout(1000);
     await shot("cards");
+    const covered = await page.locator(".t3card").evaluateAll(
+      (cards) =>
+        cards.filter((card) => {
+          const buttons = card.querySelector(":scope > .cbtns, :scope > .cops");
+          const above = buttons?.previousElementSibling;
+          return above && buttons.getBoundingClientRect().top < above.getBoundingClientRect().bottom - 1;
+        }).length,
+    );
+    assert.equal(covered, 0, "Buttons cover a thread card's text");
     await page.setViewportSize({ width, height });
+    await page.waitForTimeout(1000);
+    await shot("chat");
 
     for (const id of ["running", "question", "plan"]) {
       await page.goto(`${base}/b/coder/thread/${id}`);
@@ -167,7 +199,7 @@ await checkChat(
     await pane.getByRole("button", { name: /^T3 Code/ }).click();
     const start = pane.getByRole("combobox", { name: "Start a coding thread" });
     await start.waitFor();
-    assert.equal(await start.inputValue(), "ask");
+    assert.equal(await start.inputValue(), "asks");
     const saved = log.state().bots.coder!.bot;
     assert(saved.apps.includes("plugin.t3"));
     await shot("settings");

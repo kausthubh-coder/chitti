@@ -26,7 +26,8 @@ export type ThreadAction = "stop" | "continue" | "build" | "merge";
 
 export type ThreadCardView = {
   stage: ThreadStage;
-  project: string;
+  place: string;
+  where: string;
   title: string;
   tone: ThreadTone;
   status: string;
@@ -93,6 +94,15 @@ const NEXT: Partial<Record<ThreadStage, ThreadCardView["next"]>> = {
   stopped: { action: "continue", label: "Continue" },
 };
 
+export function threadWhere({ project, machine }: Pick<T3Thread, "project" | "machine">): string {
+  const on = theMachine(machine?.name ?? "Mac");
+  if (project === NO_PROJECT) return on;
+  return machine ? `${folderName(project)} on ${on}` : folderName(project);
+}
+
+export const threadPlace = (thread: Pick<T3Thread, "project" | "machine">) =>
+  `${thread.project === NO_PROJECT ? "on" : "in"} ${threadWhere(thread)}`;
+
 export function modelLabel(model: string): string {
   const claude = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(model);
   if (claude) return `${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1)} ${claude[2]}.${claude[3]}`;
@@ -101,7 +111,13 @@ export function modelLabel(model: string): string {
   return model;
 }
 
-export const projectName = (project: string) => project.split("/").filter(Boolean).at(-1) ?? project;
+export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+
+export const NO_PROJECT = "No project";
+
+const KINDS_OF_MACHINE = ["Mac", "laptop", "desktop", "server", "Mac mini", "Mac Studio"];
+
+export const theMachine = (name: string) => (KINDS_OF_MACHINE.includes(name) ? `the ${name}` : name);
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -125,15 +141,19 @@ export function threadCard(t: T3Thread, now: number): ThreadCardView {
           ? (t.error ?? t.line ?? fallback)
           : (t.line ?? (stage === "done" && t.pr ? `Opened PR #${t.pr.number}` : fallback));
   const updated = Date.parse(t.updatedAt);
-  const ago =
+  const latest =
     t.lineAt !== undefined
       ? `Last reply ${agoLabel(t.lineAt, now)}`
       : Number.isNaN(updated)
         ? null
         : `Updated ${agoLabel(updated, now)}`;
+  const ago = t.away
+    ? [`T3 Code on ${theMachine(t.machine?.name ?? "Mac")} isn't answering`, latest].filter(Boolean).join(" · ")
+    : latest;
   return {
     stage,
-    project: projectName(t.project),
+    place: `${t.project === NO_PROJECT ? "Working" : "Coding"} ${threadPlace(t)}`,
+    where: threadWhere(t),
     title: t.title,
     tone,
     status,

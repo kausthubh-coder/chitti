@@ -4,6 +4,7 @@ import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
 const CHITTI_SECRETS = [
   "secrets",
   "t3-mcp-token",
+  "t3-machines.json*",
   "device-auth.sqlite*",
   "account-sign-ins.json",
   "kriyan-oauth.json",
