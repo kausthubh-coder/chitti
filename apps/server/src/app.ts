@@ -85,6 +85,7 @@ import { createMcpServers } from "./mcp/mcpServers.ts";
 import { createMeetings } from "./meetings/meetings.ts";
 import { openGuestMeet } from "./meetings/meetPage.ts";
 import { rememberTool } from "./memory/rememberTool.ts";
+import { type CloudAccess, createCloudFiles } from "./pages/cloudFiles.ts";
 import { createFiles } from "./pages/files.ts";
 import type { freezePage } from "./pages/freezePage.ts";
 import { createLivePages } from "./pages/livePages.ts";
@@ -148,6 +149,7 @@ export type AppOptions = {
   callJoinMs?: number;
   callResumeMs?: number;
   callKey?: ElevenLabsKeyStore | null;
+  cloudFiles?: CloudAccess | null;
   callRingMs?: number;
   sharedSkills?: string | null;
   accounts?: Accounts | null;
@@ -605,6 +607,7 @@ export function createChitti(options: AppOptions) {
     const views = viewsChangedBy(event);
     if (event.type === "bot.deleted") {
       siteSessions.forget(event.botId);
+      void cloudFiles?.forget(event.botId).catch((error) => options.report?.(`couldn't delete files: ${error}`));
       void forgetApprovalShots(options.home, event.botId).catch((error) => options.report?.(String(error)));
     }
     if (views.includes("connections")) invalidateConnections(connectionServices);
@@ -612,6 +615,18 @@ export function createChitti(options: AppOptions) {
     const other = views.filter((view) => view !== "connections" && view !== "usage");
     if (other.length) viewsChanged(...other);
   });
+  const cloudFiles = options.cloudFiles
+    ? createCloudFiles({
+        access: options.cloudFiles,
+        home: options.home,
+        folderOf(botId) {
+          const bot = log.state().bots[botId]?.bot;
+          return bot ? ensureBotFolder(options.home, bot, options.sharedSkills) : null;
+        },
+        saved: (...upload) => log.recordUpload(...upload),
+        report: (line) => options.report?.(line),
+      })
+    : null;
   const pages = createLivePages({ log, home: options.home, newId });
   const sharing = createSharePages({
     log,
@@ -1102,7 +1117,8 @@ export function createChitti(options: AppOptions) {
     search,
     pages,
     sharing,
-    files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot)),
+    cloudFiles,
+    files: createFiles(options.home, (botId) => Boolean(log.state().bots[botId]?.bot), cloudFiles),
     runner,
     leases,
     ...connectionServices,

@@ -26,6 +26,7 @@ import { labVault } from "./logins/fakeOp.ts";
 import { keychainSecret } from "./logins/keychain.ts";
 import { keychainKey, passkeyStore } from "./logins/passkeys.ts";
 import { onePassword } from "./logins/vault.ts";
+import { cloudAccess } from "./pages/cloudFiles.ts";
 import { kriyanAuth, kriyanMcp } from "./planner/kriyan.ts";
 import { fcmFromFile } from "./push/fcm.ts";
 import { startPush } from "./push/push.ts";
@@ -70,6 +71,13 @@ const callVoices = () => {
   });
   return [...logins, elevenLabs];
 };
+const cloudFilesKey =
+  process.platform === "darwin" && config.seed !== "lab"
+    ? await keychainSecret(config.cloudFilesItem, "Chitti files in Cloudflare R2")
+        .read()
+        .catch(() => null)
+    : null;
+if (!cloudFilesKey) report("files stay on this Mac: no Cloudflare R2 key is saved");
 const kriyanSignIn = kriyanAuth({ file: join(config.home, "kriyan-oauth.json") });
 const devices = config.publicOrigin
   ? openDeviceStore(join(config.home, "device-auth.sqlite"), new URL(config.publicOrigin).hostname)
@@ -85,6 +93,7 @@ const chitti: Chitti = createChitti({
   manager: config.manager,
   voices: botsCodex ? createVoices(callVoices, report) : null,
   callKey: elevenLabsKey(elevenLabsSecret),
+  cloudFiles: cloudFilesKey ? cloudAccess(cloudFilesKey, config.cloudFilesBucket) : null,
   sharedSkills: config.sharedSkills,
   accounts,
   enrolledDevices: () => devices?.list() ?? [],

@@ -1724,8 +1724,19 @@ export const FileInfo = z.object({
   modifiedAt: z.number(),
   preview: z.boolean(),
   thumb: z.boolean(),
+  cloudUrl: z.string().optional(),
 });
 export type FileInfo = z.infer<typeof FileInfo>;
+
+export const UploadRequest = z.object({ name: z.string().min(1).max(400), size: z.number().int().nonnegative() });
+export const UploadStarted = z.object({ id: z.string(), url: z.string() }).nullable();
+export type UploadStarted = z.infer<typeof UploadStarted>;
+export const UploadResult = z.union([
+  z.object({ path: z.string() }),
+  z.object({ waiting: z.literal(true) }),
+  z.object({ error: z.string() }),
+]);
+export type UploadResult = z.infer<typeof UploadResult>;
 
 export const FileLink = z.object({ url: z.string() });
 export type FileLink = z.infer<typeof FileLink>;

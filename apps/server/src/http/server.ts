@@ -39,6 +39,7 @@ import {
   SignOutRequest,
   SubscriptionAction,
   type TimingRoute,
+  UploadRequest,
   WebhookSetup,
 } from "@chitti/core/protocol";
 import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
@@ -77,6 +78,8 @@ const KRIYAN_CALLBACK = "/api/kriyan/callback";
 const OAUTH_CALLBACKS = new Set([KRIYAN_CALLBACK, MCP_CALLBACK]);
 const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
+const START_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads$/;
+const FINISH_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads\/([0-9a-f-]{36})$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
 const LIVE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)$/;
 const MINT_PAGE_LINK_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)\/link$/;
@@ -719,6 +722,24 @@ export function startHttp(opts: {
       if (!input.success)
         return Response.json({ error: "Choose a file and view." }, { status: 400, headers: NO_STORE });
       return chitti.files.link(mintFileLink[1]!, input.data);
+    }
+    const startUpload = START_UPLOAD_PATH.exec(url.pathname);
+    if (startUpload && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = UploadRequest.safeParse(form);
+      if (!input.success) return Response.json({ error: "Choose a file." }, { status: 400, headers: NO_STORE });
+      if (!chitti.cloudFiles) return Response.json(null, { headers: NO_STORE });
+      const started = await chitti.cloudFiles.start(startUpload[1]!, input.data.name, input.data.size);
+      if (!started) return new Response("no such bot", { status: 404 });
+      return Response.json(started, { status: "error" in started ? 409 : 200, headers: NO_STORE });
+    }
+    const finishUpload = FINISH_UPLOAD_PATH.exec(url.pathname);
+    if (finishUpload && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const result = await chitti.cloudFiles?.finish(finishUpload[1]!, finishUpload[2]!);
+      return Response.json(result ?? { error: "This upload has expired." }, { headers: NO_STORE });
     }
     const upload = UPLOAD_PATH.exec(url.pathname);
     if (upload && req.method === "POST") {

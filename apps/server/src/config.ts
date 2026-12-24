@@ -19,6 +19,8 @@ export type Config = {
   googleMapsItem: string;
   elevenLabsItem: string;
   mcpItem: string;
+  cloudFilesItem: string;
+  cloudFilesBucket: string;
   publicUrl: string | null;
   t3Db: string;
   t3: T3Options | null;
@@ -87,6 +89,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             model: env.CHITTI_T3_MODEL ?? "auto",
           },
     elevenLabsItem: production ? "chitti-elevenlabs" : "chitti-elevenlabs-dev",
+    cloudFilesItem: production ? "chitti-cloud-files" : "chitti-cloud-files-dev",
+    cloudFilesBucket: production ? "chitti-files" : "chitti-files-dev",
     mcpItem: production ? "chitti-mcp" : "chitti-mcp-dev",
     onePasswordItem: production ? "op-agent-token" : "op-agent-token-dev",
     googleMapsItem: production ? "google-maps-key" : "google-maps-key-dev",

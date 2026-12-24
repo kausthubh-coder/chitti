@@ -1,0 +1,28 @@
+import { UploadResult, UploadStarted } from "./protocol";
+
+type Ways = {
+  ask: (path: string, body: object) => Promise<Response>;
+  toCloud: (url: string) => Promise<boolean>;
+  toMac: (path: string) => Promise<Response>;
+};
+
+export async function uploadFile(botId: string, file: { name: string; size: number }, ways: Ways): Promise<string> {
+  const failed = `Couldn't attach ${file.name}.`;
+  const starting = await ways.ask(`/api/bots/${botId}/uploads`, { name: file.name, size: file.size });
+  if (starting.status === 409) throw new Error(`${failed} ${((await starting.json()) as { error: string }).error}`);
+  if (!starting.ok) throw new Error(`${failed} Try again.`);
+  const started = UploadStarted.parse(await starting.json());
+  if (!started) {
+    const saved = await ways.toMac(`/api/bots/${botId}/files?name=${encodeURIComponent(file.name)}`);
+    if (!saved.ok) throw new Error(`${failed} Try again.`);
+    return ((await saved.json()) as { path: string }).path;
+  }
+  if (!(await ways.toCloud(started.url))) throw new Error(`${failed} Try again.`);
+  for (;;) {
+    const saving = await ways.ask(`/api/bots/${botId}/uploads/${started.id}`, {});
+    if (!saving.ok) throw new Error(`${failed} Try again.`);
+    const result = UploadResult.parse(await saving.json());
+    if ("path" in result) return result.path;
+    if ("error" in result) throw new Error(`${failed} ${result.error}`);
+  }
+}

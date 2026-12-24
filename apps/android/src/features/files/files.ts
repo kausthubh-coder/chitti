@@ -8,6 +8,7 @@ import { feel } from "../../lib/haptics";
 import { fetchChitti, getServer } from "../../lib/store";
 
 const NOTE_MS = 2200;
+const MAC_ANSWERS_MS = 8000;
 
 type NativeFiles = NonNullable<typeof ChittiNotifications>;
 
@@ -58,9 +59,16 @@ export async function fileLink(botId: string, path: string, view: "file" | "prev
 async function fetchFile(botId: string, path: string): Promise<string> {
   const folder = new Directory(Paths.cache, "files");
   folder.create({ intermediates: true, idempotent: true });
-  const file = await File.downloadFileAsync(await fileLink(botId, path, "file"), new File(folder, fileName(path)), {
-    idempotent: true,
-  });
+  const info = await load(fileInfoUrl(botId, path));
+  const fromMac = fileLink(botId, path, "file").then((link) => `${link}?download=1`);
+  const cloudUrl = info?.cloudUrl;
+  const from = await (cloudUrl
+    ? Promise.race([
+        fromMac.catch(() => cloudUrl),
+        new Promise<string>((late) => setTimeout(() => late(cloudUrl), MAC_ANSWERS_MS)),
+      ])
+    : fromMac);
+  const file = await File.downloadFileAsync(from, new File(folder, fileName(path)), { idempotent: true });
   return file.contentUri;
 }
 
