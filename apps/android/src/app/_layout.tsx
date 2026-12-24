@@ -16,12 +16,12 @@ import { AppState, BackHandler } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { CallLayer, RoomForCall } from "../features/call/CallLayer";
 import { useOutbox } from "../features/chat/outbox";
 import { ConnectToChitti } from "../features/devices/ConnectToChitti";
 import { setupNotifications } from "../features/notifications/notifications";
 import { useScreenPip } from "../features/screen/useScreenPip";
+import { openShared, useShareTargets } from "../features/share/share";
 import { SHEETS } from "../lib/covered";
 import { feel } from "../lib/haptics";
 import { useChatLinks } from "../lib/openChat";
@@ -47,6 +47,7 @@ function Shell() {
   const needsLogin = needsDeviceLogin();
   const root = useNavigationContainerRef();
   useOutbox();
+  useShareTargets();
   useChatLinks();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
@@ -74,13 +75,9 @@ function Shell() {
   }, [root]);
   useEffect(() => {
     if (needsLogin) return;
-    const check = () => {
-      const text = ChittiNotifications?.takeSharedText();
-      if (text) router.push({ pathname: "/share", params: { text } });
-    };
-    check();
-    const sub = AppState.addEventListener("change", (s) => s === "active" && check());
-    const link = Linking.addEventListener("url", check);
+    void openShared();
+    const sub = AppState.addEventListener("change", (s) => void (s === "active" && openShared()));
+    const link = Linking.addEventListener("url", () => void openShared());
     return () => {
       sub.remove();
       link.remove();
