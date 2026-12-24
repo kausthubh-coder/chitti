@@ -30,7 +30,7 @@ export function NeedsYouRow({ current }: { current: boolean }) {
 }
 
 export function NeedsYou({ phone }: { phone: boolean }) {
-  const { state } = useChitti();
+  const { state, hasState } = useChitti();
   const bots = waitingBots(state);
   return (
     <div className={phone ? "pscreen kpage" : "col"}>
@@ -58,7 +58,7 @@ export function NeedsYou({ phone }: { phone: boolean }) {
               ))}
             </section>
           ))}
-          {bots.length ? null : <p className="none">Nothing needs you right now.</p>}
+          {bots.length || !hasState ? null : <p className="none">Nothing needs you right now.</p>}
         </div>
       </LargePage>
     </div>
