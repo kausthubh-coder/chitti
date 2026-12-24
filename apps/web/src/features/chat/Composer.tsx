@@ -1,6 +1,6 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
+import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, Voicemail, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -18,6 +18,7 @@ import type { DraftStore, Pending } from "./drafts";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { sendFile } from "./sendFile";
+import { canRecord, VoiceRecorder } from "./VoiceRecorder";
 
 type Recognition = {
   start(): void;
@@ -83,6 +84,7 @@ export function Composer({
   const capture = useRef<AbortController | null>(null);
   const [picking, setPicking] = useState(false);
   const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [menu, setMenu] = useState(false);
   const [activeSkill, setActiveSkill] = useState(0);
   const [skillsDismissed, setSkillsDismissed] = useState<string | null>(null);
@@ -370,6 +372,22 @@ export function Composer({
                   Part of your screen
                 </button>
               ) : null}
+              {canRecord() && !talking ? (
+                <button
+                  type="button"
+                  className="mi"
+                  disabled={uploading || recording}
+                  onClick={() => {
+                    setMenu(false);
+                    stopDictation();
+                    setListening(false);
+                    setRecording(true);
+                  }}
+                >
+                  <Voicemail className="i s" />
+                  Record your voice
+                </button>
+              ) : null}
             </div>
           ) : null}
           <input
@@ -383,7 +401,20 @@ export function Composer({
             }}
           />
         </div>
-        <div className="fld">
+        {recording ? (
+          <VoiceRecorder
+            onAdd={(file) => {
+              setRecording(false);
+              void upload([{ file, name: file.name }]);
+            }}
+            onClose={() => setRecording(false)}
+            onFail={(why) => {
+              setRecording(false);
+              draft.notice(why);
+            }}
+          />
+        ) : null}
+        <div className="fld" hidden={recording}>
           {replying ? (
             <p className="rp">
               <Reply className="i s" aria-hidden />
