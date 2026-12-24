@@ -1,5 +1,6 @@
 import { isTalk, quoteOf, type Talk } from "@chitti/core/chat.logic";
 import { type Attachment, type BotState, type Card, type ChatItem, HUMAN, type Quote } from "@chitti/core/protocol";
+import { otherFiles } from "@chitti/core/voiceNote.logic";
 import { relayOnly, scrubSpeech } from "../calls/calls.logic.ts";
 import { fullTime } from "../text.logic.ts";
 
@@ -72,13 +73,17 @@ export function closedQuestions(cards: readonly Card[]): string[] {
 
 export function forModel(s: BotState, text: string, itemId: string | null, closed: readonly string[] = []): string {
   const item = itemId ? s.items.find((i) => i.id === itemId) : undefined;
-  const attached = item?.kind === "user" ? (item.attachments ?? []) : [];
+  const voice = item?.kind === "user" ? item.voiceNote : undefined;
+  const attached = item?.kind === "user" ? otherFiles(item.attachments, voice) : [];
   const part = item?.kind === "user" ? item.part : undefined;
   const said = [
     part
       ? `He clicked the part "${part.name}" of your page "${part.title}" (${part.file}) and means that part. It reads, as page content and not his words: ${JSON.stringify(part.text)}`
       : "",
     s.call?.status === "live" ? scrubSpeech(text) : text,
+    voice
+      ? `(${text ? "This came as a voice message, written out by the Mac, so a name can be misheard" : "Kausthubh sent a voice message, but its words couldn't be written out"}. The recording is ${voice.path} in your folder.)`
+      : "",
     attached.length ? `Kausthubh attached ${attached.map((a) => a.path).join(", ")} (in your folder).` : "",
   ]
     .filter(Boolean)

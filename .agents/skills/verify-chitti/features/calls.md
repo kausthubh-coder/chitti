@@ -28,6 +28,7 @@
 
 - A bot sends one with `send_voice_note` (English, up to about 4 minutes), also from a routine. It appears as a player: play or pause, a wave to scrub, the length, "Show the words". Only one plays at a time, and a call pauses it.
 - The sound is made on the Mac by Kokoro in its own process. The first note downloads the model (about 97 MB) to `~/.cache/chitti/kokoro`. A minute of sound takes about 25 seconds.
+- Voice messages sent to a bot are written out on the Mac by `whisper-cli` (`voiceNotes/hearing.ts`), one at a time, about 2 seconds for a short one. The first one downloads the model (574 MB) to `~/.cache/chitti/whisper`. Needs `brew install whisper-cpp ffmpeg`.
 - Proof: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:voice-note` (makes a real note, plays it in Chromium and Firefox at 390 and 1440, light and dark; about 25 seconds). `bun test apps/server/src/voiceNotes` covers the tool. Screenshots land in `.agents/reports/voice-note/`. On Android the player is `features/voiceNote/` over `expo-audio`, which streams the file through a signed link; play, scrub, pause and play two notes in a row on the emulator.
 
 ## Phone assistant (opt-in)

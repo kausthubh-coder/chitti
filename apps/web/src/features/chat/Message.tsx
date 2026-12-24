@@ -14,6 +14,7 @@ import type { Did } from "@chitti/core/chatRows.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
 import { clock } from "@chitti/core/today.logic";
+import { otherFiles } from "@chitti/core/voiceNote.logic";
 import { GitPullRequest, ListChecks, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, delivery, useChitti } from "../../lib/store";
@@ -113,7 +114,7 @@ function ReplyBody({ item }: { item: Talk }) {
     return (
       <>
         {item.part ? <small className="partof">{item.part.name}</small> : null}
-        {item.text}
+        {item.voiceNote ? <VoiceNote item={item} note={item.voiceNote} /> : item.text}
       </>
     );
   if (item.voiceNote) return <VoiceNote item={item} note={item.voiceNote} />;
@@ -261,8 +262,8 @@ export function Message({
   const mine = item.kind === "user";
   const groups = reactionGroups(item.reactions);
   const media =
-    item.kind === "user" && item.attachments?.length ? (
-      <FileCards botId={item.botId} paths={item.attachments.map((a) => a.path)} mine />
+    item.kind === "user" && otherFiles(item.attachments, item.voiceNote).length ? (
+      <FileCards botId={item.botId} paths={otherFiles(item.attachments, item.voiceNote).map((a) => a.path)} mine />
     ) : null;
   const files = item.kind === "bot" ? filesIn(item.text) : [];
   const mediaOnly = media !== null && !item.text.trim();

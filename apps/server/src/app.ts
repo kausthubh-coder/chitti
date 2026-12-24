@@ -131,6 +131,7 @@ import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
 import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
+import { createHearing, type Hear } from "./voiceNotes/hearing.ts";
 import { type Speak, voiceNoteTool } from "./voiceNotes/voiceNotes.ts";
 
 const MODEL_NAMES: Record<string, string> = { claude: "Opus", codex: "Astra" };
@@ -145,6 +146,7 @@ export type AppOptions = {
   manager?: "opus" | "astra";
   voices?: Voices | null;
   speakVoiceNote?: Speak;
+  hearVoiceMessage?: Hear;
   callAwayMs?: number;
   callJoinMs?: number;
   callResumeMs?: number;
@@ -1084,6 +1086,11 @@ export function createChitti(options: AppOptions) {
       for (const exit of exits) options.report?.(exitLine(exit));
     },
     androidRelease: () => latestAndroidRelease(options.home),
+    hearVoice: createHearing({
+      botsHome: options.home,
+      bot: (botId) => log.state().bots[botId],
+      hear: options.hearVoiceMessage,
+    }),
     async saveFile(botId: string, name: string, body: ArrayBuffer) {
       const bot = log.state().bots[botId]?.bot;
       if (!bot) return null;

@@ -1,6 +1,6 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, Voicemail, X } from "lucide-react";
+import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -15,10 +15,12 @@ import {
 import { delivery, useChitti, useNow } from "../../lib/store";
 import { calls } from "../call/callSession";
 import type { DraftStore, Pending } from "./drafts";
+import { hearVoice } from "./hearVoice";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { sendFile } from "./sendFile";
-import { canRecord, VoiceRecorder } from "./VoiceRecorder";
+import { VoiceRecorder } from "./VoiceRecorder";
+import { canRecord } from "./voiceTake";
 
 type Recognition = {
   start(): void;
@@ -257,6 +259,22 @@ export function Composer({
     area.current?.focus();
   };
 
+  const sendVoice = async (file: File) => {
+    if (draft.read().uploading) return;
+    await draft.upload("Sending…", async () => {
+      const path = await sendFile(botId, file.name, file, (part) =>
+        draft.notice(part < 1 ? `Sending… ${Math.floor(part * 100)}%` : "Writing out the words…"),
+      );
+      draft.notice("Writing out the words…");
+      const { words, ...voiceNote } = await hearVoice(botId, path);
+      draft.edit({ text: words, voiceNote });
+      return [{ path, name: file.name, preview: null }];
+    });
+    if (!draft.read().current.voiceNote) return;
+    setRecording(false);
+    send();
+  };
+
   const pickScreen = async () => {
     setMenu(false);
     if (capture.current || uploading) return;
@@ -349,7 +367,7 @@ export function Composer({
         />
       ) : null}
       <div className="crow">
-        <div className="plus">
+        <div className="plus" hidden={recording}>
           <button
             ref={plusRef}
             type="button"
@@ -372,20 +390,17 @@ export function Composer({
                   Part of your screen
                 </button>
               ) : null}
-              {canRecord() && !talking ? (
+              {Speech && !talking ? (
                 <button
                   type="button"
                   className="mi"
-                  disabled={uploading || recording}
                   onClick={() => {
                     setMenu(false);
-                    stopDictation();
-                    setListening(false);
-                    setRecording(true);
+                    dictate();
                   }}
                 >
-                  <Voicemail className="i s" />
-                  Record your voice
+                  <Mic className="i s" />
+                  Dictate
                 </button>
               ) : null}
             </div>
@@ -403,11 +418,12 @@ export function Composer({
         </div>
         {recording ? (
           <VoiceRecorder
-            onAdd={(file) => {
+            busy={uploading}
+            onSend={sendVoice}
+            onClose={() => {
               setRecording(false);
-              void upload([{ file, name: file.name }]);
+              draft.notice("");
             }}
-            onClose={() => setRecording(false)}
             onFail={(why) => {
               setRecording(false);
               draft.notice(why);
@@ -464,8 +480,18 @@ export function Composer({
             <Recording onStop={dictate} />
           ) : (
             <span className="cend">
-              {Speech && !talking ? (
-                <button type="button" className="mic" onClick={dictate} aria-label="Dictate">
+              {canRecord() && !talking && !text.trim() && !pending.length ? (
+                <button
+                  type="button"
+                  className="mic"
+                  disabled={uploading}
+                  onClick={() => {
+                    setMenu(false);
+                    setRecording(true);
+                  }}
+                  aria-label="Record a voice message"
+                  title="Voice message"
+                >
                   <Mic className="i" />
                 </button>
               ) : null}
