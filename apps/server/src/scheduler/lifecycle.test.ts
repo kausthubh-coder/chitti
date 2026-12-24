@@ -155,6 +155,29 @@ test.serial("a queued schedule cannot run old instructions after an edit", async
   expect(f.history()).toEqual([]);
 });
 
+test.serial("a routine that ends with [quiet] keeps its working notes out of the chat", async () => {
+  const f = fixture();
+  f.claude.run = async (request, emit) => {
+    f.claude.heard.push(request.text);
+    emit({ type: "text", itemId: "note", text: "Already tracked; adding a note.", done: true });
+    emit({ type: "step", itemId: "save", step: { kind: "command", title: "Saved the note" } });
+    emit({ type: "text", itemId: "end", text: "[quiet]", done: true });
+    return { session: "grades", status: "completed", error: null };
+  };
+  f.run();
+  await f.idle();
+  const items = f.app.log.state().bots.school!.items;
+  expect(items.filter((i) => i.kind === "bot")).toEqual([]);
+  expect(items.flatMap((i) => (i.kind === "steps" ? i.steps.map(({ title }) => title) : []))).toEqual([
+    "Saved the note",
+    "Already tracked; adding a note.",
+  ]);
+  expect(f.history()[0]?.outcome).toMatchObject({
+    status: "done",
+    reason: "The bot finished without posting a message.",
+  });
+});
+
 test.serial("quiet is a successful check without a message, and a failed attempt stays failed", async () => {
   const f = fixture();
   let fail = true;

@@ -168,6 +168,28 @@ test("stopping the bot while it answers him ends the run it set aside", async ()
   expect(t.outcomes()).toEqual(["skipped"]);
 });
 
+test("a routine's notes before [quiet] stay out of the chat, but what it says to his answer is posted", async () => {
+  const t = start();
+  t.claude.run = async (request, emit) => {
+    t.claude.calls.push({ session: "grades", fresh: !request.session, text: request.text });
+    emit({ type: "session", session: "grades" });
+    emit({ type: "accepted" });
+    const text = isRoutine(request) ? "Now the appeal card." : "I'm sending the appeal.";
+    emit({ type: "text", itemId: "note", text, done: true });
+    if (isRoutine(request)) await askForAppeal(t.app);
+    emit({ type: "text", itemId: "end", text: "[quiet]", done: true });
+    return { session: "grades", status: "completed", error: null };
+  };
+  t.run();
+  await t.idle();
+  expect(t.posted()).toEqual([]);
+  const card = t.app.log.state().bots.school!.items.find((item) => item.kind === "card")!;
+  t.command({ type: "card.answer", botId: "school", itemId: card.id, answer: { type: "option", key: "A" } });
+  await t.until(() => t.claude.calls.length === 2, "his answer to be read");
+  await t.idle();
+  expect(t.posted()).toEqual([{ text: "I'm sending the appeal.", routine: "Grades" }]);
+});
+
 test("his tap on a card a routine posted goes back to that run's session, and the chat's session hears about it", async () => {
   const t = start();
   t.claude.act = async (request) =>
