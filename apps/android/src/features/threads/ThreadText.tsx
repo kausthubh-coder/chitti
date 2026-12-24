@@ -2,6 +2,7 @@ import { hostedThreadLink, type ThreadRef, threadTextParts, threadTitle } from "
 import { router } from "expo-router";
 import { Linking, Text } from "react-native";
 import { useChitti } from "../../lib/store";
+import { FONTS } from "../../lib/theme";
 
 function ThreadName({ thread }: { thread: ThreadRef }) {
   const { state } = useChitti();
@@ -14,7 +15,7 @@ function ThreadName({ thread }: { thread: ThreadRef }) {
       : undefined;
   return (
     <Text
-      style={{ textDecorationLine: open ? "underline" : "none", fontWeight: "600" }}
+      style={{ textDecorationLine: open ? "underline" : "none", fontFamily: FONTS.semibold }}
       onPress={open}
       accessibilityRole={open ? "link" : undefined}
     >
