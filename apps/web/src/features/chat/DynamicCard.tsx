@@ -10,6 +10,7 @@ import {
   type CardField,
   checklistCount,
   drawnBlocks,
+  foldedTo,
   hasFields,
   isField,
   namesItself,
@@ -17,7 +18,9 @@ import {
   optionLetter,
   promptStep,
   sourceHost,
+  statColumns,
   stepProblem,
+  tableList,
   timeChoices,
   timelineGroups,
   valuesFromDraft,
@@ -86,6 +89,75 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
   );
 }
 
+function Fold({ total, children }: { total: number; children: (shown: number) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const few = foldedTo(total);
+  return (
+    <>
+      {children(all ? total : few)}
+      {few < total ? (
+        <button type="button" className="cshowall" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show less" : `Show all ${total}`}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function Table({ columns, rows }: Omit<Extract<CardDisplay, { type: "table" }>, "type">) {
+  const list = tableList(columns, rows);
+  if (list)
+    return (
+      <Fold total={list.length}>
+        {(shown) => (
+          <ul className="crows">
+            {list.slice(0, shown).map((row, i) => (
+              <li key={i}>
+                <b>{row.title}</b>
+                {row.aside ? <span>{row.aside}</span> : null}
+                {row.lines.map((line) => (
+                  <small key={line.label}>{line.text}</small>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Fold>
+    );
+  const numeric = numericColumns(rows, columns.length);
+  const cell = (i: number) => (numeric[i] ? "num" : undefined);
+  return (
+    <Fold total={rows.length}>
+      {(shown) => (
+        <div className="ctable" data-sideways>
+          <table>
+            <thead>
+              <tr>
+                {columns.map((column, i) => (
+                  <th key={i} scope="col" className={cell(i)}>
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, shown).map((row, r) => (
+                <tr key={r}>
+                  {row.map((value, i) => (
+                    <td key={i} className={cell(i)}>
+                      {value}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Fold>
+  );
+}
+
 function Display({
   block,
   botId,
@@ -107,39 +179,11 @@ function Display({
       return <Markdown text={block.text} botId={botId} />;
     case "facts":
       return <Rows rows={block.rows.map((row) => [row.label, row.value] as const)} />;
-    case "table": {
-      const numeric = numericColumns(block.rows, block.columns.length);
-      const cell = (i: number) => (numeric[i] ? "num" : undefined);
-      return (
-        <div className="ctable" data-sideways>
-          <table>
-            <thead>
-              <tr>
-                {block.columns.map((column, i) => (
-                  <th key={i} scope="col" className={cell(i)}>
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row, r) => (
-                <tr key={r}>
-                  {row.map((value, i) => (
-                    <td key={i} className={cell(i)}>
-                      {value}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    }
+    case "table":
+      return <Table columns={block.columns} rows={block.rows} />;
     case "stats":
       return (
-        <div className="cstats">
+        <div className="cstats" style={{ gridTemplateColumns: `repeat(${statColumns(block.items.length)}, 1fr)` }}>
           {block.items.map((stat, i) => (
             <p key={i}>
               <small>{stat.label}</small>
