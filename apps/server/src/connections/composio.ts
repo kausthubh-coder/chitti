@@ -8,6 +8,7 @@ import {
   type CallResult,
   type Connection,
   callerMistake,
+  ResultUnconfirmed,
 } from "./accounts.ts";
 import { parseToolAddress, toolkitTool } from "./apps.logic.ts";
 
@@ -75,6 +76,13 @@ const Output = z.object({ stdout: z.string() });
 const FILE_PART = 30_000;
 const MOST_PARTS = 20;
 
+class ComposioFailed extends Error {}
+
+function whyUnconfirmed(error: unknown): string {
+  if (error instanceof ComposioFailed) return error.message;
+  return error instanceof Error && error.name === "TimeoutError" ? "it took too long" : "the connection dropped";
+}
+
 export function composioFromSecrets(secretsDir: string): Accounts | null {
   let env: string;
   try {
@@ -111,7 +119,7 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) throw new Error(`Composio returned HTTP ${response.status}.`);
+    if (!response.ok) throw new ComposioFailed(`HTTP ${response.status}`);
     const body = await response.text();
     const messages =
       response.headers.get("content-type")?.includes("text/event-stream") || body.startsWith("data:")
@@ -130,7 +138,7 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
         break;
       }
     }
-    throw new Error("Composio returned an unreadable response.");
+    throw new ComposioFailed("an unreadable answer");
   }
 
   async function savedReply(path: string, signal?: AbortSignal): Promise<unknown> {
@@ -242,8 +250,8 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
           tools: [{ tool_slug: address.method, arguments: args, account: account.id }],
           sync_response_to_workbench: false,
         });
-      } catch {
-        throw new Error("Composio didn't confirm the result. Check what happened before trying again.");
+      } catch (error) {
+        throw new ResultUnconfirmed(whyUnconfirmed(error));
       }
       const execution = Execution.safeParse(response.data);
       const result = execution.success ? (execution.data.results[0]?.response ?? response) : response;

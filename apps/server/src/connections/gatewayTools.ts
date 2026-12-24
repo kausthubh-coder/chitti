@@ -23,7 +23,7 @@ import { accountsWithMcp } from "../mcp/accountsWithMcp.ts";
 import type { McpServers } from "../mcp/mcpServers.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { requestAccountAccess } from "./accountAccess.ts";
-import { type Accounts, type CallResult, type Connection, callerMistake } from "./accounts.ts";
+import { type Accounts, type CallResult, type Connection, callerMistake, ResultUnconfirmed } from "./accounts.ts";
 import { botConnections, parseToolAddress, type ToolAddress, toolkitFor, usedToolkits } from "./apps.logic.ts";
 import {
   draftHolds,
@@ -380,6 +380,7 @@ export function gatewayTools(
       ? await readDraft(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal)
       : null;
     const raw = saved?.raw ?? null;
+    let approvedDraft = raw;
     checkAccess();
     if (savedDraft && approvalSignal.aborted) {
       recordOutcome("declined");
@@ -514,6 +515,7 @@ export function gatewayTools(
       );
       const now = updated.isError ? null : await readDraft(address, botId, draftId, mailbox, connected, approvalSignal);
       if (!now || !draftHolds(saved.raw, now.raw, shown, edit)) throw new Error(EDIT_NOT_SAVED);
+      approvedDraft = now.raw;
       return args;
     }
 
@@ -557,16 +559,24 @@ export function gatewayTools(
         throw new Error(CHANGED);
     }
 
-    try {
-      return await finish(
-        await accountCall(
-          address,
-          botId,
-          (dispatch) => accounts!.call(address.path, sentArgs, dispatch, checkAccount),
-          true,
-          approvalSignal,
-        ),
+    const dispatchCall = () =>
+      accountCall(
+        address,
+        botId,
+        (dispatch) => accounts!.call(address.path, sentArgs, dispatch, checkAccount),
+        true,
+        approvalSignal,
       );
+
+    async function sendAgainIfStillDraft(error: unknown): Promise<CallResult> {
+      if (!savedDraft || !(error instanceof ResultUnconfirmed)) throw error;
+      const left = await readDraft(address, botId, savedDraft.draftId, mailbox, connected, approvalSignal);
+      if (!left || left.raw !== approvedDraft) throw error;
+      return dispatchCall();
+    }
+
+    try {
+      return await finish(await dispatchCall().catch(sendAgainIfStillDraft));
     } catch (error) {
       if (wentAhead) permissions.didNotFinish(botId, ruling, wentAhead);
       if (approvalSignal.aborted && error === approvalSignal.reason) {
