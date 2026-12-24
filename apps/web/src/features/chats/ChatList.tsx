@@ -134,7 +134,7 @@ function Peek({ row, away, onTop }: { row: BotRow | undefined; away: boolean; on
 }
 
 export function ChatList({ route, phone, onNewBot }: { route: Route; phone: boolean; onNewBot: () => void }) {
-  const { state } = useChitti();
+  const { state, hasState } = useChitti();
   const bots = useOrderedBots(state);
   const hidden = useHidden();
   const skipped = useSkipped();
@@ -404,7 +404,7 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
                 {showHidden ? "Show fewer" : `${quiet.hiddenCount} hidden`}
               </button>
             ) : null}
-            {bots.length === 0 ? (
+            {hasState && bots.length === 0 ? (
               <button type="button" className="empty-bots" onClick={onNewBot}>
                 <b>No bots yet</b>
                 <span>Make your first one: it gets its own chat, folder and memory.</span>

@@ -1339,6 +1339,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The phone opens Tailscale and Cloudflare at the same time and uses whichever answers first (<code>openFirstRoute</code> in <code>routePicker.logic.ts</code>). When Tailscale opens later, it takes over without a gap. Buttons on notifications use the same fallback in <code>ChittiDevice.kt</code>, but repeat a request on the other route only when the first one never reached the Mac or carries a command ID.</li>
 <li>A message that never got a receipt goes again with the same ID after a drop or a page reload. Chitti runs an ID once.</li>
 <li>When the Mac can't be reached, the Worker answers 503 with <code>x-chitti-mac: unreachable</code>. The app then says the Mac is off or asleep. The phone keeps the newest 40 messages of each chat he opened, so they stay readable.</li>
+<li>The web app opens with the chat list from last time, before Chitti answers. It saves that list in the browser when the tab is hidden (<code>lib/savedList.ts</code>), with the newest 40 messages of each chat he opened. Signing out deletes it, and a new version of the app ignores it.</li>
+<li>IF the web app loses Chitti, THEN it tries again every second for the first minute, then every 5 seconds.</li>
 <li>Clients that declare card ledger support get <code>card.closed</code>. Older clients receive <code>card.answered</code> for a close and a full snapshot when a new card replaces an older one.</li>
 <li>The phone buzzes once for a card still open and under a minute old. A card that closed while you were away never buzzes.</li>
 <li>The socket and scripts are compressed. A reload on a slow link went from 2.37 s to 0.96 s (#73's measurement).</li>
