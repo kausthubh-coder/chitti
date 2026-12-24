@@ -45,7 +45,7 @@ await checkChat("open-again", async ({ page, base, chitti, shot, touch }) => {
   await listShown();
   await page.locator("#m-stand").waitFor();
 
-  await page.goto("about:blank");
+  await page.goto(`${base}/favicon.svg`);
   said("lamp", "A lamp goes with it.");
   await page.goto(`${base}/b/research`);
   await page.locator("#m-stand").waitFor();
