@@ -1,5 +1,6 @@
 import { clock } from "@chitti/core/call.logic";
-import type { ChatItemOf, VoiceNote as Note } from "@chitti/core/protocol";
+import type { Talk } from "@chitti/core/chat.logic";
+import type { VoiceNote as Note } from "@chitti/core/protocol";
 import { noteBars, noteSeconds } from "@chitti/core/voiceNote.logic";
 import { Pause, Play } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -7,16 +8,16 @@ import { Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { feel } from "../../lib/haptics";
 import { useChitti } from "../../lib/store";
-import { useTheme } from "../../lib/theme";
+import { FONTS, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { onCall, useCall } from "../call/callStore";
-import { useVoiceNote, voiceNotes } from "./voiceNotePlayer";
+import { useNoteSpeed, useVoiceNote, voiceNotes } from "./voiceNotePlayer";
 import { placeIn } from "./voiceNotePlayer.logic";
 
 const STEP = 5;
+const LONG_WORDS = 160;
 
-function Wave({ id, note, at, color }: { id: string; note: Note; at: number; color: string }) {
-  const { c } = useTheme();
+function Wave({ id, note, at, color, rest }: { id: string; note: Note; at: number; color: string; rest: string }) {
   const [width, setWidth] = useState(0);
   const length = note.ms / 1000;
   const scrub = (x: number) => voiceNotes.scrub(id, placeIn(x, width, note.ms));
@@ -50,8 +51,8 @@ function Wave({ id, note, at, color }: { id: string; note: Note; at: number; col
               width: 2,
               height: `${height * 0.64}%`,
               borderRadius: 1,
-              backgroundColor: heard ? color : c.ink3,
-              opacity: heard ? 1 : 0.55,
+              backgroundColor: heard ? color : rest,
+              opacity: heard ? 1 : 0.5,
             }}
           />
         ))}
@@ -60,12 +61,16 @@ function Wave({ id, note, at, color }: { id: string; note: Note; at: number; col
   );
 }
 
-export function VoiceNote({ item, note }: { item: ChatItemOf<"bot">; note: Note }) {
+export function VoiceNote({ item, note }: { item: Talk; note: Note }) {
   const { c } = useTheme();
   const { on, at, failed } = useVoiceNote(item.id);
   const [words, setWords] = useState(false);
   const inCall = onCall(useCall());
-  const color = c[useChitti().state.bots[item.botId]?.bot.color ?? "blue"];
+  const speed = useNoteSpeed();
+  const mine = item.kind === "user";
+  const botColor = c[useChitti().state.bots[item.botId]?.bot.color ?? "blue"];
+  const ink = mine ? c.onMe : c.ink;
+  const quiet = mine ? c.onMe : c.ink2;
   useEffect(() => {
     if (inCall) voiceNotes.stop();
   }, [inCall]);
@@ -90,24 +95,50 @@ export function VoiceNote({ item, note }: { item: ChatItemOf<"bot">; note: Note 
             borderRadius: 18,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: c.ink,
+            backgroundColor: ink,
             opacity: inCall ? 0.4 : pressed ? 0.7 : 1,
           })}
         >
-          <Icon size={16} color={c.onInk} fill={c.onInk} strokeWidth={1.75} />
+          <Icon size={16} color={mine ? c.me : c.onInk} fill={mine ? c.me : c.onInk} strokeWidth={1.75} />
         </Pressable>
-        <Wave id={item.id} note={note} at={at} color={color} />
-        <T v="meta" color={c.ink2} style={{ fontVariant: ["tabular-nums"] }}>
+        <Wave id={item.id} note={note} at={at} color={mine ? c.onMe : botColor} rest={mine ? c.onMe : c.ink3} />
+        <Pressable
+          onPress={() => {
+            feel.toggle();
+            voiceNotes.faster();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Speed ${speed} times`}
+          hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
+        >
+          <T v="meta" color={ink} style={{ fontFamily: FONTS.semibold, minWidth: 30, textAlign: "center" }}>
+            {speed}×
+          </T>
+        </Pressable>
+        <T v="meta" color={quiet} style={{ fontVariant: ["tabular-nums"] }}>
           {clock(noteSeconds(note.ms, at) * 1000)}
         </T>
       </View>
       {failed ? (
-        <T v="meta" color={c.ink2} style={{ marginTop: 6 }}>
-          This voice note didn't play. Its words are below.
+        <T v="meta" color={quiet} style={{ marginTop: 6 }}>
+          This {mine ? "voice message" : "voice note"} didn't play.{item.text ? " Its words are below." : ""}
         </T>
       ) : null}
-      {words || failed ? <T style={{ marginTop: 6 }}>{item.text}</T> : null}
-      {failed ? null : (
+      {mine && !item.text ? (
+        <T v="meta" color={quiet} style={{ opacity: 0.75 }}>
+          The words couldn't be written out.
+        </T>
+      ) : null}
+      {item.text && (mine || words || failed) ? (
+        <T
+          color={ink}
+          lines={mine && !words ? 4 : undefined}
+          style={{ marginTop: mine ? 0 : 6, opacity: mine ? 0.75 : 1 }}
+        >
+          {item.text}
+        </T>
+      ) : null}
+      {(mine ? item.text.length > LONG_WORDS : !failed) ? (
         <Pressable
           onPress={() => setWords(!words)}
           accessibilityRole="button"
@@ -115,11 +146,11 @@ export function VoiceNote({ item, note }: { item: ChatItemOf<"bot">; note: Note 
           hitSlop={{ top: 6, bottom: 10, left: 12, right: 12 }}
           style={{ alignSelf: "flex-start", paddingVertical: 4 }}
         >
-          <T v="meta" color={c.ink3}>
-            {words ? "Hide the words" : "Show the words"}
+          <T v="meta" color={mine ? c.onMe : c.ink3}>
+            {mine ? (words ? "Show less" : "Show all") : words ? "Hide the words" : "Show the words"}
           </T>
         </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }

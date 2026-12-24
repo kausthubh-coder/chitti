@@ -1,4 +1,4 @@
-import { FileText, Image, Voicemail } from "lucide-react-native";
+import { FileText, Image } from "lucide-react-native";
 import { Modal, Pressable } from "react-native";
 import Animated, { FadeIn, useReducedMotion, ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,13 +11,11 @@ export function AttachMenu({
   onClose,
   onMedia,
   onFiles,
-  onVoice,
 }: {
   above: number;
   onClose: () => void;
   onMedia: () => void;
   onFiles: () => void;
-  onVoice: (() => void) | null;
 }) {
   const { c } = useTheme();
   const float = useFloat();
@@ -49,7 +47,6 @@ export function AttachMenu({
       >
         <MenuItem label="Photos and videos" icon={Image} onPress={pick(onMedia)} />
         <MenuItem label="Files" icon={FileText} onPress={pick(onFiles)} />
-        {onVoice ? <MenuItem label="Record your voice" icon={Voicemail} onPress={pick(onVoice)} /> : null}
       </Animated.View>
     </Modal>
   );
