@@ -1,8 +1,9 @@
 import { botName } from "@chitti/core/bots.logic";
 import { quoteOf, type Talk } from "@chitti/core/chat.logic";
-import { pictureUrl } from "@chitti/core/files.logic";
+import { fileName, fileType, pictureUrl, thumbnailed } from "@chitti/core/files.logic";
 import type { Bot, PagePart } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
+import { getDocumentAsync } from "expo-document-picker";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
 import { ArrowUp, AudioLines, LayoutPanelTop, Plus, X } from "lucide-react-native";
@@ -12,22 +13,42 @@ import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { feel } from "../../lib/haptics";
-import { fetchChitti } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { Fab, T, useFloat, usePill, usePress } from "../../ui/kit";
+import { Badge, KIND_ICON, kindColor } from "../files/FileCards";
+import { AttachMenu } from "./AttachMenu";
 import { drafts, useDraft } from "./drafts";
 import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
-import { attachmentUpload } from "./upload.logic";
+import { sendFile } from "./sendFile";
 
 const toWrite = new Set<string>();
 
 export function startWriting(bot: DraftOwner, text: string) {
   drafts.write(bot, { text });
   toWrite.add(bot.id);
+}
+
+function AttachedPicture({ botId, path }: { botId: string; path: string }) {
+  const { c } = useTheme();
+  const type = fileType(path);
+  if (type && (type.kind === "image" || thumbnailed(type)))
+    return <ChittiImage path={pictureUrl(botId, path)} style={{ width: 64, height: 64 }} accessibilityLabel={path} />;
+  const kind = type?.kind ?? "text";
+  return (
+    <View
+      accessibilityLabel={path}
+      style={{ width: 64, height: 64, padding: 6, justifyContent: "flex-end", backgroundColor: c.bubble }}
+    >
+      <Badge icon={KIND_ICON[kind]} color={kindColor(kind, c)} size={26} />
+      <T v="meta" color={c.ink2} lines={1}>
+        {fileName(path)}
+      </T>
+    </View>
+  );
 }
 
 export function Composer({
@@ -60,6 +81,8 @@ export function Composer({
   const insets = useSafeAreaInsets();
   const { text, paths } = useDraft(bot);
   const [note, setNote] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [picking, setPicking] = useState(false);
   const input = useRef<TextInput>(null);
   const skillPrefix = skillQuery(text);
   const skills = useSkillOptions(botId, skillPrefix);
@@ -73,34 +96,47 @@ export function Composer({
   );
   const update = (next: string) => drafts.write(bot, { text: next });
   const attachPaths = (added: string[]) => drafts.write(bot, { paths: [...drafts.read(bot).paths, ...added] });
-  const attach = async () => {
-    const picked = await launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true });
-    if (picked.canceled) return;
-    setNote(picked.assets.length === 1 ? "Uploading…" : `Uploading ${picked.assets.length} images…`);
+  const attach = async (files: { name: string; uri: string }[]) => {
+    setUploading(true);
     const added: string[] = [];
-    for (const asset of picked.assets) {
-      const name = asset.fileName ?? `photo-${Date.now()}.${asset.mimeType === "image/png" ? "png" : "jpg"}`;
-      const saved = await fetch(asset.uri)
-        .then((r) => r.blob())
-        .then((body) => {
-          const upload = attachmentUpload(botId, name, body);
-          return fetchChitti(upload.path, upload.init);
-        })
-        .then((r) => (r.ok ? (r.json() as Promise<{ path: string }>) : null))
-        .catch(() => null);
-      if (!saved) {
-        setNote(`Couldn't upload ${name}.`);
-        attachPaths(added);
-        return;
+    try {
+      for (const { name, uri } of files) {
+        setNote(`Attaching ${name}…`);
+        added.push(
+          await sendFile(botId, name, uri, (part) =>
+            setNote(part < 1 ? `Attaching ${name}… ${Math.floor(part * 100)}%` : `Saving ${name} on the Mac…`),
+          ),
+        );
       }
-      added.push(saved.path);
+      setNote(null);
+    } catch (error) {
+      const { name } = files[added.length]!;
+      const why = error instanceof Error && error.message.startsWith("Couldn't attach") ? error.message : null;
+      setNote(why ?? `Couldn't attach ${name}. Try again.`);
+    } finally {
+      attachPaths(added);
+      setUploading(false);
     }
-    setNote(null);
-    attachPaths(added);
+  };
+  const pickMedia = async () => {
+    const picked = await launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true });
+    if (picked.canceled) return;
+    await attach(
+      picked.assets.map(({ uri, fileName, type, mimeType }) => ({
+        uri,
+        name:
+          fileName ??
+          `${type === "video" ? "video" : "photo"}-${Date.now()}.${mimeType?.split("/")[1] ?? (type === "video" ? "mp4" : "jpg")}`,
+      })),
+    );
+  };
+  const pickFiles = async () => {
+    const picked = await getDocumentAsync({ multiple: true });
+    if (!picked.canceled) await attach(picked.assets.map(({ uri, name }) => ({ uri, name })));
   };
   const send = () => {
     const value = text.trim();
-    if (!value && !paths.length) return;
+    if (uploading || (!value && !paths.length)) return;
     feel.commit();
     sendMessage({
       botId,
@@ -240,11 +276,7 @@ export function Composer({
           >
             {paths.map((path) => (
               <View key={path} style={[{ width: 64, height: 64, borderRadius: 14, overflow: "hidden" }, float]}>
-                <ChittiImage
-                  path={pictureUrl(botId, path)}
-                  style={{ width: 64, height: 64 }}
-                  accessibilityLabel={path}
-                />
+                <AttachedPicture botId={botId} path={path} />
                 <Pressable
                   onPress={() => drafts.write(bot, { paths: paths.filter((other) => other !== path) })}
                   accessibilityRole="button"
@@ -268,9 +300,16 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach images" onPress={attach}>
-          <Plus size={20} color={c.ink} strokeWidth={2} />
+        <Fab label="Attach photos and files" onPress={() => !uploading && setPicking(true)}>
+          <Plus size={20} color={uploading ? c.ink3 : c.ink} strokeWidth={2} />
         </Fab>
+        {picking ? (
+          <AttachMenu
+            onClose={() => setPicking(false)}
+            onMedia={() => void pickMedia()}
+            onFiles={() => void pickFiles()}
+          />
+        ) : null}
         <View
           style={[
             {

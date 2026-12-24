@@ -5,6 +5,7 @@ import { fileName, fileType, previewable, thumbnailed } from "@chitti/core/files
 import type { FileInfo, FileLink } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
+import type { CloudFiles } from "./cloudFiles.ts";
 import { ancestors, botFilePath, lockedUntil, PAGE_POLICY, pagePath, type Reserved } from "./pages.logic.ts";
 import { filePreview, previewFormat } from "./previews.ts";
 
@@ -58,7 +59,7 @@ function fileResponse(req: Request, file: Bun.BunFile, size: number, headers: He
   return new Response(req.method === "HEAD" ? null : range ? file.stream() : file, { headers });
 }
 
-export function createFiles(home: string, hasBot: (botId: string) => boolean) {
+export function createFiles(home: string, hasBot: (botId: string) => boolean, cloud: CloudFiles | null = null) {
   const links = new Map<string, Grant>();
 
   async function open(botId: string, path: string | null, scope?: string): Promise<OpenFile | Response> {
@@ -115,7 +116,11 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean) {
     const file = await open(botId, path, scope);
     if (file instanceof Response) return file;
     const { source, type, info } = file;
-    if (view === "file-info") return Response.json(info, { headers: FILE_HEADERS });
+    const attachment = disposition(fileName(info.path));
+    if (view === "file-info")
+      return Response.json(cloud ? { ...info, cloudUrl: cloud.link(botId, source, info, attachment) } : info, {
+        headers: FILE_HEADERS,
+      });
     if (view === "preview" || view === "thumb") {
       if (!info[view]) return notFound();
       const generated = await filePreview(home, botId, source, info, type, view);
@@ -141,13 +146,15 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean) {
       const body = Bun.file(generated);
       return fileResponse(req, body, body.size, headers);
     }
+    if (download && cloud?.stored(botId, info))
+      return new Response(null, {
+        status: 302,
+        headers: { ...FILE_HEADERS, location: cloud.link(botId, source, info, attachment) },
+      });
     const headers = new Headers({ ...FILE_HEADERS, "content-type": type.mime });
     if (type.kind === "page" || type.kind === "text" || type.mime === "image/svg+xml")
       headers.set("content-security-policy", PAGE_POLICY);
-    headers.set(
-      "content-disposition",
-      download || info.preview || type.kind === "archive" ? disposition(fileName(info.path)) : "inline",
-    );
+    headers.set("content-disposition", download || info.preview || type.kind === "archive" ? attachment : "inline");
     return fileResponse(req, Bun.file(source), info.size, headers);
   }
 

@@ -2,7 +2,6 @@ import {
   type FileKind,
   fileName,
   fileType,
-  fileUrl,
   formatBytes,
   pictureUrl,
   thumbnailed,
@@ -10,7 +9,6 @@ import {
 } from "@chitti/core/files.logic";
 import {
   AudioLines,
-  Download,
   FileArchive,
   FileImage,
   FileSpreadsheet,
@@ -25,6 +23,7 @@ import {
 import { type MouseEvent, useState } from "react";
 import { navigate, pathOf } from "../../lib/router";
 import { ChatImage } from "./ChatImage";
+import { DownloadLink } from "./DownloadLink";
 import { useFileInfo } from "./useFileInfo";
 import "./files.css";
 
@@ -119,9 +118,7 @@ function FileCard({ botId, path }: { botId: string; path: string }) {
           </a>
           <span className="meta">{size ? `${type.label} · ${size}` : type.label}</span>
         </span>
-        <a className="get" href={fileUrl(botId, path, true)} download={name} aria-label={`Download ${name}`}>
-          <Download className="i s" />
-        </a>
+        <DownloadLink className="get" botId={botId} path={path} label={`Download ${name}`} />
       </span>
     </div>
   );

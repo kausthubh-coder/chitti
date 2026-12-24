@@ -1,12 +1,13 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import { fileName, fileType, fileUrl, formatBytes, previewUrl, thumbUrl } from "@chitti/core/files.logic";
-import { Download, ExternalLink, X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
 import { Markdown } from "../../ui/Markdown";
+import { DownloadLink } from "./DownloadLink";
 import { KIND_ICON } from "./FileCards";
 import { ImageViewer, showFileDialog } from "./ImageViewer";
 import { InlineImage, PageImages } from "./PageImages";
@@ -49,11 +50,7 @@ export function FileView({ botId, path }: { botId: string; path: string }) {
       </div>
       <span className="grow" />
       {page && info.status !== "missing" ? <PageImages botId={botId} src={src} /> : null}
-      {page ? null : (
-        <a className="btn press" href={fileUrl(botId, path, true)} download={fileName(path)} aria-label="Download">
-          <Download className="i s" />
-        </a>
-      )}
+      {page ? null : <DownloadLink className="btn press" botId={botId} path={path} label="Download" />}
       <a className="btn press" href={src} target="_blank" rel="noreferrer" aria-label="Open in a new tab">
         <ExternalLink className="i s" />
       </a>
@@ -196,10 +193,9 @@ function Solo({ botId, path, note, thumb = false }: { botId: string; path: strin
           {thumb ? <img src={thumbUrl(botId, path)} alt="" /> : <Badge path={path} />}
           <b>{fileName(path)}</b>
           <p>{note}</p>
-          <a className="btn press" href={fileUrl(botId, path, true)} download={fileName(path)}>
-            <Download className="i s" />
+          <DownloadLink className="btn press" botId={botId} path={path}>
             Download
-          </a>
+          </DownloadLink>
         </div>
       </div>
     </div>

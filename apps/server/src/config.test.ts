@@ -27,13 +27,29 @@ test("only a checkout's own data may trust every program on this Mac as him", ()
 });
 
 test("a checkout keeps its keychain secrets apart from production's", () => {
-  const items = ({ elevenLabsItem, onePasswordItem, mcpItem, googleMapsItem }: ReturnType<typeof loadConfig>) => [
+  const items = ({
     elevenLabsItem,
     onePasswordItem,
     mcpItem,
     googleMapsItem,
+    cloudFilesItem,
+    cloudFilesBucket,
+  }: ReturnType<typeof loadConfig>) => [
+    elevenLabsItem,
+    onePasswordItem,
+    mcpItem,
+    googleMapsItem,
+    cloudFilesItem,
+    cloudFilesBucket,
   ];
-  const production = ["chitti-elevenlabs", "op-agent-token", "chitti-mcp", "google-maps-key"];
+  const production = [
+    "chitti-elevenlabs",
+    "op-agent-token",
+    "chitti-mcp",
+    "google-maps-key",
+    "chitti-cloud-files",
+    "chitti-files",
+  ];
   expect(items(loadConfig({ PORT: "4870" }))).toEqual(production);
   expect(items(loadConfig({ PORT: "5000", CHITTI_HOME: "/tmp/chitti-dev" }))).toEqual(
     production.map((item) => `${item}-dev`),

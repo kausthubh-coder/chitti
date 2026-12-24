@@ -17,6 +17,7 @@ import { calls } from "../call/callSession";
 import type { DraftStore, Pending } from "./drafts";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
+import { sendFile } from "./sendFile";
 
 type Recognition = {
   start(): void;
@@ -234,22 +235,18 @@ export function Composer({
         const added: Pending[] = [];
         for (const { file, name, source } of files) {
           try {
-            const res = await fetch(`/api/bots/${botId}/files?name=${encodeURIComponent(name)}`, {
-              method: "POST",
-              headers: { "x-chitti": "1" },
-              body: file,
-            });
-            if (!res.ok) throw Error();
-            const { path } = (await res.json()) as { path: string };
+            const path = await sendFile(botId, name, file, (part) =>
+              draft.notice(part < 1 ? `Attaching ${name}… ${Math.floor(part * 100)}%` : `Saving ${name} on the Mac…`),
+            );
             added.push({
               path,
               name,
               source,
               preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
             });
-          } catch {
+          } catch (error) {
             if (added.length) draft.edit({ files: [...draft.read().current.files, ...added] });
-            throw new Error(`Couldn't attach ${name}. Try again.`);
+            throw error instanceof TypeError ? new Error(`Couldn't attach ${name}. Try again.`) : error;
           }
         }
         return added;
