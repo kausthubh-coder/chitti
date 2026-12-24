@@ -283,6 +283,9 @@ export function decide(
       if (!command.text.trim() && !attachments.length) throw new Rejected("Write something or attach a file.");
       if (attachments.some((a) => pagePath(a.path) !== a.path))
         throw new Rejected(`That attachment isn't in ${command.botId}'s folder.`);
+      const { voiceNote } = command;
+      if (voiceNote && !attachments.some((a) => a.path === voiceNote.path))
+        throw new Rejected("Attach the recording to its voice message.");
       const questions = Object.values(state.cards).filter(
         (card) =>
           card.botId === command.botId &&
@@ -303,6 +306,7 @@ export function decide(
               ? { privateToChat: true as const }
               : {}),
             ...(attachments.length ? { attachments } : {}),
+            ...(voiceNote ? { voiceNote } : {}),
             ...(quote ? { replyTo: quote } : {}),
             ...(command.part && page ? { part: { ...command.part, title: page.title, file: page.file } } : {}),
           },

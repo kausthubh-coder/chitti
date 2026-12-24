@@ -1761,12 +1761,16 @@ export const VoiceNote = z.object({
 });
 export type VoiceNote = z.infer<typeof VoiceNote>;
 
+export const HeardVoice = VoiceNote.extend({ words: z.string() });
+export type HeardVoice = z.infer<typeof HeardVoice>;
+
 export const ChatItem = z.discriminatedUnion("kind", [
   z.object({
     ...ItemBase,
     kind: z.literal("user"),
     text: z.string(),
     attachments: z.array(Attachment).optional(),
+    voiceNote: VoiceNote.optional(),
     spoken: z.literal(true).optional(),
     notHisWords: z.literal(true).optional(),
     part: PagePart.extend({ title: z.string(), file: z.string() }).optional(),
@@ -2298,6 +2302,7 @@ export const Command = z.discriminatedUnion("type", [
     botId: z.string(),
     text: z.string().max(20000),
     attachments: z.array(Attachment).max(10).optional(),
+    voiceNote: VoiceNote.optional(),
     replyTo: z.string().optional(),
     quoteText: z.string().min(1).max(2000).optional(),
     part: PagePart.optional(),

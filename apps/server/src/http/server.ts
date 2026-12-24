@@ -7,6 +7,7 @@ import { MCP_CALLBACK } from "@chitti/core/mcp.logic";
 import {
   AddAccountRequest,
   type AppSearch,
+  Attachment,
   BrowserClientMessage,
   type BrowserMessage,
   CALL_POSITION_BYTES,
@@ -80,6 +81,7 @@ const PHONE_REQUESTS = "/api/phone/requests";
 const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const START_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads$/;
 const FINISH_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads\/([0-9a-f-]{36})$/;
+const HEAR_VOICE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/hear$/;
 const BOT_FILE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/(page|file-info|preview|thumb)\/(.+)$/;
 const LIVE_PAGE_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)$/;
 const MINT_PAGE_LINK_PATH = /^\/api\/pages\/([A-Za-z0-9-]+)\/link$/;
@@ -740,6 +742,17 @@ export function startHttp(opts: {
       if (form instanceof Response) return form;
       const result = await chitti.cloudFiles?.finish(finishUpload[1]!, finishUpload[2]!);
       return Response.json(result ?? { error: "This upload has expired." }, { headers: NO_STORE });
+    }
+    const hearVoice = HEAR_VOICE_PATH.exec(url.pathname);
+    if (hearVoice && req.method === "POST") {
+      const form = await privateForm(req, publicSession?.origin);
+      if (form instanceof Response) return form;
+      const input = Attachment.safeParse(form);
+      if (!input.success) return Response.json({ error: "Record it again." }, { status: 400, headers: NO_STORE });
+      server.timeout(req, 0);
+      const heard = await chitti.hearVoice(hearVoice[1]!, input.data.path);
+      if (!heard) return new Response("no such bot", { status: 404 });
+      return Response.json(heard, { status: "error" in heard ? 409 : 200, headers: NO_STORE });
     }
     const upload = UPLOAD_PATH.exec(url.pathname);
     if (upload && req.method === "POST") {

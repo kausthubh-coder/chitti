@@ -88,3 +88,45 @@
   position: absolute;
   inset: -8px -10px;
 }
+.cx .vspeed {
+  position: relative;
+  flex: none;
+  min-width: 36px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font: 600 12px / 18px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.cx .vspeed::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+.cx .vnote.mine {
+  .vbtn {
+    background: var(--on-me);
+    color: var(--me);
+  }
+  .vwave i {
+    background: currentColor;
+    opacity: 0.4;
+  }
+  .vwave i.on {
+    opacity: 1;
+  }
+  .vtime,
+  .vmore {
+    color: inherit;
+  }
+  .vwords,
+  .vmore {
+    opacity: 0.75;
+  }
+  .vwords.few {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+}

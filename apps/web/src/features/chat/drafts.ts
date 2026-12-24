@@ -1,4 +1,4 @@
-import type { Attachment, Bot, PagePart, Quote, Receipt } from "@chitti/core/protocol";
+import type { Attachment, Bot, PagePart, Quote, Receipt, VoiceNote } from "@chitti/core/protocol";
 
 export const pendingChatKey = "chitti.pending-chat.v1";
 export function forgetChatRecovery() {
@@ -9,7 +9,13 @@ export function forgetChatRecovery() {
 
 export type Pending = Attachment & { name: string; preview: string | null; source?: string };
 export type Reply = { quote: Quote; selection?: boolean };
-export type Draft = { text: string; files: Pending[]; reply: Reply | null; part?: PagePart | undefined };
+export type Draft = {
+  text: string;
+  files: Pending[];
+  reply: Reply | null;
+  part?: PagePart | undefined;
+  voiceNote?: VoiceNote | undefined;
+};
 type State = { current: Draft; saved: Draft[]; notice: string; uploading: boolean };
 
 const empty = (): Draft => ({ text: "", files: [], reply: null });
@@ -52,7 +58,11 @@ function createDraft() {
     },
     remove(file: Pending) {
       releaseFiles([file]);
-      edit({ files: state.current.files.filter((v) => v !== file) });
+      const { voiceNote } = state.current;
+      edit({
+        files: state.current.files.filter((v) => v !== file),
+        voiceNote: voiceNote?.path === file.path ? undefined : voiceNote,
+      });
     },
     async send(dispatch: (draft: Draft) => Promise<Receipt | null>) {
       const sent = state.current;
