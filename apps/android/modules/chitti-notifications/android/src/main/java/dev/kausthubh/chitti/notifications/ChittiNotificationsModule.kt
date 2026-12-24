@@ -372,6 +372,14 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiUpdater.versionCode(it) } ?: 0L
     }
 
+    Function("showUpload") { botId: String, text: String ->
+      appContext.reactContext?.let { ChittiUploadService.show(it, botId, text) }
+    }
+
+    Function("stopUpload") {
+      appContext.reactContext?.let { ChittiUploadService.stop(it) }
+    }
+
     AsyncFunction("saveFile") { source: String, name: String ->
       ChittiFiles.save(requireNotNull(appContext.reactContext), Uri.parse(source), name)
     }

@@ -7,10 +7,12 @@ import { useFloat } from "../../ui/kit";
 import { MenuItem } from "../../ui/MenuItem";
 
 export function AttachMenu({
+  above,
   onClose,
   onMedia,
   onFiles,
 }: {
+  above: number;
   onClose: () => void;
   onMedia: () => void;
   onFiles: () => void;
@@ -33,7 +35,7 @@ export function AttachMenu({
           {
             position: "absolute",
             left: 12,
-            bottom: insets.bottom + 66,
+            bottom: insets.bottom + 22 + above,
             width: 224,
             padding: 6,
             borderRadius: 20,

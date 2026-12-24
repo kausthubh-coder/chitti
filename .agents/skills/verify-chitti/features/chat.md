@@ -26,6 +26,7 @@ Click a bot in the list, type in "Message <bot>".
 
 - Attachments with the fake harness: the reply ends "(saw N images)", and a steered message's "Also noted" line says the same. `bun run e2e:attachments <webUrl> [bot]` (lab seed, default errands) picks a file, pastes a PNG, sends, waits for that line, then renames the bot, reloads, checks the id and URL stayed, and puts the name back. Screenshots land in `.verify/attachments/`.
 - Large files and R2: `bun run build`, then `bun run e2e:cloud-files`. It uploads a 130 MB video through the composer to the real `chitti-files-dev` bucket, checks the bytes in the bot's folder, sends it, downloads a file, stops the server and downloads it again, then deletes its copies. It reads the key from the keychain item `chitti-cloud-files-dev`, or `CHITTI_CLOUD_FILES_KEY`. The upload runs at the speed of the connection (7 minutes at 2.8 Mbit/s). Screenshots land in `.verify/cloud-files/`.
+- Android uploads: start a 130 MB upload, press Home for 90 seconds and open the app again: it is still going or done, and a notification showed its progress. Then leave the chat and return during an upload: the progress line is there and Send is dimmed.
 - Proof that a real model sees the image: create a bot on a real-harness server, upload a screenshot with text on it, send `chat.send` with `attachments: [{ path }]` and ask what it says.
 
 - The fake harness replies `Got it: <your text>`. Send `work: <task>` to make it delegate. Wait for "I'm on it.", the helper in the steps and a reply with the task result.

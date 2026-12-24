@@ -8,7 +8,7 @@ import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
 import { ArrowUp, AudioLines, LayoutPanelTop, Plus, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,7 +23,7 @@ import { drafts, useDraft } from "./drafts";
 import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
-import { sendFile } from "./sendFile";
+import { uploads, useUpload } from "./uploads";
 
 const toWrite = new Set<string>();
 
@@ -80,8 +80,8 @@ export function Composer({
   const squish = usePress();
   const insets = useSafeAreaInsets();
   const { text, paths } = useDraft(bot);
-  const [note, setNote] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const { note, busy: uploading } = useUpload(botId);
+  const [boxHeight, setBoxHeight] = useState(44);
   const [picking, setPicking] = useState(false);
   const input = useRef<TextInput>(null);
   const skillPrefix = skillQuery(text);
@@ -95,33 +95,11 @@ export function Composer({
     }, [botId]),
   );
   const update = (next: string) => drafts.write(bot, { text: next });
-  const attachPaths = (added: string[]) => drafts.write(bot, { paths: [...drafts.read(bot).paths, ...added] });
-  const attach = async (files: { name: string; uri: string }[]) => {
-    setUploading(true);
-    const added: string[] = [];
-    try {
-      for (const { name, uri } of files) {
-        setNote(`Attaching ${name}…`);
-        added.push(
-          await sendFile(botId, name, uri, (part) =>
-            setNote(part < 1 ? `Attaching ${name}… ${Math.floor(part * 100)}%` : `Saving ${name} on the Mac…`),
-          ),
-        );
-      }
-      setNote(null);
-    } catch (error) {
-      const { name } = files[added.length]!;
-      const why = error instanceof Error && error.message.startsWith("Couldn't attach") ? error.message : null;
-      setNote(why ?? `Couldn't attach ${name}. Try again.`);
-    } finally {
-      attachPaths(added);
-      setUploading(false);
-    }
-  };
   const pickMedia = async () => {
     const picked = await launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true });
     if (picked.canceled) return;
-    await attach(
+    await uploads.attach(
+      bot,
       picked.assets.map(({ uri, fileName, type, mimeType }) => ({
         uri,
         name:
@@ -132,7 +110,11 @@ export function Composer({
   };
   const pickFiles = async () => {
     const picked = await getDocumentAsync({ multiple: true });
-    if (!picked.canceled) await attach(picked.assets.map(({ uri, name }) => ({ uri, name })));
+    if (!picked.canceled)
+      await uploads.attach(
+        bot,
+        picked.assets.map(({ uri, name }) => ({ uri, name })),
+      );
   };
   const send = () => {
     const value = text.trim();
@@ -146,6 +128,7 @@ export function Composer({
       ...(part ? { part } : {}),
     });
     drafts.clear(bot);
+    uploads.forgetNote(botId);
     onCancelReply();
     onCancelPart?.();
   };
@@ -300,17 +283,26 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab label="Attach photos and files" onPress={() => !uploading && setPicking(true)}>
+        <Fab
+          label="Attach photos and files"
+          onPress={() => {
+            if (uploading) return;
+            Keyboard.dismiss();
+            setPicking(true);
+          }}
+        >
           <Plus size={20} color={uploading ? c.ink3 : c.ink} strokeWidth={2} />
         </Fab>
         {picking ? (
           <AttachMenu
+            above={boxHeight}
             onClose={() => setPicking(false)}
             onMedia={() => void pickMedia()}
             onFiles={() => void pickFiles()}
           />
         ) : null}
         <View
+          onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}
           style={[
             {
               flex: 1,
@@ -351,6 +343,7 @@ export function Composer({
           {act ? (
             <Pressable
               onPress={act}
+              disabled={canSend && uploading}
               onPressIn={squish.onPressIn}
               onPressOut={squish.onPressOut}
               accessibilityRole="button"
@@ -367,6 +360,7 @@ export function Composer({
                     alignItems: "center",
                     justifyContent: "center",
                     backgroundColor: c.me,
+                    opacity: canSend && uploading ? 0.4 : 1,
                   },
                   squish.style,
                 ]}
