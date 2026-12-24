@@ -47,7 +47,7 @@ export function fakeT3Api(dir: string) {
       model: model.model,
       worktreePath: null,
       branch: null,
-      updatedAt: "2026-12-21T06:00:00.000Z",
+      updatedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
     };
     state.messages[id] = [{ role: "user", text, runId: run(id, 1) }];
     writeFileSync(statePath, JSON.stringify(state));
