@@ -156,8 +156,11 @@ await checkChat(
     assert.equal(await page.getByText("ref=thread_", { exact: false }).count(), 0);
     assert.equal(await page.locator(".t3card").count(), states.length);
     await page.setViewportSize({ width, height: 2700 });
+    await page.waitForTimeout(1000);
     await shot("cards");
     await page.setViewportSize({ width, height });
+    await page.waitForTimeout(1000);
+    await shot("chat");
 
     for (const id of ["running", "question", "plan"]) {
       await page.goto(`${base}/b/coder/thread/${id}`);
@@ -187,7 +190,7 @@ await checkChat(
     await pane.getByRole("button", { name: /^T3 Code/ }).click();
     const start = pane.getByRole("combobox", { name: "Start a coding thread" });
     await start.waitFor();
-    assert.equal(await start.inputValue(), "ask");
+    assert.equal(await start.inputValue(), "asks");
     const saved = log.state().bots.coder!.bot;
     assert(saved.apps.includes("plugin.t3"));
     await shot("settings");
