@@ -47,6 +47,9 @@ export function createUploads(phone: {
       }
       set(bot.id, { note: failed, busy: false });
     },
+    say(botId: string, note: string) {
+      if (!read(botId).busy) set(botId, { note, busy: false });
+    },
     forgetNote(botId: string) {
       if (!read(botId).busy) set(botId, IDLE);
     },

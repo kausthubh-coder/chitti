@@ -24,6 +24,7 @@ import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { uploads, useUpload } from "./uploads";
+import { VoiceRecorder } from "./VoiceRecorder";
 
 const toWrite = new Set<string>();
 
@@ -83,6 +84,7 @@ export function Composer({
   const { note, busy: uploading } = useUpload(botId);
   const [boxHeight, setBoxHeight] = useState(44);
   const [picking, setPicking] = useState(false);
+  const [recording, setRecording] = useState(false);
   const input = useRef<TextInput>(null);
   const skillPrefix = skillQuery(text);
   const skills = useSkillOptions(botId, skillPrefix);
@@ -286,12 +288,12 @@ export function Composer({
         <Fab
           label="Attach photos and files"
           onPress={() => {
-            if (uploading) return;
+            if (uploading || recording) return;
             Keyboard.dismiss();
             setPicking(true);
           }}
         >
-          <Plus size={20} color={uploading ? c.ink3 : c.ink} strokeWidth={2} />
+          <Plus size={20} color={uploading || recording ? c.ink3 : c.ink} strokeWidth={2} />
         </Fab>
         {picking ? (
           <AttachMenu
@@ -299,12 +301,27 @@ export function Composer({
             onClose={() => setPicking(false)}
             onMedia={() => void pickMedia()}
             onFiles={() => void pickFiles()}
+            onVoice={onCall ? () => setRecording(true) : null}
+          />
+        ) : null}
+        {recording ? (
+          <VoiceRecorder
+            onAdd={(file) => {
+              setRecording(false);
+              void uploads.attach(bot, [file]);
+            }}
+            onClose={() => setRecording(false)}
+            onFail={(why) => {
+              setRecording(false);
+              uploads.say(botId, why);
+            }}
           />
         ) : null}
         <View
           onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}
           style={[
             {
+              display: recording ? "none" : "flex",
               flex: 1,
               minHeight: 44,
               borderRadius: 22,
