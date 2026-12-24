@@ -113,7 +113,7 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
   return (
     <article className={`acard t3card tone-${view.tone}`} aria-label={`Coding thread ${view.title}: ${view.status}`}>
       <p className="cwho">
-        Coding in <bdi>{view.project}</bdi> <span className="t3-status">{view.status}</span>
+        {view.place} <span className="t3-status">{view.status}</span>
       </p>
       <button type="button" className="ct t3-title" onClick={open}>
         <bdi>{view.title}</bdi>

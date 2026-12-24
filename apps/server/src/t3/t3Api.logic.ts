@@ -1,7 +1,58 @@
 import type { T3Thread, ThreadDetail, ThreadItem } from "@chitti/core/protocol";
+import { folderName } from "@chitti/core/t3Card.logic";
 import { z } from "zod";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { T3Providers } from "./t3Api.ts";
+
+const rowPullRequest = z.object({
+  url: z.string(),
+  number: z.number(),
+  source: z.string().optional(),
+  snapshot: z.object({ state: z.string().nullish() }).nullish(),
+});
+
+export const threadRow = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  projectId: z.string(),
+  status: z.string().min(1),
+  activityRunStatus: z.string().nullish(),
+  modelSelection: z.object({ instanceId: z.string(), model: z.string() }),
+  pendingRuntimeRequest: z.unknown().optional(),
+  pendingBackgroundTasks: z.array(z.object({ kind: z.string(), awaited: z.boolean().optional() })).catch([]),
+  pullRequests: z.array(rowPullRequest).nullish(),
+  linkedPullRequest: rowPullRequest.nullish(),
+  worktreePath: z.string().nullish(),
+  branch: z.string().nullish(),
+  latestRunId: z.string().nullish(),
+  activeRunId: z.string().nullish(),
+  lastError: z.string().nullish(),
+  latestVisibleMessage: z.object({ role: z.string(), text: z.string() }).nullish(),
+  lineage: z.object({ relationshipToParent: z.string().nullish() }).optional(),
+  updatedAt: z.string().min(1),
+  settledAt: z.string().nullish(),
+  archivedAt: z.string().nullish(),
+});
+export type ThreadRow = z.infer<typeof threadRow>;
+
+export const isOpen = ({ status }: { status: string }) =>
+  ["preparing", "queued", "starting", "running", "waiting"].includes(status);
+
+export function rankedRows(find: string, rows: ThreadRow[], bySearch: string[]): ThreadRow[] {
+  const wanted = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
+  const place = (row: ThreadRow) => {
+    const title = row.title.toLowerCase();
+    if (wanted.every((word) => title.includes(word))) return -1;
+    const at = bySearch.indexOf(row.id);
+    return at < 0 ? Number.POSITIVE_INFINITY : at;
+  };
+  return unique
+    .map((row) => ({ row, place: place(row) }))
+    .filter(({ place }) => place < Number.POSITIVE_INFINITY)
+    .sort((a, b) => a.place - b.place || b.row.updatedAt.localeCompare(a.row.updatedAt))
+    .map(({ row }) => row);
+}
 
 const rawQuestion = z.object({
   id: z.string(),
@@ -22,6 +73,7 @@ const turnItem = z.object({
   text: z.string().optional(),
   messageId: z.string().optional(),
   creationSource: z.string().optional(),
+  createdBy: z.string().optional(),
   toolName: z.string().nullish(),
   input: z.unknown().optional(),
   description: z.string().optional(),
@@ -61,7 +113,9 @@ export const snapshot = z.object({
       interactionMode: z.string().optional(),
       worktreePath: z.string().nullish(),
     }),
-    runs: z.array(z.object({ id: z.string(), ordinal: z.number(), status: z.string() })),
+    runs: z.array(
+      z.object({ id: z.string(), ordinal: z.number(), status: z.string(), userMessageId: z.string().nullish() }),
+    ),
     runtimeRequests: z.array(
       z.object({
         id: z.string(),
@@ -116,7 +170,6 @@ const oneLine = (text: string, max: number) => {
   const line = withoutSecrets(text.trim().split("\n")[0] ?? "");
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
-const baseName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 const pathIn = z.object({ file_path: z.string() });
 const when = (item: TurnItem) => Date.parse(item.startedAt ?? item.updatedAt ?? "") || 0;
 const ended = (item: TurnItem) => Date.parse(item.completedAt ?? item.updatedAt ?? "") || when(item);
@@ -138,7 +191,7 @@ function stepOf(item: TurnItem): ThreadStep | null {
     case "file_change":
       return {
         kind: "edit",
-        title: `${EDITS[item.operation ?? ""] ?? "Changed"} ${baseName(item.fileName ?? "a file")}`,
+        title: `${EDITS[item.operation ?? ""] ?? "Changed"} ${folderName(item.fileName ?? "a file")}`,
         at,
         ...failed,
       };
@@ -163,7 +216,7 @@ function stepOf(item: TurnItem): ThreadStep | null {
       const tool = name.replace(/^mcp__[^_]+(?:_[^_]+)*__/, "").replaceAll("_", " ");
       return {
         kind: name === "Grep" || name === "Glob" ? "search" : "tool",
-        title: path.success ? `${tool} ${baseName(path.data.file_path)}` : `Used ${tool}`,
+        title: path.success ? `${tool} ${folderName(path.data.file_path)}` : `Used ${tool}`,
         at,
         ...failed,
       };
@@ -196,10 +249,10 @@ const DECISIONS: Record<string, string> = {
 
 const isAnswerEcho = (item: TurnItem) => item.messageId?.startsWith("async-answer:") === true;
 
-export function threadItems(view: Snapshot, tracked: Pick<T3Thread, "hisRuns">): ThreadItem[] {
+export function threadItems(view: Snapshot, tracked: Pick<T3Thread, "his" | "hisRuns">): ThreadItem[] {
   const { turnItems, runtimeRequests, runs } = view.projection;
   const requests = new Map(runtimeRequests.map((r) => [r.id, r]));
-  const firstRun = runs.find((r) => r.ordinal === 1)?.id;
+  const briefRun = tracked.his ? undefined : runs.find((r) => r.ordinal === 1)?.id;
   const items: ThreadItem[] = [];
   for (const item of turnItems) {
     const { id } = item;
@@ -216,7 +269,7 @@ export function threadItems(view: Snapshot, tracked: Pick<T3Thread, "hisRuns">):
     if (item.type === "user_message" && item.text?.trim() && !isAnswerEcho(item)) {
       const his =
         (item.runId && tracked.hisRuns?.includes(item.runId)) ||
-        (["web", "mobile"].includes(item.creationSource ?? "") && item.runId !== firstRun);
+        (["web", "mobile"].includes(item.creationSource ?? "") && (!briefRun || item.runId !== briefRun));
       items.push({ kind: "message", id, at, who: his ? "you" : "bot", text: withoutSecrets(item.text) });
     } else if (item.type === "assistant_message" && item.text?.trim())
       items.push({ kind: "message", id, at, who: "agent", text: withoutSecrets(item.text) });
@@ -387,7 +440,7 @@ export const totalsOf = (files: ThreadDetail["files"]): NonNullable<T3Thread["ch
 
 export function threadDetail(
   view: Snapshot,
-  tracked: Pick<T3Thread, "hisRuns">,
+  tracked: Pick<T3Thread, "his" | "hisRuns">,
   files: FileDiff[],
   providers: T3Providers,
 ): ThreadDetail {

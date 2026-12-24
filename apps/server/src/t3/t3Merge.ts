@@ -13,7 +13,7 @@ export async function askToMerge(
 ): Promise<string> {
   const owner = log.state().t3Threads[id]?.botId;
   if (!owner) return "Chitti didn't start that thread.";
-  const { thread: t } = await t3.show(id, 0);
+  const { thread: t } = await t3.show(id);
   const pr = pullRequestOf(t);
   if (!pr) return "That thread has no pull request yet.";
   if (pr.state !== "open") return `PR #${pr.number} is already ${pr.state}.`;
@@ -47,7 +47,8 @@ export async function askToMerge(
     },
     () => ({ thread: id, pr, head: facts?.headOid, base: facts?.base, checks: facts?.checks }),
     async () => {
-      if (log.state().t3Threads[id]?.botId !== owner) throw new Error(CHANGED);
+      const tracked = log.state().t3Threads[id];
+      if (tracked?.botId !== owner) throw new Error(CHANGED);
       if (!facts?.headOid)
         throw new Error("Chitti couldn't verify the pull request commit. Review and merge it in GitHub.");
       if (facts.checks.failed || facts.checks.pending)
@@ -55,8 +56,7 @@ export async function askToMerge(
       if (!(await t3.merge(pr.url, facts.headOid))) throw new Error(CHANGED);
       const notified = await t3
         .send(
-          owner,
-          id,
+          tracked,
           `Chitti merged PR #${pr.number} (${pr.url}) at commit ${facts.headOid}. Report the verified merge. Do not deploy, publish or push changes.`,
         )
         .then(

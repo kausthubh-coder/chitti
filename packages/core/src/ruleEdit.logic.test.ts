@@ -51,7 +51,7 @@ test("a page on this Mac, a Mac app and a shared public suffix don't widen to a 
 test("an app offers only what its tools can do", () => {
   const labels = (app: string) =>
     kindChoices({ says: "asks", botId: null, kinds: [], where: { type: "app", app } }).map(({ label }) => label);
-  expect(labels("plugin.t3")).toEqual(["Read threads", "Merge a pull request"]);
+  expect(labels("plugin.t3")).toEqual(["Read threads", "Message your threads or merge a pull request"]);
   expect(labels("gmail")).toEqual(["Read and search", "Draft, edit and label", "Send", "Delete"]);
 });
 
@@ -60,7 +60,10 @@ test.each([
     "gmail",
     "With no rule, bots can read, draft and edit on their own. They ask you before they send, and they never delete.",
   ],
-  ["plugin.t3", "With no rule, bots can read threads on their own. They ask you before they merge a pull request."],
+  [
+    "plugin.t3",
+    "With no rule, bots can read threads on their own. They ask you before they message your threads or merge a pull request.",
+  ],
   ["plugin.handoff", "With no rule, bots can ask another bot on their own."],
   ["phone.calendar", "With no rule, bots can read and make changes on their own. They ask you before they delete."],
   ["phone.contacts", "With no rule, bots can read on their own."],

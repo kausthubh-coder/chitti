@@ -119,7 +119,7 @@ function Thread({
           <p className={`tv-status tone-${view.tone}`} role="status">
             <i aria-hidden />
             {view.status}
-            <span> · {view.project}</span>
+            <span> · {view.where}</span>
           </p>
         </div>
         {view.canStop ? (

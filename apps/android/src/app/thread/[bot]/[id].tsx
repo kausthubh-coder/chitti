@@ -100,7 +100,7 @@ function Thread({ thread, bot, onBack }: { thread: T3Thread; bot: BotState; onBa
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <ThreadStatus view={view} />
             <T v="meta" color={c.ink3} lines={1} style={{ flexShrink: 1 }}>
-              · {view.project}
+              · {view.where}
             </T>
           </View>
         </View>

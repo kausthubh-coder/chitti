@@ -125,7 +125,9 @@ export function ThreadCard({ threadId, fallback }: { threadId: string; fallback:
     <Frame label={`Coding thread ${view.title}: ${view.status}`}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View style={{ flexShrink: 1 }}>
-          <Quiet small lines={1}>{`Coding in ${view.project}`}</Quiet>
+          <Quiet small lines={1}>
+            {view.place}
+          </Quiet>
         </View>
         <ThreadStatus view={view} />
       </View>

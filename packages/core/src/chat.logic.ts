@@ -17,6 +17,7 @@ import {
   type Step,
 } from "./protocol.ts";
 import { ownWords } from "./questions.logic.ts";
+import { withThreadTitles } from "./t3Links.logic.ts";
 
 export function stepsLine(steps: readonly Step[]): string {
   const titles = steps.map((s) => s.title.trim()).filter(Boolean);
@@ -164,9 +165,11 @@ export const isTalk = (item: ChatItem | undefined): item is Talk => item?.kind =
 
 export function talkText(item: Talk): string {
   if (item.kind === "bot" && item.voiceNote) return `Voice note: ${item.text}`;
-  if (item.kind !== "user" || !item.attachments?.length) return item.text;
+  if (item.kind !== "user") return item.text;
+  const said = withThreadTitles(item.text);
+  if (!item.attachments?.length) return said;
   const names = item.attachments.map((a) => a.path.split("/").at(-1)).join(", ");
-  return [item.text, `📎 ${names}`].filter(Boolean).join("\n");
+  return [said, `📎 ${names}`].filter(Boolean).join("\n");
 }
 
 export function quoteOf(item: Talk): Quote {

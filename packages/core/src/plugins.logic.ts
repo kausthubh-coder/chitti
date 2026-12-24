@@ -21,9 +21,9 @@ export const PLUGINS: ChittiPlugin[] = [
   {
     id: "t3",
     name: "T3 Code",
-    about: "Start and read coding threads.",
-    example: "cto starts a thread in kriyan to fix the login bug",
-    kinds: { read: "Read threads", send: "Merge a pull request" },
+    about: "Start, read and message coding threads on the Mac and every computer linked in T3 Code.",
+    example: "tell the login thread on my laptop to use option B",
+    kinds: { read: "Read threads", send: "Message your threads or merge a pull request" },
     defaults: { read: "does", send: "asks" },
   },
   {

@@ -1,11 +1,14 @@
 import { nameOf } from "@chitti/core/bots.logic";
 import { codingAccessOf, modeLabel } from "@chitti/core/coding.logic";
+import { CHAT_ORIGIN, type T3Thread } from "@chitti/core/protocol";
+import { theMachine, threadPlace, threadWhere } from "@chitti/core/t3Card.logic";
+import { threadRefOf } from "@chitti/core/t3Links.logic";
 import { z } from "zod";
 import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
-import { pullRequestOf, threadLine } from "./t3.logic.ts";
+import { pullRequestOf, threadLines } from "./t3.logic.ts";
 import type { T3 } from "./t3.ts";
 import { withoutSecrets } from "./t3Api.logic.ts";
 import { askToMerge } from "./t3Merge.ts";
@@ -27,31 +30,46 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
   const threadId = z
     .string()
     .min(1)
-    .max(200)
-    .regex(/^[^-\s]\S*$/)
-    .describe("Exact thread id, as t3_start or t3_threads gave it");
+    .max(1000)
+    .regex(/^[^-\s]/)
+    .describe("The thread: its id, or the T3 Code link or [Thread: …; ref=…] text exactly as he pasted it");
+  const machine = z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('The computer: "mac", "laptop", or the name T3 Code gives it');
 
   const threads = defineTool({
     name: "t3_threads",
     managerOnly: true,
     available,
     description:
-      "List the T3 Code threads you started: project, status, PR and the latest line from each. Running threads report back by themselves; you don't need to check on them.",
-    input: z.object({}),
-    async run(_, ctx) {
+      "See his T3 Code threads on every computer linked in T3 Code, the Mac and his laptop included: what is open now, with project, status, PR and latest line. Pass find to look for one by its title or by words in it, finished threads included. A pasted thread link goes to t3_thread instead. Threads you follow report back by themselves; you don't need to check on them.",
+    input: z.object({
+      find: z.string().trim().min(2).max(200).optional().describe("Words from the title or the conversation"),
+      machine,
+    }),
+    async run(input, ctx) {
       const { botId } = ctx;
       return gate.perform(
         "t3",
         "read",
         botId,
         ctx,
-        { title: `Let ${nameOf(log.state(), botId)} read its coding threads?`, rows: [] },
-        () => ({}),
+        { title: `Let ${nameOf(log.state(), botId)} read your coding threads?`, rows: [] },
+        () => input,
         async () => {
-          const mine = Object.values(log.state().t3Threads)
-            .filter((t) => t.botId === botId)
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-          return mine.length ? mine.map(threadLine).join("\n") : "You haven't started any T3 threads.";
+          const mine = (id: string) => log.state().t3Threads[id]?.botId === botId;
+          const places = await client().list(input);
+          return places
+            .map(({ on, threads: found, problem }) => {
+              const lines = threadLines(found, mine);
+              if (problem) return [`${on}: ${problem}`, ...(lines ? [`Last known:\n${lines}`] : [])].join("\n");
+              if (!found.length) return `${on}: ${input.find ? "no match" : "nothing open"}.`;
+              return `${on}, ${found.length} ${input.find ? "found" : "open"}:\n${lines}`;
+            })
+            .join("\n\n");
         },
       );
     },
@@ -61,7 +79,8 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     name: "t3_thread",
     managerOnly: true,
     available,
-    description: "Read one T3 Code thread you started: its state, pull request and latest messages.",
+    description:
+      "Read any T3 Code thread on any linked computer: its state, pull request and latest messages. When he pastes a thread, pass it here to see what he means.",
     input: z.object({
       thread: threadId,
       messages: z.number().int().min(1).max(10).optional().describe("How many latest messages (default 3)"),
@@ -75,16 +94,15 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         ctx,
         {
           title: `Let ${nameOf(log.state(), botId)} read a coding thread?`,
-          rows: [["Thread", threadTitle(id)]],
+          rows: [["Thread", threadTitle(threadRefOf(id).id)]],
         },
         () => ({ thread: id, messages }),
         async () => {
-          const owner = log.state().t3Threads[id]?.botId;
-          if (owner !== botId) return owner ? "Another bot owns this thread." : "Chitti didn't start that thread.";
-          const { thread: t, messages: said } = await client().show(id, messages ?? 3);
+          const { thread: t, messages: all, where } = await client().read(id);
+          const said = all.slice(-(messages ?? 3));
           const pr = pullRequestOf(t);
           const head = [
-            `"${looksLikeKey(t.title) ? "[private title hidden]" : t.title}" (${t.threadId}): ${t.status}`,
+            `"${looksLikeKey(t.title) ? "[private title hidden]" : t.title}" (${t.threadId}) on ${where}: ${t.pendingRequestCount ? "waiting for an answer" : t.status}`,
             pr ? `PR #${pr.number} ${pr.state} ${pr.url}` : null,
             t.worktreePath ? `worktree ${t.worktreePath} on ${t.branch ?? "?"}` : null,
             `model ${t.providerInstanceId ?? "?"}/${t.model ?? "?"}`,
@@ -108,15 +126,17 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     managerOnly: true,
     available,
     description:
-      "Hand coding work in one of his projects to a T3 Code thread on the Mac. His settings for you decide which projects you may use, how freely the thread works, and whether he approves the start on a card first. It returns the thread id once the work starts; the thread's result arrives later in this chat as a [T3] message, and he can follow, answer and steer the thread from its card. Write a self-contained brief: the goal in his words, what done looks like as a check, and the limits (for a code change: 'open a PR and stop; never merge, deploy or push to main'). Use a worktree for any code change.",
+      "Hand coding work in one of his projects to a T3 Code thread. It runs on the Mac unless he asks for another computer; for his laptop, pass machine. A laptop thread can use that computer's files and run commands there, but it can't click in its apps. His settings for you decide which projects you may use, how freely the thread works, and whether he approves the start on a card first. It returns the thread id once the work starts; the thread's result arrives later in this chat as a [T3] message, and he can follow, answer and steer the thread from its card. Write a self-contained brief: the goal in his words, what done looks like as a check, and the limits (for a code change: 'open a PR and stop; never merge, deploy or push to main'). Use a worktree for any code change.",
     input: z.object({
       project: z
         .string()
         .min(1)
         .max(200)
+        .optional()
         .describe(
-          "The project's folder name, like kriyan. Chitti finds it in his projects folder and says if it isn't there; don't search the disk for it.",
+          "The project's folder name, like kriyan. Chitti finds it and says if it isn't there; don't search the disk for it. Leave it out only for a job on another computer that isn't about a project, like finding a file.",
         ),
+      machine: machine.describe('Where to run it. Leave it out for the Mac. "laptop" when he asks for his laptop.'),
       title: z.string().min(3).max(80).describe("Short title he will see on the card"),
       brief: z.string().min(10).max(12000).describe("The self-contained brief for the coding agent"),
       worktree: z
@@ -137,13 +157,16 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     async run(input, ctx) {
       const { botId } = ctx;
       if (!available(botId)) return "T3 Code is unavailable for this bot.";
-      const { name } = client().mayStart(botId, input);
+      const { at, name } = await client().mayStart(botId, input);
+      const place = { project: name, machine: at.machine };
+      const where = threadWhere(place);
       const begin = async () => {
         const { threadId, model } = await client().start(botId, input);
-        return `Started T3 thread ${threadId} in ${input.project} on ${model}. Its result will arrive in this chat as a [T3] message; there's nothing to check until then.`;
+        return `Started T3 thread ${threadId} ${threadPlace(place)}, using ${model}. Its result will arrive in this chat as a [T3] message; there's nothing to check until then.`;
       };
       const access = () => codingAccessOf(log.state().bots[botId]?.bot);
-      if (access().unasked) {
+      const heAsked = (ctx.origin ?? CHAT_ORIGIN).type === "chat";
+      if (access().unasked && (!at.machine || heAsked)) {
         const reply = await begin();
         gate.used("t3", botId, "t3_start");
         return reply;
@@ -155,11 +178,18 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
         ctx,
         {
           always: true,
-          title: `Start coding work in ${name}?`,
+          title: input.project ? `Start coding work in ${where}?` : `Start work on ${where}?`,
           rows: [
             ["Work", input.title],
             ["Permissions", modeLabel(access().mode)],
-            ["Where", input.worktree ? `New worktree from ${input.worktree}` : "The project folder itself"],
+            [
+              "Where",
+              input.worktree
+                ? `New worktree from ${input.worktree}`
+                : input.project
+                  ? "The project folder itself"
+                  : `A scratch folder on ${theMachine(at.name)}`,
+            ],
             ...(input.plan ? [["First", "Writes a plan for you to read"] as [string, string]] : []),
           ],
           preview: input.brief,
@@ -171,20 +201,88 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     },
   });
 
+  const unavailable = "T3 Code is unavailable for this bot.";
+  const shown = (t: T3Thread) => (looksLikeKey(t.title) ? "One Chitti can't name" : t.title);
+
   const send = defineTool({
     name: "t3_send",
     managerOnly: true,
     available,
     description:
-      "Send a follow-up to a T3 Code thread you started: a correction, an answer to its question, a fix. A busy thread gets it as its next turn. The result arrives in this chat as a [T3] message. Never use it to tell a thread to merge; use t3_merge.",
+      "Send a message to a T3 Code thread on any linked computer: a correction, an answer to its question, a next step. For a thread he started himself, send only what he asked you to say, in his words; Chitti checks that he asked and shows him a card when it isn't sure. A busy thread gets it as its next turn. You follow the thread from then on and its result arrives in this chat as a [T3] message. Never use it to tell a thread to merge; use t3_merge.",
     input: z.object({ thread: threadId, message: z.string().min(1).max(12000) }),
-    async run({ thread: id, message }, { botId }) {
-      if (!available(botId)) return "T3 Code is unavailable for this bot.";
-      const { queued } = await client().send(botId, id, message);
-      gate.used("t3", botId, "t3_send");
-      return queued
-        ? `Queued on ${id}; it runs after the current turn. The result will arrive as a [T3] message.`
-        : `Sent to ${id}. The result will arrive as a [T3] message.`;
+    async run({ thread: ref, message }, ctx) {
+      const { botId } = ctx;
+      if (!available(botId)) return unavailable;
+      const t = await client().threadFor(botId, ref);
+      const deliver = async () => {
+        const { queued } = await client().send(t, message);
+        return queued
+          ? `Queued on ${t.id}; it runs after the current turn. The result will arrive as a [T3] message.`
+          : `Sent to ${t.id}. The result will arrive as a [T3] message.`;
+      };
+      if (!t.his) {
+        const reply = await deliver();
+        gate.used("t3", botId, "t3_send");
+        return reply;
+      }
+      return gate.perform(
+        "t3",
+        "send",
+        botId,
+        ctx,
+        {
+          action: "send",
+          title: "Message your coding thread?",
+          rows: [
+            ["To", shown(t)],
+            ["Where", threadWhere(t)],
+          ],
+          preview: message,
+          confirm: "Send",
+        },
+        () => ({ thread: t.id, message }),
+        deliver,
+      );
+    },
+  });
+
+  const stop = defineTool({
+    name: "t3_stop",
+    managerOnly: true,
+    available,
+    description:
+      "Stop a running T3 Code thread on any linked computer, and drop what was queued on it, when he asks you to.",
+    input: z.object({ thread: threadId }),
+    async run({ thread: ref }, ctx) {
+      const { botId } = ctx;
+      if (!available(botId)) return unavailable;
+      const t = await client().threadFor(botId, ref);
+      const halt = async () => {
+        await client().stopFor(t);
+        return `Stopped "${shown(t)}" (${t.id}).`;
+      };
+      if (!t.his) {
+        const reply = await halt();
+        gate.used("t3", botId, "t3_stop");
+        return reply;
+      }
+      return gate.perform(
+        "t3",
+        "send",
+        botId,
+        ctx,
+        {
+          title: "Stop your coding thread?",
+          rows: [
+            ["Thread", shown(t)],
+            ["Where", threadWhere(t)],
+          ],
+          confirm: "Stop it",
+        },
+        () => ({ thread: t.id }),
+        halt,
+      );
     },
   });
 
@@ -193,15 +291,17 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     managerOnly: true,
     available,
     description:
-      "Merge a T3 Code thread's current pull request after its checks pass, when he asks. Chitti shows him an approval card bound to the commit and tells the thread when GitHub confirms the merge.",
+      "Merge a T3 Code thread's current pull request after its checks pass, when he asks. It works for his own threads too. Chitti shows him an approval card bound to the commit and tells the thread when GitHub confirms the merge.",
     input: z.object({ thread: threadId }),
-    async run({ thread: id }, ctx) {
+    async run({ thread: ref }, ctx) {
       const { botId } = ctx;
-      const owner = log.state().t3Threads[id]?.botId;
-      if (owner !== botId) return owner ? `That thread belongs to ${owner}.` : "Chitti didn't start that thread.";
-      return askToMerge({ log, gate, t3: client() }, id, ctx);
+      const known = log.state().t3Threads[threadRefOf(ref).id];
+      if (known && known.botId !== botId && !known.his) return `That thread belongs to ${known.botId}.`;
+      const t = await client().threadFor(botId, ref);
+      if (known?.botId !== botId) client().keep(t);
+      return askToMerge({ log, gate, t3: client() }, t.id, ctx);
     },
   });
 
-  return [threads, thread, start, send, merge];
+  return [threads, thread, start, send, stop, merge];
 }

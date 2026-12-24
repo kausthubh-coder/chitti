@@ -20,6 +20,7 @@ import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
 import { FileCards } from "../files/FileCards";
+import { ThreadText } from "../threads/ThreadText";
 import { VoiceNote } from "../voiceNote/VoiceNote";
 import type { Delivery } from "./delivery";
 import type { DraftStore } from "./drafts";
@@ -113,7 +114,7 @@ function ReplyBody({ item }: { item: Talk }) {
     return (
       <>
         {item.part ? <small className="partof">{item.part.name}</small> : null}
-        {item.text}
+        <ThreadText text={item.text} />
       </>
     );
   if (item.voiceNote) return <VoiceNote item={item} note={item.voiceNote} />;
