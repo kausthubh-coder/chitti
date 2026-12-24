@@ -43,6 +43,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   )`);
   db.run("CREATE INDEX IF NOT EXISTS events_command ON events(command_id)");
   db.run("CREATE INDEX IF NOT EXISTS events_bot_type ON events(bot_id, type)");
+  db.run("CREATE INDEX IF NOT EXISTS events_type_at ON events(type, at)");
   db.run(`CREATE INDEX IF NOT EXISTS approval_posts
     ON events(bot_id, json_extract(payload, '$.item.id'))
     WHERE type = 'item.added' AND json_extract(payload, '$.item.card.type') = 'approval'`);
@@ -59,6 +60,12 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   db.run(`CREATE INDEX IF NOT EXISTS webhook_rate
     ON events(json_extract(payload, '$.routineId'), at)
     WHERE type = 'webhook.received'`);
+  db.run(`CREATE INDEX IF NOT EXISTS steps_of_item
+    ON events(json_extract(payload, '$.itemId'), seq)
+    WHERE type = 'steps.updated'`);
+  db.run(`CREATE INDEX IF NOT EXISTS untimed_steps_of_item
+    ON events(json_extract(payload, '$.itemId'), seq)
+    WHERE type = 'steps.updated' AND instr(payload, '"at":') = 0`);
   db.run(`CREATE TABLE IF NOT EXISTS receipts (
     command_id TEXT PRIMARY KEY,
     ok INTEGER NOT NULL,
@@ -108,6 +115,18 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
   );
   const since = db.prepare<Row, [number]>("SELECT seq, at, payload FROM events WHERE seq > ? ORDER BY seq");
+  const lastSeq = db.prepare<{ seq: number | null }, []>("SELECT max(seq) AS seq FROM events");
+  const exceptSteps = db.prepare<Row, []>(
+    "SELECT seq, at, payload FROM events NOT INDEXED WHERE type != 'steps.updated' ORDER BY seq",
+  );
+  const stepsOfItems = db.prepare<Row, [string]>(`
+    WITH items AS (SELECT value AS id FROM json_each(?))
+    SELECT seq, at, payload FROM events WHERE seq IN (
+      SELECT (SELECT max(seq) FROM events INDEXED BY steps_of_item
+        WHERE type = 'steps.updated' AND json_extract(payload, '$.itemId') = id) FROM items
+      UNION ALL SELECT seq FROM items JOIN events INDEXED BY untimed_steps_of_item
+        ON type = 'steps.updated' AND instr(payload, '"at":') = 0 AND json_extract(payload, '$.itemId') = id
+    ) ORDER BY seq`);
   const lastCommandEvent = db.prepare<Row, [string]>(
     "SELECT seq, at, payload FROM events WHERE command_id = ? ORDER BY seq DESC LIMIT 1",
   );
@@ -155,7 +174,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const itemSeq = db.prepare<{ seq: number }, [string, string]>(
     "SELECT seq FROM events WHERE bot_id = ? AND type = 'item.added' AND json_extract(payload, '$.item.id') = ? ORDER BY seq DESC LIMIT 1",
   );
-  const approvalDecisions = `
+  const approvalDecisions = (closes: "card_closes" | "card_close_times") => `
     SELECT closed.seq, closed.bot_id AS botId, json_extract(closed.payload, '$.itemId') AS itemId,
       json_extract(posted.payload, '$.item.card') AS card,
       json_extract(posted.payload, '$.item.at') AS askedAt, closed.at AS decidedAt,
@@ -165,7 +184,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
       json_extract(closed.payload, '$.close.together') AS together,
       json_extract(closed.payload, '$.close.answer.written') AS written,
       json_extract(closed.payload, '$.close.answer.email') AS email
-    FROM events AS closed
+    FROM events AS closed INDEXED BY ${closes}
     JOIN events AS created ON created.seq = (
       SELECT MAX(seq) FROM events
       WHERE bot_id = closed.bot_id AND type IN ('bot.created', 'bot.deleted')
@@ -184,12 +203,12 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     )
   `;
   const approvalHistory = db.prepare<ApprovalRow, [number, number]>(`
-    SELECT * FROM (${approvalDecisions}) WHERE seq < ? ORDER BY seq DESC LIMIT ?
+    SELECT * FROM (${approvalDecisions("card_closes")}) WHERE seq < ? ORDER BY seq DESC LIMIT ?
   `);
   const weeklyApprovals = db.prepare<NonNullable<ApprovalHistory["weekly"]>, [number]>(`
     SELECT COUNT(*) FILTER (WHERE result = 'approved') AS approved,
       COUNT(*) FILTER (WHERE result = 'denied') AS denied
-    FROM (${approvalDecisions}) WHERE decidedAt > ?
+    FROM (${approvalDecisions("card_close_times")}) WHERE decidedAt > ?
   `);
 
   db.run("CREATE TABLE IF NOT EXISTS notice_ledger (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL)");
@@ -202,7 +221,18 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     at: row.at,
   });
 
-  let state: AppState = since.all(0).map(decode).reduce(applyEvent, emptyState());
+  function replay(): AppState {
+    let replayed = emptyState();
+    for (const row of exceptSteps.iterate()) replayed = applyEvent(replayed, decode(row));
+    const shownSteps = Object.values(replayed.bots).flatMap(({ items }) =>
+      items.flatMap(({ kind, id }) => (kind === "steps" ? [id] : [])),
+    );
+    for (const row of stepsOfItems.iterate(JSON.stringify(shownSteps)))
+      replayed = applyEvent({ ...replayed, seq: row.seq - 1 }, decode(row));
+    return { ...replayed, seq: lastSeq.get()?.seq ?? 0 };
+  }
+
+  let state = replay();
   const listeners = new Set<(event: ChittiEvent, before: AppState, after: AppState) => void>();
 
   const write = db.transaction((bodies: EventBody[], commandId: string | null, stamps?: number[]) => {

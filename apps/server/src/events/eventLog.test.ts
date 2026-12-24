@@ -1,8 +1,10 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot, Card, EventBody } from "@chitti/core/protocol";
+import { ITEMS_KEPT } from "@chitti/core/state.logic";
 import { openEventLog } from "./eventLog.ts";
 
 const bot: Bot = {
@@ -27,6 +29,70 @@ test("state survives a restart by replaying the log", () => {
   const reopened = openEventLog(path);
   expect(reopened.state().seq).toBe(2);
   expect(reopened.state().bots.school?.items.map((i) => i.id)).toEqual(["m1"]);
+});
+
+test("a restart ends in the same state, with step lists untimed, timed, shortened or scrolled away", () => {
+  const path = tempDb();
+  let now = 1_000;
+  const log = openEventLog(path, () => (now += 1_000));
+  log.append({ type: "bot.created", bot });
+  const step = (title: string, at?: number) => ({ kind: "browse" as const, title, ...(at ? { at } : {}) });
+  const update = (itemId: string, steps: ReturnType<typeof step>[], open = false) =>
+    log.append({ type: "steps.updated", botId: "school", itemId, steps, open });
+  const run = (id: string, timed: boolean) => {
+    const steps = Array.from({ length: 6 }, (_, i) =>
+      step(`Page ${i} says "at": noon`, timed ? 50_000 + i : undefined),
+    );
+    log.append({
+      type: "item.added",
+      item: { kind: "steps", id, botId: "school", at: now, steps: steps.slice(0, 1), open: true },
+    });
+    for (let n = 2; n <= steps.length; n++) update(id, steps.slice(0, n), n < steps.length);
+  };
+  const reopen = () => {
+    const live = log.state();
+    const reopened = openEventLog(path);
+    expect(reopened.state()).toEqual(live);
+    expect(reopened.since(0)).toHaveLength(live.seq);
+    reopened.close();
+    return live.bots.school!.items;
+  };
+  run("untimed", false);
+  run("timed", true);
+  run("shortened", false);
+  update("shortened", [step("Only one")]);
+  const times = reopen().flatMap((item) => (item.kind === "steps" ? [item.steps.map(({ at }) => at)] : []));
+  expect(times.map((list) => list.length)).toEqual([6, 6, 1]);
+  expect(new Set(times[0]).size).toBe(6);
+
+  for (let i = 0; i < ITEMS_KEPT; i++)
+    log.append({ type: "item.added", item: { kind: "user", id: `later${i}`, botId: "school", at: now, text: "hi" } });
+  update("timed", [step("Too late to show", 60_000)]);
+  expect(reopen().some(({ kind }) => kind === "steps")).toBe(false);
+  log.close();
+});
+
+test("a restart never reads a step list that a later one replaced", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  const steps = [1, 2, 3].map((at) => ({ kind: "browse" as const, title: `Page ${at}`, at }));
+  log.append(
+    { type: "bot.created", bot },
+    {
+      type: "item.added",
+      item: { kind: "steps", id: "s1", botId: "school", at: 1, steps: steps.slice(0, 1), open: true },
+    },
+    { type: "steps.updated", botId: "school", itemId: "s1", steps: steps.slice(0, 2), open: true },
+    { type: "steps.updated", botId: "school", itemId: "s1", steps, open: false },
+  );
+  const live = log.state();
+  log.close();
+  const db = new Database(path);
+  db.run("UPDATE events SET payload = ? WHERE seq = 3", [
+    JSON.stringify({ type: "steps.updated", botId: "school", itemId: "s1", steps: { at: "unreadable" }, open: true }),
+  ]);
+  db.close();
+  expect(openEventLog(path).state()).toEqual(live);
 });
 
 test("a command retried with the same id writes its events once", () => {
