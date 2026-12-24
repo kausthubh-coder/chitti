@@ -253,7 +253,7 @@ export const DidPanel = ({ did }: { did: ChatDid }) => (
   </View>
 );
 
-export function WorkLine({ s, did }: { s: BotState; did: ChatDid }) {
+export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; streaming: boolean }) {
   const { c } = useTheme();
   const { state } = useChitti();
   const now = useNow();
@@ -264,10 +264,10 @@ export function WorkLine({ s, did }: { s: BotState; did: ChatDid }) {
   const list = paused ? undefined : liveList(s);
   const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : list ? "Working" : null);
   if (!s.items.length && !doing) return null;
-  if (!doing)
+  if (!doing || (streaming && !open && !list))
     return (
       <View style={{ marginTop: 6 }}>
-        <Avatar bot={s.bot} face={avatarFace(s)} size={26} />
+        <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
       </View>
     );
   const words = paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
