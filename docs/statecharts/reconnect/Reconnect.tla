@@ -1,6 +1,6 @@
 ---- MODULE Reconnect ----
 \* The app's socket to Chitti: away, back, caught up, live, and one chat loaded when he opens it.
-\* Mirrors hello and chat in apps/server/src/http/server.ts, summaryState and compactCatchup in
+\* Mirrors hello and chat in apps/server/src/http/server.ts, summaryState, firstAnswer, chatAnswer and compactCatchup in
 \* packages/core/src/sync.logic.ts, and catchup, snapshot, chat and event in packages/core/src/client.ts.
 \* PhoneNotices models the separate phone notice sync.
 \* log is the server's event log. view is the list of event numbers the app's chat holds: every one when

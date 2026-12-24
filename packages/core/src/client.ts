@@ -195,6 +195,7 @@ export function createClient(options: ClientOptions) {
         catchup: true,
         cardLedger: true,
         chatsOnOpen: true,
+        cardsWithChat: true,
         ...(chat ? { open: chat } : {}),
         ...(options.onNotices && notices ? { notices: true } : {}),
         ...(options.timing ? { timings: true } : {}),
@@ -335,7 +336,9 @@ export function createClient(options: ClientOptions) {
       if (message.type === "snapshot" || message.type === "catchup") {
         if (message.type === "snapshot") {
           asked = null;
-          set({ state: message.state, live: {}, hasState: true, via: "catchup" });
+
+          const state = message.chat ? withChat(message.state, message.chat) : message.state;
+          set({ state, live: {}, hasState: true, via: "catchup" });
         } else if (message.events.length)
           set({ ...withEvents({ ...snapshot, state: received }, message.events), via: "catchup" });
         askChat();
@@ -352,7 +355,7 @@ export function createClient(options: ClientOptions) {
       } else if (message.type === "event") {
         if (message.event.seq > received.seq)
           set({ ...withEvents({ ...snapshot, state: received }, [message.event]), via: "live" });
-      } else if (message.type === "chat") set({ state: withChat(received, message.bot), via: "catchup" });
+      } else if (message.type === "chat") set({ state: withChat(received, message), via: "catchup" });
       else if (message.type === "changed") set({ views: bumped(snapshot.views, message.views) });
       else if (message.type === "live") {
         const live = { ...snapshot.live };

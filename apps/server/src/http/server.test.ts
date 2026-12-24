@@ -16,6 +16,7 @@ import {
   type ServerMessage,
 } from "@chitti/core/protocol";
 import { applyEvent, summarize } from "@chitti/core/state.logic";
+import { withChat } from "@chitti/core/sync.logic";
 import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { seedLab } from "../seed/lab.ts";
@@ -264,6 +265,43 @@ test("an app that loads chats on open gets each bot's summary on connect and a c
 
   app.send({ type: "chat", botId: "errands" });
   expect((await app.until(2))[1]).toEqual({ type: "chat", bot: full.bots.errands! });
+  app.close();
+});
+
+test("an app that loads cards with their chat gets only open cards on connect, and everything once each chat is open", async () => {
+  const { port, chitti } = boot();
+  seedLab(chitti.log);
+  chitti.log.append(
+    { type: "work.started", botId: "errands", workId: "w1", task: "Find a dentist", label: "Finding a dentist" },
+    { type: "work.ended", botId: "errands", workId: "w1", status: "completed", report: "Found one." },
+  );
+  const full = chitti.log.state();
+  const closed = Object.values(full.cards).filter(({ status }) => status !== "open");
+  expect(closed.length).toBeGreaterThan(0);
+  expect(full.bots.errands!.recentWork).toHaveLength(1);
+
+  const app = listen(port, 0, {
+    catchup: true,
+    cardLedger: true,
+    chatsOnOpen: true,
+    cardsWithChat: true,
+    open: "inbox",
+  });
+  await app.ready;
+  const [snapshot] = await app.until(1);
+  if (snapshot?.type !== "snapshot") throw new Error("expected a snapshot");
+  let seen = withChat(snapshot.state, snapshot.chat!);
+  for (const { id } of closed) expect(snapshot.state.cards[id]).toBeUndefined();
+  expect(today(seen)).toEqual(today(full));
+
+  const others = Object.keys(full.bots).filter((id) => id !== "inbox");
+  for (const botId of others) app.send({ type: "chat", botId });
+  for (const message of (await app.until(1 + others.length)).slice(1)) {
+    if (message.type !== "chat") throw new Error("expected a chat");
+    seen = withChat(seen, message);
+  }
+  const { recentWork: _finished, ...errands } = full.bots.errands!;
+  expect(seen).toEqual({ ...full, bots: { ...full.bots, errands } });
   app.close();
 });
 
