@@ -1,0 +1,87 @@
+.cx .fld[hidden] {
+  display: none;
+}
+.cx .vrec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--field);
+  box-shadow: var(--float);
+
+  button {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--ink2);
+  }
+  button::after {
+    content: "";
+    position: absolute;
+    inset: -6px -3px;
+  }
+  .vx:hover {
+    background: var(--hover);
+  }
+  .vdone {
+    background: var(--me);
+    color: var(--on-me);
+  }
+  .vstop {
+    background: var(--decline);
+  }
+  .vstop:disabled {
+    opacity: 0.4;
+  }
+  .vstop::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    border-radius: 2.5px;
+    background: #fff;
+  }
+  .vlevels {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+  }
+  .vlevels i {
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--decline);
+  }
+  .vbar {
+    flex: 1;
+    min-width: 0;
+    height: 3px;
+    border-radius: 1.5px;
+    overflow: hidden;
+    background: var(--line);
+  }
+  .vbar i {
+    display: block;
+    height: 100%;
+    background: var(--ink);
+    transform-origin: 0 50%;
+  }
+  .vtime {
+    min-width: 40px;
+    padding: 0 4px;
+    font: 500 14px / 20px var(--font);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--ink2);
+  }
+}

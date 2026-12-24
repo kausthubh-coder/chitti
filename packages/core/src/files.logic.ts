@@ -104,6 +104,7 @@ const TYPES: Record<string, FileType> = {
   ogg: { kind: "audio", mime: "audio/ogg", label: "Audio" },
   oga: { kind: "audio", mime: "audio/ogg", label: "Audio" },
   opus: { kind: "audio", mime: "audio/ogg", label: "Audio" },
+  weba: { kind: "audio", mime: "audio/webm", label: "Audio" },
   flac: { kind: "audio", mime: "audio/flac", label: "Audio" },
   pdf: { kind: "pdf", mime: "application/pdf", label: "PDF" },
   pptx: { kind: "slides", mime: `${OFFICE}.presentationml.presentation`, label: "PowerPoint" },
