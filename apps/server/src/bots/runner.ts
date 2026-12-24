@@ -1537,7 +1537,7 @@ export function createRunner(deps: RunnerDeps) {
               keepOnlyLastText(event.itemId);
               show(botId, b);
               said.push(text);
-            }
+            } else if (isQuiet(text) && label && !answerId && !manager.updates.size) setAsideWords();
             deps.live({ botId, itemId: messageId, text: said.length ? saying("") : null });
             return;
           }
