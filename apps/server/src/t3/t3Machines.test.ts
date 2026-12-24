@@ -71,13 +71,14 @@ function twoMachines(judged: unknown = null) {
 }
 
 test("what's running gets one answer for the Mac and the laptop", async () => {
-  const { tools, ctx, put, close } = twoMachines();
+  const { tools, ctx, put, state, close } = twoMachines();
   put({ status: "running", activeRunId: run(1) });
   await tools.t3_start!.run(START, ctx);
+  const started = state().threads["mcp:t1"]!.updatedAt;
   expect(await tools.t3_threads!.run({}, ctx)).toBe(
     [
       "the Mac, 1 open:",
-      '- kriyan · mcp:t1 "Fix the login bug": running, updated 2026-12-21T06:00:00.000Z [you follow this one]',
+      `- kriyan · mcp:t1 "Fix the login bug": running, updated ${started} [you follow this one]`,
       "",
       "the laptop, 1 open:",
       `- studi-2 · ${ID} "Prompting vocabulary gaps": running, updated 2026-12-21T06:00:00.000Z — Which option do you want, A or B?`,
