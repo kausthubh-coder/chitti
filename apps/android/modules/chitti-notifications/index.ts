@@ -2,6 +2,7 @@ import type { CallVoiceState } from "@chitti/core/call.logic";
 import { type EventSubscription, requireNativeViewManager, requireOptionalNativeModule } from "expo-modules-core";
 import type { ViewProps } from "react-native";
 import type { AssistScreen } from "../../src/features/assist/assist.logic";
+import type { Shared } from "../../src/features/share/share.logic";
 
 export type NativeCallState = {
   phase: "idle" | "connecting" | "live" | "error";
@@ -88,7 +89,9 @@ type Native = {
   deviceSession(enrollmentServer: string, rejected: string | null, server: string): Promise<string | null>;
   showNotices(notices: string): void;
   clear(): void;
-  takeSharedText(): string | null;
+  takeShared(): Promise<Shared | null>;
+  copyShared(source: string): Promise<string>;
+  setShareTargets(bots: string): void;
   openLiveUpdateSettings(): boolean;
   phoneConfigure(deviceId: string): void;
   phonePlugins(): NativePhonePlugin[];

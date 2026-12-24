@@ -32,6 +32,7 @@ object ChittiNotifications {
   private const val BOT_TAG = "chitti-bot:"
   private const val GROUP_ID = 7300
   private const val LIVE_ID = 7301
+  private const val SHARE_TARGETS = 4
   private const val LIVE_TIMEOUT_MS = 60 * 60_000L
   private const val OFFLINE = "your phone can't reach the Mac right now. The details show up here when it can."
   private val background = Executors.newSingleThreadExecutor()
@@ -215,6 +216,37 @@ object ChittiNotifications {
       .build()
   }
 
+  fun shareTargets(context: Context, bots: String) = background.execute {
+    val all = JSONArray(bots).objects()
+    val ids = all.map { "bot-${it.getString("botId")}" }
+    val gone = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith("bot-") && it !in ids }
+    if (gone.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, gone)
+    for (bot in all.take(SHARE_TARGETS).reversed()) {
+      val icon = faceIcon(bot)
+      pushShortcut(context, bot.getString("botId"), bot.getString("name"), icon, personOf(bot, icon))
+    }
+  }
+
+  private fun faceIcon(bot: JSONObject) =
+    ChittiFace.circle(bot.optJSONObject("face"), 192)?.let(IconCompat::createWithBitmap)
+
+  private fun personOf(bot: JSONObject, icon: IconCompat?) =
+    Person.Builder().setKey("bot-${bot.getString("botId")}").setName(bot.getString("name")).setIcon(icon).setImportant(true).build()
+
+  private fun pushShortcut(context: Context, botId: String, name: String, icon: IconCompat?, person: Person) {
+    ShortcutManagerCompat.pushDynamicShortcut(
+      context,
+      ShortcutInfoCompat.Builder(context, "bot-$botId")
+        .setShortLabel(name)
+        .setLongLived(true)
+        .setPerson(person)
+        .setIcon(icon)
+        .setCategories(setOf(ChittiShare.CATEGORY))
+        .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("${scheme(context)}://b/$botId")).setPackage(context.packageName))
+        .build(),
+    )
+  }
+
   private fun draw(
     context: Context,
     bot: JSONObject,
@@ -225,19 +257,10 @@ object ChittiNotifications {
   ) {
     val botId = bot.getString("botId")
     val name = bot.getString("name")
-    val icon = ChittiFace.circle(bot.optJSONObject("face"), 192)?.let(IconCompat::createWithBitmap)
-    val person = Person.Builder().setKey("bot-$botId").setName(name).setIcon(icon).setImportant(true).build()
+    val icon = faceIcon(bot)
+    val person = personOf(bot, icon)
     val open = openIntent(context, bot.getString("path"), botId.hashCode())
-    ShortcutManagerCompat.pushDynamicShortcut(
-      context,
-      ShortcutInfoCompat.Builder(context, "bot-$botId")
-        .setShortLabel(name)
-        .setLongLived(true)
-        .setPerson(person)
-        .setIcon(icon)
-        .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("${scheme(context)}://b/$botId")).setPackage(context.packageName))
-        .build(),
-    )
+    pushShortcut(context, botId, name, icon, person)
     val talk = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
     for (line in bot.getJSONArray("lines").objects())
       talk.addMessage(line.getString("text"), line.getLong("at"), person.takeIf { line.getString("from") == "bot" })

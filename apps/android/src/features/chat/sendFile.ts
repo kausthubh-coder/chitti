@@ -1,9 +1,20 @@
 import { uploadFile } from "@chitti/core/upload.logic";
 import { File } from "expo-file-system";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { fetchChitti } from "../../lib/store";
 import { attachmentUpload } from "./upload.logic";
 
-export function sendFile(botId: string, name: string, uri: string, onSent: (part: number) => void) {
+export async function sendFile(botId: string, name: string, uri: string, onSent: (part: number) => void) {
+  if (!ChittiNotifications || !uri.startsWith("content://")) return upload(botId, name, uri, onSent);
+  const copy = await ChittiNotifications.copyShared(uri);
+  try {
+    return await upload(botId, name, copy, onSent);
+  } finally {
+    new File(copy).delete();
+  }
+}
+
+function upload(botId: string, name: string, uri: string, onSent: (part: number) => void) {
   const file = new File(uri);
   return uploadFile(
     botId,
@@ -24,8 +35,8 @@ export function sendFile(botId: string, name: string, uri: string, onSent: (part
       },
       async toMac() {
         const body = await fetch(uri).then((r) => r.blob());
-        const upload = attachmentUpload(botId, name, body);
-        return fetchChitti(upload.path, upload.init);
+        const { path, init } = attachmentUpload(botId, name, body);
+        return fetchChitti(path, init);
       },
     },
   );

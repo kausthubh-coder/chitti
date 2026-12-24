@@ -274,18 +274,14 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { ChittiNotifications.clear(it) }
     }
 
-    Function("takeSharedText") {
-      val activity = appContext.currentActivity
-      val intent = activity?.intent
-      if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        val cleared = Intent(intent).setAction(Intent.ACTION_MAIN)
-        cleared.removeExtra(Intent.EXTRA_TEXT)
-        activity.intent = cleared
-        text
-      } else {
-        null
-      }
+    AsyncFunction("takeShared") { appContext.currentActivity?.let(ChittiShare::take) }
+
+    AsyncFunction("copyShared") { source: String ->
+      ChittiShare.copy(requireNotNull(appContext.reactContext), Uri.parse(source))
+    }
+
+    Function("setShareTargets") { bots: String ->
+      appContext.reactContext?.let { ChittiNotifications.shareTargets(it, bots) }
     }
 
     Function("phoneConfigure") { deviceId: String ->
