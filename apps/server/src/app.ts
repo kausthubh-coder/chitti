@@ -878,7 +878,8 @@ export function createChitti(options: AppOptions) {
       }
     }
     const stopsMeeting = command.type === "chat.send" && meetings.stopsFromChat(command.botId, command.text);
-    if (command.type === "chat.send" || command.type === "chat.reset") runner.postSaidSoFar(command.botId);
+    if (command.type === "chat.send" || command.type === "chat.reset")
+      runner.postSaidSoFar(command.botId, command.type === "chat.reset");
     if (command.type === "chat.send") calls.typed(command.botId, command.text);
     if (command.type === "call.end") calls.hangUp(command.callId, "you");
     if (command.type === "call.decline") calls.hangUp(command.callId, "you", true);

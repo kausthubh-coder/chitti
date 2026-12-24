@@ -264,7 +264,7 @@ function ChatItems({
       ) : empty ? (
         <FirstConversation s={s} draft={draft} />
       ) : (
-        <WorkLine s={s} did={working} streaming={streaming.length > 0} />
+        <WorkLine s={s} did={working} />
       )}
       {opened ? <div className="tbscrim" onClick={close} aria-hidden="true" /> : null}
       <AddSelection s={s} draft={draft} />

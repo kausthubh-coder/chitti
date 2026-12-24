@@ -451,7 +451,7 @@ export default function Chat() {
                 <Centered>{firstReply}</Centered>
               </View>
             ) : null}
-            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} did={working} streaming={streaming} />}
+            {s.meeting ? <MeetingStrip s={s} /> : <WorkLine s={s} did={working} />}
           </TimesPull>
         </ScrollView>
         <View

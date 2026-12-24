@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spokenItem } from "@chitti/core/call.logic";
 import type { BotState, ChatItem } from "@chitti/core/protocol";
-import { findTalk, forModel, liveWithoutTags, tagOf, withoutTags } from "./chat.logic.ts";
+import { findTalk, finishedPart, forModel, liveWithoutTags, tagOf, withoutTags } from "./chat.logic.ts";
 
 const bot = {
   id: "inbox",
@@ -98,6 +98,14 @@ test("live text hides a tag the bot is still writing", () => {
   expect(liveWithoutTags("Booked [msg 1a2b")).toBe("Booked");
   expect(liveWithoutTags("Booked [msg 1a2b3c4d] it")).toBe("Booked it");
   expect(liveWithoutTags("Pick [A] or [B]")).toBe("Pick [A] or [B]");
+});
+
+test("a reply is split after its last finished sentence or paragraph, never inside a list or a table", () => {
+  expect(finishedPart("Fly United. It is $4.50 an")).toBe("Fly United. ");
+  expect(finishedPart("Fly Uni")).toBe("");
+  expect(finishedPart("Three fit.\n\n- United. Cheapest\n- Del")).toBe("Three fit.\n\n");
+  expect(finishedPart("Three fit.\n1. United. Cheapest\n2. Del")).toBe("Three fit.\n");
+  expect(finishedPart("Look.\n\n| Who | Why |\n| - | - |\n| United | Cheap. |\n| Del")).toBe("Look.\n\n");
 });
 
 test("a message is found by its short tag or by the full id the history tool shows", () => {
