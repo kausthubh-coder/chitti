@@ -250,6 +250,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li><code>decide()</code> checks it and turns it into events, or rejects it (<code>commands/commands.logic.ts</code>).</li>
 <li>The server appends the events to SQLite and sends them to every connected app.</li>
 <li>Each app runs the events through the same reducer (<code>packages/core/src/state.logic.ts</code>).</li>
+<li>On the phone, <code>useFromChitti(read)</code> in <code>lib/store.ts</code> gives a component one thing from the state. The component redraws only when that thing changes, so work by one bot leaves another bot's open chat alone. <code>keepSame()</code> in <code>packages/core/src/keepSame.logic.ts</code> decides what counts as changed.</li>
 </ol>
 <ul class="rules">
 <li><code>manage_chitti</code> passes the same Zod commands to <code>dispatch()</code> in <code>app.ts</code>. The gateway offers the tool to managers. <code>managerPolicy.logic.ts</code> assigns a policy to every command.</li>

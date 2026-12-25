@@ -17,13 +17,18 @@ function sameRecord(before: Record<string, unknown>, after: Record<string, unkno
   return same ? before : kept;
 }
 
+function compare(before: unknown, after: unknown) {
+  if (Array.isArray(before) && Array.isArray(after)) return sameList(before, after);
+  if (isRecord(before) && isRecord(after)) return sameRecord(before, after);
+  return after;
+}
+
 export function keepSame<T>(before: T | undefined, after: T): T;
 export function keepSame(before: unknown, after: unknown): unknown {
   if (Object.is(before, after)) return before;
-  const lists = Array.isArray(before) && Array.isArray(after);
-  if (!lists && !(isRecord(before) && isRecord(after))) return after;
-  if (keptFor.get(after) === before) return before;
-  const kept = lists ? sameList(before, after) : sameRecord(before, after);
+  if (typeof after !== "object" || after === null) return after;
+  if (keptFor.has(after) && keptFor.get(after) === before) return before;
+  const kept = compare(before, after);
   keptFor.set(after, kept);
   return kept;
 }

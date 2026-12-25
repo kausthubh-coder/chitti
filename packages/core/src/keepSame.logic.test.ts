@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { nameOf } from "./bots.logic.ts";
 import { chatRows, openAsks } from "./chatRows.logic.ts";
 import { keepSame } from "./keepSame.logic.ts";
-import type { AppState, Bot, Card, ChatItem, ChittiEvent, EventBody } from "./protocol.ts";
+import type { AppState, Bot, Card, ChatItem, ChatItemOf, ChittiEvent, EventBody } from "./protocol.ts";
 import { canUndo } from "./rules.logic.ts";
 import { applyEvent, emptyState } from "./state.logic.ts";
 import { siteRule } from "./testRules.ts";
@@ -96,14 +96,14 @@ test("a card answered on another device, a rename and an undone rule all show", 
   expect(keepSame(kept, openChat(renamed)).name).toBe("Mail");
 
   const rule = siteRule("own", "inbox", "https://example.com", "submit");
-  const line = {
+  const line: ChatItemOf<"note"> = {
     kind: "note",
     id: "n",
     botId: "inbox",
     at: rule.savedAt,
     text: "Saved.",
-    rule: { id: rule.id },
-  } as const;
+    rule: { id: rule.id, undo: [] },
+  };
   const undo = (state: AppState) => ({ rule: state.rules[rule.id], undo: canUndo(state, line) });
   const withRule = after(renamed, { type: "rule.saved", rule });
   const offered = keepSame(undo(renamed), undo(withRule));
@@ -124,4 +124,5 @@ test("a field that goes missing or turns undefined is a change", () => {
   expect(keepSame(before, { a: 1 })).toEqual({ a: 1 });
   expect(Object.keys(keepSame<{ a: number; b?: number }>({ a: 1 }, { a: 1, b: undefined }))).toEqual(["a", "b"]);
   expect(keepSame([1, 2, 3], [1, 2])).toEqual([1, 2]);
+  expect(keepSame<object | undefined>(undefined, { a: 1 })).toEqual({ a: 1 });
 });
