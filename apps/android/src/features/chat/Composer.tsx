@@ -335,6 +335,7 @@ export function Composer({
               setRecording(false);
               uploads.say(botId, why);
             }}
+            onNote={(note) => uploads.say(botId, note)}
           />
         ) : null}
         <View

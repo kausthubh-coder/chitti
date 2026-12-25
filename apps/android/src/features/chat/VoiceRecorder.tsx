@@ -1,42 +1,15 @@
 import { clock } from "@chitti/core/call.logic";
-import {
-  LEVEL_EVERY_MS,
-  levelOf,
-  NO_LEVELS,
-  recordingName,
-  VOICE_BITS_PER_SECOND,
-  VOICE_SAMPLE_RATE,
-  withLevel,
-} from "@chitti/core/recording.logic";
+import { LEVEL_EVERY_MS, NO_LEVELS, peakLevel, recordingName, withLevel } from "@chitti/core/recording.logic";
 import { noteBars, waveOfLevels } from "@chitti/core/voiceNote.logic";
-import {
-  AudioQuality,
-  IOSOutputFormat,
-  type RecordingOptions,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioPlayer,
-  useAudioPlayerStatus,
-  useAudioRecorder,
-} from "expo-audio";
-import { ArrowUp, type LucideIcon, Pause, Play, RotateCcw, X } from "lucide-react-native";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { ArrowUp, type LucideIcon, Pause, Play, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
+import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
 import { useTheme } from "../../lib/theme";
 import { Fab, T, usePill } from "../../ui/kit";
 import type { PickedFile } from "./uploads.logic";
-
-const VOICE: RecordingOptions = {
-  isMeteringEnabled: true,
-  extension: ".m4a",
-  sampleRate: VOICE_SAMPLE_RATE,
-  numberOfChannels: 1,
-  bitRate: VOICE_BITS_PER_SECOND,
-  android: { outputFormat: "mpeg4", audioEncoder: "aac", audioSource: "mic" },
-  ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MAX },
-  web: {},
-};
 
 const WAVE = {
   flex: 1,
@@ -118,107 +91,116 @@ function Listen({ take }: { take: Take }) {
           />
         ))}
       </View>
-      <Time ms={currentTime ? currentTime * 1000 : take.ms} />
     </>
   );
 }
 
-function Time({ ms, live = false }: { ms: number; live?: boolean }) {
+function Time({ ms }: { ms: number }) {
   const { c } = useTheme();
   return (
-    <T
-      v="meta"
-      color={live ? c.decline : c.ink2}
-      style={{ minWidth: 38, textAlign: "right", fontVariant: ["tabular-nums"] }}
-    >
+    <T v="meta" color={c.decline} style={{ minWidth: 38, textAlign: "right", fontVariant: ["tabular-nums"] }}>
       {clock(ms)}
     </T>
   );
 }
 
-type Outcome = {
+export function VoiceRecorder({
+  busy,
+  onSend,
+  onClose,
+  onFail,
+  onNote,
+}: {
   busy: boolean;
   onSend: (file: PickedFile) => void;
   onClose: () => void;
   onFail: (why: string) => void;
-};
-
-export function VoiceRecorder(outcome: Outcome) {
-  const [round, setRound] = useState(0);
-  return <OneTake key={round} {...outcome} onAgain={() => setRound(round + 1)} />;
-}
-
-function OneTake({ busy, onSend, onClose, onFail, onAgain }: Outcome & { onAgain: () => void }) {
+  onNote: (note: string) => void;
+}) {
   const { c } = useTheme();
   const pill = usePill();
-  const recorder = useAudioRecorder(VOICE);
   const [levels, setLevels] = useState(NO_LEVELS);
   const [ms, setMs] = useState(0);
   const [take, setTake] = useState<Take | null>(null);
+  const [ready, setReady] = useState(false);
   const fail = useRef(onFail);
   fail.current = onFail;
   const recording = useRef(false);
-  const heard = useRef<number[]>([]);
+  const peaks = useRef<number[]>([]);
+  const loudest = useRef(0);
+  const sent = useRef(false);
 
   const stop = useCallback(async (): Promise<Take | null> => {
     if (!recording.current) return null;
     recording.current = false;
-    const length = recorder.getStatus().durationMillis;
-    await recorder.stop();
-    await setAudioModeAsync({ allowsRecording: false });
-    if (!recorder.uri) throw new Error("The recorder saved nothing.");
-    const made = {
-      uri: recorder.uri,
-      name: recordingName(new Date(), "m4a"),
-      ms: length,
-      wave: waveOfLevels(heard.current),
-    };
-    setTake(made);
-    return made;
-  }, [recorder]);
-  const lost = () => fail.current("Couldn't save the recording. Try again.");
+    setReady(false);
+    try {
+      const { uri, ms } = await ChittiNotifications!.voiceTakePause();
+      const wave = waveOfLevels(peaks.current.map((peak) => peakLevel(peak, loudest.current)));
+      const made = { uri, ms, wave, name: recordingName(new Date(), "wav") };
+      setTake(made);
+      return made;
+    } catch {
+      fail.current("Couldn't save the recording. Try again.");
+      return null;
+    } finally {
+      setReady(true);
+    }
+  }, []);
+  const goOn = async () => {
+    feel.commit();
+    setReady(false);
+    try {
+      await ChittiNotifications!.voiceTakeResume();
+      recording.current = true;
+      setTake(null);
+    } catch {
+      onNote("Couldn't open the microphone. Close other apps that use it.");
+    } finally {
+      setReady(true);
+    }
+  };
   const send = async () => {
     const made = take ?? (await stop());
     if (!made) return;
     feel.commit();
+    sent.current = true;
     onSend({ uri: made.uri, name: made.name });
   };
 
   useEffect(() => {
     let mine = true;
     (async () => {
-      const { granted } = await requestRecordingPermissionsAsync();
+      const { granted } = await ChittiNotifications!.requestMicrophone();
       if (!mine) return;
       if (!granted) return fail.current("Chitti can't use your microphone. Allow it in the phone's app settings.");
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
+      await ChittiNotifications!.voiceTakeStart();
       if (!mine) return;
-      recorder.record();
       recording.current = true;
+      setReady(true);
       feel.commit();
     })().catch(() => mine && fail.current("Couldn't open the microphone. Close other apps that use it."));
     const listen = setInterval(() => {
       if (!recording.current) return;
-      const status = recorder.getStatus();
-      const level = levelOf(status.metering);
-      heard.current.push(level);
+      const status = ChittiNotifications!.voiceTakeStatus();
+      if (!status?.recording) return void stop();
+      peaks.current.push(status.peak);
+      loudest.current = Math.max(loudest.current, status.peak);
+      const level = peakLevel(status.peak, loudest.current);
       setLevels((before) => withLevel(before, level));
-      setMs(status.durationMillis);
+      setMs(status.ms);
     }, LEVEL_EVERY_MS);
     const away = AppState.addEventListener("change", (state) => {
-      if (state === "background") void stop().catch(() => {});
+      if (state === "background") void stop();
     });
     return () => {
       mine = false;
+      recording.current = false;
       clearInterval(listen);
       away.remove();
-      if (!recording.current) return;
-      recording.current = false;
-      void (async () => recorder.stop())()
-        .catch(() => {})
-        .then(() => setAudioModeAsync({ allowsRecording: false }));
+      void ChittiNotifications!.voiceTakeClose(sent.current);
     };
-  }, [recorder, stop]);
+  }, [stop]);
 
   return (
     <>
@@ -236,7 +218,25 @@ function OneTake({ busy, onSend, onClose, onFail, onAgain }: Outcome & { onAgain
         {take ? (
           <>
             <Listen take={take} />
-            <Control icon={RotateCcw} label="Record again" onPress={onAgain} disabled={busy} />
+            <Pressable
+              onPress={() => void goOn()}
+              disabled={busy || !ready}
+              accessibilityRole="button"
+              accessibilityLabel="Keep recording"
+              hitSlop={{ top: 12, bottom: 12, left: 6, right: 4 }}
+              style={({ pressed }) => ({
+                height: 28,
+                paddingHorizontal: 10,
+                borderRadius: 14,
+                justifyContent: "center",
+                backgroundColor: c.select,
+                opacity: busy ? 0.4 : pressed ? 0.6 : 1,
+              })}
+            >
+              <T v="meta" color={c.ink} style={{ fontVariant: ["tabular-nums"] }}>
+                + {clock(take.ms)}
+              </T>
+            </Pressable>
           </>
         ) : (
           <>
@@ -248,12 +248,13 @@ function OneTake({ busy, onSend, onClose, onFail, onAgain }: Outcome & { onAgain
                 />
               ))}
             </View>
-            <Time ms={ms} live />
+            <Time ms={ms} />
             <Pressable
               onPress={() => {
                 feel.stop();
-                void stop().catch(lost);
+                void stop();
               }}
+              disabled={!ready}
               accessibilityRole="button"
               accessibilityLabel="Stop recording"
               hitSlop={6}
@@ -273,8 +274,8 @@ function OneTake({ busy, onSend, onClose, onFail, onAgain }: Outcome & { onAgain
         <Control
           icon={ArrowUp}
           label="Send voice message"
-          onPress={() => void send().catch(lost)}
-          disabled={busy}
+          onPress={() => void send()}
+          disabled={busy || !ready}
           filled
         />
       </View>

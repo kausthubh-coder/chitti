@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import com.facebook.react.modules.network.NetworkingModule
 import com.facebook.react.modules.websocket.WebSocketModule
@@ -24,6 +25,16 @@ class ChittiNotificationsModule : Module() {
   }
   private val screenPip = ChittiScreenPip { visible, active ->
     sendEvent("onScreenPipChanged", mapOf("visible" to visible, "active" to active))
+  }
+
+  @Volatile private var voiceTake: VoiceTake? = null
+
+  private fun keepScreenOn(on: Boolean) {
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
   }
 
   override fun definition() = ModuleDefinition {
@@ -174,6 +185,8 @@ class ChittiNotificationsModule : Module() {
     }
 
     OnDestroy {
+      voiceTake?.close(keepSound = true)
+      voiceTake = null
       Handler(Looper.getMainLooper()).post { screenPip.dispose() }
       ChittiDevice.onRemoved = null
       if (ChittiCalls.listener === onCallState) ChittiCalls.listener = null
@@ -227,6 +240,34 @@ class ChittiNotificationsModule : Module() {
         promise,
         android.Manifest.permission.RECORD_AUDIO,
       )
+    }
+
+    AsyncFunction("voiceTakeStart") {
+      voiceTake?.close(keepSound = true)
+      val take = VoiceTake(requireNotNull(appContext.reactContext))
+      voiceTake = take
+      take.record()
+      keepScreenOn(true)
+    }
+
+    AsyncFunction("voiceTakePause") {
+      keepScreenOn(false)
+      requireNotNull(voiceTake).pause()
+    }
+
+    AsyncFunction("voiceTakeResume") {
+      requireNotNull(voiceTake).record()
+      keepScreenOn(true)
+    }
+
+    AsyncFunction("voiceTakeClose") { keepSound: Boolean ->
+      keepScreenOn(false)
+      voiceTake?.close(keepSound)
+      voiceTake = null
+    }
+
+    Function("voiceTakeStatus") {
+      voiceTake?.status()?.let { mapOf("recording" to it.recording, "peak" to it.peak, "ms" to it.ms) }
     }
 
     Function("configure") { server: String, scheme: String, enrollmentServer: String?, fallback: String? ->
