@@ -1,20 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import {
-  asked,
-  boot,
-  calling,
-  callOf,
-  closeAll,
-  post,
-  replied,
-  says,
-  settle,
-  until,
-  withBot,
-} from "./callAppFixture.ts";
+import { expect } from "bun:test";
+import { serialTest, concurrentTest as test } from "../testFixtures.ts";
+import { asked, boot, calling, callOf, post, replied, says, settle, until, withBot } from "./callAppFixture.ts";
 import { FakeVoice } from "./fakeVoice.ts";
-
-afterEach(closeAll);
 
 const limit = () => ({ why: "is at its limit", until: Date.now() + 3_600_000 });
 
@@ -45,7 +32,7 @@ for (const [name, down] of [
       });
     });
 
-test("time to first sound counts from when he stops talking, and the greeting doesn't count", async () => {
+serialTest("time to first sound counts from when he stops talking, and the greeting doesn't count", async () => {
   const voice = new FakeVoice();
   const { port } = boot([voice]);
   await withBot(port);
@@ -61,7 +48,7 @@ test("time to first sound counts from when he stops talking, and the greeting do
   expect(phone.running()?.firstSoundMs).toBeWithin(850, 1_400);
 });
 
-test("a limit found while calling is remembered until it resets, so the next call doesn't try it", async () => {
+serialTest("a limit found while calling is remembered until it resets, so the next call doesn't try it", async () => {
   const codex = new FakeVoice();
   const spare = new FakeVoice("elevenlabs", "ElevenLabs");
   codex.failing = { why: "is at its limit", until: Date.now() + 1_000 };

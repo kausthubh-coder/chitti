@@ -23,6 +23,10 @@ export function concurrentTest(
   );
 }
 
+export function serialTest(name: string, run: () => void | Promise<void>, timeout?: number) {
+  concurrentTest(name, run, timeout, test.serial);
+}
+
 export function afterConcurrentTest(cleanup: () => void | Promise<void>) {
   const cleanups = testCleanups.getStore();
   if (!cleanups) throw new Error("A concurrent test must own its fixture");

@@ -8,22 +8,12 @@ import { createChitti } from "../app.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
-import { reserveTestPort } from "../testFixtures.ts";
+import { afterConcurrentTest, reserveTestPort } from "../testFixtures.ts";
 import { phoneOn } from "./callFixture.ts";
 import { elevenLabsKey } from "./elevenLabsKey.ts";
 import { FakeVoice } from "./fakeVoice.ts";
 import type { Voice } from "./voice.ts";
 import { createVoices } from "./voices.ts";
-
-const running: { stop: () => void; close: () => Promise<void>; idle: () => boolean }[] = [];
-export async function closeAll() {
-  for (const r of running.splice(0)) {
-    const deadline = Date.now() + 5_000;
-    while (!r.idle() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 20));
-    r.stop();
-    await r.close();
-  }
-}
 
 export function boot(
   voices: Voice[] = [new FakeVoice()],
@@ -57,17 +47,22 @@ export function boot(
     chitti,
     whoIs: trustLocal,
   });
-  const app = {
-    stop: () => server.stop(true),
-    close: () => chitti.close(),
-    idle: () => Object.values(chitti.log.state().bots).every((b) => !b.turn),
+  let closed = false;
+  const close = async () => {
+    closed = true;
+    server.stop(true);
+    await chitti.close();
   };
-  running.push(app);
+  const idle = () => Object.values(chitti.log.state().bots).every((b) => !b.turn);
+  afterConcurrentTest(async () => {
+    if (closed) return;
+    const deadline = Date.now() + 5_000;
+    while (!idle() && Date.now() < deadline) await settle(20);
+    await close();
+  });
   const restart = async (how: { forAnUpdate?: boolean; prepare?: typeof prepare } = {}) => {
-    running.splice(running.indexOf(app), 1);
     if (how.forAnUpdate) await chitti.park();
-    app.stop();
-    await app.close();
+    await close();
     return boot(undefined, ringMs, home, callJoinMs, more, how.prepare);
   };
   return { port, chitti, restart, voice: voices[0] as FakeVoice, harnesses, home };

@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import type { AppState } from "@chitti/core/protocol";
+import { concurrentTest as test } from "../testFixtures.ts";
 import {
   asked,
   boot,
   calling,
   callOf,
-  closeAll,
   extensionEmail,
   type Phone,
   post,
@@ -17,8 +17,6 @@ import {
 } from "./callAppFixture.ts";
 import { phoneOn } from "./callFixture.ts";
 import { FakeVoice } from "./fakeVoice.ts";
-
-afterEach(closeAll);
 
 test("the card left in chat has one short line for each thing the bot finished on the call", async () => {
   const { port, voice, harnesses } = boot();
@@ -247,9 +245,8 @@ test("a question that comes up on a call is said, and his spoken answer reaches 
   expect(cards(c.state())[0]!.answer).toBeNull();
 }, 15_000);
 
-test.each(["before the call", "during the call"])(
-  "his spoken answer to a question from %s reaches the bot once when the voice only says okay to it",
-  async (when) => {
+for (const when of ["before the call", "during the call"])
+  test(`his spoken answer to a question from ${when} reaches the bot once when the voice only says okay to it`, async () => {
     const { port, voice, harnesses, chitti } = boot();
     const asked: { words: string; question: string }[] = [];
     harnesses.claude.quickAnswer = harnesses.codex.quickAnswer = (text) => {
@@ -278,9 +275,7 @@ test.each(["before the call", "during the call"])(
     await c.until(() => !c.state().bots.school!.turn);
     await settle(500);
     expect(harnesses.claude.heard).toHaveLength(1);
-  },
-  15_000,
-);
+  }, 15_000);
 
 for (const [how, args, answer, told] of [
   [
