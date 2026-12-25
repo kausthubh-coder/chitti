@@ -255,3 +255,17 @@ test("removing a routine forgets its session", async () => {
   t.command({ type: "routine.remove", routineId: t.routineId });
   expect(t.app.log.state().bots.school!.threads).toBeUndefined();
 });
+
+test("only his chat's session asks for its process to wait for the next message", async () => {
+  const f = start();
+  const asked: (boolean | undefined)[] = [];
+  f.claude.act = async ({ keepWarm }) => {
+    asked.push(keepWarm);
+    return "Done.";
+  };
+  f.say("What's due?");
+  await f.idle();
+  f.run();
+  await f.idle();
+  expect(asked).toEqual([true, false]);
+});

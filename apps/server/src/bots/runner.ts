@@ -1471,6 +1471,7 @@ export function createRunner(deps: RunnerDeps) {
         openWork: () => openWork(log.state(), botId),
         browser,
         computer,
+        keepWarm: thread === MANAGER_THREAD,
         scripts: scriptsOf(currentBot),
         signal: manager.controller.signal,
       },

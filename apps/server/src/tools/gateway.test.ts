@@ -137,3 +137,19 @@ test("a message ends a call that only waits for him, on a card or while he has t
   expect(await looking).toBe("Looked");
   expect(Object.keys(log.state().leases)).toEqual([]);
 });
+
+test("a bot's endpoint names the tools it can list right now", async () => {
+  let connected = true;
+  const later = defineTool({ ...echo, name: "later", available: () => connected });
+  const gateway = createToolGateway("http://127.0.0.1:1", [echo, later]);
+  const { url, token, names } = gateway.endpoint("school");
+  const listed = async () => {
+    const reply = await gateway.handle(call(url, token, { jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    return ((await reply.json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name);
+  };
+  expect(names()).toEqual(["echo", "later"]);
+  expect(await listed()).toEqual(names());
+  connected = false;
+  expect(names()).toEqual(["echo"]);
+  expect(await listed()).toEqual(names());
+});
