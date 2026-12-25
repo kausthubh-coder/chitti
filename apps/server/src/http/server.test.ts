@@ -436,7 +436,7 @@ test("an authenticated app reports waits through its socket and Usage uses the v
     expect(resumeRecorded.ok).toBe(true);
     const response = await fetch(`http://127.0.0.1:${port}/api/usage`);
     expect(response.ok).toBe(true);
-    const usage = (await response.json()) as ReturnType<ReturnType<typeof createChitti>["usage"]>;
+    const usage = (await response.json()) as Awaited<ReturnType<ReturnType<typeof createChitti>["usage"]>>;
     const rows = usage.timings.filter((row) => row.days === 1);
     expect(rows).toEqual(
       expect.arrayContaining([

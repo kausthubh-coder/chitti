@@ -960,7 +960,7 @@ export function startHttp(opts: {
       if (!result.success) return Response.json({ ok: false, error: "bad phone result" }, { status: 400 });
       return Response.json({ ok: chitti.phone.complete(result.data) });
     }
-    if (url.pathname === "/api/usage") return Response.json(chitti.usage(), { headers: NO_STORE });
+    if (url.pathname === "/api/usage") return Response.json(await chitti.usage(), { headers: NO_STORE });
     if (url.pathname === "/api/skills") return Response.json(chitti.skills(), { headers: NO_STORE });
     if (url.pathname === "/api/rules/read" && req.method === "POST") {
       const words = RuleWords.safeParse(await req.json().catch(() => null));

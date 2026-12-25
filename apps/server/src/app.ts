@@ -129,7 +129,7 @@ import { t3Tools } from "./t3/t3Tools.ts";
 import { createToolGateway, threadToken } from "./tools/gateway.ts";
 import { toolOrigin, toolRun } from "./tools/runContext.ts";
 import { openLedger } from "./usage/ledger.ts";
-import { watchT3Usage } from "./usage/t3.ts";
+import { openT3Usage, watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
 import { createHearing, type Hear } from "./voiceNotes/hearing.ts";
 import { type Speak, voiceNoteTool } from "./voiceNotes/voiceNotes.ts";
@@ -281,6 +281,7 @@ export function createChitti(options: AppOptions) {
   };
   const ledger = openLedger(join(options.home, "usage.sqlite"), usageChanged);
   const sessions = openSessions(join(options.home, "sessions.sqlite"));
+  const t3Usage = openT3Usage(options.t3Db ?? "");
   const stopT3Usage = options.t3Db ? watchT3Usage(options.t3Db, usageChanged) : undefined;
   const dialogs = createPageDialogs();
   const waitsOnTab = (botId: string) =>
@@ -646,7 +647,7 @@ export function createChitti(options: AppOptions) {
     () => Object.values(log.state().bots).map(({ bot }) => ({ id: bot.id, name: botName(bot) })),
     options.report,
   );
-  const usage = () => usageView({ log, ledger, t3Db: options.t3Db ?? "", limits: runner.limits() });
+  const usage = () => usageView({ log, ledger, t3: t3Usage, limits: runner.limits() });
   const skills = () => listSharedSkills(options.sharedSkills ?? null);
   const skillReview = (name: string) => reviewSharedSkill(options.sharedSkills ?? null, name);
   const localToken = threadToken(options.home);
@@ -1193,6 +1194,7 @@ export function createChitti(options: AppOptions) {
       for (const harness of Object.values(options.harnesses)) await harness.close();
       stopPasskeyWatch?.();
       stopT3Usage?.();
+      t3Usage.close();
       t3?.close();
       clearTimeout(usageTimer);
       maps.close();
