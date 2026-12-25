@@ -6,12 +6,24 @@ import { boot, calling, callOf, closeAll, replied, says, settle, until, withBot 
 
 afterEach(closeAll);
 
+const SPOKEN_ASK = "[Call] He said this out loud";
+
 const summing =
   (summary: CallSummary, forAssistant: "yes" | "no" = "no") =>
   (harnesses: { codex: FakeHarness; claude: FakeHarness }) => {
-    for (const harness of Object.values(harnesses))
+    for (const harness of Object.values(harnesses)) {
       harness.quickAnswer = (text) =>
         text.includes('"unfinished"') ? JSON.stringify(summary) : JSON.stringify({ forAssistant });
+      const run = harness.run.bind(harness);
+      harness.run = (request, emit) =>
+        run(request, (event) =>
+          emit(
+            event.type === "text" && request.text.includes(SPOKEN_ASK)
+              ? { ...event, text: event.text.split("\n").at(-1)! }
+              : event,
+          ),
+        );
+    }
   };
 
 const heardBy = (harnesses: { codex: FakeHarness; claude: FakeHarness }) => [
