@@ -12,9 +12,11 @@ import {
   patchFor,
   spaceFor,
 } from "./kriyan.logic.ts";
-import type { Kriyan, KriyanAuth } from "./kriyan.ts";
+import { type Kriyan, type KriyanAuth, KriyanError } from "./kriyan.ts";
 
 const READS = ["get_today", "get_week", "get_space", "get_task", "list_spaces", "get_inbox"] as const;
+
+const GONE = /that task (doesn't exist|is deleted)/i;
 
 const minutes = z.number().int().min(0).max(1439);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -70,8 +72,9 @@ export function plannerTools(deps: {
   async function taskById(taskId: string): Promise<KriyanTask | null> {
     try {
       return await kriyan.call<KriyanTask>("get_task", { taskId });
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof KriyanError && GONE.test(error.message)) return null;
+      throw error;
     }
   }
 
@@ -89,7 +92,7 @@ export function plannerTools(deps: {
   const sync = defineTool({
     name: "planner_sync",
     description:
-      "Put school items into his kriyan planner without duplicates: each item is added, updated where something changed, or left alone. Items are matched by your key from earlier runs, then by your taskId, then by the same time slot (exams) or the same title in the course's space. Assignments and exams only: class meetings are repeating series already in his planner. Never deletes and never ticks anything off.",
+      "Put school items into his kriyan planner without duplicates: each item is added, updated where something changed, or left alone. Items are matched by your key from earlier runs, then by your taskId, then by the same time slot (exams) or the same title in the course's space. Assignments and exams only: class meetings are repeating series already in his planner. What he deleted in kriyan stays deleted. Never deletes and never ticks anything off.",
     input: z.object({ items: z.array(Item).min(1).max(150) }),
     async run({ items }, { botId }) {
       const spaces = await kriyan.call<KriyanSpace[]>("list_spaces");
@@ -122,6 +125,11 @@ export function plannerTools(deps: {
         const picked = linked ?? (item.taskId ? await taskById(item.taskId) : null);
         const chosen = picked?.done ? null : picked;
         const existing = chosen ?? findExisting(item, open);
+        if (!existing && links[item.key] && !linked) {
+          counts.skipped++;
+          lines.push(`skipped ${item.key}: he deleted it in kriyan. Add it again only if he asks, with a new key`);
+          continue;
+        }
         if (existing) {
           const full = chosen ?? (await taskById(existing._id)) ?? existing;
           const patch = patchFor(item, space._id, full);
@@ -141,6 +149,7 @@ export function plannerTools(deps: {
         });
         open.push(added.task);
         links[item.key] = added.taskId;
+        saveLinks(links);
         counts.added++;
         lines.push(`added ${item.key}: ${item.title}`);
       }
@@ -255,6 +264,8 @@ export function plannerTools(deps: {
             await kriyan.call("update_task", { taskId: linked._id, ...patch, agent: agent(botId) });
             lines.push(`Updated the single "${series.title}" meeting on ${date}.`);
           }
+        } else if (links[linkKey]) {
+          lines.push(`He deleted the single "${series.title}" meeting on ${date} in kriyan, so it stays deleted.`);
         } else {
           const added = await kriyan.call<{ taskId: string }>("add_task", { ...plan.oneOff, agent: agent(botId) });
           links[linkKey] = added.taskId;

@@ -36,6 +36,8 @@ function fakeKriyan() {
     repeat: { freq: "week", interval: 1, weekdays: ["mon", "wed"], end: { kind: "on", date: "2026-12-01" } },
   });
   const calls: string[] = [];
+  const deleted = new Set<string>();
+  const down = { get_task: false };
   const fetcher = (async (_url: string, init: RequestInit) => {
     const rpc = JSON.parse(String(init.body)) as {
       id: number;
@@ -67,8 +69,10 @@ function fakeKriyan() {
       return reply({ next: open.filter((t) => t.date), later: open.filter((t) => !t.date) });
     }
     if (op === "get_task") {
+      if (down.get_task) return new Response("", { status: 503 });
+      if (deleted.has(String(body.taskId))) return refuse("That task is deleted; restore_task brings it back.");
       const t = tasks.get(String(body.taskId));
-      return t ? reply(t) : refuse("no task");
+      return t ? reply(t) : refuse("That task doesn't exist or isn't yours.");
     }
     if (op === "add_task") {
       const { agent: _a, ...fields } = body;
@@ -99,7 +103,19 @@ function fakeKriyan() {
     }
     return refuse(`unknown ${op}`);
   }) as unknown as typeof fetch;
-  return { tasks, calls, kriyan: kriyanMcp(async () => "oauth-test", "https://kriyan.test/mcp", fetcher) };
+  const heDeletes = (title: string) => {
+    const task = [...tasks.values()].find((t) => t.title === title && !t.repeat)!;
+    tasks.delete(task._id);
+    deleted.add(task._id);
+  };
+  return {
+    tasks,
+    calls,
+    down,
+    heDeletes,
+    forgetDeleted: () => deleted.clear(),
+    kriyan: kriyanMcp(async () => "oauth-test", "https://kriyan.test/mcp", fetcher),
+  };
 }
 
 const ctx = { botId: "school", signal: new AbortController().signal };
@@ -243,4 +259,73 @@ test("a class change touches only that meeting or the series, and never makes a 
     '"CSC 316 class" is a repeating class; deleting it would remove every meeting. Use planner_class_change for a cancelled or moved meeting.',
   );
   expect(fake.tasks.has("series316")).toBe(true);
+});
+
+function schoolPlanner() {
+  const dir = mkdtempSync(join(tmpdir(), "chitti-planner-"));
+  const fake = fakeKriyan();
+  const tools = plannerTools({
+    kriyan: fake.kriyan,
+    auth: null,
+    openSignIn: null,
+    callbackBase: "http://127.0.0.1:1",
+    log: openEventLog(join(dir, "events.sqlite")),
+    linksFile: join(dir, "kriyan-links.json"),
+    newId: () => crypto.randomUUID(),
+  });
+  const run = (name: string, input: unknown) => tools.find((t) => t.name === name)!.run(input as never, ctx);
+  return { ...fake, run };
+}
+
+const optional = {
+  key: "st370:optional-3",
+  course: "ST 370-005",
+  kind: "assignment",
+  title: "Optional exercise 3",
+  date: "2026-10-26",
+};
+
+test("homework he deleted in Kriyan stays deleted, also after Kriyan forgets it, until he adds it himself", async () => {
+  const { run, tasks, heDeletes, forgetDeleted } = schoolPlanner();
+  await run("planner_sync", { items: [optional] });
+  heDeletes(optional.title);
+  const left =
+    "0 added, 0 updated, 0 unchanged, 1 skipped.\nskipped st370:optional-3: he deleted it in kriyan. Add it again only if he asks, with a new key";
+  expect(await run("planner_sync", { items: [optional] })).toBe(left);
+  forgetDeleted();
+  expect(await run("planner_sync", { items: [{ ...optional, date: "2026-10-27" }] })).toBe(left);
+  expect([...tasks.values()].filter((t) => t.title === optional.title)).toEqual([]);
+
+  tasks.set("his-own", { ...tasks.get("old-class")!, _id: "his-own", ...{ title: optional.title, spaceId: "s370" } });
+  expect(await run("planner_sync", { items: [{ ...optional, date: "2026-10-27" }] })).toContain(
+    "updated st370:optional-3",
+  );
+  expect([...tasks.values()].filter((t) => t.title === optional.title).map((t) => t._id)).toEqual(["his-own"]);
+});
+
+test("the single meeting of a moved class stays deleted when he deletes it", async () => {
+  const { run, tasks, heDeletes } = schoolPlanner();
+  const moved = {
+    taskId: "series316",
+    date: "2026-10-26",
+    change: "moved",
+    time: 840,
+    reason: "MyPack: CSC 316-002 schedule",
+  };
+  await run("planner_class_change", moved);
+  heDeletes("CSC 316 class");
+  expect(await run("planner_class_change", moved)).toBe(
+    'He deleted the single "CSC 316 class" meeting on 2026-10-26 in kriyan, so it stays deleted. Source: MyPack: CSC 316-002 schedule',
+  );
+  expect([...tasks.values()].filter((t) => t.title === "CSC 316 class").map((t) => t._id)).toEqual(["series316"]);
+});
+
+test("a sync stops with Kriyan's error when a linked task can't be read, and adds nothing", async () => {
+  const { run, calls, down } = schoolPlanner();
+  await run("planner_sync", { items: [optional] });
+  down.get_task = true;
+  await expect(run("planner_sync", { items: [{ ...optional, title: "Exercise 3, renamed" }] })).rejects.toThrow(
+    "kriyan answered 503",
+  );
+  expect(calls.filter((op) => op === "add_task")).toHaveLength(1);
 });
