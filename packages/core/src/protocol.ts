@@ -1124,6 +1124,7 @@ export const T3Thread = z.object({
   error: z.string().optional(),
   hisRuns: z.array(z.string()).optional(),
   heSaid: z.array(z.object({ at: z.number(), text: z.string() })).optional(),
+  watched: z.enum(["thread", "all"]).optional(),
 });
 export type T3Thread = z.infer<typeof T3Thread>;
 
@@ -2082,6 +2083,7 @@ export const EventBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("handoff.nudged"), handoffId: z.string() }),
   z.object({ type: z.literal("handoff.closed"), handoffId: z.string(), reason: HandoffClosed }),
   z.object({ type: z.literal("t3.thread"), thread: T3Thread }),
+  z.object({ type: z.literal("t3.watch"), botId: BotId, on: z.boolean() }),
   z.object({ type: z.literal("tool.used"), use: ToolUse }),
   z.object({
     type: z.literal("account.health"),
@@ -2852,6 +2854,7 @@ export type AppState = {
   notificationsOnAt?: number;
   handoffs: Record<string, Handoff>;
   t3Threads: Record<string, T3Thread>;
+  t3Watch?: Record<string, { since: number }>;
   signalsSeen: { id: string; at: number }[];
   signalHorizons: Record<string, number>;
 };

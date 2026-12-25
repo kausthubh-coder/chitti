@@ -33,7 +33,15 @@ test("T3 tools show up only for bots he gave T3 Code to, while it's on", async (
     );
     return ((await res.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
   };
-  expect(await names("cto")).toEqual(["t3_threads", "t3_thread", "t3_start", "t3_send", "t3_stop", "t3_merge"]);
+  expect(await names("cto")).toEqual([
+    "t3_threads",
+    "t3_thread",
+    "t3_follow",
+    "t3_start",
+    "t3_send",
+    "t3_stop",
+    "t3_merge",
+  ]);
   expect(await names("school")).toEqual([]);
   log.append({ type: "plugin.set", plugin: "t3", on: false });
   expect(await names("cto")).toEqual([]);

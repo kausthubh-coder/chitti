@@ -126,11 +126,9 @@ export function board(jobs: Job[], work: Work): string[] {
   return jobs.map((job) => {
     const now = job.stopping
       ? "being stopped, not confirmed yet"
-      : helperOf(job, jobs, work)
-        ? "a helper is working on it, no result yet"
-        : work.turnId
-          ? `you're working on it, no result yet${work.step ? `, right now: ${work.step}` : ""}`
-          : "handed off, no result yet";
+      : helperOf(job, jobs, work) || !work.turnId
+        ? "you're working on it, no result yet"
+        : `you're working on it, no result yet${work.step ? `, right now: ${work.step}` : ""}`;
     return `${job.name}: ${now}.`;
   });
 }

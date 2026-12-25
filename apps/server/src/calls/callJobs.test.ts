@@ -69,7 +69,8 @@ const saidAbout = (voice: FakeVoice, words: string) => voice.said.filter((line) 
 
 test("two jobs run at once, and the voice always has a true line for each", async () => {
   const { voice, helpers, board, c } = await twoJobs();
-  await until(() => board().match(/a helper is working on it, no result yet/g)?.length === 2, "both jobs on the board");
+  await until(() => board().match(/you're working on it, no result yet/g)?.length === 2, "both jobs on the board");
+  expect(board()).not.toMatch(/helper|worker|manager|handed off/i);
   helpers.finish("check the lab report");
   await until(() => saidAbout(voice, "Got it: check the lab report").length === 1, "the first result");
   await until(() => !board().includes("lab report:") && board().includes("airport taxi"), "the other job alone");
@@ -156,8 +157,8 @@ test("after an update the call still knows its jobs, and one can be called off b
   const works = () => (chitti.log.state().bots.school!.works ?? []).map(({ task }) => task);
   expect(works()).toHaveLength(2);
   const prompt = voice.briefs.at(-1)!.prompt;
-  expect(prompt).toContain("check the lab report: a helper is working on it, no result yet.");
-  expect(prompt).toContain("book the airport taxi: a helper is working on it, no result yet.");
+  expect(prompt).toContain("check the lab report: you're working on it, no result yet.");
+  expect(prompt).toContain("book the airport taxi: you're working on it, no result yet.");
   await says(voice, phone, "Cancel the taxi.");
   voice.emit({ type: "handoff", request: "Cancel the taxi.", jobs: ["airport taxi"], kind: "stop" });
   await until(() => saidAbout(voice, "Stopped. No more work on").length === 1, "the word that it stopped");

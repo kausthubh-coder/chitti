@@ -39,7 +39,7 @@ import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
 import { createStoppedJobs } from "./bots/stoppedJobs.ts";
-import { answersOutLoud, didntTalk, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
+import { answersOutLoud, didntTalk, newsOnCall, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
 import { callTools } from "./calls/callTools.ts";
 import type { ElevenLabsKeyStore } from "./calls/elevenLabsKey.ts";
@@ -572,8 +572,18 @@ export function createChitti(options: AppOptions) {
   const tellBot = (botId: string, text: string, origin?: RunOrigin) => {
     runner.send(botId, text, null, [], false, undefined, origin);
   };
+  const onLiveCall = (botId: string) => {
+    const s = log.state().bots[botId];
+    const call = s?.items.find((i) => i.id === s.call?.id);
+    return s?.call?.status === "live" && call?.kind === "call" && !call.assistant;
+  };
   const t3 = options.t3
-    ? createT3(options.t3, { log, tell: tellBot, report: options.report, codingModel: runner.codingModel })
+    ? createT3(options.t3, {
+        log,
+        tell: (botId, text, origin) => tellBot(botId, onLiveCall(botId) ? newsOnCall(text) : text, origin),
+        report: options.report,
+        codingModel: runner.codingModel,
+      })
     : null;
   const deliverToThread = async (threadId: string, text: string) => {
     if (!t3) throw new Error("T3 Code isn't set up on this Mac");

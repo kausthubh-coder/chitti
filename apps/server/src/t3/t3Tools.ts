@@ -40,12 +40,15 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     .optional()
     .describe('The computer: "mac", "laptop", or the name T3 Code gives it');
 
+  const unavailable = "T3 Code is unavailable for this bot.";
+  const shown = (t: T3Thread) => (looksLikeKey(t.title) ? "One Chitti can't name" : t.title);
+
   const threads = defineTool({
     name: "t3_threads",
     managerOnly: true,
     available,
     description:
-      "See his T3 Code threads on every computer linked in T3 Code, the Mac and his laptop included: what is open now, with project, status, PR and latest line. Pass find to look for one by its title or by words in it, finished threads included. A pasted thread link goes to t3_thread instead. Threads you follow report back by themselves; you don't need to check on them.",
+      "See his T3 Code threads on every computer linked in T3 Code, the Mac and his laptop included: what is open now, with project, status, PR and latest line. Pass find to look for one by its title or by words in it, finished threads included. A pasted thread link goes to t3_thread instead. Threads you follow report back by themselves; you don't need to check on them. To keep an eye on his own threads, use t3_follow.",
     input: z.object({
       find: z.string().trim().min(2).max(200).optional().describe("Words from the title or the conversation"),
       machine,
@@ -116,6 +119,53 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
             })
             .join("\n\n");
           return `${head}\n\n${body}`;
+        },
+      );
+    },
+  });
+
+  const followTool = defineTool({
+    name: "t3_follow",
+    managerOnly: true,
+    available,
+    description:
+      "Keep an eye on his own T3 Code threads, on the Mac and his laptop, when he asks you to watch, monitor or follow them. Pass thread for one, or all: true for every thread he has open now and any he starts later. From then on each finished run, question or failure arrives in this chat as a [T3] message, also during a call; you never poll. Pass stop: true to stop watching. It only reads; it never messages a thread.",
+    input: z.object({
+      thread: threadId.optional(),
+      all: z.boolean().optional().describe("Every thread he has open, on every computer, and new ones"),
+      stop: z.boolean().optional().describe("Stop watching instead"),
+    }),
+    async run({ thread: ref, all, stop: off }, ctx) {
+      const { botId } = ctx;
+      if (!available(botId)) return unavailable;
+      if (!ref && !all) return "Pass thread for one thread, or all: true for every thread.";
+      return gate.perform(
+        "t3",
+        "read",
+        botId,
+        ctx,
+        {
+          title: `Let ${nameOf(log.state(), botId)} keep an eye on your coding threads?`,
+          rows: ref ? [["Thread", threadTitle(threadRefOf(ref).id)]] : [],
+        },
+        () => ({ thread: ref, all, stop: off }),
+        async () => {
+          if (ref) {
+            const t = await client().threadFor(botId, ref);
+            const watched = client().watchThread(t, !off);
+            return off
+              ? `Stopped watching "${shown(watched)}".`
+              : `Watching "${shown(watched)}" ${threadPlace(watched)}: ${watched.waiting ? "waiting for his answer" : watched.status}. Its next result, question or failure arrives here as a [T3] message.`;
+          }
+          const watched = await client().watchAll(botId, !off);
+          if (off) return "Stopped watching his threads. Threads you started or messaged still report back.";
+          const lines = watched
+            .toSorted((a, b) => Number(!!a.machine) - Number(!!b.machine))
+            .map((t) => `- "${shown(t)}" ${threadPlace(t)}: ${t.waiting ? "waiting for his answer" : t.status}`);
+          return [
+            `Watching ${watched.length} of his T3 threads, and any new one he starts. Each result, question or failure arrives here as a [T3] message.`,
+            ...lines,
+          ].join("\n");
         },
       );
     },
@@ -200,9 +250,6 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       );
     },
   });
-
-  const unavailable = "T3 Code is unavailable for this bot.";
-  const shown = (t: T3Thread) => (looksLikeKey(t.title) ? "One Chitti can't name" : t.title);
 
   const send = defineTool({
     name: "t3_send",
@@ -303,5 +350,5 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
     },
   });
 
-  return [threads, thread, start, send, stop, merge];
+  return [threads, thread, followTool, start, send, stop, merge];
 }

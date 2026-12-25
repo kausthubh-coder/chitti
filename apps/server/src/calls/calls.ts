@@ -36,7 +36,7 @@ import {
   type World,
   waitingFor,
 } from "./callMachine.logic.ts";
-import { fromTheCall, RING_MS, screenHints, scrubSpeech, withoutScreen } from "./calls.logic.ts";
+import { fromTheCall, RING_MS, screenHints, scrubSpeech, threadNews, withoutScreen } from "./calls.logic.ts";
 import { board, type Stop } from "./jobs.logic.ts";
 import { CROSSED, HUNG_UP, saidToBot } from "./leftover.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
@@ -428,9 +428,11 @@ export function createCalls(deps: CallsDeps) {
     botSaid(message: ChatItemOf<"bot">) {
       const r = byBot(message.botId);
       const { turn } = log.state().bots[message.botId]!;
-      if (!r || message.spoken || !turn || !answering(message.botId)) return;
+      if (!r || message.spoken || !turn) return;
+      const news = !answering(message.botId) && threadNews(turn.origin);
+      if (!news && !answering(message.botId)) return;
       const { id: itemId, text, privateToChat = false } = message;
-      send(r, { type: "replied", itemId, text, privateToChat, turnId: turn.id });
+      send(r, { type: "replied", itemId, text, privateToChat, turnId: turn.id, ...(news ? { news: true } : {}) });
     },
 
     problem(botId: string) {

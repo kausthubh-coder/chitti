@@ -164,7 +164,7 @@ export type CallInput =
   | { type: "played"; ms: number }
   | { type: "interrupt" }
   | { type: "hold"; on: boolean }
-  | { type: "replied"; itemId: string; text: string; privateToChat: boolean; turnId: string }
+  | { type: "replied"; itemId: string; text: string; privateToChat: boolean; turnId: string; news?: true }
   | { type: "judged"; forBot: boolean }
   | { type: "problem" }
   | { type: "work"; work: Work }
@@ -1164,6 +1164,10 @@ function settleJobs(talk: Talk, reply: string) {
 function replied(s: Step, input: Extract<CallInput, { type: "replied" }>) {
   const { c, w } = s;
   if (c.phase.at !== "live" || (c.facts.assistant && !c.talk.askedBefore)) return;
+  if (input.news) {
+    if (!c.facts.assistant) c.talk.owed.push(owe(replyOf({ id: input.itemId, ...input }), w.now));
+    return;
+  }
   settleJobs(c.talk, input.text);
   wrapUp(s, input.turnId);
   if (!input.privateToChat) c.talk.outcome = { turnId: input.turnId, text: outcomeOf(input.text) };

@@ -175,6 +175,7 @@ export function observe(tracked: T3Thread, view: ThreadView, now: number, facts?
     ...(samePr && tracked.prHold ? { prHold: tracked.prHold } : {}),
     ...(tracked.hisRuns ? { hisRuns: tracked.hisRuns } : {}),
     ...(tracked.heSaid ? { heSaid: tracked.heSaid } : {}),
+    ...(tracked.watched ? { watched: tracked.watched } : {}),
   };
   if (tracked.stopAskedAt !== undefined && threadInProgress(next)) next.stopAskedAt = tracked.stopAskedAt;
   return next;
