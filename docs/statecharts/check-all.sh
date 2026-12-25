@@ -7,62 +7,93 @@ for candidate in "$HOME/.claude/skills/statechart/scripts/statechart" "$HOME/.ag
 done
 if [ -z "$tool" ]; then echo "statechart skill not found in ~/.claude/skills or ~/.agents/skills" >&2; exit 2; fi
 out="$(mktemp -d "${TMPDIR:-/tmp}/chitti-models.XXXXXX")"
-failed=0
+passed="$HOME/.cache/chitti/models"
+mkdir -p "$passed"
+tool_files="$(dirname "$(realpath "$tool")")"
+tool_hash="$(cd "$tool_files" && find . -type f -not -path './test/*' -not -path './node_modules/*' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-64)"
+export here tool out passed tool_hash
+
+inputs() {
+  local spec="$1" config="$2" view="$3" sibling
+  local files=("$config")
+  if [ -n "$view" ]; then files+=("$view"); fi
+  for sibling in *.tla; do
+    if [ "$sibling" != "$spec" ] && grep -qw -- "${sibling%.tla}" "$spec"; then
+      files+=(*.tla)
+      break
+    fi
+  done
+  echo "$tool_hash"
+  shasum -a 256 "$spec" "${files[@]}"
+}
 
 run() {
-  local folder="$1" spec="$2" config="$3" view="$4"
+  local folder="$1" spec="$2" config="$3" view="${4:-}"
   local name="${config%.cfg}"
+  cd "$here/$folder"
+  local key
+  key="$(inputs "$spec" "$config" "$view" | shasum -a 256 | cut -c1-64)"
+  if [ "${FRESH:-}" != 1 ] && [ -s "$passed/$key" ]; then
+    printf '%-24s holds   %s states (same files passed before)\n' "$name" "$(cat "$passed/$key")"
+    return 0
+  fi
   local args=("$spec" --config "$config" --out "$out/$name")
   if [ -n "$view" ]; then args+=(--view "$view"); fi
   local status=0
-  (cd "$here/$folder" && "$tool" "${args[@]}" >"$out/$name.log" 2>&1) || status=$?
+  "$tool" "${args[@]}" >"$out/$name.log" 2>&1 || status=$?
   local report="$out/$name/report.md"
   local states
   states="$(grep -o -m1 'TLC reached [0-9,]* states' "$report" 2>/dev/null | grep -o '[0-9,]*' || true)"
   if [ "$status" -eq 0 ] && [ -n "$states" ] && ! grep -q -e '^## .* breaks$' -e '^## Rules not checked' "$report"; then
     printf '%-24s holds   %s states\n' "$name" "$states"
+    if [ "$key" = "$(inputs "$spec" "$config" "$view" | shasum -a 256 | cut -c1-64)" ]; then
+      echo "$states" >"$passed/$key.$$" && mv "$passed/$key.$$" "$passed/$key"
+    fi
   else
     printf '%-24s FAILS   see %s\n' "$name" "$out/$name"
-    failed=1
+    return 1
   fi
 }
+export -f inputs run
 
-run bot BotAtWork.tla BotAtWork.cfg view.ts
-run bot LoginSwitch.tla LoginSwitch.cfg ""
-run voice VoiceTask.tla VoiceTask.cfg ""
-run voice VoiceDecision.tla VoiceDecision.cfg ""
-run voice CallLife.tla CallLife.cfg ""
-run voice VoiceJobs.tla VoiceJobs.cfg ""
-run screen TakeOver.tla TakeOver.cfg ""
-run screen ViewerStream.tla ViewerStream.cfg ""
-run bot WorkerClaims.tla WorkerClaims.cfg ""
-run bot WorkerReports.tla WorkerReports.cfg ""
-run bot SafeRestart.tla SafeRestart.cfg ""
-run bot Delivery.tla Delivery.cfg ""
-run bot StoppedJob.tla StoppedJob.cfg ""
-
-run card CardLife.tla CardLife-stages-1-2.cfg view.ts
-run card CardLife.tla CardLife.cfg view.ts
-run card ApprovalExecution.tla ApprovalExecution.cfg ""
-run card CodeStep.tla CodeStep.cfg ""
-run card CodeBox.tla CodeBox.cfg ""
-run card ApprovedCall.tla ApprovedCall.cfg ""
-run card RunApproval.tla RunApproval.cfg ""
-run card EmailEdit.tla EmailEdit.cfg ""
-run card CardGroup.tla CardGroup.cfg group-view.ts
-run signals Signals.tla Signals.cfg view.ts
-run signals Signals.tla Signals-live.cfg ""
-run signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
-run routines TimedRuns.tla TimedRuns.cfg ""
-run routines SetAside.tla SetAside.cfg ""
-run handoff Handoff.tla Handoff.cfg view.ts
-run handoff Inbox.tla Inbox.cfg ""
-run reconnect Reconnect.tla Reconnect.cfg view.ts
-run reconnect OutboundChat.tla OutboundChat.cfg ""
-run pairing DevicePairing.tla DevicePairing.cfg ""
-run notice PhoneNotices.tla PhoneNotices.cfg view.ts
-run notice AccountReconnect.tla AccountReconnect.cfg ""
-run notice AccountReplacement.tla AccountReplacement.cfg ""
+failed=0
+xargs -L 1 -P "${JOBS:-3}" bash -c 'set -eu; run "$@"' run <<'MODELS' || failed=1
+bot BotAtWork.tla BotAtWork.cfg view.ts
+bot LoginSwitch.tla LoginSwitch.cfg
+voice VoiceTask.tla VoiceTask.cfg
+voice VoiceDecision.tla VoiceDecision.cfg
+voice CallLife.tla CallLife.cfg
+voice VoiceJobs.tla VoiceJobs.cfg
+screen TakeOver.tla TakeOver.cfg
+screen ViewerStream.tla ViewerStream.cfg
+bot WorkerClaims.tla WorkerClaims.cfg
+bot WorkerReports.tla WorkerReports.cfg
+bot SafeRestart.tla SafeRestart.cfg
+bot Delivery.tla Delivery.cfg
+bot StoppedJob.tla StoppedJob.cfg
+card CardLife.tla CardLife-stages-1-2.cfg view.ts
+card CardLife.tla CardLife.cfg view.ts
+card ApprovalExecution.tla ApprovalExecution.cfg
+card CodeStep.tla CodeStep.cfg
+card CodeBox.tla CodeBox.cfg
+card ApprovedCall.tla ApprovedCall.cfg
+card RunApproval.tla RunApproval.cfg
+card EmailEdit.tla EmailEdit.cfg
+card CardGroup.tla CardGroup.cfg group-view.ts
+signals Signals.tla Signals.cfg view.ts
+signals Signals.tla Signals-live.cfg
+signals WebhookRuns.tla WebhookRuns.cfg webhookView.ts
+routines TimedRuns.tla TimedRuns.cfg
+routines SetAside.tla SetAside.cfg
+handoff Handoff.tla Handoff.cfg view.ts
+handoff Inbox.tla Inbox.cfg
+reconnect Reconnect.tla Reconnect.cfg view.ts
+reconnect OutboundChat.tla OutboundChat.cfg
+pairing DevicePairing.tla DevicePairing.cfg
+notice PhoneNotices.tla PhoneNotices.cfg view.ts
+notice AccountReconnect.tla AccountReconnect.cfg
+notice AccountReplacement.tla AccountReplacement.cfg
+MODELS
 
 echo "reports: $out"
 exit "$failed"

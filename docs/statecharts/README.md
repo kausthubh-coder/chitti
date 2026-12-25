@@ -193,7 +193,7 @@ The viewer model treats each tab as a distinct picture and a change of controlle
 
 ## Check a model
 
-`./check-all.sh` runs every checking config below and prints one line per run. To run one, load the `statechart` skill first. Then, from the flow's folder, with a new `--out` folder:
+`./check-all.sh` runs every checking config below and prints one line per run. It skips a model whose files already passed (`FRESH=1` runs them all). To run one, load the `statechart` skill first. Then, from the flow's folder, with a new `--out` folder:
 
 ```sh
 ~/.claude/skills/statechart/scripts/statechart BotAtWork.tla --config BotAtWork.cfg --view view.ts --out /tmp/bot-check
