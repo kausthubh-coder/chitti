@@ -8,6 +8,7 @@ import {
 import { ChevronLeft, CircleAlert, KeyRound, LoaderCircle } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { forgetList } from "../../lib/savedList";
 import { applyTheme, setTheme } from "../../lib/theme";
 import { BlobFace } from "../../ui/Avatar";
 import { ChittiMark } from "../../ui/Logo";
@@ -21,6 +22,7 @@ import { DeviceRequestError, deviceRequest } from "./request";
 const route = new URL(location.href);
 const scannedCode = formatEnrollmentCode(new URLSearchParams(route.hash.slice(1)).get("code") ?? "");
 const wasRemoved = route.searchParams.get("removed") === "1";
+forgetList();
 if (wasRemoved || scannedCode) forgetChatRecovery();
 route.searchParams.delete("removed");
 if (route.hash || wasRemoved) history.replaceState(null, "", route.pathname + route.search);

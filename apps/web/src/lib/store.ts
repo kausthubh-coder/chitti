@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { createDelivery } from "../features/chat/delivery";
 import { hearVoice } from "../features/chat/hearVoice";
 import { sendFile } from "../features/chat/sendFile";
-import { forgetList, savedList, saveList } from "./savedList";
+import { forgetList, savedList, savedListKey, saveList } from "./savedList";
 
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
@@ -13,9 +13,10 @@ const androidScreen =
   (new URLSearchParams(location.search).get("client") === "android" || "ReactNativeWebView" in window);
 let signedOut = false;
 function signInAgain(removed: boolean) {
+  if (signedOut) return;
+  signedOut = true;
   delivery.reset();
   forgetList();
-  signedOut = true;
   const query = new URLSearchParams({ next: location.pathname + location.search });
   if (removed) query.set("removed", "1");
   location.replace(`${DEVICE_SIGN_IN_PATH}?${query}`);
@@ -66,6 +67,9 @@ window.addEventListener("pageshow", (event) => {
   }
 });
 addEventListener("online", () => client.reconnectNow());
+window.addEventListener("storage", (event) => {
+  if (event.key === savedListKey && event.newValue === null && event.storageArea === localStorage) signInAgain(false);
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") return client.reconnectNow(true);
   const { state, hasState } = client.getSnapshot();

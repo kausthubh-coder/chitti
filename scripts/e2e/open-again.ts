@@ -61,4 +61,13 @@ await checkChat("open-again", async ({ page, base, chitti, shot, touch }) => {
   assert.equal(await page.getByText("No bot named gone").count(), 0);
   await answer();
   await page.getByText("No bot named gone").waitFor();
+
+  await page.goto(`${base}/favicon.svg`);
+  assert.ok(await page.evaluate(() => localStorage.getItem("chitti-list")));
+  await page.goto(`${base}/device-sign-in.html?removed=1`);
+  await page.getByRole("heading", { name: /This (phone|device) was removed/ }).waitFor();
+  assert.ok(
+    await page.evaluate(() => localStorage.getItem("chitti-list") === null),
+    "Removed device kept its chat list",
+  );
 });
