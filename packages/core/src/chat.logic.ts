@@ -1,4 +1,4 @@
-import { callOver } from "./call.logic.ts";
+import { callOver, foldedIntoCall } from "./call.logic.ts";
 import { connectTitle } from "./connections.logic.ts";
 import { answerLines, asksToReconnect, hasFields } from "./dynamicCard.logic.ts";
 import { plainLine, plainMarkdown } from "./markdown.logic.ts";
@@ -214,7 +214,7 @@ export const myReaction = (item: Talk) => item.reactions?.find((r) => r.by === H
 
 export function showsAsNew(item: ChatItem) {
   if (item.kind === "user") return false;
-  if (item.kind === "bot") return !item.spoken;
+  if (item.kind === "bot") return !item.spoken && !foldedIntoCall(item);
   if (item.kind === "call") return !item.assistant && callOver(item);
   if (item.kind === "steps") return false;
   if (item.kind === "note") return item.handoff?.role !== "asked";

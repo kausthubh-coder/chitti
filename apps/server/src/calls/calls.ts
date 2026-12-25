@@ -36,7 +36,19 @@ import {
   type World,
   waitingFor,
 } from "./callMachine.logic.ts";
-import { fromTheCall, RING_MS, screenHints, scrubSpeech, threadNews, withoutScreen } from "./calls.logic.ts";
+import {
+  afterCall,
+  fromTheCall,
+  plainSummary,
+  RING_MS,
+  SUM_UP,
+  screenHints,
+  scrubSpeech,
+  summaryOf,
+  sumUpInput,
+  threadNews,
+  withoutScreen,
+} from "./calls.logic.ts";
 import { board, type Stop } from "./jobs.logic.ts";
 import { CROSSED, HUNG_UP, saidToBot } from "./leftover.logic.ts";
 import { createOutlet, type Outlet } from "./outlet.ts";
@@ -84,11 +96,13 @@ const TICK_MS = 50;
 const MIC_HELD_MS = 20_000;
 const MIC_RECENT_MS = 700;
 const LEFTOVER_MS = 8_000;
+const SUM_UP_MS = 30_000;
 
 export function createCalls(deps: CallsDeps) {
   const { log } = deps;
   const running = new Map<string, Running>();
   const judging = new Map<AbortController, () => void>();
+  const summing = new Set<AbortController>();
   const inbox: { r: Running; input: CallInput }[] = [];
   let working = false;
   queueMicrotask(function checkVoicesOnceTheAppIsBuilt() {
@@ -159,7 +173,23 @@ export function createCalls(deps: CallsDeps) {
         return deps.stopJob(botId, effect.stop);
       case "judge":
         return void judge(r, effect.words, effect.question);
+      case "sum-up":
+        return void sumUp(r.call.facts, effect.unfinished);
     }
+  }
+
+  async function sumUp({ botId, callId, origin }: Facts, unfinished: string[]) {
+    const input = sumUpInput(log.state(), botId, callId, unfinished);
+    if (!input) return;
+    const limit = new AbortController();
+    summing.add(limit);
+    const until = AbortSignal.any([limit.signal, AbortSignal.timeout(SUM_UP_MS)]);
+    const answer = await deps.quick(SUM_UP, input, until).catch(() => null);
+    summing.delete(limit);
+    if (limit.signal.aborted || !log.state().bots[botId]) return;
+    const summary = summaryOf(answer) ?? plainSummary(input);
+    log.append({ type: "call.summary", botId, callId, summary });
+    if (summary.open.length) deps.tell(botId, afterCall(summary), null, origin);
   }
 
   function forget(r: Running) {
@@ -482,6 +512,7 @@ export function createCalls(deps: CallsDeps) {
     },
 
     close() {
+      for (const limit of summing) limit.abort();
       for (const [limit, pass] of [...judging]) {
         pass();
         limit.abort();

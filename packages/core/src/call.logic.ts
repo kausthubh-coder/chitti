@@ -1,4 +1,13 @@
+import { plainMarkdown } from "./markdown.logic.ts";
 import type { CallLine, CallSpeaker, ChatItemOf } from "./protocol.ts";
+
+export const SPOKEN_CHARS = 700;
+const TO_SEE = /\]\(|https?:\/\/|```|^\s*\|.*\|\s*$|^\s*(?:[-*]|\d+\.) .+\n\s*(?:[-*]|\d+\.) /m;
+
+export const showsInChat = (item: ChatItemOf<"bot">) =>
+  item.privateToChat === true || TO_SEE.test(item.text) || plainMarkdown(item.text).length > SPOKEN_CHARS;
+
+export const foldedIntoCall = (item: ChatItemOf<"bot">) => item.onCall !== undefined && !showsInChat(item);
 
 export function clock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -18,6 +27,19 @@ export function callTitle(item: ChatItemOf<"call">, name: string): string {
   if (item.status === "declined") return "Declined call";
   if (item.status === "failed") return "Call didn't connect";
   return `Voice call · ${callLength(item)}`;
+}
+
+export type CallPart = { label: "Asked" | "Decided" | "Done" | "Still open"; lines: string[] };
+
+export function callParts({ summary, done }: ChatItemOf<"call">): CallPart[] {
+  if (!summary) return done.length ? [{ label: "Done", lines: done }] : [];
+  const parts: CallPart[] = [
+    { label: "Asked", lines: summary.asked },
+    { label: "Decided", lines: summary.decided },
+    { label: "Done", lines: summary.done },
+    { label: "Still open", lines: summary.open },
+  ];
+  return parts.filter(({ lines }) => lines.length > 0);
 }
 
 export function spokenItem(

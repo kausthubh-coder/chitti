@@ -351,13 +351,55 @@
   list-style: none;
   font: var(--t-msg);
 }
-.cx .callitem li {
+.cx .callitem .callgist {
+  margin-top: 8px;
+  color: var(--ink);
+}
+.cx .callpart {
+  margin-top: 10px;
+}
+.cx .callpart h4 {
+  color: var(--ink3);
+  font: var(--t-cap);
+}
+.cx .callpart ul {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink2);
+}
+.cx .callpart li {
+  position: relative;
+  padding-left: 14px;
+}
+.cx .callpart li::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink3);
+}
+.cx .callpart.open h4 {
+  color: var(--need);
+}
+.cx .callpart.open li {
+  color: var(--ink);
+}
+.cx .callpart.open li::before {
+  background: var(--need);
+}
+.cx .callitem ol li {
   max-width: 88%;
   padding: 7px 13px;
   border-radius: 18px;
   background: var(--bubble-2);
 }
-.cx .callitem li.mine {
+.cx .callitem ol li.mine {
   justify-self: end;
   background: var(--me);
   color: var(--on-me);

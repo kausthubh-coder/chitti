@@ -1,5 +1,5 @@
 import { approvalGroups } from "./approvalGroup.logic.ts";
-import { callOver, voiceSession } from "./call.logic.ts";
+import { callOver, foldedIntoCall, voiceSession } from "./call.logic.ts";
 import {
   handoffOpen,
   isTalk,
@@ -52,7 +52,7 @@ function hides(item: ChatItem, picked: ReadonlySet<string>): boolean {
     case "user":
       return Boolean(item.spoken) || (item.privateToChat === true && picked.has(item.text));
     case "bot":
-      return Boolean(item.spoken);
+      return Boolean(item.spoken) || foldedIntoCall(item);
     case "steps":
       return true;
     case "note":
@@ -114,6 +114,7 @@ export function chatRows(s: BotState, now: number): { rows: ChatRow[]; working: 
           .map((step) => ({ ...step, at: step.at ?? item.at })),
       );
     if (item.kind === "note" && item.handoff?.role === "asked") did.handoffs.push(item.handoff);
+    if (item.kind === "bot" && foldedIntoCall(item)) take();
     if (hides(item, picked)) continue;
     const at = placedAt(item);
     const { id } = item;

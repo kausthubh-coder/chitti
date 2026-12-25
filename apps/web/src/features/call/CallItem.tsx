@@ -1,5 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { callLength, callTitle } from "@chitti/core/call.logic";
+import { callLength, callParts, callTitle } from "@chitti/core/call.logic";
 import type { ChatItemOf } from "@chitti/core/protocol";
 import { ChevronDown, Phone, PhoneMissed, PhoneOff } from "lucide-react";
 import { useState } from "react";
@@ -29,14 +29,23 @@ export function CallItem({ item }: { item: ChatItemOf<"call"> }) {
         <b>{ended ? "Voice call" : callTitle(item, name)}</b>
         {ended ? <span>{callLength(item)}</span> : null}
       </header>
-      {ended && item.done.length ? (
-        item.done.map((done, i) => <p key={i}>{done}</p>)
-      ) : (
-        <p>
-          {item.reason && missed ? item.reason : item.status === "missed" ? `${name} tried calling` : who} at{" "}
-          {time(item.at)}
-        </p>
-      )}
+      <p>
+        {item.reason && missed ? item.reason : item.status === "missed" ? `${name} tried calling` : who} at{" "}
+        {time(item.at)}
+      </p>
+      {ended && item.summary?.gist ? <p className="callgist">{item.summary.gist}</p> : null}
+      {ended
+        ? callParts(item).map((part) => (
+            <div key={part.label} className={`callpart${part.label === "Still open" ? " open" : ""}`}>
+              <h4>{part.label}</h4>
+              <ul>
+                {part.lines.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ))
+        : null}
       {item.lines.length ? (
         <button type="button" className="callmore" onClick={() => setOpen(!open)} aria-expanded={open}>
           Transcript
