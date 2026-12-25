@@ -63,7 +63,7 @@ export function readT3Usage(path: string, { codexFrom, daysFrom, days, now }: T3
   if (!existsSync(path)) return usage;
   let db: Database | null = null;
   try {
-    db = new Database(`file:${path}?mode=ro`, { readonly: true });
+    db = new Database(path, { readonly: true });
     const from = new Date(Math.min(daysFrom, codexFrom ?? daysFrom)).toISOString();
     const codexSince = codexFrom === null ? null : new Date(codexFrom).toISOString();
     const turns = db
