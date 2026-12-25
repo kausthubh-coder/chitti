@@ -83,6 +83,7 @@ function maskedTextFrame(text: string) {
 }
 
 function firstFrame(buffer: Buffer) {
+  if (buffer.length < 10) return null;
   let length = buffer[1]! & 0x7f;
   let offset = 2;
   if (length === 126) {
@@ -93,8 +94,25 @@ function firstFrame(buffer: Buffer) {
     offset = 10;
   }
   if (buffer.length < offset + length) return null;
-  return { compressed: (buffer[0]! & 0x40) !== 0, payload: buffer.subarray(offset, offset + length) };
+  return {
+    size: offset + length,
+    compressed: (buffer[0]! & 0x40) !== 0,
+    payload: buffer.subarray(offset, offset + length),
+  };
 }
+
+const compressionOffer = (port: number) =>
+  [
+    "GET /ws HTTP/1.1",
+    `Host: 127.0.0.1:${port}`,
+    "Upgrade: websocket",
+    "Connection: Upgrade",
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+    "Sec-WebSocket-Version: 13",
+    "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits",
+    "",
+    "",
+  ].join("\r\n");
 
 function openSocketOfferingCompression(port: number) {
   return new Promise<{ extensions: string; compressed: boolean; message: ServerMessage }>((resolve, reject) => {
@@ -102,21 +120,7 @@ function openSocketOfferingCompression(port: number) {
     let received = Buffer.alloc(0);
     let extensions: string | null = null;
     socket.on("error", reject);
-    socket.on("connect", () =>
-      socket.write(
-        [
-          "GET /ws HTTP/1.1",
-          `Host: 127.0.0.1:${port}`,
-          "Upgrade: websocket",
-          "Connection: Upgrade",
-          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
-          "Sec-WebSocket-Version: 13",
-          "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits",
-          "",
-          "",
-        ].join("\r\n"),
-      ),
-    );
+    socket.on("connect", () => socket.write(compressionOffer(port)));
     socket.on("data", (chunk: Buffer) => {
       received = Buffer.concat([received, chunk]);
       if (extensions === null) {
@@ -144,6 +148,43 @@ test("a client that offers compression gets the whole state compressed when it o
   expect(opened.extensions).toStartWith("permessage-deflate");
   expect(opened.compressed).toBe(true);
   expect(opened.message).toEqual({ type: "snapshot", state: chitti.log.state() });
+});
+
+test("a reply that grows word by word costs a client under 100 bytes a word, however long it gets", async () => {
+  const { port, chitti } = boot();
+  chitti.dispatch("create-writer", { type: "bot.create", id: "writer", job: "", apps: [] });
+  const socket = connect(port, "127.0.0.1");
+  let received = Buffer.alloc(0);
+  socket.on("data", (chunk: Buffer) => {
+    received = Buffer.concat([received, chunk]);
+  });
+  socket.write(compressionOffer(port));
+  while (!received.includes("\r\n\r\n")) await Bun.sleep(1);
+  received = received.subarray(received.indexOf("\r\n\r\n") + 4);
+  socket.write(maskedTextFrame(JSON.stringify({ type: "hello", after: 0 })));
+  const said = Array.from({ length: 400 }, () => Math.random().toString(36).slice(2, 8)).join(" ");
+  chitti.dispatch("say", { type: "chat.send", botId: "writer", text: said });
+  const compressed: Buffer[] = [];
+  let wire = 0;
+  const messages = () =>
+    inflateRawSync(Buffer.concat(compressed.flatMap((part) => [part, Buffer.from([0, 0, 0xff, 0xff])])), {
+      finishFlush: constants.Z_SYNC_FLUSH,
+    }).toString();
+  let heard = "";
+  for (const deadline = Date.now() + 4_000; !heard.includes('"type":"turn.ended"') && Date.now() < deadline; ) {
+    await Bun.sleep(20);
+    for (let frame = firstFrame(received); frame; frame = firstFrame(received)) {
+      expect(frame.compressed).toBe(true);
+      compressed.push(frame.payload);
+      wire += frame.size;
+      received = received.subarray(frame.size);
+    }
+    heard = messages();
+  }
+  socket.destroy();
+  const growing = heard.match(/\{"type":"live"/g)?.length ?? 0;
+  expect(growing).toBeGreaterThan(300);
+  expect(wire / growing).toBeLessThan(100);
 });
 
 test("the web app's scripts reach a browser gzipped and cached for good, and unchanged for one that can't unzip", async () => {
