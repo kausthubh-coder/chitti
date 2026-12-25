@@ -1,4 +1,5 @@
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "bun";
@@ -30,6 +31,16 @@ async function hostSocketOf(chromePid: number) {
   return /^n(\/.*\/codex-browser-use\/[^/\n]+\.sock)$/m.exec(files)?.[1] ?? null;
 }
 
+const answers = (path: string) =>
+  new Promise<boolean>((resolve) => {
+    const socket = createConnection(path);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+
 async function closeOnboarding(chrome: ChittiChrome) {
   for (const deadline = Date.now() + 15_000; Date.now() < deadline; await Bun.sleep(250)) {
     const onboarding = (await chrome.pages().catch(() => [])).find((page) =>
@@ -42,6 +53,16 @@ async function closeOnboarding(chrome: ChittiChrome) {
 export function chatgptExtension(opts: { home: string; realHome?: string; report?: (line: string) => void }) {
   const root = join(opts.home, "extensions", "chatgpt");
   let unpacked: Promise<string> | null = null;
+  const socketsByChrome = new Map<number, string>();
+
+  async function openSocketOf(chromePid: number) {
+    const known = socketsByChrome.get(chromePid);
+    if (known && (await answers(known))) return known;
+    const found = await hostSocketOf(chromePid);
+    if (found) socketsByChrome.set(chromePid, found);
+    else socketsByChrome.delete(chromePid);
+    return found;
+  }
 
   async function newest() {
     const version = newestVersion((await readdir(root).catch(() => [])).filter((name) => /^[\d.]+$/.test(name)));
@@ -101,7 +122,7 @@ export function chatgptExtension(opts: { home: string; realHome?: string; report
     },
     async hostSocket(chrome: ChittiChrome, timeoutMs = 15_000) {
       for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await Bun.sleep(100)) {
-        const socket = chrome.pid ? await hostSocketOf(chrome.pid) : null;
+        const socket = chrome.pid ? await openSocketOf(chrome.pid) : null;
         if (socket) return socket;
       }
       throw new Error("ChatGPT's Chrome extension didn't connect to its host");
