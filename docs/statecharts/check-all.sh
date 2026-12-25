@@ -59,6 +59,7 @@ run handoff Handoff.tla Handoff.cfg view.ts
 run handoff Inbox.tla Inbox.cfg ""
 run reconnect Reconnect.tla Reconnect.cfg view.ts
 run reconnect OutboundChat.tla OutboundChat.cfg ""
+run reconnect Redial.tla Redial.cfg ""
 run pairing DevicePairing.tla DevicePairing.cfg ""
 run notice PhoneNotices.tla PhoneNotices.cfg view.ts
 run notice AccountReconnect.tla AccountReconnect.cfg ""
