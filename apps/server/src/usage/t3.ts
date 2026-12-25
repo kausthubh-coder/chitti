@@ -36,7 +36,9 @@ export function openT3Usage(path: string) {
   const start = () => {
     const started = new Worker(new URL("./t3Worker.ts", import.meta.url), { workerData: path });
     started.unref();
-    started.on("message", (usage: T3Usage) => waiting.shift()?.resolve(usage));
+    started.on("message", (usage: T3Usage) => {
+      if (worker === started) waiting.shift()?.resolve(usage);
+    });
     started.on("error", () => {
       if (worker === started) stop();
     });
