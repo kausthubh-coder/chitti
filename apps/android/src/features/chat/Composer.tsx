@@ -25,8 +25,7 @@ import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { uploads, useUpload } from "./uploads";
-import type { PickedFile } from "./uploads.logic";
-import { VoiceRecorder } from "./VoiceRecorder";
+import { type Take, VoiceRecorder } from "./VoiceRecorder";
 
 const toWrite = new Set<string>();
 
@@ -136,19 +135,18 @@ export function Composer({
     onCancelReply();
     onCancelPart?.();
   };
-  const sendVoice = async (file: PickedFile) => {
-    const heard = await uploads.voice(botId, file);
-    if (!heard) return;
-    const { words, ...voiceNote } = heard;
+  const sendVoice = ({ name, uri, ms, wave }: Take) => {
     sendMessage({
       botId,
-      text: words,
-      paths: [voiceNote.path],
-      voiceNote,
+      text: "",
+      paths: [uri],
+      voiceNote: { path: uri, ms, wave },
+      recording: { name, uri },
       replyTo: replying ? quoteOf(replying) : null,
       ...(part ? { part } : {}),
     });
     setRecording(false);
+    uploads.forgetNote(botId);
     onCancelReply();
     onCancelPart?.();
   };
@@ -325,8 +323,7 @@ export function Composer({
         ) : null}
         {recording ? (
           <VoiceRecorder
-            busy={uploading}
-            onSend={(file) => void sendVoice(file)}
+            onSend={sendVoice}
             onClose={() => {
               setRecording(false);
               uploads.forgetNote(botId);

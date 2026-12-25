@@ -1,6 +1,10 @@
 import type { Unsent } from "@chitti/core/chat.logic";
-import { type Command, PagePart, Quote, type Receipt, VoiceNote } from "@chitti/core/protocol";
+import { type Command, type HeardVoice, PagePart, Quote, type Receipt, VoiceNote } from "@chitti/core/protocol";
+import { sendingLine } from "@chitti/core/voiceNote.logic";
 import { z } from "zod";
+
+export const Recording = z.object({ name: z.string(), uri: z.string() });
+export type Recording = z.infer<typeof Recording>;
 
 const Unanswered = z.object({
   id: z.string(),
@@ -11,11 +15,12 @@ const Unanswered = z.object({
   replyTo: Quote.nullable(),
   part: PagePart.optional(),
   voiceNote: VoiceNote.optional(),
+  recording: Recording.optional(),
   status: z.enum(["sending", "rejected"]),
   error: z.string().optional(),
 }) satisfies z.ZodType<Unsent>;
 export type Unanswered = z.infer<typeof Unanswered>;
-export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo" | "part" | "voiceNote">;
+export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo" | "part" | "voiceNote" | "recording">;
 type ChatSend = Extract<Command, { type: "chat.send" }>;
 
 const command = ({ botId, text, paths, replyTo, part, voiceNote }: Outgoing): ChatSend => ({
@@ -43,6 +48,13 @@ export function createOutbox(phone: {
   newId: () => string;
   mac: () => string;
   send: (id: string, command: ChatSend) => Promise<Receipt | null>;
+  online: () => boolean;
+  smallCopy: (recording: Recording) => Promise<Recording>;
+  upload: (botId: string, copy: Recording, onSent: (part: number) => void) => Promise<string>;
+  hear: (botId: string, path: string) => Promise<HeardVoice>;
+  sendOriginal: (botId: string, recording: Recording) => void;
+  keepAwake: (id: string, botId: string, note: string) => void;
+  rest: (id: string) => void;
 }) {
   let rows: readonly Unanswered[] = restored(phone.saved);
   const listeners = new Set<() => void>();
@@ -52,13 +64,55 @@ export function createOutbox(phone: {
     phone.save(JSON.stringify(rows));
   };
   const remove = (id: string) => change(rows.filter((row) => row.id !== id));
-  async function deliver(row: Unanswered) {
+  const notes = new Map<string, string>();
+  const waiting = (id: string) => rows.some((row) => row.id === id);
+  async function hearRecording(row: Unanswered, recording: Recording): Promise<Unanswered | null> {
+    if (notes.has(row.id)) return null;
+    const say = (note: string) => {
+      if (notes.get(row.id) === note) return;
+      notes.set(row.id, note);
+      phone.keepAwake(row.id, row.botId, note);
+      for (const listener of listeners) listener();
+    };
+    say("Sending…");
+    try {
+      const path = await phone.upload(row.botId, await phone.smallCopy(recording), (part) => say(sendingLine(part)));
+      say(sendingLine(1));
+      const { words, ms } = await phone.hear(row.botId, path);
+      if (!waiting(row.id)) return null;
+      const { recording: _, ...rest } = row;
+      const ready: Unanswered = {
+        ...rest,
+        text: words,
+        paths: [path],
+        voiceNote: { path, ms, wave: row.voiceNote?.wave ?? [], original: `files/${recording.name}` },
+      };
+      change(rows.map((r) => (r.id === row.id ? ready : r)));
+      phone.sendOriginal(row.botId, recording);
+      return ready;
+    } catch {
+      if (phone.online())
+        change(
+          rows.map((r) =>
+            r.id === row.id ? { ...r, status: "rejected", error: "The recording didn't reach the Mac." } : r,
+          ),
+        );
+      return null;
+    } finally {
+      notes.delete(row.id);
+      phone.rest(row.id);
+      for (const listener of listeners) listener();
+    }
+  }
+  async function deliver(waitingRow: Unanswered) {
+    const row = waitingRow.recording ? await hearRecording(waitingRow, waitingRow.recording) : waitingRow;
+    if (!row) return;
     const receipt = await phone.send(row.id, command(row));
-    if (!receipt || !rows.some(({ id }) => id === row.id)) return;
+    if (!receipt || !waiting(row.id)) return;
     if (receipt.ok) remove(row.id);
     else change(rows.map((r) => (r.id === row.id ? { ...r, status: "rejected", error: receipt.error } : r)));
   }
-  const fresh = ({ botId, text, paths, replyTo, part, voiceNote }: Outgoing): Unanswered => ({
+  const fresh = ({ botId, text, paths, replyTo, part, voiceNote, recording }: Outgoing): Unanswered => ({
     id: phone.newId(),
     mac: phone.mac(),
     botId,
@@ -67,10 +121,12 @@ export function createOutbox(phone: {
     replyTo,
     ...(part ? { part } : {}),
     ...(voiceNote ? { voiceNote } : {}),
+    ...(recording ? { recording } : {}),
     status: "sending",
   });
   return {
     rows: () => rows,
+    note: (id: string) => notes.get(id) ?? null,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

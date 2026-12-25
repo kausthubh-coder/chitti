@@ -7,13 +7,11 @@ import { startTake, type Take } from "./voiceTake";
 import "./voiceRecorder.css";
 
 export function VoiceRecorder({
-  busy,
   onSend,
   onClose,
   onFail,
 }: {
-  busy: boolean;
-  onSend: (file: File) => void;
+  onSend: (take: Take) => void;
   onClose: () => void;
   onFail: (why: string) => void;
 }) {
@@ -21,7 +19,6 @@ export function VoiceRecorder({
   const [ms, setMs] = useState(0);
   const [ready, setReady] = useState(false);
   const [take, setTake] = useState<Take | null>(null);
-  const [finished, setFinished] = useState(false);
   const recording = useRef<Awaited<ReturnType<typeof startTake>> | null>(null);
   const fail = useRef(onFail);
   fail.current = onFail;
@@ -56,29 +53,24 @@ export function VoiceRecorder({
     setTake(null);
   };
   const send = async () => {
-    const whole = finished ? take : await recording.current?.finish();
-    if (!whole) return;
-    setFinished(true);
-    setTake(whole);
-    onSend(whole.file);
+    const finishing = recording.current?.finish();
+    recording.current = null;
+    const whole = await finishing;
+    if (whole) onSend(whole);
   };
 
   return (
     <>
-      <button type="button" className="rb" onClick={onClose} disabled={busy} aria-label="Discard voice message">
+      <button type="button" className="rb" onClick={onClose} aria-label="Discard voice message">
         <X className="i" />
       </button>
-      <fieldset className="vrec" aria-label="Voice message" aria-busy={busy}>
+      <fieldset className="vrec" aria-label="Voice message">
         {take ? (
           <>
             <Listen take={take} />
-            {finished ? (
-              <span className="vlen">{clock(take.ms)}</span>
-            ) : (
-              <button type="button" className="vmoretime" onClick={goOn} aria-label="Keep recording">
-                + {clock(take.ms)}
-              </button>
-            )}
+            <button type="button" className="vmoretime" onClick={goOn} aria-label="Keep recording">
+              + {clock(take.ms)}
+            </button>
           </>
         ) : (
           <>
@@ -94,7 +86,7 @@ export function VoiceRecorder({
         <button
           type="button"
           className="snd"
-          disabled={!ready || busy}
+          disabled={!ready}
           onClick={send}
           aria-label="Send voice message"
           title="Send"

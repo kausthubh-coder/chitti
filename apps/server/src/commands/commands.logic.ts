@@ -286,6 +286,8 @@ export function decide(
       const { voiceNote } = command;
       if (voiceNote && !attachments.some((a) => a.path === voiceNote.path))
         throw new Rejected("Attach the recording to its voice message.");
+      if (voiceNote?.original && pagePath(voiceNote.original) !== voiceNote.original)
+        throw new Rejected(`That recording isn't in ${command.botId}'s folder.`);
       const questions = Object.values(state.cards).filter(
         (card) =>
           card.botId === command.botId &&

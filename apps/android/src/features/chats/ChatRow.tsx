@@ -78,7 +78,7 @@ export const ChatRow = memo(function ChatRow({ b, first, now, openRow, ...events
   const unsent = useUnsent(b.id).at(-1);
   const waiting = b.status === "need";
   const time = timeLabel(b.statusAt, now);
-  const line = unsent ? `Not sent yet: ${unsent.text || "attachment"}` : b.line;
+  const line = unsent ? `Not sent yet: ${unsent.text || (unsent.voiceNote ? "voice message" : "attachment")}` : b.line;
   return (
     <SwipeRow id={b.id} actions={actions} openRow={openRow}>
       <SwipePressable

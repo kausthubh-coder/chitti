@@ -8,6 +8,8 @@ const TONE_HZ = 997;
 const WORDS = "Go with HUD and Granola. For Granola say I use it every day, and keep it short.";
 const WAVE = Array.from({ length: 40 }, (_, i) => Math.round((0.3 + 0.7 * Math.abs(Math.sin(i * 0.7))) * 100) / 100);
 
+let written = Promise.withResolvers<void>();
+
 await checkChat(
   "voice-recording",
   async ({ page, chitti, home, base, shot }) => {
@@ -52,19 +54,34 @@ await checkChat(
       return sound !== null && sound.currentTime > 1.6;
     });
     await shot("listening");
+    const box = page.getByRole("textbox", { name: /^Message/ });
+    const sending = page.locator(".unsent", { has: page.locator(".vnote.mine") });
     await button("Send voice message").click();
+    await sending.getByText("Writing out the words…").waitFor({ timeout: 2000 });
+    assert.equal(await box.inputValue(), "", "The message box is empty while the voice message goes");
+    assert.equal(await page.locator(".compnote").count(), 0, "Progress shows in the chat, not over the box");
+    await sending.getByRole("button", { name: "Play voice" }).click();
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLAudioElement>(".unsent .vnote.mine audio")?.currentTime ?? 0) > 0.3,
+    );
+    await sending.getByRole("button", { name: "Pause voice" }).click();
+    await shot("sending");
+    await box.fill("Also book it");
+    await button("Send").click();
+    const mine = () =>
+      chitti.log.state().bots.research!.items.filter((item): item is ChatItemOf<"user"> => item.kind === "user");
+    for (let i = 0; i < 100 && mine().at(-1)?.text !== "Also book it"; i++) await Bun.sleep(50);
+    assert.equal(mine().at(-1)?.text, "Also book it", "A text goes without waiting for the voice message");
+    written.resolve();
 
-    const sent = () =>
-      chitti.log
-        .state()
-        .bots.research!.items.filter((item): item is ChatItemOf<"user"> => item.kind === "user")
-        .findLast((item) => item.voiceNote);
+    const sent = () => mine().findLast((item) => item.voiceNote);
     for (let i = 0; i < 100 && !sent(); i++) await Bun.sleep(50);
     const message = sent();
     assert(message, "The voice message was sent");
     assert.equal(message.text, WORDS);
     const { path } = message.voiceNote!;
     assert.deepEqual(message.attachments, [{ path }]);
+    await sending.waitFor({ state: "detached" });
     const bubble = page.locator(".vnote.mine");
     await bubble.waitFor();
     await page.getByRole("textbox", { name: /^Message/ }).waitFor();
@@ -77,6 +94,17 @@ await checkChat(
       () => (document.querySelector<HTMLAudioElement>(".vnote.mine audio")?.currentTime ?? 0) > 0.8,
     );
     await shot("sent");
+
+    await page.route("**/api/bots/research/uploads", (route) => route.abort(), { times: 1 });
+    await open();
+    await page.waitForTimeout(500);
+    await button("Send voice message").click();
+    await sending.getByText("Not delivered. The recording didn't reach the Mac.").waitFor();
+    await shot("not-delivered");
+    await sending.getByRole("button", { name: "Send again" }).click();
+    for (let i = 0; i < 100 && sent()?.id === message.id; i++) await Bun.sleep(50);
+    assert.notEqual(sent()!.id, message.id, "Send again sends the same recording");
+    await sending.waitFor({ state: "detached" });
 
     const asked = await page.evaluate(() => (window as unknown as { asked: MediaStreamConstraints }).asked);
     const { echoCancellation, noiseSuppression, autoGainControl } = asked.audio as MediaTrackConstraints;
@@ -109,5 +137,15 @@ await checkChat(
     assert(whole - rest > 30, "Almost nothing but the tone is in the file");
     assert(Number(probe.format.duration) > 3.2, "Both parts are in the file");
   },
-  { with: () => ({ hearVoiceMessage: async () => ({ ms: 3500, wave: WAVE, words: WORDS }) }) },
+  {
+    with: () => {
+      written = Promise.withResolvers();
+      return {
+        hearVoiceMessage: async () => {
+          await written.promise;
+          return { ms: 3500, wave: WAVE, words: WORDS };
+        },
+      };
+    },
+  },
 );

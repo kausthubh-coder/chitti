@@ -15,12 +15,11 @@ import {
 import { delivery, useChitti, useNow } from "../../lib/store";
 import { calls } from "../call/callSession";
 import type { DraftStore, Pending } from "./drafts";
-import { hearVoice } from "./hearVoice";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { sendFile } from "./sendFile";
 import { VoiceRecorder } from "./VoiceRecorder";
-import { canRecord } from "./voiceTake";
+import { canRecord, type Take } from "./voiceTake";
 
 type Recognition = {
   start(): void;
@@ -259,20 +258,10 @@ export function Composer({
     area.current?.focus();
   };
 
-  const sendVoice = async (file: File) => {
-    if (draft.read().uploading) return;
-    await draft.upload("Sending…", async () => {
-      const path = await sendFile(botId, file.name, file, (part) =>
-        draft.notice(part < 1 ? `Sending… ${Math.floor(part * 100)}%` : "Writing out the words…"),
-      );
-      draft.notice("Writing out the words…");
-      const { words, ...voiceNote } = await hearVoice(botId, path);
-      draft.edit({ text: words, voiceNote });
-      return [{ path, name: file.name, preview: null }];
-    });
-    if (!draft.read().current.voiceNote) return;
+  const sendVoice = (take: Take) => {
     setRecording(false);
-    send();
+    draft.notice("");
+    delivery.sendVoice(botId, draft, take);
   };
 
   const pickScreen = async () => {
@@ -418,7 +407,6 @@ export function Composer({
         </div>
         {recording ? (
           <VoiceRecorder
-            busy={uploading}
             onSend={sendVoice}
             onClose={() => {
               setRecording(false);

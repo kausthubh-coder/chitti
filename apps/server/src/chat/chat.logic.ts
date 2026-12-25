@@ -82,7 +82,7 @@ export function forModel(s: BotState, text: string, itemId: string | null, close
       : "",
     s.call?.status === "live" ? scrubSpeech(text) : text,
     voice
-      ? `(${text ? "This came as a voice message, written out by the Mac, so a name can be misheard" : "Kausthubh sent a voice message, but its words couldn't be written out"}. The recording is ${voice.path} in your folder.)`
+      ? `(${text ? "This came as a voice message, written out by the Mac, so a name can be misheard" : "Kausthubh sent a voice message, but its words couldn't be written out"}. The recording is ${voice.path} in your folder.${voice.original ? ` That is a small copy. The full-quality recording is on its way to ${voice.original} and can land a few minutes later.` : ""})`
       : "",
     attached.length ? `Kausthubh attached ${attached.map((a) => a.path).join(", ")} (in your folder).` : "",
   ]

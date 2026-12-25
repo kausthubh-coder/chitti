@@ -97,3 +97,24 @@ test("a recording that isn't attached to its voice message is refused", async ()
     });
   });
 });
+
+test("a bot hears that a phone's full-quality recording follows its small copy", async () => {
+  await withBot(heard("Hi"), async (app) => {
+    const path = await saved(app);
+    const send = (id: string, original: string) =>
+      app.dispatch(id, {
+        type: "chat.send",
+        botId: "inbox",
+        text: "Hi",
+        attachments: [{ path }],
+        voiceNote: { path, ms: 1, wave: WAVE, original },
+      });
+    expect(send("outside", "../voice.wav")).toMatchObject({ ok: false });
+    expect(send("say", "files/voice.wav")).toMatchObject({ ok: true });
+    const bot = app.log.state().bots.inbox!;
+    const item = bot.items.find((i) => i.kind === "user")!;
+    expect(forModel(bot, "Hi", item.id)).toContain(
+      `The recording is ${path} in your folder. That is a small copy. The full-quality recording is on its way to files/voice.wav and can land a few minutes later.`,
+    );
+  });
+});

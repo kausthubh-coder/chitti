@@ -13,6 +13,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import com.facebook.react.modules.network.NetworkingModule
 import com.facebook.react.modules.websocket.WebSocketModule
+import java.io.File
 import java.io.IOException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -264,6 +265,10 @@ class ChittiNotificationsModule : Module() {
       keepScreenOn(false)
       voiceTake?.close(keepSound)
       voiceTake = null
+    }
+
+    AsyncFunction("voiceCopy") { uri: String ->
+      "file://${VoiceCopy.write(File(requireNotNull(Uri.parse(uri).path))).path}"
     }
 
     Function("voiceTakeStatus") {

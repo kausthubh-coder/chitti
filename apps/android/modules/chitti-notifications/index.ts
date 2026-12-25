@@ -67,6 +67,7 @@ type Native = {
   voiceTakePause(): Promise<{ uri: string; ms: number }>;
   voiceTakeResume(): Promise<void>;
   voiceTakeClose(keepSound: boolean): Promise<void>;
+  voiceCopy(uri: string): Promise<string>;
   voiceTakeStatus(): { recording: boolean; peak: number; ms: number } | null;
   takeAssistRequest(): { id: string; screen: AssistScreen | null; hasScreenshot: boolean } | null;
   discardAssistRequest(id: string): void;

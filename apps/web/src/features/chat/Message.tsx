@@ -389,12 +389,19 @@ export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: Draf
   }, []);
   const { botId, id, draft: sent } = row.message;
   const online = status === "online";
-  const line = unsentLine(row, slow || !online);
+  const line = row.note ?? unsentLine(row, slow || !online);
+  const files = otherFiles(sent.files, sent.voiceNote);
   return (
     <div className={`mrow me first unsent${last ? " last" : ""}`} data-unsent={id}>
       {sent.reply ? <QuoteLine quote={sent.reply.quote} by={HUMAN} present={false} /> : null}
-      {sent.files.length ? <FileCards botId={botId} paths={sent.files.map((file) => file.path)} mine /> : null}
-      {sent.text.trim() ? (
+      {files.length ? <FileCards botId={botId} paths={files.map((file) => file.path)} mine /> : null}
+      {sent.voiceNote ? (
+        <div className="mline">
+          <article className="msg me">
+            <VoiceNote item={{ kind: "user", id, botId, at: 0, text: sent.text }} note={sent.voiceNote} />
+          </article>
+        </div>
+      ) : sent.text.trim() ? (
         <div className="mline">
           <article className="msg me">{sent.text.trim()}</article>
         </div>
@@ -403,11 +410,11 @@ export function UnsentMessage({ row, draft, last }: { row: Delivery; draft: Draf
         <p className="rc" role="status">
           {line}
           {row.status === "rejected" ? (
-            <button type="button" onClick={() => delivery.review(id, draft)}>
-              Edit
+            <button type="button" onClick={() => (row.recording ? delivery.resend(id) : delivery.review(id, draft))}>
+              {row.recording ? "Send again" : "Edit"}
             </button>
           ) : null}
-          {row.status === "rejected" || !online ? (
+          {row.status === "rejected" || row.recording || !online ? (
             <button type="button" onClick={() => delivery.discard(id)}>
               Delete
             </button>
