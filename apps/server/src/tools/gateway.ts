@@ -79,6 +79,7 @@ export function createToolGateway(
       url: `${baseUrl}/mcp`,
       token,
       agent: worker ?? role,
+      names: () => tools.filter((t) => offers(t, botId, role)).map((t) => t.name),
       endWaits: (reason: string | null) => void (caller && endWaits(caller, reason)),
     };
   }

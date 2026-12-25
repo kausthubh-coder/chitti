@@ -8,6 +8,7 @@ type Launch = { command: string; args: string[]; cwd: string; env: Record<string
 
 export class BrowserScript {
   private process: Bun.Subprocess<"pipe", "pipe", "inherit"> | null = null;
+  private connected: Turn | null = null;
   private turn: Turn | null = null;
   private greeting: Message[] = [];
   private asked = 0;
@@ -16,6 +17,7 @@ export class BrowserScript {
   constructor(private readonly launch: Launch) {}
 
   async connect(turn: Turn) {
+    this.connected = turn;
     this.turn = turn;
     this.greeting = [];
     turn.onmessage = (message) => this.hear(message);
@@ -24,6 +26,10 @@ export class BrowserScript {
 
   runs(launch: Launch) {
     return Bun.deepEquals(this.launch, launch);
+  }
+
+  beginTurn() {
+    this.turn = this.connected;
   }
 
   endTurn() {

@@ -1,10 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import {
   type HookInput,
-  type McpSdkServerConfigWithInstance,
-  type Query,
   query,
   type SDKAssistantMessageError,
   type SDKMessage,
@@ -37,6 +35,7 @@ import {
 import { instructionFiles } from "./claudeIsolation.logic.ts";
 import { fromUsage, withTurnLimit } from "./claudeLimits.logic.ts";
 import { claudeEnvironment, readClaudeLogin, signInToClaude, WINDOW_LABELS } from "./claudeLogin.ts";
+import { ClaudeProcess, type Launch, WarmProcesses } from "./claudeProcess.ts";
 import { claudeSandbox, toolRefusal } from "./scriptSandbox.logic.ts";
 
 export const CLAUDE_EFFORT = "xhigh";
@@ -50,6 +49,18 @@ export function botSkills(cwd: string): string[] {
   return readdirSync(dir)
     .filter((name) => existsSync(join(dir, name, "SKILL.md")))
     .sort();
+}
+
+function readAtStart({ cwd, tools }: TurnRequest): Launch["readAtStart"] {
+  const files = [
+    join(cwd, ".claude", "settings.json"),
+    ...botSkills(cwd).map((name) => join(cwd, ".claude", "skills", name, "SKILL.md")),
+  ];
+  return {
+    day: new Date().toDateString(),
+    toolNames: tools.names?.() ?? [],
+    files: Object.fromEntries(files.map((file) => [file, existsSync(file) ? readFileSync(file, "utf8") : null])),
+  };
 }
 
 const IMAGE_TYPES: Record<string, "image/png" | "image/jpeg" | "image/gif" | "image/webp"> = {
@@ -134,8 +145,6 @@ async function beforeCall(
   };
 }
 
-type ClaudeRun = Query & { cancelAsyncMessage(uuid: string): Promise<boolean> };
-
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private queue: SDKUserMessage[] = [];
   private wake: (() => void) | null = null;
@@ -202,6 +211,7 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 export class ClaudeHarness implements Harness {
   readonly name = "claude" as const;
   private inboxes = new Map<string, Inbox>();
+  private readonly warm = new WarmProcesses();
   private readonly browserScripts = new BrowserScripts();
   private contextWindow: number | null = null;
   private lastLimits: Limits | null = null;
@@ -248,9 +258,9 @@ export class ClaudeHarness implements Harness {
   }
 
   async run(request: TurnRequest, emit: (event: HarnessEvent) => void): Promise<TurnResult> {
-    let claude: ClaudeRun | undefined;
+    let claude: ClaudeProcess | undefined;
     const inbox = new Inbox(async () => {
-      await claude?.mcpServerStatus().catch(() => {});
+      await claude?.run.mcpServerStatus().catch(() => {});
       if (inbox.unread.size) request.tools.endWaits?.(MESSAGE_CAME);
     });
     const markRead = (uuids: readonly string[]) => {
@@ -264,11 +274,11 @@ export class ClaudeHarness implements Harness {
     if (request.signal.aborted) return { session: request.session ?? "", status: "interrupted", error: null };
     inbox.push(content);
     if (request.session) this.inboxes.set(request.session, inbox);
-    const abortController = new AbortController();
-    const takeBackUnread = () => Promise.allSettled(inbox.takeBack().map((uuid) => claude?.cancelAsyncMessage(uuid)));
+    const takeBackUnread = () =>
+      Promise.allSettled(inbox.takeBack().map((uuid) => claude?.run.cancelAsyncMessage(uuid)));
     const abort = () => {
       void takeBackUnread();
-      abortController.abort();
+      claude?.kill();
     };
     request.signal.addEventListener("abort", abort, { once: true });
     let session = request.session ?? "";
@@ -289,6 +299,11 @@ export class ClaudeHarness implements Harness {
     let stillRunning: string[] = [];
     let reported = false;
     let idle = false;
+    let usedMac = false;
+    let warm = false;
+    let heard = false;
+    let staying = false;
+    let stayed = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -299,37 +314,16 @@ export class ClaudeHarness implements Harness {
     );
 
     try {
-      const run = query({
-        prompt: inbox,
+      const launch: Launch = {
         options: {
           model: MODEL_FAMILY,
           tools: ["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "ToolSearch", "WebSearch"],
           effort: request.effort ?? CLAUDE_EFFORT,
           cwd: request.cwd,
-          ...(request.session ? { resume: request.session } : {}),
-          abortController,
           includePartialMessages: true,
           permissionMode: "acceptEdits",
           allowedTools: [],
           disallowedTools: [BROWSER_TOOL_SERVER, COMPUTER_USE_SERVER].map((server) => `mcp__${server}__turn_ended`),
-          canUseTool: async (name, input, context) => {
-            const registered = [CHITTI_TOOL_SERVER, browser && BROWSER_TOOL_SERVER, computer && COMPUTER_USE_SERVER];
-            if (
-              !context.signal.aborted &&
-              !context.blockedPath &&
-              !context.matchedAskRule &&
-              (name === "WebSearch" ||
-                (name === "Bash" && !input.dangerouslyDisableSandbox) ||
-                registered.some(
-                  (server) =>
-                    server &&
-                    name.startsWith(`mcp__${server}__`) &&
-                    (!context.mcpServer || context.mcpServer.name === server),
-                ))
-            )
-              return { behavior: "allow", updatedInput: input };
-            return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
-          },
           sandbox: claudeSandbox(request.scripts, this.denyRead()),
           ...(request.scripts?.folders.length ? { additionalDirectories: [...request.scripts.folders] } : {}),
           settingSources: ["project"],
@@ -341,15 +335,6 @@ export class ClaudeHarness implements Harness {
             ],
           },
           skills: botSkills(request.cwd),
-          hooks: {
-            SessionStart: [{ matcher: "compact", hooks: [async () => afterCompaction(request)] }],
-            PreToolUse: [
-              {
-                timeout: TOOL_WAIT_MS / 1000,
-                hooks: [(input, id) => beforeCall(request.calls, input, id, takeBackUnread)],
-              },
-            ],
-          },
           strictMcpConfig: true,
           systemPrompt: { type: "preset", preset: "claude_code", append: request.instructions, snapshot: true },
           mcpServers: {
@@ -367,16 +352,6 @@ export class ClaudeHarness implements Harness {
                   },
                 }
               : {}),
-            ...(browser
-              ? {
-                  [BROWSER_TOOL_SERVER]: {
-                    type: "sdk" as const,
-                    name: BROWSER_TOOL_SERVER,
-                    instance: browser as unknown as McpSdkServerConfigWithInstance["instance"],
-                    timeout: TOOL_WAIT_MS,
-                  },
-                }
-              : {}),
           },
           env: {
             ...claudeEnvironment(this.folder),
@@ -387,17 +362,48 @@ export class ClaudeHarness implements Harness {
             CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
             ...(request.scripts?.internet ? { NODE_USE_ENV_PROXY: "1" } : {}),
           },
-          stderr: (line) => {
-            if (started) return;
-            const problem = claudeFailure(line);
-            if (problem === "login" || problem === "session") startupFailure = problem;
-          },
+        },
+        readAtStart: readAtStart(request),
+      };
+      const kept = await this.warm.take(request.session, launch, browser);
+      if (request.signal.aborted) {
+        kept?.kill();
+        void kept?.stop();
+        return { session, status: "interrupted", error: null };
+      }
+      warm = !!kept;
+      claude = kept ?? new ClaudeProcess(launch, browser, request.session);
+      const { run } = claude;
+      claude.begin({
+        input: inbox,
+        canUseTool: async (name, input, context) => {
+          const registered = [CHITTI_TOOL_SERVER, browser && BROWSER_TOOL_SERVER, computer && COMPUTER_USE_SERVER];
+          if (
+            !context.signal.aborted &&
+            !context.blockedPath &&
+            !context.matchedAskRule &&
+            (name === "WebSearch" ||
+              (name === "Bash" && !input.dangerouslyDisableSandbox) ||
+              registered.some(
+                (server) =>
+                  server &&
+                  name.startsWith(`mcp__${server}__`) &&
+                  (!context.mcpServer || context.mcpServer.name === server),
+              ))
+          )
+            return { behavior: "allow", updatedInput: input };
+          return { behavior: "deny", message: toolRefusal(name, input, context.blockedPath) };
+        },
+        afterCompaction: () => afterCompaction(request),
+        beforeCall: (input, id) => beforeCall(request.calls, input, id, takeBackUnread),
+        stderr: (line) => {
+          if (started) return;
+          const problem = claudeFailure(line);
+          if (problem === "login" || problem === "session") startupFailure = problem;
         },
       });
 
-      claude = run as ClaudeRun;
-
-      const finish = async () => {
+      const finish = async (mayStay = false) => {
         if (isHelper) {
           reported = true;
           await Promise.all(
@@ -407,6 +413,19 @@ export class ClaudeHarness implements Harness {
                 .catch((error: unknown) => this.log(`Couldn't stop a finished helper's command: ${error}`)),
             ),
           );
+        }
+        if (
+          mayStay &&
+          request.keepWarm &&
+          status === "completed" &&
+          !inbox.unanswered.size &&
+          !inbox.unread.size &&
+          !stillRunning.length &&
+          !usedMac
+        ) {
+          staying = true;
+          idle = false;
+          claude?.expectAnotherTurn();
         }
         inbox.close();
       };
@@ -423,7 +442,8 @@ export class ClaudeHarness implements Harness {
         await finish();
       };
 
-      for await (const message of run as AsyncIterable<SDKMessage>) {
+      for await (const message of claude.messages()) {
+        heard = true;
         if (reported) continue;
         const m = message as Record<string, unknown> & SDKMessage;
         if (m.session_id && m.session_id !== session) {
@@ -444,8 +464,12 @@ export class ClaudeHarness implements Harness {
         )
           markStarted();
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit, request.calls);
-        else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
-        else if (m.type === "user" && Array.isArray(m.message.content)) {
+        else if (m.type === "assistant") {
+          usedMac ||= m.message.content.some(
+            (block) => block.type === "tool_use" && block.name.startsWith(`mcp__${COMPUTER_USE_SERVER}__`),
+          );
+          this.onAssistant(m as never, emit, browsing);
+        } else if (m.type === "user" && Array.isArray(m.message.content)) {
           for (const block of m.message.content) {
             if (block.type === "tool_result") {
               markStarted();
@@ -488,6 +512,10 @@ export class ClaudeHarness implements Harness {
           stillRunning = m.tasks.map((task) => task.task_id);
         } else if (m.type === "system" && m.subtype === "session_state_changed") {
           idle = m.state === "idle";
+          if (idle && staying) {
+            stayed = true;
+            break;
+          }
           if (idle && inbox.unanswered.size) void finishIfNothingFollows();
         } else if (m.type === "result") {
           failure = resultFailure(m, hint);
@@ -498,7 +526,7 @@ export class ClaudeHarness implements Harness {
             m.usage?.output_tokens === 0 &&
             (failure === "login" || failure === "model" || failure === "quota" || failure === "outage");
           if (
-            (m.total_cost_usd > 0 && !resumedRejection) ||
+            (m.total_cost_usd > claude.spentUsd && !resumedRejection) ||
             m.num_turns > 1 ||
             m.permission_denials?.length > 0 ||
             m.usage?.output_tokens > 0 ||
@@ -507,6 +535,7 @@ export class ClaudeHarness implements Harness {
             (m.usage?.cache_read_input_tokens ?? 0) > 0
           )
             markStarted();
+          claude.spentUsd = m.total_cost_usd ?? 0;
           const models = m.modelUsage ?? {};
           this.contextWindow =
             (Object.entries(models).find(([name]) => name.includes(MODEL_FAMILY))?.[1] ?? Object.values(models)[0])
@@ -518,7 +547,7 @@ export class ClaudeHarness implements Harness {
           if (status === "completed") markStarted();
           for (const uuid of m.user_message_uuids ?? []) inbox.unanswered.delete(uuid);
           const parked = m.terminal_reason === "hook_stopped";
-          if (!inbox.unanswered.size || failure || parked) await finish();
+          if (!inbox.unanswered.size || failure || parked) await finish(!parked);
         }
       }
     } catch (caught) {
@@ -533,7 +562,13 @@ export class ClaudeHarness implements Harness {
       this.inboxes.delete(session);
       if (request.session) this.inboxes.delete(request.session);
       if (browser) this.browserScripts.keep(session, browser);
+      if (stayed && !request.signal.aborted) this.warm.keep(session, claude!);
+      else void claude?.stop();
       request.signal.removeEventListener("abort", abort);
+    }
+    if (warm && !heard && !inbox.steered && !request.signal.aborted) {
+      this.log("The waiting Claude process was gone, so the turn starts a new one");
+      return this.run(request, emit);
     }
     if (request.signal.aborted) status = "interrupted";
     if (status !== "failed") return { session, status, error: null };
@@ -583,6 +618,7 @@ export class ClaudeHarness implements Harness {
       () => {
         this.status = null;
         this.lastLimits = null;
+        void this.warm.close();
       },
       () => {},
     );
@@ -590,6 +626,7 @@ export class ClaudeHarness implements Harness {
   }
 
   async close() {
+    await this.warm.close();
     this.browserScripts.close();
   }
 
