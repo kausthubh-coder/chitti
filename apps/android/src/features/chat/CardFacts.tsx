@@ -4,7 +4,7 @@ import type { ApprovalCard } from "@chitti/core/protocol";
 import { type ReactNode, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { T } from "../../ui/kit";
@@ -89,14 +89,13 @@ function Facts({ facts, left = false }: { facts: readonly Fact[]; left?: boolean
 export const Rows = ({ rows }: { rows: readonly (readonly [string, string])[] }) => <Facts facts={factsOf(rows)} />;
 
 export function ShownFacts({ card, open }: { card: ApprovalCard; open: boolean }) {
-  const { state } = useChitti();
-  return <Facts facts={cardFacts(card, open ? state : null).shown} left={card.about?.kind === "email"} />;
+  const facts = useFromChitti(({ state }) => cardFacts(card, open ? state : null).shown);
+  return <Facts facts={facts} left={card.about?.kind === "email"} />;
 }
 
 export function MoreFacts({ card, open = false }: { card: ApprovalCard; open?: boolean }) {
-  const { state } = useChitti();
+  const { folded, more } = useFromChitti(({ state }) => cardFacts(card, open ? state : null));
   const [unfolded, setUnfolded] = useState(false);
-  const { folded, more } = cardFacts(card, open ? state : null);
   return folded.length ? (
     <>
       <More

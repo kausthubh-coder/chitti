@@ -1,13 +1,12 @@
 import type { Command } from "@chitti/core/protocol";
 import { useState } from "react";
 import { feel } from "./haptics";
-import { getClient, useChitti } from "./store";
+import { getClient, useFromChitti } from "./store";
 
 export function useSave() {
-  const { status } = useChitti();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const online = status === "online";
+  const online = useFromChitti(({ status }) => status === "online");
   const save = async (command: Command | null) => {
     if (!command || busy) return false;
     if (!online) {

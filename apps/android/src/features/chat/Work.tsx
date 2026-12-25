@@ -10,7 +10,7 @@ import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { openChat } from "../../lib/openChat";
-import { getClient, useChitti, useNow } from "../../lib/store";
+import { getClient, useFromChitti, useNow } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
@@ -117,17 +117,17 @@ function Names({ label, items }: { label: string; items: readonly JobItem[] }) {
   );
 }
 
-function JobItems({ list, s }: { list: JobList; s: BotState }) {
+function JobItems({ list, botId }: { list: JobList; botId: string }) {
   const { c } = useTheme();
-  const { state } = useChitti();
+  const works = useFromChitti(({ state }) => state.bots[botId]?.works);
   const now = useNow();
-  const view = jobView(list, state.cards);
+  const view = useFromChitti(({ state }) => jobView(list, state.cards));
   return (
     <>
       {view.now.map((item) => (
         <Row key={item.name} side={<Quiet small>{lasted(now - item.startedAt!)}</Quiet>}>
           <T color={c.ink} style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20 }}>
-            {s.works?.some(({ id }) => id === item.workId) ? `${item.name}, with a helper` : item.name}
+            {works?.some(({ id }) => id === item.workId) ? `${item.name}, with a helper` : item.name}
           </T>
         </Row>
       ))}
@@ -145,11 +145,10 @@ function JobItems({ list, s }: { list: JobList; s: BotState }) {
   );
 }
 
-export function ListResult({ list, s }: { list: JobList; s: BotState }) {
+export function ListResult({ list, botId }: { list: JobList; botId: string }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const [open, setOpen] = useState(false);
-  const line = resultLine(list, state.cards);
+  const line = useFromChitti(({ state }) => resultLine(list, state.cards));
   return (
     <>
       <Pressable
@@ -173,7 +172,7 @@ export function ListResult({ list, s }: { list: JobList; s: BotState }) {
       </Pressable>
       {open ? (
         <View style={[STEPS, { marginLeft: 4, marginTop: 6 }]}>
-          <JobItems list={list} s={s} />
+          <JobItems list={list} botId={botId} />
         </View>
       ) : null}
     </>
@@ -182,11 +181,10 @@ export function ListResult({ list, s }: { list: JobList; s: BotState }) {
 
 export function HandoffNote({ handoff }: { handoff: NoteHandoff }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const [open, setOpen] = useState(false);
-  const other = state.bots[handoff.with]?.bot;
+  const other = useFromChitti(({ state }) => state.bots[handoff.with]?.bot);
   const name = other ? botName(other) : handoff.name;
-  const record = state.handoffs[handoff.id];
+  const record = useFromChitti(({ state }) => state.handoffs[handoff.id]);
   const { lead, tail, wait } = handoffLine(handoff, name);
   return (
     <>
@@ -255,13 +253,14 @@ export const DidPanel = ({ did }: { did: ChatDid }) => (
 
 export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; streaming: boolean }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const now = useNow();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { id: botId, paused } = s.bot;
   const helpers = s.works ?? [];
   const list = paused ? undefined : liveList(s);
+  const count = useFromChitti(({ state }) => list && countLine(list, state.cards));
+  const doingNow = useFromChitti(({ state }) => list && nowLine(list, state.cards, now));
   const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : list ? "Working" : null);
   if (!s.items.length && !doing) return null;
   if (!doing || (streaming && !open && !list))
@@ -271,8 +270,7 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; str
       </View>
     );
   const words = paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");
-  const count = list && countLine(list, state.cards);
-  const under = list && (nowLine(list, state.cards, now) || words);
+  const under = list && (doingNow || words);
   const stop = async (command: Command) => {
     feel.stop();
     const receipt = await getClient().send(command);
@@ -308,7 +306,7 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: ChatDid; str
       </Pressable>
       {open ? (
         <View style={STEPS}>
-          {list ? <JobItems list={list} s={s} /> : null}
+          {list ? <JobItems list={list} botId={botId} /> : null}
           {list && did.steps.length ? (
             <Fold label="What it did">
               <Did did={did} />

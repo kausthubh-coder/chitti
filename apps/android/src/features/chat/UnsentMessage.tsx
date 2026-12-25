@@ -2,7 +2,7 @@ import { LATE_AFTER_MS, unsentLine } from "@chitti/core/chat.logic";
 import { HUMAN } from "@chitti/core/protocol";
 import { useEffect, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { bubbleWidth, FONTS, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Bubble, QuoteLine } from "./Message";
@@ -12,13 +12,13 @@ import type { Unanswered } from "./outbox.logic";
 export function UnsentMessage({ row }: { row: Unanswered }) {
   const { c } = useTheme();
   const { width } = useWindowDimensions();
-  const { status } = useChitti();
+  const online = useFromChitti(({ status }) => status === "online");
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), LATE_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
-  const line = unsentLine(row, slow || status !== "online");
+  const line = unsentLine(row, slow || !online);
   const action = (label: string, onPress: () => void) => (
     <Pressable onPress={onPress} accessibilityRole="button" hitSlop={{ top: 14, bottom: 14, left: 6, right: 6 }}>
       <T v="msgMeta" color={c.ink2} style={{ fontFamily: FONTS.semibold }}>

@@ -1,5 +1,4 @@
-import type { AppState } from "@chitti/core/protocol";
 import { botRows } from "@chitti/core/state.logic";
-import { useMemo } from "react";
+import { useFromChitti } from "./store";
 
-export const useOrderedBots = (state: AppState) => useMemo(() => botRows(state), [state]);
+export const useOrderedBots = () => useFromChitti(({ state }) => botRows(state));

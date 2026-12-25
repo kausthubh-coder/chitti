@@ -1,9 +1,10 @@
-import { type ChittiClient, type ClientSocket, createClient } from "@chitti/core/client";
+import { type ChittiClient, type ClientSnapshot, type ClientSocket, createClient } from "@chitti/core/client";
+import { keepSame } from "@chitti/core/keepSame.logic";
 import { AndroidDevicePairing, type DeviceRoute, type RestView } from "@chitti/core/protocol";
 import NetInfo from "@react-native-community/netinfo";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import appConfig from "../../app.json";
 import { ChittiNotifications, type EnrolResult, type PairingResult } from "../../modules/chitti-notifications";
@@ -378,6 +379,22 @@ export function useChitti() {
   const hasState = useSyncExternalStore(c.subscribe, () => c.getSnapshot().hasState);
   const offline = useSyncExternalStore(c.subscribe, () => c.getSnapshot().offline);
   return { state, status, offline, hasState };
+}
+
+export function useKept<T>(value: T): T {
+  const kept = useRef(value);
+  kept.current = keepSame(kept.current, value);
+  return kept.current;
+}
+
+export function useFromChitti<T>(read: (snapshot: ClientSnapshot) => T): T {
+  const c = useClient();
+  const kept = useRef<T>(undefined);
+  return useSyncExternalStore(c.subscribe, () => {
+    const value = keepSame(kept.current, read(c.getSnapshot()));
+    kept.current = value;
+    return value;
+  });
 }
 
 export function useLive() {

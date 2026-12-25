@@ -1,16 +1,16 @@
 import { waitingBots } from "@chitti/core/chatRows.logic";
 import { router } from "expo-router";
 import { ChevronRight, Inbox } from "lucide-react-native";
+import { memo } from "react";
 import { Pressable } from "react-native";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 
-export function NeedsYouRow() {
+export const NeedsYouRow = memo(function NeedsYouRow() {
   const { c } = useTheme();
-  const { state } = useChitti();
-  const count = waitingBots(state).reduce((sum, { asks }) => sum + asks.length, 0);
+  const count = useFromChitti(({ state }) => waitingBots(state).reduce((sum, { asks }) => sum + asks.length, 0));
   if (!count) return null;
   return (
     <Pressable
@@ -41,4 +41,4 @@ export function NeedsYouRow() {
       <ChevronRight size={18} color={c.ink3} strokeWidth={1.75} />
     </Pressable>
   );
-}
+});

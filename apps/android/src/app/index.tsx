@@ -30,7 +30,7 @@ import { NeedsYouRow } from "../features/pages/NeedsYouRow";
 import { useOrderedBots } from "../lib/bots";
 import { feel } from "../lib/haptics";
 import { openChat } from "../lib/openChat";
-import { serverChosen, useChitti, useNow } from "../lib/store";
+import { serverChosen, useFromChitti, useKept, useNow } from "../lib/store";
 import { FONTS, useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { EdgeFade } from "../ui/EdgeFade";
@@ -44,10 +44,10 @@ const UNDO_MS = 5000;
 const MOVE = LinearTransition.duration(320);
 
 export default function Home() {
-  const { state, status } = useChitti();
+  const noBots = useFromChitti(({ state, status }) => status === "online" && !Object.keys(state.bots).length);
   const [first, setFirst] = useState(false);
   const met = useCallback(() => setFirst(false), []);
-  if (!first && status === "online" && !Object.keys(state.bots).length) setFirst(true);
+  if (!first && noBots) setFirst(true);
   if (!serverChosen()) return <Redirect href="/settings/devices" />;
   return first ? <NewBot onFirst={met} /> : <Chats />;
 }
@@ -149,9 +149,8 @@ function Undo({ row, bottom, onDone }: { row: BotRow; bottom: number; onDone: (u
 
 function Chats() {
   const { c } = useTheme();
-  const { state } = useChitti();
   const { find } = useLocalSearchParams<{ find?: string }>();
-  const bots = useOrderedBots(state);
+  const bots = useOrderedBots();
   const now = useNow();
   const still = useReducedMotion();
   const hidden = useHidden();
@@ -184,7 +183,7 @@ function Chats() {
   const live = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const ask = shown.spot;
   const spot = ask && byId.get(ask.id);
-  const pins = live(shown.pins);
+  const pins = useKept(live(shown.pins));
   const heldRow = held ? byId.get(held.id) : undefined;
   const events = {
     onHold: useCallback((id: string, rect: RowRect) => setHeld({ id, rect }), []),

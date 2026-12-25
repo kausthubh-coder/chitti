@@ -1,10 +1,10 @@
-import { nameOf } from "@chitti/core/bots.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { voiceSession } from "@chitti/core/call.logic";
 import type { ChatItemOf } from "@chitti/core/protocol";
 import { AudioLines, Check, ChevronDown } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { T } from "../../ui/kit";
@@ -13,11 +13,10 @@ import { SpokenLines } from "./SpokenLines";
 export function VoiceItem({ item }: { item: ChatItemOf<"call"> }) {
   const { c } = useTheme();
   const [open, setOpen] = useState(false);
-  const { state } = useChitti();
+  const bot = useFromChitti(({ state }) => state.bots[item.botId]?.bot);
   const session = voiceSession(item);
   if (!session) return null;
-  const name = nameOf(state, item.botId);
-  const bot = state.bots[item.botId]?.bot;
+  const name = bot ? botName(bot) : item.botId;
   const time = new Date(item.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const title = session.live ? `Talking to ${name}` : `Talked to ${name}`;
   const meta = session.live
