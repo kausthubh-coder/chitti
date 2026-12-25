@@ -1336,6 +1336,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Clients that declare card ledger support get <code>card.closed</code>. Older clients receive <code>card.answered</code> for a close and a full snapshot when a new card replaces an older one.</li>
 <li>The phone buzzes once for a card still open and under a minute old. A card that closed while you were away never buzzes.</li>
 <li>The socket and scripts are compressed. A reload on a slow link went from 2.37 s to 0.96 s (#73's measurement).</li>
+<li>Each socket keeps its own compression history (<code>perMessageDeflate</code> in <code>http/server.ts</code>), so a reply that grows word by word costs under 100 bytes an update, though every update carries the whole reply.</li>
 <li>A routine runs on a schedule, watches email or notifications, or accepts webhooks (13.1). The scheduler checks every 30 s. If the Mac was off, a missed routine runs once when it's back.</li>
 <li>Each run gets its own model session. It starts with the bot's job, its memory and what that routine told you before, never the chat. The last message of the run is posted in the chat with the routine's name.</li>
 <li>Your tap on a card a run posted, a helper's report, another bot's answer and a phone result go back to that run's session. So does a message you type right after its question.</li>

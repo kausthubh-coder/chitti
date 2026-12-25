@@ -1287,7 +1287,7 @@ export function startHttp(opts: {
     },
     websocket: {
       maxPayloadLength: 16 << 20,
-      perMessageDeflate: true,
+      perMessageDeflate: { compress: "dedicated", decompress: "shared" },
       open(ws: Socket) {
         const { deviceId } = ws.data;
         if (deviceId) {
