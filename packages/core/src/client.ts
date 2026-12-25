@@ -35,7 +35,7 @@ const STALE_ATTEMPT_MS = 1_500;
 const RENEW_AFTER_MS = 50 * 60_000;
 const ANSWERS = new Set<ServerMessage["type"]>(["snapshot", "catchup", "receipt"]);
 const attemptLimit = (attempt: number) => Math.min(15_000, 4_000 * 2 ** attempt);
-const redialAfter = (attempt: number) => 750 * 2 ** Math.max(1, attempt);
+const redialAfter = (attempt: number) => Math.min(24_000, 750 * 2 ** Math.max(1, attempt));
 
 export type ClientSnapshot = {
   state: AppState;

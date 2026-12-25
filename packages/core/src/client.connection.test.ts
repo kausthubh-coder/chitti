@@ -413,3 +413,19 @@ test("a Mac that answers it is off gets one dial at a time, further and further 
   expect(at).toEqual([0, 400, 1_200, 2_800, 6_000, 11_000, 16_000]);
   client.close();
 });
+
+test("a Mac that stays off for an hour is still dialled once every five seconds", async () => {
+  const { client, dials, wait } = radio();
+  let refused = 0;
+  const after = async (ms: number) => {
+    for (let at = 0; at < ms; at += 50) {
+      await wait(50);
+      for (; refused < dials.length; refused++) dials[refused]!.refuse();
+    }
+  };
+  await after(60 * 60_000);
+  const before = dials.length;
+  await after(60_000);
+  expect(dials.length - before).toBe(12);
+  client.close();
+});
