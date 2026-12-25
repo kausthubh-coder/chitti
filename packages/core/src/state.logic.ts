@@ -385,7 +385,12 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
     case "t3.thread": {
       const tracked = { ...next, t3Threads: { ...state.t3Threads, [event.thread.id]: event.thread } };
       const s = state.bots[event.thread.botId];
-      if (!s || s.items.some((item) => item.kind === "note" && item.t3Thread === event.thread.id)) return tracked;
+      if (
+        !s ||
+        event.thread.watched === "all" ||
+        s.items.some((item) => item.kind === "note" && item.t3Thread === event.thread.id)
+      )
+        return tracked;
       const card: ChatItem = {
         kind: "note",
         id: `note-${event.seq}`,
@@ -395,6 +400,11 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         t3Thread: event.thread.id,
       };
       return { ...tracked, bots: { ...tracked.bots, [s.bot.id]: appendChatItem(s, card) } };
+    }
+    case "t3.watch": {
+      if (!state.bots[event.botId]) return next;
+      const t3Watch = without(state.t3Watch ?? {}, event.botId);
+      return { ...next, t3Watch: event.on ? { ...t3Watch, [event.botId]: { since: event.at } } : t3Watch };
     }
     case "device.registered":
       return { ...next, devices: { ...state.devices, [event.device.id]: event.device } };
@@ -620,6 +630,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
           t3Threads: Object.fromEntries(
             Object.entries(state.t3Threads ?? {}).filter(([, thread]) => thread.botId !== event.botId),
           ),
+          ...(state.t3Watch ? { t3Watch: without(state.t3Watch, event.botId) } : {}),
           cards: Object.fromEntries(Object.entries(state.cards ?? {}).filter(([, card]) => card.botId !== event.botId)),
           memory: without(state.memory, event.botId),
           routines: Object.fromEntries(Object.entries(state.routines).filter(([, r]) => r.botId !== event.botId)),

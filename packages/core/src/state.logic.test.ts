@@ -702,3 +702,48 @@ test("his name for an account stays until he clears it or removes the account", 
   const removed = { type: "account.removed", app: "gmail", account: "main-2", seq: 2, at: 2 } as const;
   expect(applyEvent(state, removed).accountLabels).toEqual({});
 });
+
+test("a bot watching all his T3 threads keeps that until it stops, gets no card per thread, and loses it when deleted", () => {
+  const his = (id: string, watched: "thread" | "all") => ({
+    type: "t3.thread" as const,
+    thread: {
+      id,
+      botId: "inbox",
+      his: true as const,
+      project: "chitti",
+      title: id,
+      status: "running",
+      waiting: false,
+      pr: null,
+      updatedAt: "2026-12-25T00:00:00Z",
+      watched,
+    },
+  });
+  const notes = (s: ReturnType<typeof replay>) => s.bots.inbox!.items.filter((i) => i.kind === "note").length;
+  const watching = replay([
+    { type: "bot.created", bot },
+    { type: "t3.watch", botId: "inbox", on: true },
+    his("a", "all"),
+  ]);
+  expect(Object.keys(watching.t3Watch ?? {})).toEqual(["inbox"]);
+  expect(notes(watching)).toBe(0);
+  expect(notes(replay([{ type: "bot.created", bot }, his("b", "thread")]))).toBe(1);
+  const stopped = replay([
+    { type: "bot.created", bot },
+    { type: "t3.watch", botId: "inbox", on: true },
+    { type: "t3.watch", botId: "inbox", on: false },
+  ]);
+  expect(stopped.t3Watch).toEqual({});
+  const gone = replay([
+    { type: "bot.created", bot },
+    { type: "t3.watch", botId: "inbox", on: true },
+    { type: "bot.deleted", botId: "inbox" },
+  ]);
+  expect(gone.t3Watch).toEqual({});
+  expect(
+    replay([
+      { type: "bot.created", bot },
+      { type: "bot.deleted", botId: "inbox" },
+    ]).t3Watch,
+  ).toBeUndefined();
+});

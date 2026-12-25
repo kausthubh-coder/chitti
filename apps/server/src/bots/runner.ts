@@ -21,7 +21,7 @@ import { askersOf } from "@chitti/core/questions.logic";
 import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
-import { relayOnly } from "../calls/calls.logic.ts";
+import { callEffort, relayOnly } from "../calls/calls.logic.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
@@ -1463,7 +1463,7 @@ export function createRunner(deps: RunnerDeps) {
           (retrying
             ? `\nThe previous attempt may have started this request. ${NOT_HIM} Check search and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
-        effort: s.bot.models?.effort,
+        effort: source?.kind === "user" && source.spoken ? callEffort(s.bot.models?.effort) : s.bot.models?.effort,
         model: harness === "codex" ? "astra" : "opus",
         images,
         ...(answerId ? { answerId } : {}),

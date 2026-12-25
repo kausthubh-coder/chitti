@@ -58,6 +58,7 @@ export type T3Options = {
   model: string | null;
   checkEveryMs?: number;
   checkPullRequestEveryMs?: number;
+  watchEveryMs?: number;
 };
 
 export type NewWork = {
@@ -90,6 +91,7 @@ const KEEP_HIS_RUNS = 50;
 const KEEP_HE_SAID = 20;
 const KEEP_DIFFS = 20;
 const CHECKS_APPEAR_MS = 60_000;
+const WATCH_EVERY_MS = 30_000;
 const CONTINUE: Partial<Record<ThreadStage, string>> = {
   failing: "The pull request's checks failed. Read the failures, fix them and push to the same branch.",
   conflicts: "The pull request conflicts with its base branch. Resolve the conflicts and push to the same branch.",
@@ -124,6 +126,7 @@ export function createT3(
   const listed = new Map<string, { list: T3Project[]; until: number }>();
   let unreadable = false;
   let closed = false;
+  let sweeping: ReturnType<typeof setTimeout> | null = null;
 
   function enabled(botId: string) {
     const state = log.state();
@@ -269,6 +272,10 @@ export function createT3(
     if (known && !known.his) throw new Error("Another bot owns this thread.");
     if (known) return { ...known, botId };
     const { at, row } = await locate(text);
+    return hisThread(botId, at, row);
+  }
+
+  async function hisThread(botId: string, at: Machine, row: ThreadRow): Promise<T3Thread> {
     const [projects, machineId] = await Promise.all([projectsOf(at), machines.idOf(at)]);
     const view = threadView(row, null, hostedThreadLink(machineId, row.id));
     const { latestRunId } = view.thread;
@@ -292,6 +299,51 @@ export function createT3(
       view,
       Date.now(),
     );
+  }
+
+  const watchers = () =>
+    Object.keys(log.state().t3Watch ?? {}).filter((botId) => log.state().bots[botId] && enabled(botId));
+  const watching = (t: T3Thread) => t.watched === "thread" || (t.watched === "all" && !!log.state().t3Watch?.[t.botId]);
+  const watchedIdle = () =>
+    Object.values(log.state().t3Threads).filter(
+      (t) => watching(t) && !threadInProgress(t) && log.state().bots[t.botId] && enabled(t.botId),
+    );
+
+  async function sweepOn(at: Machine, bots: string[]) {
+    const rows = await rowsOn(at, undefined);
+    for (const row of rows) {
+      if (closed) return;
+      const known = log.state().t3Threads[row.id];
+      if (known) {
+        const runId = row.latestRunId;
+        if (!watching(known) || threadInProgress(known) || !runId || runId === known.runId) continue;
+        record({ ...known, status: "running", waiting: false, runId });
+        watch(row.id, firstCheck);
+        continue;
+      }
+      const [botId] = bots;
+      if (!botId || row.lineage?.relationshipToParent === "subagent") continue;
+      const thread = { ...(await hisThread(botId, at, row)), watched: "all" as const };
+      record(thread);
+      follow(thread);
+    }
+  }
+
+  async function sweep() {
+    sweeping = null;
+    if (closed) return;
+    const bots = watchers();
+    const idle = watchedIdle();
+    if (bots.length || idle.length) {
+      const places = await machines.all().catch(() => []);
+      const wanted = places.filter(
+        (at) => bots.length || idle.some((t) => (t.machine?.id ?? null) === (at.machine?.id ?? null)),
+      );
+      await Promise.all(
+        wanted.map((at) => sweepOn(at, bots).catch((error) => deps.report?.(`T3 watch sweep failed: ${error}`))),
+      );
+    }
+    if (!closed) sweeping = setTimeout(sweep, options.watchEveryMs ?? WATCH_EVERY_MS);
   }
 
   async function rowsOn(at: Machine, find: string | undefined): Promise<ThreadRow[]> {
@@ -419,7 +471,8 @@ export function createT3(
     }
     record(after);
     const news = resultMessage(before, after, view);
-    if (news && enabled(after.botId) && saysFor(log.state(), "plugin.t3", "read", after.botId) === "does")
+    const told = after.watched !== "all" || watching(after);
+    if (news && told && enabled(after.botId) && saysFor(log.state(), "plugin.t3", "read", after.botId) === "does")
       deps.tell(after.botId, news, { type: "handoff", fromBotId: `t3:${threadId}` });
     if (ended) await followPullRequest(threadId);
     else follow(after);
@@ -496,6 +549,7 @@ export function createT3(
     } = now?.botId === thread.botId ? now : thread;
     const next: T3Thread = {
       ...rest,
+      ...(rest.watched === "all" ? { watched: "thread" as const } : {}),
       ...(runId ? { runId } : {}),
       status: queued ? "queued" : "running",
       waiting: false,
@@ -579,6 +633,7 @@ export function createT3(
   }
 
   for (const thread of Object.values(log.state().t3Threads)) follow(thread);
+  sweeping = setTimeout(sweep, firstCheck);
 
   const api = {
     async show(threadId: string) {
@@ -715,6 +770,21 @@ export function createT3(
       record(thread);
       follow(thread);
     },
+    watchThread(thread: T3Thread, on: boolean) {
+      const { watched: _, ...rest } = thread;
+      const next: T3Thread = on ? { ...rest, watched: "thread" } : rest;
+      record(next);
+      follow(next);
+      return next;
+    },
+    async watchAll(botId: string, on: boolean) {
+      const was = !!log.state().t3Watch?.[botId];
+      if (was !== on) log.append({ type: "t3.watch", botId, on });
+      if (!on) return [];
+      const places = await machines.all();
+      await Promise.all(places.map((at) => sweepOn(at, [botId])));
+      return Object.values(log.state().t3Threads).filter((t) => t.botId === botId && watching(t));
+    },
     async answer(threadId: string, { ask: askId, answers, decision }: T3Answer) {
       const t3 = apiOf(followed(threadId));
       const ask = pendingAsk(await t3.snapshot(threadId));
@@ -834,6 +904,7 @@ export function createT3(
     },
     close() {
       closed = true;
+      if (sweeping) clearTimeout(sweeping);
       for (const { timer } of timers.values()) clearTimeout(timer);
       timers.clear();
     },

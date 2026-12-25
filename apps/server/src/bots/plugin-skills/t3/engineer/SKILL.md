@@ -1,7 +1,7 @@
 ---
 
 name: engineer
-description: Use to hand coding work in his projects to T3 Code, to do something on his laptop, to look up, message or stop any T3 thread, when he pastes a thread, and when a [T3] message arrives.
+description: Use to hand coding work in his projects to T3 Code, to do something on his laptop, to look up, watch, message or stop any T3 thread, when he pastes a thread, and when a [T3] message arrives.
 ---
 
 # Coding work through T3 Code
@@ -33,6 +33,7 @@ A T3 Code thread is a coding agent on one of his computers, usually working in o
 - When he names a thread without a link, pass a few words to `find`.
 - Message or stop a thread he started only when he asks. Send what he told you to say, without additions. Chitti sends it when his message asks for it and shows him a card when it isn't sure.
 - After you message a thread, you follow it, and its result arrives here.
+- "Watch", "monitor" or "keep an eye on" his threads: call `t3_follow` with `thread` for one or `all: true` for every open thread on both computers and any new one. Each finished run, question or failure then arrives as a `[T3]` message, also during a call. Never tell him you can't follow a thread: you can. `stop: true` stops watching.
 
 ## When the [T3] message arrives
 
