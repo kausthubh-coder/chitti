@@ -196,6 +196,26 @@ test("a thread waiting on his answer tells the bot once, then reports when it fi
   log.close();
 });
 
+test("a thread that finishes while Chitti is looking reports its final message, not the one before", async () => {
+  const { api, log, told, t3, tools, ctx, state, setState, finish, until, knowsKriyan } = setup();
+  knowsKriyan();
+  await tools.t3_start!.run(START, ctx);
+  const s = state();
+  s.messages["mcp:t1"]!.push({
+    role: "assistant",
+    text: "Reading the login code.",
+    runId: "run:thread:mcp:t1:ordinal:1",
+  });
+  setState(s);
+  api.beforeNextStatus(() => finish("mcp:t1", "The login test passes."));
+  await until(() => told.length > 0);
+  expect(told.map((t) => t.text)).toEqual([
+    '[T3] T3 thread "Fix the login bug" (mcp:t1) in kriyan finished.\nIts last message:\nThe login test passes.',
+  ]);
+  t3.close();
+  log.close();
+});
+
 test("a run that fails reports T3's error and the thread's last words", async () => {
   const { told, t3, log, tools, ctx, finish, until, knowsKriyan } = setup();
   knowsKriyan();

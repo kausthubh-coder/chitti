@@ -220,8 +220,9 @@ export function createT3(
   }
 
   async function look(at: Machine, threadId: string) {
-    const [row, snapshot, machineId] = await Promise.all([
-      at.api.row(threadId),
+    const row = await at.api.row(threadId);
+    if (!row) throw new Error(NOT_THERE);
+    const [snapshot, machineId] = await Promise.all([
       at.api.snapshot(threadId).then(
         (view) => {
           unreadable = false;
@@ -235,7 +236,6 @@ export function createT3(
       ),
       machines.idOf(at),
     ]);
-    if (!row) throw new Error(NOT_THERE);
     return { view: threadView(row, snapshot, hostedThreadLink(machineId, threadId)), snapshot };
   }
 
