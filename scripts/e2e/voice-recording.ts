@@ -95,7 +95,7 @@ await checkChat(
     );
     await shot("sent");
 
-    await page.route("**/api/bots/research/uploads", (route) => route.abort(), { times: 1 });
+    await page.route("**/api/bots/research/uploads", (route) => route.abort(), { times: 3 });
     await open();
     await page.waitForTimeout(500);
     await button("Send voice message").click();

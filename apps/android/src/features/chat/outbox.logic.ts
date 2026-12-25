@@ -1,5 +1,6 @@
 import type { Unsent } from "@chitti/core/chat.logic";
 import { type Command, type HeardVoice, PagePart, Quote, type Receipt, VoiceNote } from "@chitti/core/protocol";
+import { keepTrying } from "@chitti/core/upload.logic";
 import { sendingLine } from "@chitti/core/voiceNote.logic";
 import { z } from "zod";
 
@@ -49,6 +50,7 @@ export function createOutbox(phone: {
   mac: () => string;
   send: (id: string, command: ChatSend) => Promise<Receipt | null>;
   online: () => boolean;
+  retryWaits?: number[];
   smallCopy: (recording: Recording) => Promise<Recording>;
   upload: (botId: string, copy: Recording, onSent: (part: number) => void) => Promise<string>;
   hear: (botId: string, path: string) => Promise<HeardVoice>;
@@ -76,9 +78,15 @@ export function createOutbox(phone: {
     };
     say("Sending…");
     try {
-      const path = await phone.upload(row.botId, await phone.smallCopy(recording), (part) => say(sendingLine(part)));
+      const copy = await phone.smallCopy(recording);
+      const worthIt = () => phone.online() && waiting(row.id);
+      const path = await keepTrying(
+        () => phone.upload(row.botId, copy, (part) => say(sendingLine(part))),
+        worthIt,
+        phone.retryWaits,
+      );
       say(sendingLine(1));
-      const { words, ms } = await phone.hear(row.botId, path);
+      const { words, ms } = await keepTrying(() => phone.hear(row.botId, path), worthIt, phone.retryWaits);
       if (!waiting(row.id)) return null;
       const { recording: _, ...rest } = row;
       const ready: Unanswered = {

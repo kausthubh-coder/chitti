@@ -140,6 +140,7 @@ function recorder() {
         return { commandId: id, ok: true };
       },
       online: () => state.online,
+      retryWaits: [0, 0],
       smallCopy: async ({ name, uri }) => ({ name: name.replace("wav", "m4a"), uri: uri.replace("wav", "m4a") }),
       upload: (_, { name }, onSent) =>
         new Promise((done, reject) =>
@@ -219,17 +220,33 @@ test("a voice message that loses the connection goes by itself later, also after
   expect(sent).toEqual([delivered]);
 });
 
-test("a voice message that can't go while online says so and Resend sends the same recording", async () => {
+const fails = async (upload: { fail: () => void }) => {
+  upload.fail();
+  await Bun.sleep(5);
+};
+
+test("a voice message whose upload fails once is tried again without him", async () => {
   const { uploads, sent, open } = recorder();
   const outbox = open();
   outbox.send(spoken);
   await settle();
-  uploads[0]!.fail();
+  await fails(uploads[0]!);
+  expect(outbox.rows()).toMatchObject([{ status: "sending" }]);
+  uploads[1]!.done();
   await settle();
+  expect(sent).toEqual([delivered]);
+});
+
+test("a voice message that fails three times says so, and Resend sends the same recording", async () => {
+  const { uploads, sent, open } = recorder();
+  const outbox = open();
+  outbox.send(spoken);
+  await settle();
+  for (const nth of [0, 1, 2]) await fails(uploads[nth]!);
   expect(outbox.rows()).toMatchObject([{ status: "rejected", error: "The recording didn't reach the Mac." }]);
   outbox.resend("v1");
   await settle();
-  uploads[1]!.done();
+  uploads[3]!.done();
   await settle();
   expect(sent).toEqual([delivered]);
 });

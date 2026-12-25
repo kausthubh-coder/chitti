@@ -3,6 +3,7 @@ import { isTalk, type Unsent } from "@chitti/core/chat.logic";
 import { type ChittiClient, randomId } from "@chitti/core/client";
 import { looksSecret } from "@chitti/core/phone.logic";
 import type { AppState, Command, HeardVoice, Receipt } from "@chitti/core/protocol";
+import { keepTrying } from "@chitti/core/upload.logic";
 import { sendingLine } from "@chitti/core/voiceNote.logic";
 import { z } from "zod";
 import { loadPending, type Message, savePending } from "./deliveryStorage";
@@ -165,9 +166,10 @@ export function createDelivery(
     };
     say("Sending…");
     try {
-      const path = await voice.upload(botId, recording, (part) => say(sendingLine(part)));
+      const worthIt = () => connected && current(row);
+      const path = await keepTrying(() => voice.upload(botId, recording, (part) => say(sendingLine(part))), worthIt);
       say(sendingLine(1));
-      const { words, ms } = await voice.hear(botId, path);
+      const { words, ms } = await keepTrying(() => voice.hear(botId, path), worthIt);
       if (!current(row)) return;
       releaseSound(row);
       row.message.draft = {
