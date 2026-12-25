@@ -1764,6 +1764,7 @@ export const VoiceNote = z.object({
   path: z.string(),
   ms: z.number().nonnegative(),
   wave: z.array(z.number().min(0).max(1)).max(100),
+  original: z.string().optional(),
 });
 export type VoiceNote = z.infer<typeof VoiceNote>;
 

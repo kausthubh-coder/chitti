@@ -28,3 +28,8 @@ export function waveOfLevels(levels: number[]): number[] {
 
 export const otherFiles = (attachments: Attachment[] | undefined, note: VoiceNote | undefined): Attachment[] =>
   (attachments ?? []).filter(({ path }) => path !== note?.path);
+
+export const onThisDevice = ({ path }: Pick<VoiceNote, "path">): boolean => /^(blob|file):/.test(path);
+
+export const sendingLine = (part: number): string =>
+  part < 1 ? `Sending… ${Math.floor(part * 100)}%` : "Writing out the words…";

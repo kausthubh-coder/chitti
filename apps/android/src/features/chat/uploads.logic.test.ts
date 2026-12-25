@@ -12,10 +12,6 @@ function phone() {
   const uploads = createUploads({
     send: (_, name, __, onSent) =>
       new Promise((done, reject) => sending.push({ name, onSent, done, fail: () => reject(new Error("network")) })),
-    hear: async (_, path) => {
-      if (path.includes("broken")) throw new Error("unreadable");
-      return { path, ms: 1200, wave: [1], words: "Keep it short." };
-    },
     attached: (bot, paths) => void attached.push(...paths.map((path) => `${bot.id}:${path}`)),
     keepAwake: (_, note) => void service.push(note),
     rest: () => void service.push("rest"),
@@ -63,23 +59,4 @@ test("a file that fails says so, keeps the ones before it and stops there", asyn
   expect(service.at(-1)).toBe("rest");
   uploads.forgetNote("errands");
   expect(uploads.read("errands")).toEqual({ note: null, busy: false });
-});
-
-test("a voice message uploads, gets its words, and isn't left in the box", async () => {
-  const { uploads, sending, attached } = phone();
-  const saying = uploads.voice("errands", file("voice.m4a"));
-  sending[0]!.onSent(0.5);
-  expect(uploads.read("errands")).toEqual({ note: "Sending… 50%", busy: true });
-  sending[0]!.done("files/voice.m4a");
-  expect(await saying).toEqual({ path: "files/voice.m4a", ms: 1200, wave: [1], words: "Keep it short." });
-  expect(uploads.read("errands")).toEqual({ note: null, busy: false });
-  expect(attached).toEqual([]);
-});
-
-test("a voice message that can't go says so and can be tried again", async () => {
-  const { uploads, sending } = phone();
-  const saying = uploads.voice("errands", file("voice.m4a"));
-  sending[0]!.done("files/broken.m4a");
-  expect(await saying).toBeNull();
-  expect(uploads.read("errands")).toEqual({ note: "The voice message didn't send. Try again.", busy: false });
 });

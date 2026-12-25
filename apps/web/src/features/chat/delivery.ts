@@ -2,17 +2,22 @@ import { asksForTypedAnswer } from "@chitti/core/cards.logic";
 import { isTalk, type Unsent } from "@chitti/core/chat.logic";
 import { type ChittiClient, randomId } from "@chitti/core/client";
 import { looksSecret } from "@chitti/core/phone.logic";
-import type { AppState, Command, Receipt } from "@chitti/core/protocol";
+import type { AppState, Command, HeardVoice, Receipt } from "@chitti/core/protocol";
+import { keepTrying } from "@chitti/core/upload.logic";
+import { sendingLine } from "@chitti/core/voiceNote.logic";
 import { z } from "zod";
 import { loadPending, type Message, savePending } from "./deliveryStorage";
 import { clearDrafts, type Draft, type DraftStore, draftFor, forgetChatRecovery } from "./drafts";
+import type { Take } from "./voiceTake";
 
 const owner = z.object({ user: z.string().min(1), deviceId: z.string().optional(), ledgerId: z.string().min(1) });
 export type Delivery = {
   message: Message;
   status: Unsent["status"];
   onlyHere?: boolean;
-  error?: string;
+  recording?: File | undefined;
+  note?: string | undefined;
+  error?: string | undefined;
   finish?: (result: Receipt | null) => void;
 };
 
@@ -60,6 +65,10 @@ function privateMessage(state: AppState, botId: string, draft: Draft) {
 export function createDelivery(
   client: Pick<ChittiClient, "getSnapshot" | "sendChatOnce" | "forgetChatSend">,
   signedOut: () => void,
+  voice: {
+    upload: (botId: string, file: File, onSent: (part: number) => void) => Promise<string>;
+    hear: (botId: string, path: string) => Promise<HeardVoice>;
+  },
 ) {
   let scope: string | undefined;
   let connected = false;
@@ -88,8 +97,13 @@ export function createDelivery(
     row.finish?.(result);
     row.finish = undefined;
   };
+  const releaseSound = (row: Delivery) => {
+    if (row.recording && row.message.draft.voiceNote) URL.revokeObjectURL(row.message.draft.voiceNote.path);
+    row.recording = undefined;
+  };
   const remove = (row: Delivery, result: Receipt | null = null) => {
     finish(row, result);
+    releaseSound(row);
     rows.delete(row.message.id);
     client.forgetChatSend(row.message.id);
     persist();
@@ -103,6 +117,7 @@ export function createDelivery(
     sessionError = false;
     for (const row of rows.values()) {
       finish(row, null);
+      releaseSound(row);
       client.forgetChatSend(row.message.id);
     }
     rows.clear();
@@ -136,10 +151,45 @@ export function createDelivery(
     return JSON.stringify(owner.parse(await response.json()));
   }
   async function dispatch(row: Delivery) {
-    if (!connected || !current(row)) return;
+    if (!connected || row.recording || !current(row)) return;
     const { id, botId, draft } = row.message;
     const receipt = await client.sendChatOnce(id, chat(botId, draft)).catch(() => null);
     if (receipt) settle(row, receipt);
+  }
+  async function sendRecording(row: Delivery) {
+    const { recording } = row;
+    if (!recording || row.note) return;
+    const { botId, draft } = row.message;
+    const say = (note: string | undefined) => {
+      row.note = note;
+      publish();
+    };
+    say("Sending…");
+    try {
+      const worthIt = () => connected && current(row);
+      const path = await keepTrying(() => voice.upload(botId, recording, (part) => say(sendingLine(part))), worthIt);
+      say(sendingLine(1));
+      const { words, ms } = await keepTrying(() => voice.hear(botId, path), worthIt);
+      if (!current(row)) return;
+      releaseSound(row);
+      row.message.draft = {
+        ...draft,
+        text: words,
+        files: [{ path, name: recording.name, preview: null }],
+        voiceNote: { path, ms, wave: draft.voiceNote?.wave ?? [] },
+      };
+      row.onlyHere = privateMessage(client.getSnapshot().state, botId, row.message.draft) || !scope;
+      if (!row.onlyHere && !persist()) row.onlyHere = true;
+    } catch {
+      if (!current(row)) return;
+      if (connected) {
+        row.status = "rejected";
+        row.error = "The recording didn't reach the Mac.";
+      }
+    } finally {
+      say(undefined);
+    }
+    void dispatch(row);
   }
   function disconnect() {
     generation++;
@@ -174,7 +224,7 @@ export function createDelivery(
       publish();
       for (const row of rows.values()) {
         if (!current(row)) remove(row);
-        else if (row.status === "sending") void dispatch(row);
+        else if (row.status === "sending") void (row.recording ? sendRecording(row) : dispatch(row));
       }
     } catch {
       if (active !== generation) return;
@@ -237,6 +287,33 @@ export function createDelivery(
         void dispatch(row);
         return result.promise;
       });
+    },
+    sendVoice(botId: string, draft: DraftStore, { file, ms, wave }: Take) {
+      const bot = client.getSnapshot().state.bots[botId];
+      if (!bot) return;
+      const { reply, part } = draft.read().current;
+      const row: Delivery = {
+        message: {
+          id: randomId(),
+          botId,
+          createdAt: bot.bot.createdAt,
+          createdSeq: bot.createdSeq,
+          draft: { text: "", files: [], reply, part, voiceNote: { path: URL.createObjectURL(file), ms, wave } },
+        },
+        status: "sending",
+        onlyHere: true,
+        recording: file,
+      };
+      rows.set(row.message.id, row);
+      draft.edit({ reply: null, part: undefined });
+      void sendRecording(row);
+    },
+    resend(id: string) {
+      const row = rows.get(id);
+      if (!row || row.status !== "rejected") return;
+      row.status = "sending";
+      row.error = undefined;
+      void sendRecording(row);
     },
     review(id: string, draft: DraftStore) {
       const row = rows.get(id);

@@ -1,4 +1,4 @@
-import { nextSpeed } from "@chitti/core/voiceNote.logic";
+import { nextSpeed, onThisDevice } from "@chitti/core/voiceNote.logic";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { useSyncExternalStore } from "react";
 import { fileLink } from "../files/files";
@@ -56,7 +56,7 @@ export const voiceNotes = {
     const mine: NotePlay = { ...IDLE_NOTE, id: note.id, at: from, on: true };
     publish(mine);
     try {
-      const url = await fileLink(note.botId, note.path, "file");
+      const url = onThisDevice(note) ? note.path : await fileLink(note.botId, note.path, "file");
       if (now.id !== note.id || !now.on) return;
       sound.replace(url);
       sound.setPlaybackRate(speed);

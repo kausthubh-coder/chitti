@@ -19,7 +19,7 @@ const WAVE = {
   justifyContent: "space-between",
 } as const;
 
-type Take = PickedFile & { ms: number; wave: number[] };
+export type Take = PickedFile & { ms: number; wave: number[] };
 
 function Control({
   icon: Icon,
@@ -105,14 +105,12 @@ function Time({ ms }: { ms: number }) {
 }
 
 export function VoiceRecorder({
-  busy,
   onSend,
   onClose,
   onFail,
   onNote,
 }: {
-  busy: boolean;
-  onSend: (file: PickedFile) => void;
+  onSend: (take: Take) => void;
   onClose: () => void;
   onFail: (why: string) => void;
   onNote: (note: string) => void;
@@ -165,7 +163,7 @@ export function VoiceRecorder({
     if (!made) return;
     feel.commit();
     sent.current = true;
-    onSend({ uri: made.uri, name: made.name });
+    onSend(made);
   };
 
   useEffect(() => {
@@ -204,8 +202,8 @@ export function VoiceRecorder({
 
   return (
     <>
-      <Fab label="Discard voice message" onPress={() => !busy && onClose()}>
-        <X size={20} color={busy ? c.ink3 : c.ink} strokeWidth={2} />
+      <Fab label="Discard voice message" onPress={onClose}>
+        <X size={20} color={c.ink} strokeWidth={2} />
       </Fab>
       <View
         accessibilityLabel="Voice message"
@@ -220,7 +218,7 @@ export function VoiceRecorder({
             <Listen take={take} />
             <Pressable
               onPress={() => void goOn()}
-              disabled={busy || !ready}
+              disabled={!ready}
               accessibilityRole="button"
               accessibilityLabel="Keep recording"
               hitSlop={{ top: 12, bottom: 12, left: 6, right: 4 }}
@@ -230,7 +228,7 @@ export function VoiceRecorder({
                 borderRadius: 14,
                 justifyContent: "center",
                 backgroundColor: c.select,
-                opacity: busy ? 0.4 : pressed ? 0.6 : 1,
+                opacity: pressed ? 0.6 : 1,
               })}
             >
               <T v="meta" color={c.ink} style={{ fontVariant: ["tabular-nums"] }}>
@@ -271,13 +269,7 @@ export function VoiceRecorder({
             </Pressable>
           </>
         )}
-        <Control
-          icon={ArrowUp}
-          label="Send voice message"
-          onPress={() => void send()}
-          disabled={busy || !ready}
-          filled
-        />
+        <Control icon={ArrowUp} label="Send voice message" onPress={() => void send()} disabled={!ready} filled />
       </View>
     </>
   );

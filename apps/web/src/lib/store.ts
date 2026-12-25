@@ -2,6 +2,8 @@ import { createClient } from "@chitti/core/client";
 import { DEVICE_REMOVED_CODE, DEVICE_SIGN_IN_PATH } from "@chitti/core/protocol";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createDelivery } from "../features/chat/delivery";
+import { hearVoice } from "../features/chat/hearVoice";
+import { sendFile } from "../features/chat/sendFile";
 
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
@@ -39,7 +41,14 @@ export const client = createClient({
   timing: androidScreen ? { client: "android", appLifecycle: false } : { client: "web", openedAt: 0 },
 });
 
-export const delivery = createDelivery(client, () => signInAgain(false));
+export const delivery = createDelivery(client, () => signInAgain(false), {
+  upload: (botId, file, onSent) => sendFile(botId, file.name, file, onSent),
+  hear: hearVoice,
+});
+
+addEventListener("beforeunload", (event) => {
+  if (delivery.read().rows.some(({ recording }) => recording)) event.preventDefault();
+});
 
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) {

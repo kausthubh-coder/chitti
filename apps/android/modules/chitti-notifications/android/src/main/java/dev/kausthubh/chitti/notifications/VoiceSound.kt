@@ -11,8 +11,8 @@ internal object VoiceSound {
   const val RATE = 48_000
   const val BLOCK = RATE / 50
   const val RAW_BYTES = 4
-  private const val WAV_BYTES = 3
-  private const val HEADER = 44
+  const val WAV_BYTES = 3
+  const val HEADER = 44
   private const val CHUNK = 65_536
   private const val FULL_SCALE = 8_388_607.0
   private const val LOUDEST = 0.891f

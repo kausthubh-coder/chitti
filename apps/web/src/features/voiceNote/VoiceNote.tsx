@@ -2,7 +2,7 @@ import { clock } from "@chitti/core/call.logic";
 import type { Talk } from "@chitti/core/chat.logic";
 import { fileUrl } from "@chitti/core/files.logic";
 import type { VoiceNote as Note } from "@chitti/core/protocol";
-import { nextSpeed, noteBars, noteSeconds } from "@chitti/core/voiceNote.logic";
+import { nextSpeed, noteBars, noteSeconds, onThisDevice } from "@chitti/core/voiceNote.logic";
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useChitti } from "../../lib/store";
@@ -67,7 +67,7 @@ export function VoiceNote({ item, note }: { item: Talk; note: Note }) {
     <div className={mine ? "vnote mine" : "vnote"} style={{ ["--c" as string]: `var(--${color})` }}>
       <audio
         ref={sound}
-        src={fileUrl(item.botId, note.path)}
+        src={onThisDevice(note) ? note.path : fileUrl(item.botId, note.path)}
         preload="none"
         onPlay={() => setOn(true)}
         onPause={() => setOn(false)}
@@ -110,7 +110,7 @@ export function VoiceNote({ item, note }: { item: Talk; note: Note }) {
           This {mine ? "voice message" : "voice note"} didn't play.{item.text ? " Its words are below." : ""}
         </p>
       ) : null}
-      {mine && !item.text ? <p className="vwords">The words couldn't be written out.</p> : null}
+      {mine && !item.text && !onThisDevice(note) ? <p className="vwords">The words couldn't be written out.</p> : null}
       {item.text && (mine || words || failed) ? (
         <p className={mine && !words ? "vwords few" : "vwords"}>{item.text}</p>
       ) : null}

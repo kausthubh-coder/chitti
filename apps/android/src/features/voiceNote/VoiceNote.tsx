@@ -1,7 +1,7 @@
 import { clock } from "@chitti/core/call.logic";
 import type { Talk } from "@chitti/core/chat.logic";
 import type { VoiceNote as Note } from "@chitti/core/protocol";
-import { noteBars, noteSeconds } from "@chitti/core/voiceNote.logic";
+import { noteBars, noteSeconds, onThisDevice } from "@chitti/core/voiceNote.logic";
 import { Pause, Play } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -124,7 +124,7 @@ export function VoiceNote({ item, note }: { item: Talk; note: Note }) {
           This {mine ? "voice message" : "voice note"} didn't play.{item.text ? " Its words are below." : ""}
         </T>
       ) : null}
-      {mine && !item.text ? (
+      {mine && !item.text && !onThisDevice(note) ? (
         <T v="meta" color={quiet} style={{ opacity: 0.75 }}>
           The words couldn't be written out.
         </T>

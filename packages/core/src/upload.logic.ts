@@ -26,3 +26,18 @@ export async function uploadFile(botId: string, file: { name: string; size: numb
     if ("error" in result) throw new Error(`${failed} ${result.error}`);
   }
 }
+
+export const RETRY_WAITS = [2000, 5000];
+
+export async function keepTrying<T>(work: () => Promise<T>, worthIt: () => boolean, waits = RETRY_WAITS): Promise<T> {
+  for (const wait of waits) {
+    try {
+      return await work();
+    } catch (error) {
+      if (!worthIt()) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (!worthIt()) throw error;
+    }
+  }
+  return work();
+}
