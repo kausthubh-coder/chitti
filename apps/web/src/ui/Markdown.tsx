@@ -1,7 +1,7 @@
 import { fileType } from "@chitti/core/files.logic";
 import { blocks, type Inline, pageOf, tableText } from "@chitti/core/markdown.logic";
 import { FileText, Square, SquareCheck } from "lucide-react";
-import { createContext, Fragment, type ReactNode, useContext } from "react";
+import { createContext, Fragment, memo, type ReactNode, useContext } from "react";
 import { navigate } from "../lib/router";
 import { CopyText } from "./CopyText";
 import "./markdown.css";
@@ -88,7 +88,7 @@ function Lines({ lines, renderImage }: { lines: Inline[][]; renderImage?: Render
   ));
 }
 
-export function Markdown({
+export const Markdown = memo(function Markdown({
   text,
   botId = null,
   renderImage,
@@ -182,4 +182,4 @@ export function Markdown({
       </div>
     </BotContext.Provider>
   );
-}
+});
