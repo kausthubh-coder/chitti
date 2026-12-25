@@ -1,5 +1,5 @@
+import { existsSync } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "bun";
@@ -20,26 +20,26 @@ async function output(command: string[]) {
   return text;
 }
 
-async function hostSocketOf(chromePid: number) {
+type ExtensionHost = { pid: string; socket: string };
+
+async function findHost(chromePid: number): Promise<ExtensionHost | null> {
   const children = await output(["/bin/ps", "-A", "-o", "pid=,ppid=,command="]);
   const host = children
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
     .find((m) => m && Number(m[2]) === chromePid && m[3]!.includes(HOST_PROCESS));
   if (!host) return null;
-  const files = await output(["/usr/sbin/lsof", "-a", "-U", "-p", host[1]!, "-Fn"]);
-  return /^n(\/.*\/codex-browser-use\/[^/\n]+\.sock)$/m.exec(files)?.[1] ?? null;
+  const pid = host[1]!;
+  const files = await output(["/usr/sbin/lsof", "-a", "-U", "-p", pid, "-Fn"]);
+  const socket = /^n(\/.*\/codex-browser-use\/[^/\n]+\.sock)$/m.exec(files)?.[1];
+  return socket ? { pid, socket } : null;
 }
 
-const answers = (path: string) =>
-  new Promise<boolean>((resolve) => {
-    const socket = createConnection(path);
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-  });
+async function stillHosts(chromePid: number, host: ExtensionHost) {
+  if (!existsSync(host.socket)) return false;
+  const line = await output(["/bin/ps", "-p", host.pid, "-o", "ppid=,command="]);
+  return Number.parseInt(line, 10) === chromePid && line.includes(HOST_PROCESS);
+}
 
 async function closeOnboarding(chrome: ChittiChrome) {
   for (const deadline = Date.now() + 15_000; Date.now() < deadline; await Bun.sleep(250)) {
@@ -53,15 +53,15 @@ async function closeOnboarding(chrome: ChittiChrome) {
 export function chatgptExtension(opts: { home: string; realHome?: string; report?: (line: string) => void }) {
   const root = join(opts.home, "extensions", "chatgpt");
   let unpacked: Promise<string> | null = null;
-  const socketsByChrome = new Map<number, string>();
+  const hostByChrome = new Map<number, ExtensionHost>();
 
-  async function openSocketOf(chromePid: number) {
-    const known = socketsByChrome.get(chromePid);
-    if (known && (await answers(known))) return known;
-    const found = await hostSocketOf(chromePid);
-    if (found) socketsByChrome.set(chromePid, found);
-    else socketsByChrome.delete(chromePid);
-    return found;
+  async function socketOf(chromePid: number) {
+    const known = hostByChrome.get(chromePid);
+    if (known && (await stillHosts(chromePid, known))) return known.socket;
+    const found = await findHost(chromePid);
+    if (found) hostByChrome.set(chromePid, found);
+    else hostByChrome.delete(chromePid);
+    return found?.socket ?? null;
   }
 
   async function newest() {
@@ -122,7 +122,7 @@ export function chatgptExtension(opts: { home: string; realHome?: string; report
     },
     async hostSocket(chrome: ChittiChrome, timeoutMs = 15_000) {
       for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await Bun.sleep(100)) {
-        const socket = chrome.pid ? await openSocketOf(chrome.pid) : null;
+        const socket = chrome.pid ? await socketOf(chrome.pid) : null;
         if (socket) return socket;
       }
       throw new Error("ChatGPT's Chrome extension didn't connect to its host");
