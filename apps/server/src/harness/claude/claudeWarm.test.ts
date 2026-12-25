@@ -12,6 +12,7 @@ type Answer = { type: string } & Record<string, unknown>;
 const started: Started[] = [];
 let answers = (_text: string): Answer[] => [];
 let costPerTurn = 0;
+let saysIdle = true;
 
 mock.module("@anthropic-ai/claude-agent-sdk", () => ({
   query: ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => {
@@ -49,7 +50,7 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
             user_message_uuids: [value.uuid],
             ...said.find(({ type }) => type === "result"),
           };
-          yield { type: "system", subtype: "session_state_changed", state: "idle", session_id };
+          if (saysIdle) yield { type: "system", subtype: "session_state_changed", state: "idle", session_id };
         }
       } finally {
         me.over = true;
@@ -70,6 +71,7 @@ afterEach(() => {
   started.length = 0;
   answers = () => [];
   costPerTurn = 0;
+  saysIdle = true;
   jest.useRealTimers();
   setSystemTime();
 });
@@ -284,4 +286,16 @@ test("a refusal on a waiting process isn't counted as work begun because of what
   expect(refused).toMatchObject({ status: "failed", failure: "login" });
   expect(refused.events.filter(({ type }) => type === "accepted")).toEqual([]);
   expect(heard().map((texts) => texts.length)).toEqual([2]);
+});
+
+test("a Claude that never says it is idle is ended two seconds after its answer, and the turn with it", async () => {
+  jest.useFakeTimers();
+  saysIdle = false;
+  const jobs = chat();
+  const turn = jobs.says("one");
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+  expect(started[0]!.over).toBe(false);
+  jest.advanceTimersByTime(2_000);
+  expect(await turn).toMatchObject({ session: "session-1", status: "completed" });
+  expect(started[0]!.over).toBe(true);
 });

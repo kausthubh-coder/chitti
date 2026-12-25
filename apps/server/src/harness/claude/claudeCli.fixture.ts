@@ -180,6 +180,7 @@ export function claudeCli(jobs: Record<string, Step[]>) {
         yield { ...say, event: { type: "content_block_stop", index: 0 } };
       }
       yield { type: "result", subtype: "success", terminal_reason: outcome, ...frame() };
+      yield { type: "system", subtype: "session_state_changed", state: "idle", session_id: id };
     }
   }
 
