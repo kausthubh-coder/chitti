@@ -26,6 +26,7 @@ export function fakeT3Api(dir: string, me: FakeMachine) {
   const details = new Map<string, FakeDetails>();
   const tokens = new Set(me.id === "env" ? ["fake-token"] : []);
   let asleep = false;
+  let beforeStatus: (() => void) | null = null;
   let pairings = 0;
   const run = (id: string, n: number) => `run:thread:${id}:ordinal:${n}`;
   const detailsOf = (id: string) => {
@@ -134,8 +135,12 @@ export function fakeT3Api(dir: string, me: FakeMachine) {
 
   function answer(tag: string, payload: Record<string, unknown>) {
     sent.push({ tag, payload });
-    if (tag === "orchestration.getThreadFamily")
+    if (tag === "orchestration.getThreadFamily") {
+      const change = beforeStatus;
+      beforeStatus = null;
+      change?.();
       return { threads: [row(String(payload.threadId))].filter((found) => found !== null) };
+    }
     if (tag === "orchestration.searchThreads") {
       const query = String(payload.query).toLowerCase();
       const inTalk = (id: string) =>
@@ -286,6 +291,9 @@ export function fakeT3Api(dir: string, me: FakeMachine) {
     sent,
     sleep: (now: boolean) => {
       asleep = now;
+    },
+    beforeNextStatus: (change: () => void) => {
+      beforeStatus = change;
     },
     signOut: () => tokens.clear(),
     pairings: () => pairings,
