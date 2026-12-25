@@ -2,7 +2,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import type { Bot, BotState } from "@chitti/core/protocol";
 import { summarize } from "@chitti/core/state.logic";
 import { Check, ChevronRight, ChevronsUpDown, type LucideIcon, X } from "lucide-react";
-import { type ComponentProps, type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
@@ -264,7 +264,8 @@ function Dialog({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const pressedOutside = useRef(false);
+  useLayoutEffect(() => {
     const shown = dialog.current;
     shown?.showModal();
     return () => shown?.close();
@@ -280,7 +281,10 @@ function Dialog({
         onClose();
       }}
       onKeyDown={(event) => event.key === "Escape" && event.stopPropagation()}
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onPointerDown={(event) => {
+        pressedOutside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => event.target === event.currentTarget && pressedOutside.current && onClose()}
     >
       {children}
     </dialog>,

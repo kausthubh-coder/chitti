@@ -9,7 +9,7 @@ import {
   questionOf,
   waitingOn,
 } from "@chitti/core/questions.logic";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useLanding } from "../../lib/reveal";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
@@ -22,9 +22,12 @@ export function AskCard({ ask }: { ask: OpenAsk }) {
   return key ? <ListCard ask={{ id, key, cards }} /> : <OpenCard card={cards[0]!} />;
 }
 
+const focusCard = (card: RefObject<HTMLElement | null>) => card.current?.focus({ preventScroll: true });
+
 function QuestionCard({ cards }: { cards: CardState[] }) {
   const [openId, setOpenId] = useState(cards[0]!.id);
   const [all, setAll] = useState(false);
+  const within = useRef<HTMLElement>(null);
   const asked = cards.find(({ id }) => id === openId) ?? cards[0]!;
   useEffect(() => setOpenId(asked.id), [asked.id]);
   useLanding(setOpenId);
@@ -33,14 +36,22 @@ function QuestionCard({ cards }: { cards: CardState[] }) {
   const shown = all ? others : others.slice(0, OTHERS_SHOWN);
   const question = questionOf(asked.card)!;
   return (
-    <section className="acard" aria-label={question.prompt}>
-      <Current key={asked.id} asked={asked} question={question} line={questionLine(asked, cards)} />
+    <section ref={within} tabIndex={-1} className="acard" aria-label={question.prompt}>
+      <Current key={asked.id} within={within} asked={asked} question={question} line={questionLine(asked, cards)} />
       {others.length ? (
         <div className="cqs">
           {shown.map(({ id, card, waiter }) => {
             const { length } = waitingOn(waiter);
             return (
-              <button key={id} type="button" className="cq" onClick={() => setOpenId(id)}>
+              <button
+                key={id}
+                type="button"
+                className="cq"
+                onClick={() => {
+                  setOpenId(id);
+                  focusCard(within);
+                }}
+              >
                 <b className="ell">{questionOf(card)!.prompt}</b>
                 {length ? <span>{length} waiting</span> : null}
               </button>
@@ -57,7 +68,17 @@ function QuestionCard({ cards }: { cards: CardState[] }) {
   );
 }
 
-function Current({ asked, question, line }: { asked: CardState; question: Question; line: string }) {
+function Current({
+  within,
+  asked,
+  question,
+  line,
+}: {
+  within: RefObject<HTMLElement | null>;
+  asked: CardState;
+  question: Question;
+  line: string;
+}) {
   const { prompt, body, hint, options } = question;
   const { busy, error, answer } = useAnswer(asked);
   const saved = { id: asked.id, botId: asked.botId, at: asked.postedAt ?? 0 };
@@ -77,21 +98,24 @@ function Current({ asked, question, line }: { asked: CardState; question: Questi
   const latest = useRef({ pick, write });
   latest.current = { pick, write };
   useEffect(() => {
-    if (!options.length) return;
+    const card = within.current;
+    if (!card || !options.length) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target instanceof Element && event.target.closest("input,textarea,select,dialog,[contenteditable]"))
         return;
       const key = event.key.toUpperCase();
-      if (options.some((option) => option.key === key)) latest.current.pick(key);
-      else if (key === own) {
+      if (options.some((option) => option.key === key)) {
+        focusCard(within);
+        latest.current.pick(key);
+      } else if (key === own) {
         event.preventDefault();
         latest.current.write();
       }
     };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [options, own]);
+    card.addEventListener("keydown", onKey);
+    return () => card.removeEventListener("keydown", onKey);
+  }, [within, options, own]);
   const close = () => answer({ type: "dismissed" });
   const send = () => (text.trim() ? void answer(inOwnWords(text)) : box.current?.focus());
   const notNow =
