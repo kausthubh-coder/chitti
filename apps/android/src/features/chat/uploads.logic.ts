@@ -1,12 +1,15 @@
+import type { HeardVoice } from "@chitti/core/protocol";
 import type { DraftOwner } from "./drafts.logic";
 
 export type PickedFile = { name: string; uri: string };
 export type Upload = { note: string | null; busy: boolean };
 
 const IDLE: Upload = { note: null, busy: false };
+const WRITING = "Writing out the words…";
 
 export function createUploads(phone: {
   send: (botId: string, name: string, uri: string, onSent: (part: number) => void) => Promise<string>;
+  hear: (botId: string, path: string) => Promise<HeardVoice>;
   attached: (bot: DraftOwner, paths: string[]) => void;
   keepAwake: (botId: string, note: string) => void;
   rest: () => void;
@@ -46,6 +49,25 @@ export function createUploads(phone: {
         }
       }
       set(bot.id, { note: failed, busy: false });
+    },
+    async voice(botId: string, { name, uri }: PickedFile): Promise<HeardVoice | null> {
+      if (read(botId).busy) return null;
+      set(botId, { note: "Sending…", busy: true });
+      try {
+        const path = await phone.send(botId, name, uri, (part) =>
+          set(botId, { note: part < 1 ? `Sending… ${Math.floor(part * 100)}%` : WRITING, busy: true }),
+        );
+        set(botId, { note: WRITING, busy: true });
+        const heard = await phone.hear(botId, path);
+        set(botId, IDLE);
+        return heard;
+      } catch {
+        set(botId, { note: "The voice message didn't send. Try again.", busy: false });
+        return null;
+      }
+    },
+    say(botId: string, note: string) {
+      if (!read(botId).busy) set(botId, { note, busy: false });
     },
     forgetNote(botId: string) {
       if (!read(botId).busy) set(botId, IDLE);

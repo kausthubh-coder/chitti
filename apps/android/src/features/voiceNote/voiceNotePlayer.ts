@@ -1,3 +1,4 @@
+import { nextSpeed } from "@chitti/core/voiceNote.logic";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { useSyncExternalStore } from "react";
 import { fileLink } from "../files/files";
@@ -7,6 +8,7 @@ const listeners = new Set<() => void>();
 let now = IDLE_NOTE;
 let player: AudioPlayer | null = null;
 let fetching = false;
+let speed = 1;
 
 function publish(next: NotePlay) {
   now = next;
@@ -34,7 +36,14 @@ export function useVoiceNote(id: string): NotePlay {
   return useSyncExternalStore(subscribe, () => (now.id === id ? now : IDLE_NOTE));
 }
 
+export const useNoteSpeed = () => useSyncExternalStore(subscribe, () => speed);
+
 export const voiceNotes = {
+  faster() {
+    speed = nextSpeed(speed);
+    player?.setPlaybackRate(speed);
+    for (const listener of listeners) listener();
+  },
   async play(note: { id: string; botId: string; path: string }, from: number) {
     const sound = speaker();
     if (now.id === note.id && now.loaded && !now.failed) {
@@ -50,6 +59,7 @@ export const voiceNotes = {
       const url = await fileLink(note.botId, note.path, "file");
       if (now.id !== note.id || !now.on) return;
       sound.replace(url);
+      sound.setPlaybackRate(speed);
       fetching = false;
       if (now.at > 0) await sound.seekTo(now.at);
       if (now.id === note.id && now.on) sound.play();

@@ -63,6 +63,11 @@ type Native = {
   setScreenPip(width: number, height: number): Promise<void>;
   drawScreenPip(jpeg: string): Promise<void>;
   requestMicrophone(): Promise<{ granted: boolean; status: string }>;
+  voiceTakeStart(): Promise<void>;
+  voiceTakePause(): Promise<{ uri: string; ms: number }>;
+  voiceTakeResume(): Promise<void>;
+  voiceTakeClose(keepSound: boolean): Promise<void>;
+  voiceTakeStatus(): { recording: boolean; peak: number; ms: number } | null;
   takeAssistRequest(): { id: string; screen: AssistScreen | null; hasScreenshot: boolean } | null;
   discardAssistRequest(id: string): void;
   takeAssistScreenshot(id: string): Promise<string | null>;

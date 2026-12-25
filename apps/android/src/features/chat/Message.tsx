@@ -1,6 +1,7 @@
 import { type Receipt, reactionGroups, replyLabel, routineLabel, type Talk, timeLabel } from "@chitti/core/chat.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
+import { otherFiles } from "@chitti/core/voiceNote.logic";
 import { Repeat, Reply } from "lucide-react-native";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
@@ -33,14 +34,14 @@ export type BubbleRect = { x: number; y: number; width: number; height: number }
 export function Bubble({ item, last }: { item: Talk; last: boolean }) {
   const { c } = useTheme();
   const mine = item.kind === "user";
-  const attachments = item.kind === "user" ? (item.attachments ?? []) : [];
+  const attachments = item.kind === "user" ? otherFiles(item.attachments, item.voiceNote) : [];
   const hasText = item.text.trim().length > 0;
   const media = attachments.length ? (
     <View style={{ marginBottom: hasText ? 4 : 0 }}>
       <FileCards botId={item.botId} paths={attachments.map((a) => a.path)} mine={mine} />
     </View>
   ) : null;
-  if (!hasText) return media;
+  if (!hasText && !item.voiceNote) return media;
   return (
     <View style={{ alignItems: mine ? "flex-end" : "flex-start" }}>
       {media}
@@ -59,11 +60,15 @@ export function Bubble({ item, last }: { item: Talk; last: boolean }) {
                 {item.part.name}
               </T>
             ) : null}
-            <T v="msg" color={c.onMe}>
-              <ThreadText text={item.text} />
-            </T>
+            {item.voiceNote ? (
+              <VoiceNote item={item} note={item.voiceNote} />
+            ) : (
+              <T v="msg" color={c.onMe}>
+                <ThreadText text={item.text} />
+              </T>
+            )}
           </>
-        ) : item.kind === "bot" && item.voiceNote ? (
+        ) : item.voiceNote ? (
           <VoiceNote item={item} note={item.voiceNote} />
         ) : (
           <Markdown text={item.text} color={c.ink} botId={item.botId} chat />
@@ -255,7 +260,7 @@ export const Message = memo(function Message({
             <View
               ref={bubble}
               collapsable={false}
-              accessible={item.kind === "user" || !item.voiceNote}
+              accessible={!item.voiceNote}
               accessibilityLabel={`${mine ? "You" : item.botId}: ${item.text}. ${clock}`}
               accessibilityHint="Hold to react, swipe right to reply"
               accessibilityActions={[

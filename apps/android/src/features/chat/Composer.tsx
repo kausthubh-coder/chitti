@@ -6,7 +6,7 @@ import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { getDocumentAsync } from "expo-document-picker";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect } from "expo-router";
-import { ArrowUp, AudioLines, LayoutPanelTop, Plus, X } from "lucide-react-native";
+import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Plus, X } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -18,12 +18,15 @@ import { ChittiImage } from "../../ui/ChittiImage";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { Fab, T, useFloat, usePill, usePress } from "../../ui/kit";
 import { Badge, KIND_ICON, kindColor } from "../files/FileCards";
+import { voiceNotes } from "../voiceNote/voiceNotePlayer";
 import { AttachMenu } from "./AttachMenu";
 import { drafts, useDraft } from "./drafts";
 import type { DraftOwner } from "./drafts.logic";
 import { sendMessage } from "./outbox";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
 import { uploads, useUpload } from "./uploads";
+import type { PickedFile } from "./uploads.logic";
+import { VoiceRecorder } from "./VoiceRecorder";
 
 const toWrite = new Set<string>();
 
@@ -83,6 +86,7 @@ export function Composer({
   const { note, busy: uploading } = useUpload(botId);
   const [boxHeight, setBoxHeight] = useState(44);
   const [picking, setPicking] = useState(false);
+  const [recording, setRecording] = useState(false);
   const input = useRef<TextInput>(null);
   const skillPrefix = skillQuery(text);
   const skills = useSkillOptions(botId, skillPrefix);
@@ -129,6 +133,22 @@ export function Composer({
     });
     drafts.clear(bot);
     uploads.forgetNote(botId);
+    onCancelReply();
+    onCancelPart?.();
+  };
+  const sendVoice = async (file: PickedFile) => {
+    const heard = await uploads.voice(botId, file);
+    if (!heard) return;
+    const { words, ...voiceNote } = heard;
+    sendMessage({
+      botId,
+      text: words,
+      paths: [voiceNote.path],
+      voiceNote,
+      replyTo: replying ? quoteOf(replying) : null,
+      ...(part ? { part } : {}),
+    });
+    setRecording(false);
     onCancelReply();
     onCancelPart?.();
   };
@@ -283,16 +303,18 @@ export function Composer({
             ))}
           </ScrollView>
         ) : null}
-        <Fab
-          label="Attach photos and files"
-          onPress={() => {
-            if (uploading) return;
-            Keyboard.dismiss();
-            setPicking(true);
-          }}
-        >
-          <Plus size={20} color={uploading ? c.ink3 : c.ink} strokeWidth={2} />
-        </Fab>
+        {recording ? null : (
+          <Fab
+            label="Attach photos and files"
+            onPress={() => {
+              if (uploading) return;
+              Keyboard.dismiss();
+              setPicking(true);
+            }}
+          >
+            <Plus size={20} color={uploading ? c.ink3 : c.ink} strokeWidth={2} />
+          </Fab>
+        )}
         {picking ? (
           <AttachMenu
             above={boxHeight}
@@ -301,10 +323,26 @@ export function Composer({
             onFiles={() => void pickFiles()}
           />
         ) : null}
+        {recording ? (
+          <VoiceRecorder
+            busy={uploading}
+            onSend={(file) => void sendVoice(file)}
+            onClose={() => {
+              setRecording(false);
+              uploads.forgetNote(botId);
+            }}
+            onFail={(why) => {
+              setRecording(false);
+              uploads.say(botId, why);
+            }}
+            onNote={(note) => uploads.say(botId, note)}
+          />
+        ) : null}
         <View
           onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}
           style={[
             {
+              display: recording ? "none" : "flex",
               flex: 1,
               minHeight: 44,
               borderRadius: 22,
@@ -340,6 +378,22 @@ export function Composer({
               },
             ]}
           />
+          {onCall && !canSend ? (
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss();
+                voiceNotes.pause();
+                setRecording(true);
+              }}
+              disabled={uploading}
+              accessibilityRole="button"
+              accessibilityLabel="Record a voice message"
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+              style={{ width: 36, height: 38, alignItems: "center", justifyContent: "center" }}
+            >
+              <Mic size={20} color={c.ink2} strokeWidth={1.75} />
+            </Pressable>
+          ) : null}
           {act ? (
             <Pressable
               onPress={act}

@@ -1,5 +1,5 @@
 import type { Unsent } from "@chitti/core/chat.logic";
-import { type Command, PagePart, Quote, type Receipt } from "@chitti/core/protocol";
+import { type Command, PagePart, Quote, type Receipt, VoiceNote } from "@chitti/core/protocol";
 import { z } from "zod";
 
 const Unanswered = z.object({
@@ -10,18 +10,20 @@ const Unanswered = z.object({
   paths: z.array(z.string()),
   replyTo: Quote.nullable(),
   part: PagePart.optional(),
+  voiceNote: VoiceNote.optional(),
   status: z.enum(["sending", "rejected"]),
   error: z.string().optional(),
 }) satisfies z.ZodType<Unsent>;
 export type Unanswered = z.infer<typeof Unanswered>;
-export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo" | "part">;
+export type Outgoing = Pick<Unanswered, "botId" | "text" | "paths" | "replyTo" | "part" | "voiceNote">;
 type ChatSend = Extract<Command, { type: "chat.send" }>;
 
-const command = ({ botId, text, paths, replyTo, part }: Outgoing): ChatSend => ({
+const command = ({ botId, text, paths, replyTo, part, voiceNote }: Outgoing): ChatSend => ({
   type: "chat.send",
   botId,
   text,
   ...(paths.length ? { attachments: paths.map((path) => ({ path })) } : {}),
+  ...(voiceNote ? { voiceNote } : {}),
   ...(replyTo ? { replyTo: replyTo.id } : {}),
   ...(part ? { part } : {}),
 });
@@ -56,7 +58,7 @@ export function createOutbox(phone: {
     if (receipt.ok) remove(row.id);
     else change(rows.map((r) => (r.id === row.id ? { ...r, status: "rejected", error: receipt.error } : r)));
   }
-  const fresh = ({ botId, text, paths, replyTo, part }: Outgoing): Unanswered => ({
+  const fresh = ({ botId, text, paths, replyTo, part, voiceNote }: Outgoing): Unanswered => ({
     id: phone.newId(),
     mac: phone.mac(),
     botId,
@@ -64,6 +66,7 @@ export function createOutbox(phone: {
     paths,
     replyTo,
     ...(part ? { part } : {}),
+    ...(voiceNote ? { voiceNote } : {}),
     status: "sending",
   });
   return {
