@@ -35,6 +35,7 @@ const STALE_ATTEMPT_MS = 1_500;
 const RENEW_AFTER_MS = 50 * 60_000;
 const ANSWERS = new Set<ServerMessage["type"]>(["snapshot", "catchup", "receipt"]);
 const attemptLimit = (attempt: number) => Math.min(15_000, 4_000 * 2 ** attempt);
+const redialAfter = (attempt: number) => 750 * 2 ** Math.max(1, attempt);
 
 export type ClientSnapshot = {
   state: AppState;
@@ -251,22 +252,29 @@ export function createClient(options: ClientOptions) {
     if (timer) clearTimeout(timer);
     timer = null;
     if (sync) sync.connecting ??= now();
-    const cancel = new AbortController();
+    const { url, openSocket } = connection;
+    const dials = new Set<AbortController>();
     const limit = setTimeout(() => failed(null), attemptLimit(attempt));
+    const redial = openSocket
+      ? setInterval(() => {
+          if (options.visible?.() ?? true) dial();
+        }, redialAfter(attempt))
+      : undefined;
     const attempted = {
       at: Date.now(),
       away: connectedBefore && options.visible?.() === false,
       spare: false,
       stop() {
         clearTimeout(limit);
-        cancel.abort();
+        clearInterval(redial);
+        for (const cancel of dials) cancel.abort();
       },
     };
     opening = attempted;
-    const succeeded = (ws: ClientSocket) => {
+    const succeeded = (ws: ClientSocket, winner: AbortController) => {
       if (opening !== attempted || stopped) return ws.close();
-      clearTimeout(limit);
-      opening = null;
+      dials.delete(winner);
+      stopOpening();
       attach(ws);
     };
     const failed = (error: unknown, code?: number) => {
@@ -278,20 +286,29 @@ export function createClient(options: ClientOptions) {
       if (code !== undefined) options.onSocketClose?.(code);
       retry(error);
     };
-    if (connection.openSocket) {
-      connection.openSocket(connection.url, cancel.signal).then(succeeded, failed);
-      return;
-    }
-    const ws = open(connection.url);
-    const leave = () => {
-      ws.onopen = null;
-      ws.onclose = null;
-      ws.close();
+    const dial = () => {
+      const cancel = new AbortController();
+      dials.add(cancel);
+      const lost = (error: unknown, code?: number) => {
+        dials.delete(cancel);
+        if (!dials.size) failed(error, code);
+      };
+      if (openSocket) {
+        openSocket(url, cancel.signal).then((ws) => succeeded(ws, cancel), lost);
+        return;
+      }
+      const ws = open(url);
+      const leave = () => {
+        ws.onopen = null;
+        ws.onclose = null;
+        ws.close();
+      };
+      cancel.signal.addEventListener("abort", leave, { once: true });
+      ws.onopen = () => succeeded(ws, cancel);
+      ws.onclose = (e) => lost(null, (e as { code?: number } | null)?.code);
+      ws.onerror = () => ws.close();
     };
-    cancel.signal.addEventListener("abort", leave, { once: true });
-    ws.onopen = () => succeeded(ws);
-    ws.onclose = (e) => failed(null, (e as { code?: number } | null)?.code);
-    ws.onerror = () => ws.close();
+    dial();
   }
 
   function retry(error: unknown) {

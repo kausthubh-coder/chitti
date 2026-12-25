@@ -312,3 +312,104 @@ test("the reason he's offline comes with the notice and goes when the Mac is bac
   expect(client.getSnapshot()).toMatchObject({ status: "online", offline: null });
   client.close();
 });
+
+function radio(options: Partial<ClientOptions> = {}) {
+  const dials: { line: Line; answer: (line: Line) => void; refuse: () => void; dropped: boolean }[] = [];
+  const { client, statuses } = phone({
+    openSocket: (_, signal) =>
+      new Promise((resolve, reject) => {
+        const dial = { line: new Line(), answer: resolve, refuse: () => reject(new Error("503")), dropped: false };
+        signal.addEventListener("abort", () => {
+          dial.dropped = true;
+          reject(new Error("Connection closed."));
+        });
+        dials.push(dial);
+      }),
+    ...options,
+  });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  const answer = async (dial: (typeof dials)[number]) => {
+    dial.line.readyState = 1;
+    dial.answer(dial.line);
+    await settle();
+  };
+  const wait = async (ms: number) => {
+    jest.advanceTimersByTime(ms);
+    await settle();
+  };
+  return { client, statuses, dials, answer, wait, settle };
+}
+
+test("a dial lost to a dead network is joined by a fresh one, and the first to open is the only line kept", async () => {
+  const { client, statuses, dials, answer, wait } = radio({ newId: () => "answer-1" });
+  void client.send(stop);
+  await wait(1_499);
+  expect(dials).toHaveLength(1);
+  await wait(1);
+  expect(dials).toHaveLength(2);
+  await wait(150);
+  await answer(dials[1]!);
+  expect(statuses).toEqual(["online"]);
+  expect(dials.map(({ dropped }) => dropped)).toEqual([true, false]);
+  expect(commands(dials[1]!.line)).toEqual(["answer-1"]);
+  await answer(dials[0]!);
+  expect(dials[0]!.line.sent).toEqual([]);
+  dials[1]!.line.sync();
+  await wait(1_500);
+  expect(dials).toHaveLength(2);
+  client.close();
+});
+
+test("a slow line that opens after fresh dials began is the one he gets", async () => {
+  const { client, statuses, dials, answer, wait } = radio();
+  await wait(3_900);
+  expect(dials.map(({ dropped }) => dropped)).toEqual([false, false, false]);
+  await answer(dials[0]!);
+  expect(statuses).toEqual(["online"]);
+  expect(dials.map(({ dropped }) => dropped)).toEqual([false, true, true]);
+  client.close();
+});
+
+test("a fresh dial that is refused leaves the slow one to finish", async () => {
+  const { client, statuses, dials, answer, wait, settle } = radio();
+  await wait(1_500);
+  dials[1]!.refuse();
+  await settle();
+  expect(statuses).toEqual([]);
+  await answer(dials[0]!);
+  expect(statuses).toEqual(["online"]);
+  client.close();
+});
+
+test("fresh dials thin out while the network stays gone, and stop while the app is hidden", async () => {
+  const dialsIn = async (visible: boolean) => {
+    const { client, dials, wait } = radio({ visible: () => visible });
+    const perMinute: number[] = [];
+    for (let minute = 0; minute < 5; minute++) {
+      const before = dials.length;
+      for (let second = 0; second < 60; second++) await wait(1_000);
+      perMinute.push(dials.length - before);
+    }
+    client.close();
+    return perMinute;
+  };
+  expect(await dialsIn(true)).toEqual([18, 3, 3, 3, 3]);
+  expect(await dialsIn(false)).toEqual([4, 3, 3, 3, 3]);
+});
+
+test("a Mac that answers it is off gets one dial at a time, further and further apart", async () => {
+  const { client, dials, wait, settle } = radio();
+  const at: number[] = [];
+  for (let ms = 0; ms < 20_000; ms += 100) {
+    if (dials.length > at.length) {
+      at.push(ms);
+      dials.at(-1)!.refuse();
+      await settle();
+    }
+    await wait(100);
+  }
+  expect(at).toEqual([0, 400, 1_200, 2_800, 6_000, 11_000, 16_000]);
+  client.close();
+});
