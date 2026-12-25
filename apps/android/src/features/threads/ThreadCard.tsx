@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
-import { useChitti, useNow } from "../../lib/store";
+import { useFromChitti, useNow } from "../../lib/store";
 import { TYPE, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { ButtonRow, Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet } from "../chat/cardParts";
@@ -13,12 +13,11 @@ import { useThreadAct } from "./threadApi";
 
 export function ThreadCard({ threadId, fallback }: { threadId: string; fallback: string }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const now = useNow(30_000);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState("");
   const { busy, error, act } = useThreadAct(threadId);
-  const thread = state.t3Threads[threadId];
+  const thread = useFromChitti(({ state }) => state.t3Threads[threadId]);
   if (!thread)
     return (
       <T v="meta" color={c.ink3} style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6 }}>

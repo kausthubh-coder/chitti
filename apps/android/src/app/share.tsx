@@ -5,7 +5,6 @@ import { Pressable } from "react-native";
 import { drafts } from "../features/chat/drafts";
 import { useOrderedBots } from "../lib/bots";
 import { backToChat } from "../lib/openChat";
-import { useChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { Avatar } from "../ui/Avatar";
 import { T } from "../ui/kit";
@@ -14,8 +13,7 @@ import { Sheet } from "../ui/Sheet";
 export default function Share() {
   const { text } = useLocalSearchParams<{ text: string }>();
   const { c } = useTheme();
-  const { state } = useChitti();
-  const bots = useOrderedBots(state);
+  const bots = useOrderedBots();
   return (
     <Sheet>
       <T v="title">Send to which bot?</T>

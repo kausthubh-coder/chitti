@@ -185,7 +185,7 @@ function PinnedChat({ b, width, ...events }: RowEvents & { b: BotRow; width: num
   );
 }
 
-export function PinnedRow({ pins, ...events }: RowEvents & { pins: BotRow[] }) {
+export const PinnedRow = memo(function PinnedRow({ pins, ...events }: RowEvents & { pins: BotRow[] }) {
   if (!pins.length) return null;
   return (
     <View
@@ -203,4 +203,4 @@ export function PinnedRow({ pins, ...events }: RowEvents & { pins: BotRow[] }) {
       ))}
     </View>
   );
-}
+});

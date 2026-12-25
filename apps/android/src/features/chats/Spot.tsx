@@ -6,7 +6,7 @@ import type { BotRow } from "@chitti/core/state.logic";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Button, T } from "../../ui/kit";
@@ -64,13 +64,16 @@ export function Spot({
   onAnswer: () => void;
 }) {
   const { c } = useTheme();
-  const { state, hasState } = useChitti();
+  const { ask, editing, hasState } = useFromChitti(({ state, hasState }) => ({
+    ask: askOf(card.card, card.botId, state, now),
+    editing: Boolean(state.cards[card.id]?.editing),
+    hasState,
+  }));
   const { busy, error, answer } = useAnswer(card);
   const since = useRef(Date.now());
   const [asking, setAsking] = useState(false);
   const [fits, setFits] = useState(true);
   useEffect(() => setAsking(true), []);
-  const ask = askOf(card.card, card.botId, state, now);
   const name = botName(row.state.bot);
   const choices = card.card.type === "question";
   const closed = row.card?.id !== card.id;
@@ -145,7 +148,7 @@ export function Spot({
           if (choices && e.nativeEvent.layout.height > CHOICES_HEIGHT) spill();
         }}
       >
-        {fits && ask.answers.length && !state.cards[card.id]?.editing ? (
+        {fits && ask.answers.length && !editing ? (
           ask.answers.map(({ key, label, yes, answer: value, fingerprint }) => (
             <Button
               key={key}

@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useSyncExternalStore } from "react";
-import { currentMac, getClient, useChitti, useClient } from "../../lib/store";
+import { currentMac, getClient, useClient, useFromChitti } from "../../lib/store";
 import { createOutbox, type Outgoing } from "./outbox.logic";
 
 const KEY = "chitti-unsent";
@@ -23,10 +23,10 @@ export const resend = outbox.resend;
 
 export function useOutbox() {
   const client = useClient();
-  const { status } = useChitti();
+  const online = useFromChitti(({ status }) => status === "online");
   useEffect(() => {
-    if (client && status === "online") outbox.retry();
-  }, [client, status]);
+    if (client && online) outbox.retry();
+  }, [client, online]);
 }
 
 export function useUnsent(botId: string) {

@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { backToChat, openChat } from "../../lib/openChat";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { onCall, useCall } from "./callStore";
@@ -26,8 +26,9 @@ function awayFrom(state: AppState, call: CallState, path: string) {
 
 export function RoomForCall({ off, children }: { off: boolean; children: ReactNode }) {
   const insets = useSafeAreaInsets();
-  const { state } = useChitti();
-  const away = awayFrom(state, useCall(), usePathname());
+  const call = useCall();
+  const path = usePathname();
+  const away = useFromChitti(({ state }) => Boolean(awayFrom(state, call, path)));
   const extra = away && !off ? BAR_TOP + BAR_HEIGHT + 4 : 0;
   const room = useMemo(
     () => ({ top: insets.top + extra, right: insets.right, bottom: insets.bottom, left: insets.left }),
@@ -41,13 +42,14 @@ export function CallLayer() {
   const insets = useSafeAreaInsets();
   const call = useCall();
   const path = usePathname();
-  const { state } = useChitti();
-  const away = awayFrom(state, call, path);
+  const away = useFromChitti(({ state }) => awayFrom(state, call, path));
   const time = useCallClock(callOf(away, call.callId));
   const says = onCall(call) ? `${time} · Return to call` : "The call stopped";
-  const ringing = Object.values(state.bots)
-    .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
-    .find((r) => r.item?.from === "bot" && r.item.id !== call.callId && r.item.id !== call.next?.callId);
+  const ringing = useFromChitti(({ state }) =>
+    Object.values(state.bots)
+      .map((s) => ({ s, item: s.call?.status === "ringing" ? callOf(s, s.call.id) : null }))
+      .find((r) => r.item?.from === "bot" && r.item.id !== call.callId && r.item.id !== call.next?.callId),
+  );
   return (
     <>
       {away ? (
@@ -89,8 +91,7 @@ export function CallLayer() {
 export function CallRoute() {
   const { c } = useTheme();
   const call = useCall();
-  const { state } = useChitti();
-  const ready = !!call.botId && !!state.bots[call.botId];
+  const ready = useFromChitti(({ state }) => !!call.botId && !!state.bots[call.botId]);
   useEffect(() => {
     if (onCall(call) && call.botId) {
       if (ready) backToChat(call.botId);

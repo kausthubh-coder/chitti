@@ -2,15 +2,15 @@ import { writtenLines } from "@chitti/core/approval.logic";
 import { nameOf } from "@chitti/core/bots.logic";
 import type { ApprovalCard, WrittenAnswer } from "@chitti/core/protocol";
 import { TextInput, View } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS, TYPE, useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { Quiet } from "./cardParts";
 
 export function WrittenAnswers({ card, botId, written }: { card: ApprovalCard; botId: string; written?: string[] }) {
-  const { state } = useChitti();
+  const name = useFromChitti(({ state }) => nameOf(state, botId));
   const { c } = useTheme();
-  return writtenLines(card, written, nameOf(state, botId)).map(({ question, text, by }) => (
+  return writtenLines(card, written, name).map(({ question, text, by }) => (
     <View key={question} style={{ paddingTop: 10, gap: 4, borderTopWidth: 1, borderTopColor: c.line }}>
       <Quiet small>{by}</Quiet>
       <T style={{ fontFamily: FONTS.medium, fontSize: 15, lineHeight: 21 }}>{question}</T>

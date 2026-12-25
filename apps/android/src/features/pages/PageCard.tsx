@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { LayoutPanelTop } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { PagePreview } from "./LiveWeb";
@@ -12,8 +12,7 @@ export const openPage = (pageId: string) => router.push({ pathname: "/live/[id]"
 
 export function PageCard({ item }: { item: ChatItemOf<"page"> }) {
   const { c } = useTheme();
-  const { state } = useChitti();
-  const page = state.pages?.[item.pageId];
+  const page = useFromChitti(({ state }) => state.pages?.[item.pageId]);
   if (!page)
     return (
       <T v="meta" color={c.ink3} style={{ alignSelf: "center", textAlign: "center", paddingVertical: 6 }}>

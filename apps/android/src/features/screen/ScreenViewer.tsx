@@ -64,7 +64,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { useIsCovered } from "../../lib/covered";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS, ThemeChoiceContext, useTheme } from "../../lib/theme";
 import { Avatar } from "../../ui/Avatar";
 import { Fab, T } from "../../ui/kit";
@@ -112,7 +112,6 @@ export function ScreenViewer({
 
 function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<ScreenView>; composerTop: number }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const insets = useSafeAreaInsets();
   const [footHeight, setFootHeight] = useState(150);
   const window = useWindowDimensions();
@@ -120,8 +119,8 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const bot = s.bot;
   const name = botName(bot);
   const resource = browserResource(bot.id);
-  const lease = state.leases[resource];
-  const isDriving = hasControl(state, bot.id, view.control);
+  const holder = useFromChitti(({ state }) => state.leases[resource]?.holder);
+  const isDriving = useFromChitti(({ state }) => hasControl(state, bot.id, view.control));
   const focused = useIsFocused();
   const covered = useIsCovered();
   const live = !covered || isDriving;
@@ -171,10 +170,10 @@ function Viewer({ s, view, composerTop }: { s: BotState; view: NonNullable<Scree
   const [again, setAgain] = useState(false);
   const wasDriving = useRef(isDriving);
   useEffect(() => {
-    if (wasDriving.current !== isDriving) setAgain(!isDriving && lease?.holder !== HUMAN);
-    if (wasDriving.current && !isDriving && lease?.holder !== HUMAN) feel.success();
+    if (wasDriving.current !== isDriving) setAgain(!isDriving && holder !== HUMAN);
+    if (wasDriving.current && !isDriving && holder !== HUMAN) feel.success();
     wasDriving.current = isDriving;
-  }, [isDriving, lease?.holder]);
+  }, [isDriving, holder]);
   useEffect(() => {
     if (!again) return;
     const timer = setTimeout(() => setAgain(false), AGAIN_MS);

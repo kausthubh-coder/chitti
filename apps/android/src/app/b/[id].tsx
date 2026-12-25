@@ -1,9 +1,10 @@
 import { botName, firstReplyState } from "@chitti/core/bots.logic";
-import { isTalk, newSince, openRequests, receipt, type Talk } from "@chitti/core/chat.logic";
-import { type ChatRow, chatRows, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
+import { isTalk, newSince, openRequests, type Receipt, receipt, type Talk } from "@chitti/core/chat.logic";
+import { type ChatRow, chatRows, type OpenAsk, openAsks, type Quiet as QuietRow } from "@chitti/core/chatRows.logic";
 import type { ChatItemOf, Live } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
+import { botRows } from "@chitti/core/state.logic";
 import { PAST_GAP } from "@chitti/core/sync.logic";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ArrowDown, ChevronLeft, Monitor } from "lucide-react-native";
@@ -36,10 +37,9 @@ import { ScreenViewer, TILE_SPACE } from "../../features/screen/ScreenViewer";
 import { screens, useIsLastSeenChat, useScreenView } from "../../features/screen/screenStore";
 import { ThreadCard } from "../../features/threads/ThreadCard";
 import { voiceNotes } from "../../features/voiceNote/voiceNotePlayer";
-import { useOrderedBots } from "../../lib/bots";
 import { feel } from "../../lib/haptics";
 import { checkTimingVisibility, useVisibleTiming } from "../../lib/paint";
-import { getClient, useBotOnScreen, useChitti, useLive, useNow, useStreaming } from "../../lib/store";
+import { getClient, useBotOnScreen, useFromChitti, useKept, useLive, useNow, useStreaming } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { EdgeFade, FADE, Glow } from "../../ui/EdgeFade";
 import { Fab, IconButton, T, usePill } from "../../ui/kit";
@@ -63,11 +63,13 @@ function Centered({ children, strong, color }: { children: ReactNode; strong?: s
 }
 
 function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
-  const { state } = useChitti();
   const { c } = useTheme();
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const rule = line.rule && state.rules[line.rule.id];
+  const { rule, undo } = useFromChitti(({ state }) => ({
+    rule: line.rule && state.rules[line.rule.id],
+    undo: canUndo(state, line),
+  }));
   return (
     <View style={{ alignSelf: "center", alignItems: "center", flexDirection: "row", maxWidth: "100%" }}>
       <Pressable
@@ -79,7 +81,7 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
       >
         <Centered>{error || line.text}</Centered>
       </Pressable>
-      {canUndo(state, line) ? (
+      {undo ? (
         <Pressable
           accessibilityRole="button"
           hitSlop={12}
@@ -100,8 +102,7 @@ function RuleNote({ line }: { line: ChatItemOf<"note"> }) {
 }
 
 function RuleList({ ids }: { ids: string[] }) {
-  const { state } = useChitti();
-  const rules = ids.flatMap((id) => state.rules[id] ?? []);
+  const rules = useFromChitti(({ state }) => ids.flatMap((id) => state.rules[id] ?? []));
   return rules.length ? (
     <View style={{ marginTop: 10 }}>
       <Group label="Rules">
@@ -149,6 +150,77 @@ const atOf = (row: ChatRow) => {
   return "items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0;
 };
 
+function Placed({ ids, onPlace, children }: { ids: string[]; onPlace: OnPlace; children: ReactNode }) {
+  return (
+    <View
+      collapsable={false}
+      onLayout={({ nativeEvent: { layout } }) => {
+        for (const id of ids) onPlace(id, layout.y);
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+type OnPlace = (itemId: string, y: number) => void;
+
+type LineProps = {
+  row: ChatRow;
+  botId: string;
+  quotePresent: boolean;
+  follows: boolean;
+  flash: boolean;
+  hidden: boolean;
+  receipt: Receipt["label"] | null;
+  didOpen: boolean;
+  onPlace: OnPlace;
+  onReply: (itemId: string) => void;
+  onHold: (itemId: string, rect: BubbleRect) => void;
+  onQuote: (itemId: string) => void;
+};
+
+function lineBody({ row, botId, didOpen, onPlace, ...message }: LineProps) {
+  switch (row.type) {
+    case "stamp":
+      return <Centered strong={row.stamp.day}>{row.stamp.time}</Centered>;
+    case "asked":
+      return <AskedBubble row={row} />;
+    case "thing":
+      return <ThingCard row={row} />;
+    case "reply":
+      return <ReplyBubble row={row} />;
+    case "list":
+      return <ListResult list={row.list} botId={botId} />;
+    case "item":
+      return <QuietItem item={row.item} />;
+    case "talk":
+      return (
+        <>
+          <Message item={row.item} first={row.first} last={row.last} {...message} />
+          {row.did && didOpen ? <DidPanel did={row.did} /> : null}
+        </>
+      );
+  }
+}
+
+const ChatLine = memo(function ChatLine(props: LineProps) {
+  const { row, onPlace } = props;
+  if (row.type === "stamp" || row.type === "reply") return lineBody(props);
+  return (
+    <Placed ids={idsIn(row)} onPlace={onPlace}>
+      {lineBody(props)}
+    </Placed>
+  );
+});
+
+const AskLine = memo(function AskLine({ ask, linked, onPlace }: { ask: OpenAsk; linked?: string; onPlace: OnPlace }) {
+  return (
+    <Placed ids={ask.cards.map((card) => card.id)} onPlace={onPlace}>
+      <AskCard ask={ask} linked={linked} />
+    </Placed>
+  );
+});
+
 function StreamedReply({ live, width }: { live: Live; width: number }) {
   const { c } = useTheme();
   const visibility = useVisibleTiming(Boolean(live.timing), () => getClient().replyDrawn(live));
@@ -181,7 +253,10 @@ export default function Chat() {
   const { id, item: noticeItem } = useLocalSearchParams<{ id: string; item?: string }>();
   const { c } = useTheme();
   const screen = useWindowDimensions();
-  const { state } = useChitti();
+  const s = useFromChitti(({ state }) => state.bots[id]);
+  const asks = useFromChitti(({ state }) => openAsks(state, id));
+  const newestRequest = useFromChitti(({ state }) => openRequests(state.cards, id)[0]?.id);
+  const others = useFromChitti(({ state }) => botRows(state).filter((b) => b.status === "need" && b.id !== id).length);
   const streaming = useStreaming(id);
   const outgoing = useUnsent(id);
   const call = useCall();
@@ -199,7 +274,6 @@ export default function Chat() {
   const positions = useRef(new Map<string, number>());
   const viewport = useRef({ y: 0, height: 0 });
   const timesPull = useSharedValue(0);
-  const others = useOrderedBots(state).filter((b) => b.status === "need" && b.id !== id).length;
   const [headHeight, setHeadHeight] = useState(HEAD_HEIGHT);
   const [away, setAway] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -221,10 +295,8 @@ export default function Chat() {
     stuck.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, viewport.current.y + dy), animated: true });
   }, []);
-  const s = state.bots[id];
-  const { rows, working } = useMemo(
-    () => (s ? chatRows(s, now) : { rows: [], working: { steps: [], handoffs: [] } }),
-    [s, now],
+  const { rows, working } = useKept(
+    useMemo(() => (s ? chatRows(s, now) : { rows: [], working: { steps: [], handoffs: [] } }), [s, now]),
   );
   const botId = s?.bot.id;
   useFocusEffect(
@@ -279,8 +351,12 @@ export default function Chat() {
     const y = positions.current.get(noticeItem);
     if (y !== undefined) latestLand.current(noticeItem, y);
   }, [noticeItem, partial]);
-  useUnskipped(openRequests(state.cards, id)[0]?.id);
+  useUnskipped(newestRequest);
   const quote = useCallback((itemId: string) => latestShowOriginal.current(itemId), []);
+  const place = useCallback((itemId: string, y: number) => {
+    positions.current.set(itemId, y);
+    latestLand.current(itemId, y);
+  }, []);
   const hold = useCallback((itemId: string, rect: BubbleRect) => setHeld({ id: itemId, rect }), []);
   useBotOnScreen(id);
   if (!s)
@@ -299,7 +375,6 @@ export default function Chat() {
   const heldDid = heldRow?.type === "talk" ? heldRow.did : null;
   const replying = s.items.find((i): i is Talk => i.id === replyTo && isTalk(i)) ?? null;
   const sent = receipt(s);
-  const asks = openAsks(state, id);
   const noticeRow = noticeItem ? rows.findIndex((row) => idsIn(row).includes(noticeItem)) : -1;
   const latestPage = rows.length - shown;
   const gapRow = rows.findIndex((row) => row.id === PAST_GAP);
@@ -317,61 +392,6 @@ export default function Chat() {
     });
   };
   latestLand.current = land;
-  const place = (key: string, itemIds: string[], child: ReactNode) => (
-    <View
-      key={key}
-      collapsable={false}
-      onLayout={({ nativeEvent: { layout } }) => {
-        for (const itemId of itemIds) {
-          positions.current.set(itemId, layout.y);
-          land(itemId, layout.y);
-        }
-      }}
-    >
-      {child}
-    </View>
-  );
-  const show = (row: ChatRow, index: number) => {
-    switch (row.type) {
-      case "stamp":
-        return (
-          <Centered key={row.id} strong={row.stamp.day}>
-            {row.stamp.time}
-          </Centered>
-        );
-      case "asked":
-        return place(row.id, idsIn(row), <AskedBubble row={row} />);
-      case "thing":
-        return place(row.id, idsIn(row), <ThingCard row={row} />);
-      case "reply":
-        return <ReplyBubble key={row.id} row={row} />;
-      case "list":
-        return place(row.id, idsIn(row), <ListResult list={row.list} s={s} />);
-      case "item":
-        return place(row.id, idsIn(row), <QuietItem item={row.item} />);
-      case "talk":
-        return place(
-          row.id,
-          idsIn(row),
-          <>
-            <Message
-              item={row.item}
-              quotePresent={row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
-              follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
-              flash={flash === row.id}
-              hidden={held?.id === row.id}
-              first={row.first}
-              last={row.last}
-              receipt={sent?.id === row.id ? sent.label : null}
-              onReply={setReplyTo}
-              onHold={hold}
-              onQuote={quote}
-            />
-            {row.did && didOpen === row.id ? <DidPanel did={row.did} /> : null}
-          </>,
-        );
-    }
-  };
   const firstReply = s.turn || streaming ? null : firstReplyState(s);
   const headerHeight = insets.top + headHeight;
 
@@ -433,18 +453,35 @@ export default function Chat() {
             {rows.flatMap((row, index) =>
               index < from || (gapRow >= 0 && index > gapRow && index < latestPage)
                 ? []
-                : [row === newRow ? <Centered key="new">New</Centered> : null, show(row, index)],
+                : [
+                    row === newRow ? <Centered key="new">New</Centered> : null,
+                    <ChatLine
+                      key={row.id}
+                      row={row}
+                      botId={id}
+                      quotePresent={row.type === "talk" && row.item.replyTo ? ids.has(row.item.replyTo.id) : true}
+                      follows={
+                        row.type === "talk" &&
+                        row.item.replyTo?.id === rows[index - 1]?.id &&
+                        !row.item.replyTo?.excerpt
+                      }
+                      flash={flash === row.id}
+                      hidden={held?.id === row.id}
+                      receipt={sent?.id === row.id ? sent.label : null}
+                      didOpen={didOpen === row.id}
+                      onPlace={place}
+                      onReply={setReplyTo}
+                      onHold={hold}
+                      onQuote={quote}
+                    />,
+                  ],
             )}
             <StreamedReplies botId={id} width={screen.width} />
             {outgoing.map((row) => (ids.has(row.id) ? null : <UnsentMessage key={row.id} row={row} />))}
             <ScrollBy.Provider value={scrollBy}>
-              {asks.map((ask) =>
-                place(
-                  ask.id,
-                  ask.cards.map((card) => card.id),
-                  <AskCard ask={ask} linked={noticeItem} />,
-                ),
-              )}
+              {asks.map((ask) => (
+                <AskLine key={ask.id} ask={ask} linked={noticeItem} onPlace={place} />
+              ))}
             </ScrollBy.Provider>
             {firstReply ? (
               <View accessibilityLiveRegion="polite">

@@ -1,14 +1,14 @@
 import { offlineLine } from "@chitti/core/client";
 import { View } from "react-native";
-import { useChitti } from "../lib/store";
+import { useFromChitti } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { T, usePill } from "./kit";
 
 export function Offline() {
-  const { status, offline } = useChitti();
+  const line = useFromChitti(({ status, offline }) => (status === "offline" ? offlineLine(offline) : null));
   const { c } = useTheme();
   const pill = usePill();
-  return status === "offline" ? (
+  return line ? (
     <View
       style={[
         {
@@ -23,7 +23,7 @@ export function Offline() {
       ]}
     >
       <T v="meta" color={c.ink2} style={{ textAlign: "center" }}>
-        {offlineLine(offline)}
+        {line}
       </T>
     </View>
   ) : null;

@@ -37,7 +37,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { feel } from "../../lib/haptics";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
 import { T, usePill } from "../../ui/kit";
 import { CallSettings } from "./CallSettings";
@@ -166,10 +166,10 @@ function Problem({ s }: { s: BotState }) {
 
 function SecondCall({ s }: { s: BotState }) {
   const call = useCall();
-  const { state } = useChitti();
+  const other = useFromChitti(({ state }) => nameOf(state, call.botId ?? ""));
   const verb = call.next?.callId ? "answer" : "call";
   return (
-    <Ask text={`You're on a call with ${nameOf(state, call.botId ?? "")}. End it and ${verb} ${botName(s.bot)}?`}>
+    <Ask text={`You're on a call with ${other}. End it and ${verb} ${botName(s.bot)}?`}>
       <Wide label="Stay" onPress={calls.keepCall} />
       <Wide main label={`End and ${verb}`} onPress={calls.takeNext} />
     </Ask>

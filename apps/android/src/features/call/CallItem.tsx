@@ -1,9 +1,9 @@
-import { nameOf } from "@chitti/core/bots.logic";
+import { botName } from "@chitti/core/bots.logic";
 import { callLength, callTitle } from "@chitti/core/call.logic";
 import { ChevronDown, Phone, PhoneMissed, PhoneOff } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { useTheme } from "../../lib/theme";
 import { T } from "../../ui/kit";
 import { calls } from "./callStore";
@@ -13,9 +13,8 @@ import type { Call } from "./useCallItem";
 export function CallItem({ item }: { item: Call }) {
   const { c } = useTheme();
   const [open, setOpen] = useState(false);
-  const { state } = useChitti();
-  const bot = state.bots[item.botId]?.bot;
-  const name = nameOf(state, item.botId);
+  const bot = useFromChitti(({ state }) => state.bots[item.botId]?.bot);
+  const name = bot ? botName(bot) : item.botId;
   const missed = item.status === "missed" || item.status === "declined";
   const failed = item.status === "failed";
   const ended = item.status === "ended";

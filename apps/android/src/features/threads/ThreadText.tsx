@@ -1,12 +1,14 @@
 import { hostedThreadLink, type ThreadRef, threadTextParts, threadTitle } from "@chitti/core/t3Links.logic";
 import { router } from "expo-router";
 import { Linking, Text } from "react-native";
-import { useChitti } from "../../lib/store";
+import { useFromChitti } from "../../lib/store";
 import { FONTS } from "../../lib/theme";
 
 function ThreadName({ thread }: { thread: ThreadRef }) {
-  const { state } = useChitti();
-  const followed = state.t3Threads[thread.id];
+  const followed = useFromChitti(({ state }) => {
+    const known = state.t3Threads[thread.id];
+    return known && { botId: known.botId, title: known.title };
+  });
   const { machine } = thread;
   const open = followed
     ? () => router.push({ pathname: "/thread/[bot]/[id]", params: { bot: followed.botId, id: thread.id } })

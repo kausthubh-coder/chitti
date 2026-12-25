@@ -41,7 +41,7 @@ import {
 } from "react-native";
 import { feel } from "../../lib/haptics";
 import { afterPaint, useVisibleTiming } from "../../lib/paint";
-import { fetchChitti, getClient, postPrivate, useApiResult, useChitti } from "../../lib/store";
+import { fetchChitti, getClient, postPrivate, useApiResult, useFromChitti } from "../../lib/store";
 import { BUBBLE_PADDING, bubbleCorners, bubbleWidth, FONTS, TYPE, useTheme } from "../../lib/theme";
 import { ChittiImage } from "../../ui/ChittiImage";
 import { T } from "../../ui/kit";
@@ -75,11 +75,11 @@ function useExpired(at = Number.POSITIVE_INFINITY) {
 export const refused = (error: string | null) => error && `Your answer didn't go through. ${error}`;
 
 function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) {
-  const { state } = useChitti();
+  const name = useFromChitti(({ state }) => nameOf(state, card.botId));
   const openScreen = useOpenScreen(card.botId);
   return (
     <>
-      <Quiet>You have the screen. {nameOf(state, card.botId)} waits until you hand it back.</Quiet>
+      <Quiet>You have the screen. {name} waits until you hand it back.</Quiet>
       <Buttons
         no={screen === "tab" ? "Open screen" : undefined}
         yes={screen === "tab" ? "Hand back" : "Open screen"}
@@ -91,7 +91,11 @@ function Held({ card, screen }: { card: CardState; screen: "tab" | "desktop" }) 
 }
 
 function ApprovalButtons({ asked, card, email }: { asked: CardState; card: ApprovalCard; email?: EmailEditor }) {
-  const { state } = useChitti();
+  const screen = approvalScreen(card);
+  const name = useFromChitti(({ state }) => nameOf(state, asked.botId));
+  const youHold = useFromChitti(
+    ({ state }) => screen !== null && screenHolder(state, asked.botId, screen)?.kind === "you",
+  );
   const { busy, error, answer } = useAnswer(asked);
   const expired = useExpired(card.execution?.expiresAt);
   const [changing, setChanging] = useState(false);
@@ -99,9 +103,7 @@ function ApprovalButtons({ asked, card, email }: { asked: CardState; card: Appro
   const { payment, written = [] } = card;
   const warnings = (
     <>
-      {expired ? (
-        <Problem error={`This waited too long to use. Say no, then ask ${nameOf(state, asked.botId)} to try again.`} />
-      ) : null}
+      {expired ? <Problem error={`This waited too long to use. Say no, then ask ${name} to try again.`} /> : null}
       <Problem error={email?.problem ?? refused(error)} />
     </>
   );
@@ -134,8 +136,7 @@ function ApprovalButtons({ asked, card, email }: { asked: CardState; card: Appro
       </>
     ) : null,
   );
-  const screen = approvalScreen(card);
-  if (screen && screenHolder(state, asked.botId, screen)?.kind === "you") return <Held card={asked} screen={screen} />;
+  if (screen && youHold) return <Held card={asked} screen={screen} />;
   return (
     <>
       {texts ? (
@@ -173,14 +174,16 @@ function ApprovalButtons({ asked, card, email }: { asked: CardState; card: Appro
 }
 
 function TurnButtons({ asked, card }: { asked: CardState; card: BlockedCard }) {
-  const { state } = useChitti();
   const { busy, error, answer } = useAnswer(asked);
   const openScreen = useOpenScreen(asked.botId);
-  const holder = screenHolder(state, asked.botId, card.screen);
-  if (holder?.kind === "you") return <Held card={asked} screen={card.screen} />;
+  const { youHold, other } = useFromChitti(({ state }) => {
+    const holder = screenHolder(state, asked.botId, card.screen);
+    return { youHold: holder?.kind === "you", other: holder?.kind === "other" ? holderLine(state, holder) : null };
+  });
+  if (youHold) return <Held card={asked} screen={card.screen} />;
   return (
     <>
-      {holder?.kind === "other" ? <Quiet>{holderLine(state, holder)}</Quiet> : null}
+      {other ? <Quiet>{other}</Quiet> : null}
       <Problem error={refused(error)} />
       <Buttons
         no="Skip"
@@ -361,10 +364,13 @@ function IconHead({ icon, title, lines }: { icon: ReactNode; title: string; line
 
 function CardBody({ asked }: { asked: CardState }) {
   const { c } = useTheme();
-  const { state } = useChitti();
   const { card, botId, id } = asked;
   const openScreen = useOpenScreen(botId);
-  const name = nameOf(state, botId);
+  const { name, owner, youHold } = useFromChitti(({ state }) => ({
+    name: nameOf(state, botId),
+    owner: card.type === "login-permission" && card.owner ? nameOf(state, card.owner) : null,
+    youHold: card.type === "blocked" && screenHolder(state, botId, card.screen)?.kind === "you",
+  }));
   switch (card.type) {
     case "connect":
       return <ConnectAsk asked={asked} card={card} />;
@@ -399,7 +405,7 @@ function CardBody({ asked }: { asked: CardState }) {
             onPress={() => openScreen("watch", card.screen, id)}
           />
           <T v="sub">{card.reason}</T>
-          {screenHolder(state, botId, card.screen)?.kind === "you" ? null : <Quiet>{stepLine(asked, name)}</Quiet>}
+          {youHold ? null : <Quiet>{stepLine(asked, name)}</Quiet>}
           {card.link ? <More onPress={() => Linking.openURL(card.link!.url)}>{card.link.label}</More> : null}
         </>
       );
@@ -431,7 +437,7 @@ function CardBody({ asked }: { asked: CardState }) {
           lines={[
             card.reason,
             card.host !== card.site && !card.choices ? `It signs in on ${card.host}.` : null,
-            card.owner ? `Saved by ${nameOf(state, card.owner)}.` : null,
+            owner ? `Saved by ${owner}.` : null,
             card.frames ? `The card form on this page is from ${card.frames.join(" and ")}.` : null,
             card.saved
               ? `It only fills in the card. ${name} never sees the number, and asks again before it pays.`
@@ -445,13 +451,11 @@ function CardBody({ asked }: { asked: CardState }) {
 }
 
 export function WhoAsked({ asked }: { asked: CardState }) {
-  const { state } = useChitti();
   const { card, fromThread, botId } = asked;
-  const line = fromThread
-    ? threadAskLabel(fromThread.title, nameOf(state, botId))
-    : "origin" in card
-      ? approvalOrigin(card.origin, state)
-      : null;
+  const line = useFromChitti(({ state }) => {
+    if (fromThread) return threadAskLabel(fromThread.title, nameOf(state, botId));
+    return "origin" in card ? approvalOrigin(card.origin, state) : null;
+  });
   return line ? <Quiet small>{line}</Quiet> : null;
 }
 
@@ -591,7 +595,6 @@ function ListItem({
 }
 
 export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
-  const { state } = useChitti();
   const { cards, key } = ask;
   const typing = useTypingInCard();
   const [on, setOn] = useState(() => {
@@ -608,9 +611,10 @@ export function ListCard({ ask }: { ask: OpenAsk & { key: string } }) {
   );
   const expired = useExpired(soonest);
   const [first] = cards;
+  const name = useFromChitti(({ state }) => (first ? nameOf(state, first.botId) : ""));
   if (!first) return null;
   const { botId } = first;
-  const title = groupTitle(cards, nameOf(state, botId));
+  const title = groupTitle(cards, name);
   const send = async (list: readonly CardState[], answer: "approve" | "decline") => {
     const { command, problem } = answerAll({ botId, key }, list, answer, getClient().emails.read);
     setWrong(problem);
@@ -805,11 +809,10 @@ function UnderLink({ children, off, onPress }: { children: string; off?: boolean
 }
 
 function Always({ item }: { item: CardItem }) {
-  const { state } = useChitti();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [changing, setChanging] = useState(false);
-  const offer = alwaysOffer(state, state.cards[item.id]);
+  const offer = useFromChitti(({ state }) => alwaysOffer(state, state.cards[item.id]));
   if (!offer) return null;
   const command = { type: "card.always", botId: item.botId, itemId: item.id } as const;
   return (
