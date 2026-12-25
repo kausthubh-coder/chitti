@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bot, Card, EventBody } from "@chitti/core/protocol";
-import { ITEMS_KEPT } from "@chitti/core/state.logic";
+import { applyEvent, ITEMS_KEPT } from "@chitti/core/state.logic";
 import { openEventLog } from "./eventLog.ts";
 
 const bot: Bot = {
@@ -53,7 +53,7 @@ test("a restart ends in the same state, with step lists untimed, timed, shortene
     const live = log.state();
     const reopened = openEventLog(path);
     expect(reopened.state()).toEqual(live);
-    expect(reopened.since(0)).toHaveLength(live.seq);
+    expect(reopened.since(0)).toEqual(log.since(0));
     reopened.close();
     return live.bots.school!.items;
   };
@@ -72,27 +72,85 @@ test("a restart ends in the same state, with step lists untimed, timed, shortene
   log.close();
 });
 
+const page = (at: number) => ({ kind: "browse" as const, title: `Page ${at}`, at });
+const stepsItem = (id: string): EventBody => ({
+  type: "item.added",
+  item: { kind: "steps", id, botId: "school", at: 1, steps: [page(1)], open: true },
+});
+const list = (itemId: string, steps: Omit<ReturnType<typeof page>, "at">[], open = true): EventBody => ({
+  type: "steps.updated",
+  botId: "school",
+  itemId,
+  steps,
+  open,
+});
+
 test("a restart never reads a step list that a later one replaced", () => {
   const path = tempDb();
   const log = openEventLog(path);
-  const steps = [1, 2, 3].map((at) => ({ kind: "browse" as const, title: `Page ${at}`, at }));
   log.append(
     { type: "bot.created", bot },
-    {
-      type: "item.added",
-      item: { kind: "steps", id: "s1", botId: "school", at: 1, steps: steps.slice(0, 1), open: true },
-    },
-    { type: "steps.updated", botId: "school", itemId: "s1", steps: steps.slice(0, 2), open: true },
-    { type: "steps.updated", botId: "school", itemId: "s1", steps, open: false },
+    stepsItem("s1"),
+    list("s1", [page(1), page(2)]),
+    list("s1", [page(1), page(2), page(3)], false),
   );
   const live = log.state();
   log.close();
   const db = new Database(path);
-  db.run("UPDATE events SET payload = ? WHERE seq = 3", [
+  db.run("INSERT INTO events (seq, type, bot_id, at, payload) VALUES (3, 'steps.updated', 'school', 1, ?)", [
     JSON.stringify({ type: "steps.updated", botId: "school", itemId: "s1", steps: { at: "unreadable" }, open: true }),
   ]);
   db.close();
   expect(openEventLog(path).state()).toEqual(live);
+});
+
+test("a new step list takes the place of that item's earlier one, and every app still hears both", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  const heard: number[] = [];
+  log.subscribe(({ seq }) => heard.push(seq));
+  log.append({ type: "bot.created", bot }, stepsItem("a"), stepsItem("b"));
+  const seen = log.state();
+  log.append(list("a", [page(1), page(2)]));
+  log.append(list("b", [page(1), page(2)]));
+  log.append(list("a", [page(1), page(2), page(3)]), list("a", [page(1), page(2), page(3), page(4)], false));
+  log.append(list("b", [page(1), page(2), page(3)], false));
+  const live = log.state();
+  expect(heard).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(log.since(0).map(({ seq }) => seq)).toEqual([1, 2, 3, 7, 8]);
+  expect(log.since(seen.seq).reduce(applyEvent, seen)).toEqual(live);
+  expect(log.since(6).map(({ seq }) => seq)).toEqual([7, 8]);
+  log.close();
+
+  const reopened = openEventLog(path);
+  expect(reopened.state()).toEqual(live);
+  expect(reopened.append({ type: "chat.read", botId: "school", readAt: 9 })[0]?.seq).toBe(9);
+});
+
+test("a step list without its steps' times keeps the earlier lists, which hold them", () => {
+  let now = 1_000;
+  const path = tempDb();
+  const log = openEventLog(path, () => (now += 1_000));
+  const untimed = (n: number) => ({ kind: "browse" as const, title: `Page ${n}` });
+  log.append({ type: "bot.created", bot }, stepsItem("s1"));
+  log.append(list("s1", [untimed(1), untimed(2)]));
+  log.append(list("s1", [untimed(1), untimed(2), untimed(3)]));
+  const live = log.state();
+  expect(live.bots.school?.items[0]).toMatchObject({ steps: [{ at: 1 }, { at: 4_000 }, { at: 5_000 }] });
+  expect(log.since(0)).toHaveLength(4);
+  log.close();
+  expect(openEventLog(path).state()).toEqual(live);
+});
+
+test("an event that fails to save leaves the step list it would have replaced", () => {
+  const path = tempDb();
+  const log = openEventLog(path);
+  log.append({ type: "bot.created", bot }, stepsItem("s1"), list("s1", [page(1), page(2)]));
+  const before = log.since(0);
+  const unsaved = { type: "bot.updated", botId: "school", patch: { limit: 1n } } as unknown as EventBody;
+  expect(() => log.append(list("s1", [page(1), page(2), page(3)]), unsaved)).toThrow();
+  expect(log.since(0)).toEqual(before);
+  expect(log.append(list("s1", [page(1), page(3)]))[0]?.seq).toBe(4);
 });
 
 test("a command retried with the same id writes its events once", () => {

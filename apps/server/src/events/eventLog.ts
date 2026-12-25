@@ -20,6 +20,7 @@ export type EventLog = ReturnType<typeof openEventLog>;
 
 export type WaitingCall = ToolCall & { caller: string; use?: Pick<ToolUse, "app" | "tool">; quiet?: true };
 
+type StepsUpdated = Extract<EventBody, { type: "steps.updated" }>;
 type Row = { seq: number; at: number; payload: string };
 type ApprovalRow = Omit<ApprovalRecord, "card" | "together" | "written"> & {
   card: string;
@@ -28,6 +29,9 @@ type ApprovalRow = Omit<ApprovalRecord, "card" | "together" | "written"> & {
   written: string | null;
 };
 const WEEK = 7 * 24 * 60 * 60_000;
+
+export const replacesEarlierLists = ({ steps }: Pick<StepsUpdated, "steps">) =>
+  steps.every(({ at }) => at !== undefined);
 
 export function openEventLog(path: string, now: () => number = Date.now) {
   const db = new Database(path, { create: true, strict: true });
@@ -110,6 +114,9 @@ export function openEventLog(path: string, now: () => number = Date.now) {
   const insert = db.prepare<{ seq: number }, [string, string | null, number, string | null, string]>(
     "INSERT INTO events (type, bot_id, at, command_id, payload) VALUES (?, ?, ?, ?, ?) RETURNING seq",
   );
+  const dropReplacedLists = db.prepare<unknown, [string, number]>(`
+    DELETE FROM events INDEXED BY steps_of_item
+    WHERE type = 'steps.updated' AND json_extract(payload, '$.itemId') = ? AND seq < ?`);
   const insertReceipt = db.prepare("INSERT INTO receipts (command_id, ok, error, seq, at) VALUES (?, ?, ?, ?, ?)");
   const findReceipt = db.prepare<{ ok: number; error: string | null; seq: number }, [string]>(
     "SELECT ok, error, seq FROM receipts WHERE command_id = ?",
@@ -272,6 +279,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
         for (const [index, attachment] of (body.item.attachments ?? []).entries())
           bindUpload.run(body.item.id, index + 1, botId, attachment.path);
       const { seq } = insert.get(body.type, botId, at, commandId, JSON.stringify(body))!;
+      if (body.type === "steps.updated" && replacesEarlierLists(body)) dropReplacedLists.run(body.itemId, seq);
       const event = { ...body, seq, at } as ChittiEvent;
       if (resolving) before = applyEvent(before, event);
       return event;

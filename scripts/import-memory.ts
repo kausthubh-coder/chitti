@@ -224,7 +224,7 @@ export function undo(home: string) {
   return saved.memory.length;
 }
 
-function inUse(file: string) {
+export function inUse(file: string) {
   try {
     return execFileSync("lsof", ["-t", file], { encoding: "utf8" }).trim() !== "";
   } catch {
