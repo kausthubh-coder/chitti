@@ -13,6 +13,7 @@ export const HISTORY_EVENTS = [
   "call.answered",
   "call.said",
   "call.did",
+  "call.summary",
   "call.ended",
 ] as const satisfies EventBody["type"][];
 
@@ -63,7 +64,13 @@ export function chatHistory(botId: string) {
       });
       return [e.callId];
     }
-    if (e.type !== "call.said" && e.type !== "call.did" && e.type !== "call.answered" && e.type !== "call.ended")
+    if (
+      e.type !== "call.said" &&
+      e.type !== "call.did" &&
+      e.type !== "call.summary" &&
+      e.type !== "call.answered" &&
+      e.type !== "call.ended"
+    )
       return [];
     const found = byId.get(e.callId);
     if (found?.item.kind !== "call") return [];
@@ -76,6 +83,7 @@ export function chatHistory(botId: string) {
       }
       found.item = { ...c, lines: [...c.lines, c.assistant && e.typed ? { ...line, typed: true } : line] };
     } else if (e.type === "call.did") found.item = { ...c, done: [...c.done, e.text] };
+    else if (e.type === "call.summary") found.item = { ...c, summary: e.summary };
     else if (e.type === "call.answered") found.item = { ...c, status: "live", answeredAt: e.at ?? c.at };
     else found.item = { ...c, status: e.status, endedAt: e.at ?? c.at };
     return [e.callId];

@@ -1,5 +1,5 @@
 import { nameOf } from "@chitti/core/bots.logic";
-import { callLength, callTitle } from "@chitti/core/call.logic";
+import { callLength, callParts, callTitle } from "@chitti/core/call.logic";
 import { ChevronDown, Phone, PhoneMissed, PhoneOff } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -23,14 +23,9 @@ export function CallItem({ item }: { item: Call }) {
   const Icon = missed ? PhoneMissed : failed ? PhoneOff : Phone;
   const time = new Date(item.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const who = item.from === "bot" ? `${name} called you` : `You called ${name}`;
-  const did =
-    ended && item.done.length
-      ? item.done
-      : [
-          item.reason && missed
-            ? item.reason
-            : `${item.status === "missed" ? `${name} tried calling` : who} at ${time}`,
-        ];
+  const opening =
+    item.reason && missed ? item.reason : `${item.status === "missed" ? `${name} tried calling` : who} at ${time}`;
+  const parts = ended ? callParts(item) : [];
   return (
     <View
       style={{
@@ -53,11 +48,38 @@ export function CallItem({ item }: { item: Call }) {
           </T>
         ) : null}
       </View>
-      {did.map((line, i) => (
-        <T key={i} color={c.ink2} style={{ fontSize: 15, lineHeight: 20 }}>
-          {line}
-        </T>
-      ))}
+      <T color={c.ink2} style={{ fontSize: 15, lineHeight: 20 }}>
+        {opening}
+      </T>
+      {ended && item.summary?.gist ? (
+        <T style={{ fontSize: 15, lineHeight: 20, marginTop: 6 }}>{item.summary.gist}</T>
+      ) : null}
+      {parts.map((part) => {
+        const open = part.label === "Still open";
+        return (
+          <View key={part.label} style={{ marginTop: 8, gap: 2 }}>
+            <T v="cap" color={open ? c.need : c.ink3}>
+              {part.label}
+            </T>
+            {part.lines.map((line, i) => (
+              <View key={i} style={{ flexDirection: "row", gap: 8 }}>
+                <View
+                  style={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: 3,
+                    marginTop: 8,
+                    backgroundColor: open ? c.need : c.ink3,
+                  }}
+                />
+                <T color={open ? c.ink : c.ink2} style={{ flex: 1, fontSize: 15, lineHeight: 20 }}>
+                  {line}
+                </T>
+              </View>
+            ))}
+          </View>
+        );
+      })}
       {item.lines.length ? (
         <Pressable
           onPress={() => setOpen(!open)}

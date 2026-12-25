@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { firstUnread } from "./chat.logic.ts";
 import { chatRows, openAsks, stepRows } from "./chatRows.logic.ts";
 import type { AppState, BotState, CardState, ChatItem, ChatItemOf } from "./protocol.ts";
 import { askedText, settled } from "./settled.logic.ts";
@@ -316,4 +317,61 @@ test("a card with blank words never leaves an empty bubble", () => {
       closed: { ...closed, status: "expired", why: "expired" } as never,
     }),
   ).toEqual(["I asked you something here."]);
+});
+
+test("a call shows as one session: its spoken asks and answers fold in, a reply with something to see stays", () => {
+  const ask = (id: string, at: number, text: string): ChatItem => ({
+    ...base,
+    kind: "user",
+    id,
+    at,
+    text,
+    spoken: true,
+  });
+  const answer = (id: string, at: number, text: string, extra: Partial<ChatItemOf<"bot">> = {}): ChatItem => ({
+    ...base,
+    kind: "bot",
+    id,
+    at,
+    text,
+    harness: "claude",
+    onCall: "c1",
+    ...extra,
+  });
+  const call: ChatItemOf<"call"> = {
+    ...base,
+    kind: "call",
+    id: "c1",
+    at: min(0),
+    from: "you",
+    reason: null,
+    status: "ended",
+    answeredAt: min(0),
+    endedAt: min(14),
+    endedSeq: 40,
+    lines: [
+      { role: "bot", text: "Hey, it's research.", at: min(0) },
+      { role: "you", text: "What are my threads doing?", at: min(1) },
+      { role: "bot", text: "On it, checking your threads.", at: min(1) },
+    ],
+    done: ["Two threads are running on the Mac."],
+  };
+  const items: ChatItem[] = [
+    call,
+    ask("a1", min(1), "Yo. What are my threads doing right now?"),
+    did("s1", min(1), "Read the threads"),
+    answer("r1", min(2), "Two threads are running on the Mac, and neither needs you yet."),
+    ask("a2", min(5), "Uh, when does my Codex limit, um, reset?"),
+    answer("r2", min(6), "Your Codex weekly limit resets tomorrow at 5:38 PM."),
+    ask("a3", min(8), "Explain all the work again, simply."),
+    answer("r3", min(9), "Here's the plan, and the full write-up is [in this file](notes/plan.md)."),
+    ask("a4", min(10), "Put the rest in chat."),
+    answer("r4", min(11), "I put that in chat.", { privateToChat: true }),
+    answer("r5", min(12), "Done.", { onCall: undefined }),
+  ];
+  expect(shape(items)).toEqual(["stamp stamp-c1", "item c1", "talk r3", "talk r4", "talk r5"]);
+  const r3 = chatRows(bot(items), min(30)).rows.find((row) => row.id === "r3");
+  expect(r3?.type === "talk" && r3.did).toBeNull();
+  expect(firstUnread(items, min(1) + 1)).toBe("r3");
+  expect(firstUnread(items.slice(0, 6), min(1) + 1)).toBeNull();
 });

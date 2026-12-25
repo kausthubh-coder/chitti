@@ -187,6 +187,7 @@ export type Effect =
   | { do: "let-him-in" }
   | { do: "forget-mic" }
   | { do: "judge"; words: string; question: string | null }
+  | { do: "sum-up"; unfinished: string[] }
   | { do: "stop"; stop: Stop };
 
 export type World = {
@@ -496,6 +497,11 @@ function finish(s: Step, status: "ended" | "missed" | "declined" | "failed", by:
     report: { ...report, ...(answeredMs === null ? {} : { answeredMs }) },
   });
   s.out.push({ do: "close" });
+  if (status === "ended" && !c.facts.assistant)
+    s.out.push({
+      do: "sum-up",
+      unfinished: c.talk.jobs.filter((job) => job.sent && !job.stopping).map((job) => job.asked),
+    });
   show(s, { type: "ended", status, ...(error ? { error, noVoice: true } : {}) });
   c.phase = { at: "over", ...(error ? { error } : {}) };
   if (c.facts.from === "bot" && (status === "missed" || status === "declined"))

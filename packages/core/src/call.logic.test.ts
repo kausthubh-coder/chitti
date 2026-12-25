@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { callTitle, callVoiceLabel, transcript, voiceSession } from "./call.logic.ts";
+import { callParts, callTitle, callVoiceLabel, transcript, voiceSession } from "./call.logic.ts";
 import type { ChatItemOf } from "./protocol.ts";
 
 test("the call screen names one state, with mute first", () => {
@@ -86,4 +86,38 @@ test("the transcript ends with the words being said right now, and leaves out wh
     { role: "you", text: "What's due", live: true },
   ]);
   expect(transcript(lines, {})).toHaveLength(1);
+});
+
+test("a call card lists what was asked, decided, done and still open, and older calls keep their done lines", () => {
+  const ended: ChatItemOf<"call"> = {
+    kind: "call",
+    id: "c1",
+    botId: "school",
+    at: 0,
+    from: "you",
+    reason: null,
+    status: "ended",
+    answeredAt: 0,
+    endedAt: 60_000,
+    endedSeq: 9,
+    lines: [],
+    done: ["PS4 is due Friday."],
+  };
+  expect(callParts(ended)).toEqual([{ label: "Done", lines: ["PS4 is due Friday."] }]);
+  expect(
+    callParts({
+      ...ended,
+      summary: {
+        gist: "PS4 and the lab.",
+        asked: ["PS4 due date"],
+        decided: [],
+        done: ["Due Friday"],
+        open: ["Lab room"],
+      },
+    }),
+  ).toEqual([
+    { label: "Asked", lines: ["PS4 due date"] },
+    { label: "Done", lines: ["Due Friday"] },
+    { label: "Still open", lines: ["Lab room"] },
+  ]);
 });

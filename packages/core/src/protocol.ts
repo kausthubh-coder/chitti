@@ -1748,6 +1748,15 @@ export type UploadResult = z.infer<typeof UploadResult>;
 export const FileLink = z.object({ url: z.string() });
 export type FileLink = z.infer<typeof FileLink>;
 
+export const CallSummary = z.object({
+  gist: z.string().max(400),
+  asked: z.array(z.string().max(200)).max(12),
+  decided: z.array(z.string().max(200)).max(8),
+  done: z.array(z.string().max(200)).max(12),
+  open: z.array(z.string().max(200)).max(8),
+});
+export type CallSummary = z.infer<typeof CallSummary>;
+
 const CallItem = z.object({
   ...ItemBase,
   kind: z.literal("call"),
@@ -1760,6 +1769,7 @@ const CallItem = z.object({
   endedSeq: z.number().nullable(),
   lines: z.array(CallLine),
   done: z.array(z.string()),
+  summary: CallSummary.optional(),
 });
 export const VoiceNote = z.object({
   path: z.string(),
@@ -1792,6 +1802,7 @@ export const ChatItem = z.discriminatedUnion("kind", [
     routine: z.string().optional(),
     routines: z.array(z.string()).optional(),
     spoken: z.literal(true).optional(),
+    onCall: z.string().optional(),
     voiceNote: VoiceNote.optional(),
     ...Talk,
   }),
@@ -2186,6 +2197,7 @@ export const EventBody = z.discriminatedUnion("type", [
     tells: z.array(z.string()).optional(),
   }),
   z.object({ type: z.literal("call.did"), botId: z.string(), callId: z.string(), text: z.string() }),
+  z.object({ type: z.literal("call.summary"), botId: z.string(), callId: z.string(), summary: CallSummary }),
   z.object({
     type: z.literal("call.ended"),
     botId: z.string(),

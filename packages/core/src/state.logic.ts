@@ -1167,6 +1167,8 @@ function reduceBot(before: BotState, event: ChittiEvent): BotState {
     }
     case "call.did":
       return mapCall(s, event.callId, (c) => ({ ...c, done: [...c.done, event.text] }));
+    case "call.summary":
+      return mapCall(s, event.callId, (c) => ({ ...c, summary: event.summary }));
     case "call.ended": {
       const ended = mapCall(s, event.callId, (c) => ({
         ...c,

@@ -10,12 +10,13 @@
 - Sound and voice (Call settings on Android): on the web, Sound first when the browser can pick a speaker (Chrome) and there is more than one; then Voice, Speed, Language, then "How it's running" folded last (three lines at most). Settings → Calls lists each voice, why it isn't ready, and the ElevenLabs key.
 - No voice ready: "No voice is available right now." with Open Settings.
 - A bot calls you: its manager uses `call_me`; an open web app shows a full-screen ring (phone) or a toast (desktop) with the reason, Decline, Answer and "Text me instead". Android rings through FCM (`chitti_kind: call`).
-- Chat items appear when a call is over: "Voice call" with its length, what was done and a folded Transcript; "Missed call", "Declined call", "Call didn't connect".
+- Chat items appear when a call is over: "Voice call" with its length, a one-line summary, Asked, Decided, Done and Still open, and a folded Transcript; "Missed call", "Declined call", "Call didn't connect". The spoken answers fold into that card; only a reply with a link, file, table, list, a private reply or one too long to read aloud stays as a message.
 - He can talk over the bot or tap the bars (`Stop talking`). The bot stops, and a reply that arrives while he talks waits for a short gap, at most 10 seconds. Words he says to someone else in the room get no answer and start no work.
 - A voice that drops mid-call is replaced in the same call: one short line, and his words reach the bot once. A message the bot sends for a routine or another thread is not read out.
 - Several jobs at once: ask for two things, ask "how's it going?", call one off, hear the other's result. "Stopped" is said only once the work has ended. `bun test apps/server/src/calls/callJobs.test.ts` drives this through the real server with a stand-in voice.
 - During a call, typing in that bot's chat goes to the same bot and stays silent on the call. One open send or small approval accepts a spoken yes or no after his device has played the question. A typed or spoken correction or a second card cancels it. Pay and submit still need the card. Check that private messages, codes and card answers are never read aloud.
-- His words and the replies on a call are ordinary chat messages in the bot's session, so nothing is handed over after it. A missed or declined bot call makes the manager text instead.
+- His words and the replies on a call are chat items in the bot's session, so the bot knows the call afterwards. The summary's Still open items get one turn after the call, which finishes them in chat or stays quiet. A request that runs after he hung up is told the call ended and answers in writing. A missed or declined bot call makes the manager text instead.
+- Proof for the call session: `bun run build`, export `PORT` and `CHITTI_HOME` from `.env.local`, then `bun run e2e:call-session`. It replays a made-up call shaped like the Dec 25 one on a throwaway server with stand-in models and checks the card, the folded answers, the follow-up turn and the transcript in Chromium and Firefox at 390 and 1440, light and dark. Screenshots land in `.agents/reports/call-session/`.
 
 ## Voice
 

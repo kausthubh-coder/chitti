@@ -210,11 +210,12 @@ test("what the bot finished on a call is on its card before the call ends", asyn
   await c.until(replied);
   c.send({ type: "call.end", botId: "school", callId });
   await phone.closed;
+  await until(() => eventsOf({ chitti }).at(-1)?.type === "call.summary", "the call's summary");
   expect(
     eventsOf({ chitti })
-      .slice(-2)
+      .slice(-3)
       .map((e) => e.type),
-  ).toEqual(["call.did", "call.ended"]);
+  ).toEqual(["call.did", "call.ended", "call.summary"]);
 });
 
 test("a voice that is refused for a moment is tried again, and what he said meanwhile is kept", async () => {

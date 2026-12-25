@@ -21,7 +21,7 @@ import { askersOf } from "@chitti/core/questions.logic";
 import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
-import { callEffort, relayOnly } from "../calls/calls.logic.ts";
+import { CALL_OVER, callEffort, liveCall, relayOnly } from "../calls/calls.logic.ts";
 import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
@@ -1386,6 +1386,7 @@ export function createRunner(deps: RunnerDeps) {
       const message = said.splice(0).join("\n\n");
       recordRoutineStep(botId, routineRunIds, message);
       for (const id of routineRunIds) b.postedForRuns.add(id);
+      const call = source?.kind === "user" && source.spoken ? liveCall(log.state(), botId) : null;
       log.append({
         type: "item.added",
         item: {
@@ -1395,6 +1396,7 @@ export function createRunner(deps: RunnerDeps) {
           at: Date.now(),
           text: message,
           ...(manager.privateToChat ? { privateToChat: true as const } : {}),
+          ...(call && !call.assistant ? { onCall: call.id } : {}),
           harness,
           ...(label ?? {}),
         },
@@ -1453,6 +1455,7 @@ export function createRunner(deps: RunnerDeps) {
           (routineId ? "" : staleCards(stateAtStart, botId)) +
           listNote(stateAtStart, botId) +
           (source?.kind === "user" && !source.spoken ? leftOpen(stateAtStart, botId) : "") +
+          (source?.kind === "user" && source.spoken && !liveCall(stateAtStart, botId) ? CALL_OVER : "") +
           othersWorking(stateAtStart, botId) +
           background +
           (session ? changedInstructions(told, standing, role) : "") +
