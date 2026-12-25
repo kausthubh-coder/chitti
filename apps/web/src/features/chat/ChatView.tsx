@@ -1,10 +1,11 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState, jobLine } from "@chitti/core/bots.logic";
-import { isTalk, newSince, quoteOf, receipt } from "@chitti/core/chat.logic";
+import { isTalk, newSince, quoteOf, receipt, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import type { BotState, ChatItemOf, Live } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
+import { clock } from "@chitti/core/today.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -195,13 +196,13 @@ const ChatItems = memo(function ChatItems({
   const [opened, setOpened] = useState<Opened>(null);
   const close = useCallback(() => setOpened(null), []);
   const chat = useRef<HTMLDivElement>(null);
-  const reply = (itemId: string) => {
+  const reply = useCallback((item: Talk) => draft.edit({ reply: { quote: quoteOf(item) } }), [draft]);
+  useChatSwipe(chat, (itemId) => {
     const item = s.items.find(({ id }) => id === itemId);
-    if (isTalk(item)) draft.edit({ reply: { quote: quoteOf(item) } });
-  };
-  useChatSwipe(chat, reply);
+    if (isTalk(item)) reply(item);
+  });
   const { rows, working } = chatRows(s, now);
-  const present = (id: string) => rows.some((row) => row.id === id);
+  const present = new Set(rows.map(({ id }) => id));
   const unreadAt = s.items.find(({ id }) => id === unread)?.at;
   const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const sent = receipt(s);
@@ -231,16 +232,17 @@ const ChatItems = memo(function ChatItems({
             key={row.id}
             item={row.item}
             did={row.did}
-            opened={opened}
+            time={clock(row.item.at)}
+            opened={opened?.id === row.id ? opened : null}
             speech={speech}
-            present={present}
+            quotePresent={row.item.replyTo ? present.has(row.item.replyTo.id) : false}
             follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
             first={row.first}
             last={row.last}
             receipt={sent?.id === row.id ? sent.label : null}
-            onOpen={(menu) => setOpened({ id: row.id, menu })}
+            onOpen={setOpened}
             onClose={close}
-            onReply={() => reply(row.id)}
+            onReply={reply}
           />
         );
     }

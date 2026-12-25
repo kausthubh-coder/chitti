@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { firstUnread } from "./chat.logic.ts";
-import { chatRows, openAsks, stepRows } from "./chatRows.logic.ts";
+import { chatRows, openAsks, sameDid, stepRows } from "./chatRows.logic.ts";
 import type { AppState, BotState, CardState, ChatItem, ChatItemOf } from "./protocol.ts";
 import { askedText, settled } from "./settled.logic.ts";
 
@@ -374,4 +374,25 @@ test("a call shows as one session: its spoken asks and answers fold in, a reply 
   expect(r3?.type === "talk" && r3.did).toBeNull();
   expect(firstUnread(items, min(1) + 1)).toBe("r3");
   expect(firstUnread(items.slice(0, 6), min(1) + 1)).toBeNull();
+});
+
+test("a bot's new step leaves what it did for older messages the same, and changes the newest", () => {
+  const items = [
+    me("m1", T0),
+    did("d1", min(1), "Opened Moodle"),
+    said("b1", min(2)),
+    did("d2", min(3), "Read a page"),
+  ];
+  const didFor = (last: ChatItem) =>
+    chatRows(bot([...items, said("b2", min(4)), last]), min(5)).rows.flatMap((row) =>
+      row.type === "talk" && row.item.kind === "bot" ? [row.did] : [],
+    );
+  const [older, newest] = didFor(did("d3", min(5), "Wrote a file"));
+  const [olderNext, newestNext] = didFor(did("d3", min(5), "Wrote a file", "Ran a test"));
+  expect(sameDid(older!, olderNext!)).toBe(true);
+  expect(sameDid(newest!, newestNext!)).toBe(false);
+  expect(sameDid(newest!, { ...newest!, steps: newest!.steps.map((step) => ({ ...step, host: "moodle.org" })) })).toBe(
+    false,
+  );
+  expect(sameDid(older!, null)).toBe(false);
 });
