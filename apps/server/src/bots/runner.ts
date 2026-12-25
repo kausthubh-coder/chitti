@@ -1318,6 +1318,7 @@ export function createRunner(deps: RunnerDeps) {
     const from = signalTurn?.origin() ?? origin;
     const thread = threadFor(from);
     const routineId = routineOf(from);
+    const keepsPartialReply = !routineId && !signalTurn;
     const ownRoutine = routineId ? log.state().routines[routineId] : undefined;
     const routineTitle = routine?.title ?? ownRoutine?.title;
     const label = signalTurn?.label() ?? (routineTitle ? { routine: routineTitle } : null);
@@ -1415,7 +1416,7 @@ export function createRunner(deps: RunnerDeps) {
       manager.messageId = messageId;
     };
     manager.postSaidSoFar = (startsOver) => {
-      if (closed) return;
+      if (closed || !keepsPartialReply) return;
       const above = startsOver || b.stopped ? writing : finishedPart(writing);
       if (writing && saidItemId)
         split = { itemId: saidItemId, at: (saidItemId === split.itemId ? split.at : 0) + above.length };
@@ -1613,7 +1614,8 @@ export function createRunner(deps: RunnerDeps) {
       said.splice(0);
       writing = "";
     } else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
-    if (triesAgain || steppedAside) setAsideWords();
+    if (triesAgain || steppedAside || (!keepsPartialReply && result.status !== "completed")) setAsideWords();
+    if (!keepsPartialReply) writing = "";
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
