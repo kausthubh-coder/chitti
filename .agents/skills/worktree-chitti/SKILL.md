@@ -10,7 +10,7 @@ description: "Make a checkout of Chitti ready and isolated: deps, ports, its own
 
 1. Run `bun run setup`. It installs dependencies when a manifest or lockfile changes and links Skia's Android libraries from their installed package. It links `.claude/skills`, picks unused dev ports, points `.env.local` at `.chitti-dev/`, and runs the doctor. `CHITTI_TRUST_LOCAL=1` lets local tools act as Kausthubh in this checkout. The server refuses it on `~/.chitti` or port 4870.
 2. Look for `chitti: ready`. Every `FAIL` line prints its fix. The doctor uses the local `origin/main` ref. Run `git fetch origin main` first when you need to check against GitHub.
-3. `bun run dev` starts the server (`bun --watch`) and Vite. Open the `http://127.0.0.1:<PORT_WEB>` it prints; Vite proxies `/api` and `/ws` to the server. Note the PID it prints; stop it with `kill <pid>` (it stops both process groups).
+3. `bun run dev up` starts the server (`bun --watch`) and Vite in the background and returns once both answer; `bun run dev stop` stops them. Open the `http://127.0.0.1:<PORT_WEB>` it prints; Vite proxies `/api` and `/ws` to the server. Note the PID it prints; stop it with `kill <pid>` (it stops both process groups).
 
 ## What is isolated, and what isn't
 
