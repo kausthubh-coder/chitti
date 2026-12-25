@@ -20,5 +20,5 @@ By hand: `page.goto(base + "/usage")`. `GET /api/subscriptions` is the list. Che
 ## Gotchas
 
 - Samples come from `account/rateLimits/read` every 2 minutes and every rate-limit event; they live in `<CHITTI_HOME>/usage.sqlite`, not the event log. A rise counts from the last time the old value was seen.
-- His T3 threads come from `~/.t3/userdata/statev2.sqlite`, opened read-only. The lab seed skips it (made-up data never mixes with real), unless `CHITTI_T3_DB` is set.
+- His T3 threads come from `~/.t3/userdata/statev2.sqlite`, opened read-only in a worker thread (`usage/t3Worker.ts`), because reading it can take seconds. The lab seed skips it (made-up data never mixes with real), unless `CHITTI_T3_DB` is set.
 - This ChatGPT plan reports only a weekly window for Codex.

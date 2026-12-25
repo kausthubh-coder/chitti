@@ -381,6 +381,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li> A reported limit lasts until its reset. When the reset time is unknown, Chitti retries after 15 minutes. A known reset replaces that estimate when it arrives. The limit and the bot's waiting notice survive a restart. Stop clears waiting messages.</li>
 <li>Messages and notifications use the bot's name. Provider errors go to the server log.</li>
 <li>On the web, <b>Optimize usage</b> appears when a weekly plan is running ahead of an even pace. It shows the provider, the reset and suggestions. Opening the panel leaves the plan, schedules and model settings alone.</li>
+<li>For Usage, <code>usage/t3Worker.ts</code> reads T3 Code's database on its own thread. That read can take seconds, and the bots, chats and sockets keep going while it runs.</li>
 </ul>
 
 <h4>Wait times</h4>
