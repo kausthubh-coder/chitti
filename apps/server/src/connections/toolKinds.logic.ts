@@ -1,6 +1,8 @@
 import type { ActKind } from "@chitti/core/rules.logic";
 
 const DELETE_WORDS = new Set([
+  "cancel",
+  "cancellation",
   "delete",
   "trash",
   "remove",
@@ -43,9 +45,9 @@ const READ_WORDS = new Set([
 const SHARING_RESOURCES = new Set(["acl", "permissions", "permission", "webhook", "collaborator"]);
 const CODE_WORDS = new Set(["exec", "execute", "eval"]);
 const WRITE_WORDS = new Set(["add", "apply", "create", "insert", "modify", "patch", "process", "run", "set", "update"]);
-const PAYMENT_VERBS = new Set(["pay", "purchase", "charge"]);
+const PAYMENT_VERBS = new Set(["pay", "purchase", "charge", "refund", "refunds", "payout", "payouts"]);
 const PAYMENT_INTENT_VERBS = new Set(["create", "confirm", "capture"]);
-const CALENDAR_EVENT_WRITES = new Set(["create", "insert", "update", "patch", "delete", "move", "quick"]);
+const CALENDAR_EVENT_WRITES = new Set(["create", "insert", "update", "patch", "delete", "cancel", "move", "quick"]);
 
 function words(segment: string) {
   return segment.toLowerCase().split("_").filter(Boolean);
@@ -80,6 +82,11 @@ function namedAction(tool: string): "pay" | "merge" | "submit" | null {
   const verbs = toolWords(tool);
   if (verbs.includes("merge") && verbs.includes("pull") && verbs.includes("request")) return "merge";
   if (verbs.some((word) => PAYMENT_VERBS.has(word))) return "pay";
+  if (
+    (verbs.includes("transfer") || verbs.includes("transfers")) &&
+    (tool.split("/").at(-1)?.startsWith("STRIPE_") || verbs.includes("funds") || verbs.includes("money"))
+  )
+    return "pay";
   if (
     verbs.includes("payment") &&
     (verbs.includes("intent") || verbs.includes("intents")) &&

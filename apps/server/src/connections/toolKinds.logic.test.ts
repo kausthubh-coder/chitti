@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Rule, RuleSays, RunOrigin } from "@chitti/core/protocol";
 import { type ActKind, decide, saysFor } from "@chitti/core/rules.logic";
 import { appRule } from "@chitti/core/testRules";
-import { toolKinds } from "./toolKinds.logic.ts";
+import { mcpToolKinds, toolKinds } from "./toolKinds.logic.ts";
 
 test("tools sort into read, write, send and delete by what they do", () => {
   expect(toolKinds("gmail/school/GMAIL_FETCH_EMAILS")).toEqual(["read"]);
@@ -96,6 +96,33 @@ test("a calendar change that emails the guests is a send as well as a delete", (
   const tool = "cal/school/GOOGLECALENDAR_DELETE_EVENT";
   expect(toolKinds(tool, { send_updates: "all" })).toEqual(["delete", "send"]);
   expect(toolKinds(tool, { send_updates: "none" })).toEqual(["delete"]);
+});
+
+test.each([
+  ["STRIPE_CREATE_REFUND", ["pay"]],
+  ["STRIPE_CREATE_PAYOUT", ["pay"]],
+  ["STRIPE_CREATE_TRANSFER", ["pay"]],
+  ["PAYPAL_TRANSFER_FUNDS", ["pay"]],
+  ["STRIPE_PROCESS_REFUNDS", ["pay"]],
+  ["STRIPE_PROCESS_PAYOUTS", ["pay"]],
+  ["STRIPE_CANCEL_SUBSCRIPTION", ["delete"]],
+  ["STRIPE_SCHEDULE_SUBSCRIPTION_CANCELLATION", ["delete"]],
+] satisfies [string, ActKind[]][])("%s gets the kind its action requires", (tool, kinds) => {
+  expect(toolKinds(tool)).toEqual(kinds);
+});
+
+test("an MCP refund counts as a payment", () => {
+  expect(mcpToolKinds("createRefund", false)).toEqual(["pay"]);
+});
+
+test("canceling a calendar event counts as deleting", () => {
+  const tool = "GOOGLECALENDAR_CANCEL_EVENT";
+  expect(toolKinds(tool, { send_updates: "none" })).toEqual(["delete"]);
+  expect(toolKinds(tool, { send_updates: "all" })).toEqual(["delete", "send"]);
+});
+
+test("issuing a refund asks when there are no saved rules", () => {
+  expect(says("stripe/main/STRIPE_CREATE_REFUND")).toBe("asks");
 });
 
 const place = { app: "phone.messages" };
