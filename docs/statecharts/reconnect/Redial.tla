@@ -78,7 +78,8 @@ Refused ==
           ELSE UNCHANGED <<current, phase>>
   /\ UNCHANGED <<net, changes, visible, reaches, dropped, helloed, kept, hiddenExtra>>
 
-\* failed() at attemptLimit(): every dial of the attempt is dropped and the backoff starts.
+\* failed() after DIAL_LIVES_MS: every dial of the attempt is dropped and the backoff starts. sayOffline() shows the
+\* offline line earlier and drops nothing, so the model leaves it out.
 AttemptRunsOut ==
   /\ phase = "dialing" /\ current # {}
   /\ phase' = "waiting" /\ current' = {}

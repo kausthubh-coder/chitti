@@ -35,7 +35,8 @@ const STALE_ATTEMPT_MS = 1_500;
 const RENEW_AFTER_MS = 50 * 60_000;
 const ANSWERS = new Set<ServerMessage["type"]>(["snapshot", "catchup", "receipt"]);
 const attemptLimit = (attempt: number) => Math.min(15_000, 4_000 * 2 ** attempt);
-const redialAfter = (attempt: number) => Math.min(24_000, 750 * 2 ** Math.max(1, attempt));
+const DIAL_LIVES_MS = 15_000;
+const firstRedial = (attempt: number) => 1_500 * 2 ** Math.min(attempt, 4);
 
 export type ClientSnapshot = {
   state: AppState;
@@ -254,19 +255,23 @@ export function createClient(options: ClientOptions) {
     if (sync) sync.connecting ??= now();
     const { url, openSocket } = connection;
     const dials = new Set<AbortController>();
-    const limit = setTimeout(() => failed(null), attemptLimit(attempt));
-    const redial = openSocket
-      ? setInterval(() => {
-          if (options.visible?.() ?? true) dial();
-        }, redialAfter(attempt))
-      : undefined;
+    const limit = setTimeout(() => failed(null), openSocket ? DIAL_LIVES_MS : attemptLimit(attempt));
+    const late = openSocket && setTimeout(() => sayOffline(), attemptLimit(attempt));
+    let redial: ReturnType<typeof setTimeout> | undefined;
+    const redialIn = (ms: number) => {
+      redial = setTimeout(() => {
+        if (options.visible?.() ?? true) dial();
+        redialIn(ms * 1.5);
+      }, ms);
+    };
     const attempted = {
       at: Date.now(),
       away: connectedBefore && options.visible?.() === false,
       spare: false,
       stop() {
         clearTimeout(limit);
-        clearInterval(redial);
+        if (late) clearTimeout(late);
+        clearTimeout(redial);
         for (const cancel of dials) cancel.abort();
       },
     };
@@ -285,6 +290,13 @@ export function createClient(options: ClientOptions) {
       interruptChats();
       if (code !== undefined) options.onSocketClose?.(code);
       retry(error);
+    };
+    const sayOffline = () => {
+      if (socket && !suspect) return failed(null);
+      stopListening();
+      interruptChats();
+      attempt++;
+      showOffline(null);
     };
     const dial = () => {
       const cancel = new AbortController();
@@ -308,13 +320,18 @@ export function createClient(options: ClientOptions) {
       ws.onclose = (e) => lost(null, (e as { code?: number } | null)?.code);
       ws.onerror = () => ws.close();
     };
+    if (openSocket) redialIn(firstRedial(attempt));
     dial();
   }
 
   function retry(error: unknown) {
+    showOffline(error);
+    timer = setTimeout(connect, retryMs(attempt++));
+  }
+
+  function showOffline(error: unknown) {
     timingReady = false;
     set({ status: "offline", live: {} });
-    timer = setTimeout(connect, retryMs(attempt++));
     if (!options.whyOffline) return;
     void Promise.resolve(options.whyOffline(error)).then(
       (offline) => {
