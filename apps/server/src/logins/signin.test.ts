@@ -1,4 +1,4 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { expect, setSystemTime } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { decide } from "../commands/commands.logic.ts";
 import type { Accounts } from "../connections/accounts.ts";
 import { openEventLog } from "../events/eventLog.ts";
 import { createLeases } from "../leases/leases.ts";
+import { afterConcurrentTest, serialTest, concurrentTest as test } from "../testFixtures.ts";
 import type { ChittiChrome } from "./chittiChrome.ts";
 import type { CodeHints } from "./codePage.logic.ts";
 import { emailedCode } from "./emailedCode.ts";
@@ -17,11 +18,6 @@ import { type FakeLogin, fakeOp, fakeToken, totpNow } from "./fakeOp.ts";
 import { loginTools } from "./loginTools.ts";
 import type { PasskeyStore } from "./passkeys.ts";
 import { onePassword } from "./vault.ts";
-
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const clean of cleanups.splice(0)) clean();
-});
 
 type Field = "username" | "password" | "code";
 type Step = {
@@ -67,7 +63,7 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
   const dir = mkdtempSync(join(tmpdir(), "chitti-signin-test-"));
   const log = openEventLog(join(dir, "events.sqlite"));
   const abort = new AbortController();
-  cleanups.push(() => {
+  afterConcurrentTest(() => {
     abort.abort();
     log.close();
     rmSync(dir, { recursive: true, force: true });
@@ -497,44 +493,47 @@ test("an unanswered login card is not a refusal and does not prompt again immedi
   expect(Object.keys(f.log.state().cards)).toHaveLength(1);
 });
 
-test("another bot gets an allow card naming who saved it; Once fills once, then asks again; No and Never refuse", async () => {
-  const f = setup([SAVED]);
-  f.allow("school", "allow");
-  const waiting = f.fill("inbox", { reason: "Check a Cengage receipt" });
-  const card = await f.waitCard("inbox");
-  expect(card.card).toMatchObject({
-    type: "login-permission",
-    host: "account.cengage.com",
-    site: "cengage.com",
-    itemId: SAVED.id,
-    owner: "school",
-    reason: "Check a Cengage receipt",
-  });
-  expect(f.reveals()).toBe(0);
-  f.answer("inbox", card.id, { type: "login-permission", decision: "once" });
-  expect(await waiting).toStartWith(NEXT);
-  expect(await f.fill("inbox")).toStartWith(DONE);
-  expect(Object.keys(f.log.state().cards)).toHaveLength(1);
-  expect(loginAccessFor(f.log.state(), "inbox", SAVED.id)).toBe("ask");
+serialTest(
+  "another bot gets an allow card naming who saved it; Once fills once, then asks again; No and Never refuse",
+  async () => {
+    const f = setup([SAVED]);
+    f.allow("school", "allow");
+    const waiting = f.fill("inbox", { reason: "Check a Cengage receipt" });
+    const card = await f.waitCard("inbox");
+    expect(card.card).toMatchObject({
+      type: "login-permission",
+      host: "account.cengage.com",
+      site: "cengage.com",
+      itemId: SAVED.id,
+      owner: "school",
+      reason: "Check a Cengage receipt",
+    });
+    expect(f.reveals()).toBe(0);
+    f.answer("inbox", card.id, { type: "login-permission", decision: "once" });
+    expect(await waiting).toStartWith(NEXT);
+    expect(await f.fill("inbox")).toStartWith(DONE);
+    expect(Object.keys(f.log.state().cards)).toHaveLength(1);
+    expect(loginAccessFor(f.log.state(), "inbox", SAVED.id)).toBe("ask");
 
-  f.setSteps([{ fields: ["password"] }, null]);
-  const again = f.fill("inbox");
-  const next = await f.waitCard("inbox");
-  expect(next.card.type).toBe("login-permission");
-  f.answer("inbox", next.id, { type: "login-permission", decision: "no" });
-  expect(await again).toBe(DECLINED);
+    f.setSteps([{ fields: ["password"] }, null]);
+    const again = f.fill("inbox");
+    const next = await f.waitCard("inbox");
+    expect(next.card.type).toBe("login-permission");
+    f.answer("inbox", next.id, { type: "login-permission", decision: "no" });
+    expect(await again).toBe(DECLINED);
 
-  f.say("inbox", "Try again");
-  f.allow("inbox", "never");
-  expect(await f.fill("inbox")).toBe(DECLINED);
-  try {
-    setSystemTime(Date.now() + 30 * 24 * 60 * 60_000);
+    f.say("inbox", "Try again");
+    f.allow("inbox", "never");
     expect(await f.fill("inbox")).toBe(DECLINED);
-  } finally {
-    setSystemTime();
-  }
-  expect(f.card("inbox")).toBeUndefined();
-});
+    try {
+      setSystemTime(Date.now() + 30 * 24 * 60 * 60_000);
+      expect(await f.fill("inbox")).toBe(DECLINED);
+    } finally {
+      setSystemTime();
+    }
+    expect(f.card("inbox")).toBeUndefined();
+  },
+);
 
 const LOGIN = "https://accounts.cengage.com/signin";
 const PASSKEY: Step = null;
@@ -619,7 +618,7 @@ test("a yes ends when the tab went anywhere else, even if it came back to the si
   await asksAgain(f);
 });
 
-test("a yes is for its own tab and ends after ten minutes", async () => {
+serialTest("a yes is for its own tab and ends after ten minutes", async () => {
   const f = setup([SAVED]);
   f.visit(LOGIN);
   f.setSteps([{ fields: ["username"] }, PASSKEY]);
@@ -961,7 +960,7 @@ test("an emailed code is found and typed by Chitti, and the bot, the log and the
   expect(f.written()).not.toContain("Hi Rowan");
 });
 
-test("it waits for a mail that is still on its way, and works on a site with no saved login", async () => {
+serialTest("it waits for a mail that is still on its way, and works on a site with no saved login", async () => {
   const f = setup();
   f.giveMail("school");
   f.setSteps([{ fields: ["code"] }, null]);
@@ -1701,7 +1700,7 @@ test("a waiting box types nothing for a stopped bot, or while he has its screen 
   expect(await f.service.enter(id, "551902")).toEqual({ ok: true });
 });
 
-test("a box that waits longer than ten minutes looks every two minutes, only at mail about a code", async () => {
+serialTest("a box that waits longer than ten minutes looks every two minutes, only at mail about a code", async () => {
   const f = setup([], undefined, 10);
   f.giveMail("school");
   f.setSteps([{ fields: ["code"] }, null]);

@@ -1,11 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import type { FakeHarness } from "../harness/fakeHarness.ts";
+import { serialTest, concurrentTest as test } from "../testFixtures.ts";
 import {
   asked,
   boot,
   calling,
   callOf,
-  closeAll,
   lines,
   type Phone,
   replied,
@@ -16,8 +16,6 @@ import {
 } from "./callAppFixture.ts";
 import type { FakeVoice } from "./fakeVoice.ts";
 import { LONGEST_WAIT_MS } from "./floor.logic.ts";
-
-afterEach(closeAll);
 
 async function asksFor(voice: FakeVoice, phone: Phone, text: string) {
   await says(voice, phone, text);
@@ -41,20 +39,24 @@ test("a result is said over steady noise in the room", async () => {
   stop();
 }, 15_000);
 
-test("a result is said within the longest wait while people keep talking near him", async () => {
-  const { port, voice } = boot();
-  const c = await withBot(port);
-  const { phone } = await calling(port, voice);
-  const stop = keepSending((n) => (n % 10 === 9 ? phone.quiet() : phone.talk()));
-  await asksFor(voice, phone, "When is PS4 due?");
-  await c.until(replied);
-  const readyAt = Date.now();
-  while (!voice.said.some((line) => line.includes("When is PS4 due?"))) {
-    expect(Date.now() - readyAt).toBeLessThan(LONGEST_WAIT_MS + 500);
-    await settle(20);
-  }
-  stop();
-}, 20_000);
+serialTest(
+  "a result is said within the longest wait while people keep talking near him",
+  async () => {
+    const { port, voice } = boot();
+    const c = await withBot(port);
+    const { phone } = await calling(port, voice);
+    const stop = keepSending((n) => (n % 10 === 9 ? phone.quiet() : phone.talk()));
+    await asksFor(voice, phone, "When is PS4 due?");
+    await c.until(replied);
+    const readyAt = Date.now();
+    while (!voice.said.some((line) => line.includes("When is PS4 due?"))) {
+      expect(Date.now() - readyAt).toBeLessThan(LONGEST_WAIT_MS + 500);
+      await settle(20);
+    }
+    stop();
+  },
+  20_000,
+);
 
 test("a result cut off by other people talking is said again, and one he talks back to isn't", async () => {
   const { port, voice } = boot();
@@ -131,19 +133,23 @@ test("what he says to other people never becomes a request, not with the next on
 const patient = () => boot(undefined, undefined, undefined, 2_000);
 const sent = (harness: FakeHarness) => harness.heard.filter((text) => text.includes("[Call] He said this out loud"));
 
-test("a request starts within five seconds while people keep talking near him", async () => {
-  const { port, voice, harnesses } = patient();
-  await withBot(port);
-  const { phone } = await calling(port, voice);
-  const stop = keepSending(() => phone.talk());
-  await asksFor(voice, phone, "When is PS4 due?");
-  const askedAt = Date.now();
-  while (!harnesses.claude.heard.length) {
-    expect(Date.now() - askedAt).toBeLessThan(5_000);
-    await settle(20);
-  }
-  stop();
-}, 20_000);
+serialTest(
+  "a request starts within five seconds while people keep talking near him",
+  async () => {
+    const { port, voice, harnesses } = patient();
+    await withBot(port);
+    const { phone } = await calling(port, voice);
+    const stop = keepSending(() => phone.talk());
+    await asksFor(voice, phone, "When is PS4 due?");
+    const askedAt = Date.now();
+    while (!harnesses.claude.heard.length) {
+      expect(Date.now() - askedAt).toBeLessThan(5_000);
+      await settle(20);
+    }
+    stop();
+  },
+  20_000,
+);
 
 test("a request he pauses inside reaches the manager once, whole, even when the voice hands off twice", async () => {
   const { port, voice, harnesses } = patient();

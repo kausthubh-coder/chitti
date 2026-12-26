@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
+import { serialTest, concurrentTest as test } from "../testFixtures.ts";
 import { threadToken } from "../tools/gateway.ts";
 import {
   asked,
@@ -6,7 +7,6 @@ import {
   calling,
   callOf,
   client,
-  closeAll,
   post,
   replied,
   says,
@@ -18,8 +18,6 @@ import {
 import { phoneOn } from "./callFixture.ts";
 import { speakable } from "./calls.logic.ts";
 import { FakeVoice } from "./fakeVoice.ts";
-
-afterEach(closeAll);
 
 const health = async (port: number) =>
   ((await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.json())) as { busy: string[] }).busy;
@@ -122,12 +120,11 @@ test("what someone near him said as he hung up starts nothing, and a request doe
   expect(harnesses.claude.heard[0]).toContain("He hung up right after these words");
 });
 
-test.each([
+for (const [what, how] of [
   ["Chitti shuts down", {}],
   ["Chitti restarts for an update", { forAnUpdate: true }],
-])(
-  "words still being judged when %s are kept once for after the restart, and no turn starts before it",
-  async (_, how) => {
+] as const)
+  test(`words still being judged when ${what} are kept once for after the restart, and no turn starts before it`, async () => {
     const first = boot();
     const c = await withBot(first.port);
     first.harnesses.claude.quick = first.harnesses.codex.quick = () => new Promise(() => {});
@@ -145,8 +142,7 @@ test.each([
     const types = next.chitti.log.since(0).map((e) => e.type);
     expect(types.lastIndexOf("turn.started")).toBeGreaterThan(types.indexOf("queue.changed"));
     expect(types.filter((type) => type === "turn.started")).toHaveLength(1);
-  },
-);
+  });
 
 test("an update waits for a live call, and can go ahead once he hangs up", async () => {
   const { port, voice, chitti, home } = boot();
@@ -312,7 +308,7 @@ test("every call records the voice, the time to answer, each reply and who ended
   expect(JSON.stringify(ended)).not.toContain("three");
 });
 
-test("a second call starts without checking the voices again first", async () => {
+serialTest("a second call starts without checking the voices again first", async () => {
   const voice = new FakeVoice();
   let checks = 0;
   const { blocked } = voice;

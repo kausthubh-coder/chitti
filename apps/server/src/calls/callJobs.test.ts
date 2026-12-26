@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import type { FakeHarness } from "../harness/fakeHarness.ts";
+import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
 import {
   boot,
   calling,
   callOf,
-  closeAll,
   extensionEmail,
   post,
   says,
@@ -17,16 +17,10 @@ import { phoneOn } from "./callFixture.ts";
 import type { FakeVoice } from "./fakeVoice.ts";
 import type { JobKind } from "./jobs.logic.ts";
 
-const releases: (() => void)[] = [];
-afterEach(async () => {
-  for (const release of releases.splice(0)) release();
-  await closeAll();
-});
-
 function slowHelpers(harness: FakeHarness) {
   const gates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
   let open = false;
-  releases.push(() => {
+  afterConcurrentTest(() => {
     open = true;
     for (const gate of gates.values()) gate.resolve();
   });

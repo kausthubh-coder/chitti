@@ -1,16 +1,16 @@
 import { Database } from "bun:sqlite";
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AppState, ChittiEvent } from "@chitti/core/protocol";
 import { applyEvent, emptyState, summarize } from "@chitti/core/state.logic";
+import { serialTest, concurrentTest as test } from "../testFixtures.ts";
 import {
   asked,
   boot,
   calling,
   callOf,
-  closeAll,
   extensionEmail,
   lines,
   post,
@@ -22,8 +22,6 @@ import {
   withBot,
 } from "./callAppFixture.ts";
 import { phoneOn } from "./callFixture.ts";
-
-afterEach(closeAll);
 
 test("he calls a bot: it greets him, a request it hands off reaches the manager once in his words, and the result is said", async () => {
   const { port, voice, harnesses } = boot();
@@ -88,7 +86,7 @@ test("the voice gets the bot's rules, memory, open work and past chat as backgro
   expect(voice.said).toEqual(["Hey, it's school."]);
 });
 
-test("Interrupt silences the rest of what it's saying, and the next thing it says is heard", async () => {
+serialTest("Interrupt silences the rest of what it's saying, and the next thing it says is heard", async () => {
   const { port, voice } = boot();
   await withBot(port);
   const { phone } = await calling(port, voice);

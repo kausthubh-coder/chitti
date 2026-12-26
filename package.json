@@ -15,7 +15,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun test --parallel=4 --max-concurrency=6",
+    "test": "bun test --parallel=6 --max-concurrency=6 --timeout=20000",
     "check:tokens": "node scripts/tokens.mjs --check",
     "check": "bun run --sequential --no-exit-on-error check:tokens lint typecheck test",
     "e2e": "node scripts/e2e/chat.mjs",
