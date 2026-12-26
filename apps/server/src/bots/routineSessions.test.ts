@@ -255,3 +255,27 @@ test("removing a routine forgets its session", async () => {
   t.command({ type: "routine.remove", routineId: t.routineId });
   expect(t.app.log.state().bots.school!.threads).toBeUndefined();
 });
+
+test("writing during a routine keeps its unfinished notes out of the chat", async () => {
+  const t = start();
+  const writing = Promise.withResolvers<void>();
+  let tries = 0;
+  const run = t.claude.run.bind(t.claude);
+  t.claude.act = async (request) => (isRoutine(request) ? "Biology is at 91%." : "It's at 3 pm.");
+  t.claude.run = async (request, emit) => {
+    if (!isRoutine(request) || ++tries > 1) return run(request, emit);
+    emit({ type: "session", session: "grades" });
+    emit({ type: "accepted" });
+    emit({ type: "text", itemId: "notes", text: "Checking the grade list. Looking at", done: false });
+    writing.resolve();
+    await new Promise<void>((resolve) => request.signal.addEventListener("abort", () => resolve()));
+    return { session: "grades", status: "interrupted", error: null };
+  };
+
+  t.run();
+  await writing.promise;
+  t.say("when is my exam?");
+  await t.idle();
+
+  expect(t.posted()).toEqual([{ text: "It's at 3 pm." }, { text: "Biology is at 91%.", routine: "Grades" }]);
+});

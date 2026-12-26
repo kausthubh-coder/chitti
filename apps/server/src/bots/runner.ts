@@ -22,7 +22,7 @@ import { screenAccessOf, scriptGrantOf } from "@chitti/core/screenAccess.logic";
 import { isQuiet, mayBecomeQuiet } from "@chitti/core/signals.logic";
 import { subscriptionsOf } from "@chitti/core/subscriptions.logic";
 import { CALL_OVER, callEffort, liveCall, relayOnly } from "../calls/calls.logic.ts";
-import { liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
+import { finishedPart, liveWithoutTags, withoutTags } from "../chat/chat.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import {
   answerInput,
@@ -148,7 +148,7 @@ type Manager = Running & {
   thread: string;
   privateToChat?: boolean;
   messageId?: string;
-  postSaidSoFar?: () => void;
+  postSaidSoFar?: (startsOver: boolean) => void;
   subscription: Subscription;
   session: string | null;
   controller: AbortController;
@@ -1318,6 +1318,7 @@ export function createRunner(deps: RunnerDeps) {
     const from = signalTurn?.origin() ?? origin;
     const thread = threadFor(from);
     const routineId = routineOf(from);
+    const keepsPartialReply = !routineId && !signalTurn;
     const ownRoutine = routineId ? log.state().routines[routineId] : undefined;
     const routineTitle = routine?.title ?? ownRoutine?.title;
     const label = signalTurn?.label() ?? (routineTitle ? { routine: routineTitle } : null);
@@ -1374,16 +1375,25 @@ export function createRunner(deps: RunnerDeps) {
     let messageId = deps.newId();
     manager.messageId = messageId;
     const said: string[] = [];
+    let writing = "";
     let saidItemId: string | null = null;
+    let split = { itemId: "", at: 0 };
+    const afterSplit = (itemId: string, text: string) => (itemId === split.itemId ? text.slice(split.at) : text);
     const keepOnlyLastText = (itemId: string) => {
       if (saidItemId !== null && saidItemId !== itemId)
         for (const earlier of said.splice(0)) trail.add({ kind: "think", title: clip(earlier, 280) });
       saidItemId = itemId;
     };
-    const saying = (writing: string) => [...said, writing].filter((part) => part.trim()).join("\n\n");
-    const postSaidSoFar = () => {
-      if (!said.length || closed) return;
-      const message = said.splice(0).join("\n\n");
+    const saying = (last: string) =>
+      [...said, last]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join("\n\n");
+    const postSaidSoFar = (last = writing) => {
+      const message = saying(last);
+      if (!message || closed) return;
+      said.splice(0);
+      writing = writing.slice(last.length);
       recordRoutineStep(botId, routineRunIds, message);
       for (const id of routineRunIds) b.postedForRuns.add(id);
       const call = source?.kind === "user" && source.spoken ? liveCall(log.state(), botId) : null;
@@ -1405,9 +1415,18 @@ export function createRunner(deps: RunnerDeps) {
       messageId = deps.newId();
       manager.messageId = messageId;
     };
-    manager.postSaidSoFar = postSaidSoFar;
+    manager.postSaidSoFar = (startsOver) => {
+      if (closed || !keepsPartialReply) return;
+      const above = startsOver || b.stopped ? writing : finishedPart(writing);
+      if (writing && saidItemId)
+        split = { itemId: saidItemId, at: (saidItemId === split.itemId ? split.at : 0) + above.length };
+      postSaidSoFar(above);
+      if (writing) deps.live({ botId, itemId: messageId, text: saying(writing) });
+    };
     const setAsideWords = () => {
-      for (const text of said.splice(0)) trail.add({ kind: "think", title: clip(text, 280) });
+      for (const text of [...said.splice(0), writing])
+        if (text.trim()) trail.add({ kind: "think", title: clip(text, 280) });
+      writing = "";
     };
     let context: Context | null = null;
     let firstTextAt: number | null = null;
@@ -1519,9 +1538,11 @@ export function createRunner(deps: RunnerDeps) {
           case "text": {
             if (reply && !event.done && event.text.trim()) firstTextAt ??= performance.now();
             if (!event.done) {
-              const text = liveWithoutTags(event.text);
+              const text = afterSplit(event.itemId, liveWithoutTags(event.text));
+              writing = "";
               if (mayBecomeQuiet(text) || relayOnly(text)) return;
               if (text.trim()) keepOnlyLastText(event.itemId);
+              writing = text;
               show(botId, b);
               if (reply && text.trim() && firstTextAt !== null && !firstStream) {
                 const measured = reply.firstStream(harnessAt, firstTextAt);
@@ -1535,11 +1556,13 @@ export function createRunner(deps: RunnerDeps) {
               });
               return;
             }
-            const text = withoutTags(event.text);
+            const text = afterSplit(event.itemId, withoutTags(event.text));
+            writing = "";
             if (!isQuiet(text) && !relayOnly(text)) {
               keepOnlyLastText(event.itemId);
               show(botId, b);
               said.push(text);
+              if (event.itemId === split.itemId) postSaidSoFar();
             } else if (isQuiet(text) && label && !answerId && !manager.updates.size) setAsideWords();
             deps.live({ botId, itemId: messageId, text: said.length ? saying("") : null });
             return;
@@ -1587,9 +1610,12 @@ export function createRunner(deps: RunnerDeps) {
       ...[...manager.reports].map((report) => report.reportId),
     ];
     b.status = b.stopped ? "interrupted" : result.status;
-    if (b.reset) said.splice(0);
-    else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
-    if (triesAgain || steppedAside) setAsideWords();
+    if (b.reset) {
+      said.splice(0);
+      writing = "";
+    } else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
+    if (triesAgain || steppedAside || (!keepsPartialReply && result.status !== "completed")) setAsideWords();
+    if (!keepsPartialReply) writing = "";
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
@@ -2286,7 +2312,7 @@ export function createRunner(deps: RunnerDeps) {
       const manager = busy.get(botId)?.manager;
       if (manager) manager.privateToChat = true;
     },
-    postSaidSoFar: (botId: string) => busy.get(botId)?.manager?.postSaidSoFar?.(),
+    postSaidSoFar: (botId: string, startsOver: boolean) => busy.get(botId)?.manager?.postSaidSoFar?.(startsOver),
     privateTurn: (botId: string) => busy.get(botId)?.manager?.privateToChat === true,
     managerHarness(botId: string): HarnessName | null {
       const active = busy.get(botId)?.manager;

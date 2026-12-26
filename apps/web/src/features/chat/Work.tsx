@@ -153,7 +153,7 @@ export function DidPanel({ did }: { did: Did }) {
   );
 }
 
-export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streaming: boolean }) {
+export function WorkLine({ s, did }: { s: BotState; did: Did }) {
   const { state } = useChitti();
   const now = useNow();
   const [open, setOpen] = useState(false);
@@ -166,10 +166,10 @@ export function WorkLine({ s, did, streaming }: { s: BotState; did: Did; streami
   }, [open]);
   const list = s.bot.paused ? undefined : liveList(s);
   const doing = activity(s, false) ?? (s.queue?.length ? "Waiting to start" : list ? "Working" : null);
-  if (!doing || (streaming && !open && !list))
+  if (!doing)
     return (
       <div className="live-line">
-        <Avatar bot={s.bot} face={doing ? workingFace(s) : avatarFace(s)} size={26} />
+        <Avatar bot={s.bot} face={avatarFace(s)} size={26} />
       </div>
     );
   const words = s.bot.paused ? `${botName(s.bot)} is paused` : doing.replace(/…$/, "");

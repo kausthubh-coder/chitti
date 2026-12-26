@@ -349,7 +349,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h3 id="s4-2"><span class="n">4.2</span>Talking while workers work</h3>
 <ol class="steps">
 <li>IF the manager is mid-turn in your chat, THEN your message joins that turn. The bot reads it with the result of the tool call in hand. A message never cancels a call: only Stop does. IF it is running a routine, THEN it answers you first and goes back to the routine after.</li>
-<li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). If you write while the bot is writing its answer, it finishes that text, reads your message and answers again. The chat keeps only the last text of a turn.</li>
+<li>A Claude turn ends when every message sent into it is answered (<code>claudeHarness.ts</code>). If you write while the bot is writing its answer, its finished sentences stay above your message. It finishes that text below, reads your message and answers again. Otherwise the chat keeps only the last text of a turn.</li>
+<li>IF you press Stop or the model fails while the bot is writing, THEN the words on screen stay in the chat. IF Chitti retries by itself, THEN they go into the steps and the new try posts the reply.</li>
 <li>IF any tool call is running when you write, a script too, THEN the bot gets your message together with that call’s result, so nothing is sent or clicked twice.</li>
 <li>IF Claude goes idle and none of its results names your message, THEN Chitti first checks that Claude has read everything it was sent, and the turn ends.</li>
 <li>IF Chitti is cut off before Claude read a message you sent during a call, THEN the bot gets that message again when it picks its work back up.</li>
