@@ -33,7 +33,7 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 
 - Setup a fresh worktree: `bun run setup` (installs, links skills, picks ports, gives the checkout its own data folder, runs the doctor)
 - Doctor: `bun run doctor` (run it first when anything looks off)
-- Dev: `bun run dev` (server on `PORT`, web on `PORT_WEB`, both from `.env.local`; ready when it prints `chitti dev: open ...`)
+- Dev: `bun run dev up` (server on `PORT`, web on `PORT_WEB`, both from `.env.local`) starts or restarts both in the background and returns once both answer, so never sleep after it. `bun run dev stop` stops them. `bun run dev` stays in the foreground.
 - Remove a worktree: `node scripts/remove.mjs <path>`
 - Test one file: `bun test <path>`
 - Typecheck and lint: `bun run typecheck`, `bun run lint` (`bun run format` fixes formatting)
@@ -50,7 +50,7 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 ## Proving a change works
 
 - Done means you saw it work. Use the `verify-chitti` skill to drive the web app and the Android emulator and capture evidence.
-- Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev` loads the lab's six bots.
+- Test with real-shaped data: the doctor's data folder (`.chitti-dev/`) starts empty; `CHITTI_SEED=lab bun run dev up` loads the lab's six bots.
 - Set `CHITTI_HARNESS=fake` in `.env.local` for UI work so no model usage is spent; use the real harnesses to prove harness changes.
 - A test calls the code the way its users do and asserts the exact result. Never edit or delete a test to make it pass.
 - A skipped check is not a pass. Report what you ran, what you saw, and what you did not check.
