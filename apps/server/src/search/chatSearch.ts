@@ -102,16 +102,24 @@ export function openChatSearch(
   const findIn = (query: string, botId: string | null): ChatHits[] =>
     byChat(index.find(query, { limit: MOST_FOUND, ...(botId ? { only: (doc) => doc.botId === botId } : {}) }), query);
 
+  const itemsOf = (botId: string): ChatItem[] | null => {
+    const history = chats.get(botId);
+    return history
+      ? [...history.byId.values()]
+          .map(({ item, answer }): ChatItem => (item.kind === "card" ? { ...item, answer } : item))
+          .filter((item) => !isTalk(item) || !item.spoken)
+      : null;
+  };
+
   return {
+    itemsOf,
     find(query: string, botId: string | null = null): ChatHits[] {
       const named = botId ? null : namedChat(query, bots());
       const inside = named ? findIn(named.query, named.botId) : [];
       return inside.length ? inside : findIn(query, botId);
     },
     around(botId: string, itemId: string): ChatItem[] | null {
-      const items = [...(chats.get(botId)?.byId.values() ?? [])]
-        .map(({ item, answer }): ChatItem => (item.kind === "card" ? { ...item, answer } : item))
-        .filter((item) => !isTalk(item) || !item.spoken);
+      const items = itemsOf(botId) ?? [];
       const at = items.findIndex(({ id }) => id === itemId);
       return at < 0 ? null : items.slice(Math.max(0, at - ITEMS_BEFORE), at + ITEMS_AFTER + 1);
     },

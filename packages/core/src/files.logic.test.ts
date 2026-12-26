@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
-import { filesIn, fileType, fileUrl, formatBytes, pictureUrl, previewable, thumbnailed } from "./files.logic.ts";
+import {
+  fileGroup,
+  filesIn,
+  filesShown,
+  fileType,
+  fileUrl,
+  formatBytes,
+  pictureUrl,
+  previewable,
+  thumbnailed,
+} from "./files.logic.ts";
 import { pageOf } from "./markdown.logic.ts";
+import type { ChatItem, DynamicCard } from "./protocol.ts";
 
 test("a file's type comes from its extension, case-insensitively", () => {
   expect(fileType("courses/csc281/Greenhollow - Final.PPTX")).toEqual({
@@ -83,4 +94,69 @@ test("a picture is the photo itself, or a thumbnail when the phone can't draw th
   expect(pictureUrl("inbox", "files/18.png")).toBe("/api/bots/inbox/page/files/18.png");
   expect(pictureUrl("inbox", "files/beach day.heic")).toBe("/api/bots/inbox/thumb/files/beach%20day.heic");
   expect(pictureUrl("inbox", "tour.mp4")).toBe("/api/bots/inbox/thumb/tour.mp4");
+});
+
+test("the files a chat showed come out once each, newest first, with who shared them first", () => {
+  const base = { botId: "research" };
+  const card: DynamicCard = {
+    type: "dynamic",
+    title: "Stands",
+    submit: "Send",
+    dismiss: "Not now",
+    blocks: [
+      { type: "image", url: "page:shots/stand.png", alt: "A stand" },
+      { type: "text", text: "Read [the notes](page:notes.md)" },
+      { type: "links", links: [{ label: "Shop", url: "https://example.com/a.pdf" }] },
+    ],
+  };
+  const items: ChatItem[] = [
+    { ...base, kind: "user", id: "1", at: 1, text: "", attachments: [{ path: "files/desk.jpg" }] },
+    {
+      ...base,
+      kind: "user",
+      id: "2",
+      at: 2,
+      text: "",
+      attachments: [{ path: "files/voice.m4a" }],
+      voiceNote: { path: "files/voice.m4a", ms: 1000, wave: [0] },
+    },
+    {
+      ...base,
+      kind: "bot",
+      id: "3",
+      at: 3,
+      harness: null,
+      text: "[Report](page:stands.html) and [sheet](page:prices.csv), from `scripts/fetch.py`",
+    },
+    {
+      ...base,
+      kind: "steps",
+      id: "4",
+      at: 4,
+      open: false,
+      steps: [{ kind: "tool", title: "[x](page:scripts/fetch.py)" }],
+    },
+    { ...base, kind: "card", id: "5", at: 5, card, answer: null },
+    { ...base, kind: "bot", id: "6", at: 6, harness: null, text: "Your photo again: [desk](page:files/desk.jpg)" },
+    { ...base, kind: "bot", id: "7", at: 7, harness: null, text: "[no](page:../other/a.pdf) [env](page:.env)" },
+  ];
+  expect(filesShown(items)).toEqual([
+    { path: "files/desk.jpg", itemId: "6", at: 6, mine: true },
+    { path: "notes.md", itemId: "5", at: 5, mine: false },
+    { path: "shots/stand.png", itemId: "5", at: 5, mine: false },
+    { path: "stands.html", itemId: "3", at: 3, mine: false },
+    { path: "prices.csv", itemId: "3", at: 3, mine: false },
+  ]);
+});
+
+test("files sort into pages, images and documents, and the rest show only under All", () => {
+  expect(["a.html", "a.heic", "a.pdf", "a.pptx", "a.csv", "a.md"].map(fileGroup)).toEqual([
+    "page",
+    "image",
+    "document",
+    "document",
+    "document",
+    "document",
+  ]);
+  expect(["a.mp4", "a.mp3", "a.zip", "a.ttf", "a.exe"].map(fileGroup)).toEqual([null, null, null, null, null]);
 });

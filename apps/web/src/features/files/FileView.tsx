@@ -15,7 +15,7 @@ import { markdownImage, type PageImage } from "./pageImages.logic";
 import { useFileInfo } from "./useFileInfo";
 import "./files.css";
 
-const pageTitle = (path: string) =>
+export const pageTitle = (path: string) =>
   fileName(path)
     .replace(/\.html?$/i, "")
     .replace(/[-_]+/g, " ")

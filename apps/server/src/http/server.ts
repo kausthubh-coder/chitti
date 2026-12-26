@@ -22,6 +22,7 @@ import {
   DeviceEnrollmentCodeRequest,
   type DeviceRoute,
   ElevenLabsKey,
+  FileGroup,
   ForgetPasskeyRequest,
   type McpResult,
   NATIVE_DEVICE_HEADER,
@@ -78,7 +79,7 @@ const MAX_PUBLIC_SOCKET_MS = 60 * 60 * 1000;
 const KRIYAN_CALLBACK = "/api/kriyan/callback";
 const OAUTH_CALLBACKS = new Set([KRIYAN_CALLBACK, MCP_CALLBACK]);
 const PHONE_REQUESTS = "/api/phone/requests";
-const UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
+const BOT_FILES_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/files$/;
 const START_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads$/;
 const FINISH_UPLOAD_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/uploads\/([0-9a-f-]{36})$/;
 const HEAR_VOICE_PATH = /^\/api\/bots\/([a-z][a-z0-9-]*)\/hear$/;
@@ -485,7 +486,7 @@ export function startHttp(opts: {
       publicSession?.identity ?? verified ?? (isApi ? await opts.whoIs(req, server.requestIP(req)) : null);
     if (isApi && !identity) return tailnetOnly();
     const nativeDeviceId = publicSession?.native ? publicSession.deviceId : privateDevice?.deviceId;
-    if (url.pathname === PHONE_REQUESTS || (req.method === "POST" && UPLOAD_PATH.test(url.pathname))) {
+    if (url.pathname === PHONE_REQUESTS || (req.method === "POST" && BOT_FILES_PATH.test(url.pathname))) {
       const site = req.headers.get("sec-fetch-site");
       const legacyAndroid =
         (identity?.route === "tailscale" || identity?.route === "local") &&
@@ -762,9 +763,23 @@ export function startHttp(opts: {
       if (!heard) return new Response("no such bot", { status: 404 });
       return Response.json(heard, { status: "error" in heard ? 409 : 200, headers: NO_STORE });
     }
-    const upload = UPLOAD_PATH.exec(url.pathname);
-    if (upload && req.method === "POST") {
-      const saved = await chitti.saveFile(upload[1]!, url.searchParams.get("name") ?? "file", await req.arrayBuffer());
+    const botFiles = BOT_FILES_PATH.exec(url.pathname);
+    if (botFiles && req.method === "GET") {
+      const group = FileGroup.nullable().safeParse(url.searchParams.get("kind"));
+      const from = Number(url.searchParams.get("from") ?? 0);
+      if (!group.success || !Number.isSafeInteger(from) || from < 0)
+        return Response.json({ error: "Invalid file list page." }, { status: 400, headers: NO_STORE });
+      const items = chitti.search.itemsOf(botFiles[1]!);
+      return items
+        ? Response.json(await chitti.files.shown(botFiles[1]!, items, group.data, from), { headers: NO_STORE })
+        : new Response("no such bot", { status: 404, headers: NO_STORE });
+    }
+    if (botFiles && req.method === "POST") {
+      const saved = await chitti.saveFile(
+        botFiles[1]!,
+        url.searchParams.get("name") ?? "file",
+        await req.arrayBuffer(),
+      );
       return saved ? Response.json(saved) : new Response("no such bot", { status: 404 });
     }
     if (url.pathname === "/api/sign-in/choices" && req.method === "GET") {

@@ -1,4 +1,7 @@
+import { cardUrls } from "./dynamicCard.logic";
 import { pageOf } from "./markdown.logic";
+import type { ChatItem, FileGroup, ShownFile } from "./protocol";
+import { otherFiles } from "./voiceNote.logic";
 
 export type FileKind =
   | "page"
@@ -151,6 +154,23 @@ export function fileType(path: string): FileType | null {
   return dot > 0 ? (TYPES[name.slice(dot + 1).toLowerCase()] ?? null) : null;
 }
 
+export function fileGroup(path: string): FileGroup | null {
+  switch (fileType(path)?.kind) {
+    case "page":
+      return "page";
+    case "image":
+      return "image";
+    case "pdf":
+    case "slides":
+    case "doc":
+    case "sheet":
+    case "text":
+      return "document";
+    default:
+      return null;
+  }
+}
+
 export function fileName(path: string): string {
   return path.split("/").pop() ?? path;
 }
@@ -202,12 +222,38 @@ export function fileInfoUrl(botId: string, path: string): string {
 
 const LINK = /\[[^\]]+\]\((page:[^)\s]+)\)/g;
 
+const knownFiles = (urls: readonly string[]): string[] =>
+  urls.map(pageOf).filter((path): path is string => path !== null && fileType(path) !== null);
+
+const linkedIn = (text: string): string[] => knownFiles([...text.matchAll(LINK)].map((m) => m[1]!));
+
 export function filesIn(text: string): string[] {
-  const seen = new Set<string>();
-  for (const m of text.matchAll(LINK)) {
-    const path = pageOf(m[1]!);
-    const type = path ? fileType(path) : null;
-    if (path && type && type.kind !== "page") seen.add(path);
-  }
-  return [...seen];
+  return [...new Set(linkedIn(text).filter((path) => fileType(path)?.kind !== "page"))];
+}
+
+function shownIn(item: ChatItem): string[] {
+  if (item.kind === "user") return otherFiles(item.attachments, item.voiceNote).map(({ path }) => path);
+  if (item.kind === "bot") return linkedIn(item.text);
+  if (item.kind !== "card") return [];
+  const { card } = item;
+  if (card.type === "question") return linkedIn(card.body ?? "");
+  if (card.type !== "dynamic") return [];
+  const texts = card.blocks.flatMap((block) => (block.type === "text" ? linkedIn(block.text) : []));
+  return [...texts, ...knownFiles(cardUrls(card))];
+}
+
+export function filesShown(items: readonly ChatItem[]): Omit<ShownFile, "missing">[] {
+  const shown = new Map<string, Omit<ShownFile, "missing">>();
+  for (const item of [...items].reverse())
+    for (const path of shownIn(item)) {
+      const mine = item.kind === "user";
+      const newest = shown.get(path);
+      if (newest) newest.mine = mine;
+      else shown.set(path, { path, itemId: item.id, at: item.at, mine });
+    }
+  return [...shown.values()];
+}
+
+export function shownFilesUrl(botId: string, group: FileGroup | null, from: number): string {
+  return `/api/bots/${botId}/files?from=${from}${group ? `&kind=${group}` : ""}`;
 }

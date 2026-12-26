@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { fileName, fileType, previewable, thumbnailed } from "@chitti/core/files.logic";
-import type { FileInfo, FileLink } from "@chitti/core/protocol";
+import { fileGroup, fileName, filesShown, fileType, previewable, thumbnailed } from "@chitti/core/files.logic";
+import type { ChatItem, FileGroup, FileInfo, FileLink, ShownFiles } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { CloudFiles } from "./cloudFiles.ts";
@@ -14,6 +14,7 @@ export const FileLinkRequest = z.object({
   view: z.enum(["file", "preview"]),
 });
 export const THUMB_CACHE = "private, max-age=300";
+const SHOWN_AT_ONCE = 50;
 const LINK_LIFETIME_MS = 15 * 60_000;
 const FILE_HEADERS = {
   "cache-control": "no-store",
@@ -161,6 +162,18 @@ export function createFiles(home: string, hasBot: (botId: string) => boolean, cl
   return {
     read(req: Request, botId: string, raw: string, view: FileView, download: boolean) {
       return serve(req, botId, pagePath(raw), view, download);
+    },
+    async shown(botId: string, items: readonly ChatItem[], group: FileGroup | null, from: number): Promise<ShownFiles> {
+      const files = filesShown(items).filter(
+        ({ path }) => botFilePath(path) === path && (!group || fileGroup(path) === group),
+      );
+      const page = files.slice(from, from + SHOWN_AT_ONCE);
+      return {
+        total: files.length,
+        files: await Promise.all(
+          page.map(async (file) => ({ ...file, missing: (await open(botId, file.path)) instanceof Response })),
+        ),
+      };
     },
     async link(botId: string, input: z.infer<typeof FileLinkRequest>) {
       const file = await open(botId, botFilePath(input.path));

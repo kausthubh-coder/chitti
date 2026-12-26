@@ -1735,6 +1735,19 @@ export const FileInfo = z.object({
 });
 export type FileInfo = z.infer<typeof FileInfo>;
 
+export const FileGroup = z.enum(["page", "image", "document"]);
+export type FileGroup = z.infer<typeof FileGroup>;
+export const ShownFile = z.object({
+  path: z.string(),
+  itemId: z.string(),
+  at: z.number(),
+  mine: z.boolean(),
+  missing: z.boolean(),
+});
+export type ShownFile = z.infer<typeof ShownFile>;
+export const ShownFiles = z.object({ total: z.number().int().nonnegative(), files: z.array(ShownFile) });
+export type ShownFiles = z.infer<typeof ShownFiles>;
+
 export const UploadRequest = z.object({ name: z.string().min(1).max(400), size: z.number().int().nonnegative() });
 export const UploadStarted = z.object({ id: z.string(), url: z.string() }).nullable();
 export type UploadStarted = z.infer<typeof UploadStarted>;

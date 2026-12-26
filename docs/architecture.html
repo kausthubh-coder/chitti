@@ -507,6 +507,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>A bot links a file in its folder with <code>page:</code> and writes spaces as <code>%20</code>.</li>
 <li>A file link on its own line appears as a card with Open, Preview when available, and Download.</li>
 <li>Chitti serves supported files from the bot folder and checks the same path and <code>OPENS</code> rules for originals, previews, thumbnails, and metadata.</li>
+<li>On the web, <b>Files</b> in a bot's profile lists the files its chat showed. <code>filesShown</code> in <code>files.logic.ts</code> picks them from the whole chat, and <code>GET /api/bots/&lt;id&gt;/files</code> returns 50 at a time and marks the ones the same checks can't open.</li>
 <li>Uploads go straight from the browser or phone to a private Cloudflare R2 bucket on a link that lasts an hour, so Cloudflare's 100 MB limit on the public link doesn't apply. The Mac then copies the file into the bot's folder and checks its size (<code>pages/cloudFiles.ts</code>, client steps in <code>packages/core/src/upload.logic.ts</code>). On the phone the upload belongs to the app, not the open chat (<code>chat/uploads.logic.ts</code>), and <code>ChittiUploadService</code> keeps it running when he leaves the app. An upload that would leave the Mac under 1.5 GB free is refused before it starts.</li>
 <li>When a file shows in a chat, the Mac copies it to R2 and gives the app a download link that lasts 7 days, so an open chat can still download it when the Mac is off. Deleting the bot deletes its copies. With no R2 key saved, files go through the Mac only.</li>
 <li>Downloads keep the file name, and video and audio players can request byte ranges to seek.</li>
@@ -1303,7 +1304,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>"3 waiting for you" above the list opens the first one.</li>
 <li>On a phone, Settings, Search and New bot sit in one bar under the list. On a wide screen, Search and New bot are at the top of the list and Settings is at the bottom. Search looks through bots, messages, cards, calls, bots' files and settings pages, best match first, grouped by chat.</li>
 <li>The server keeps the search index in memory (<code>search/chatSearch.ts</code>). It builds it from the log at start, adds each new event, and rereads a bot's files when its turn ends.</li>
-<li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, its rules, voice and model.</li>
+<li>Tap a bot's face in its chat to open its profile: what it's for, routines, its files, what it can use, its rules, voice and model.</li>
 <li><b>Rules</b> in Settings lists every rule as a sentence. Tap one to change or remove it, or add one in your own words (<code>approvals/ruleWords.ts</code> turns them into a rule you see before it saves). Bots show the same list in chat with <code>show_rules</code>.</li>
 <li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
 <li>Settings has nine rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Rules, Usage, History, Calls and Look.</li>

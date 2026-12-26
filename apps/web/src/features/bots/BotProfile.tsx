@@ -10,9 +10,22 @@ import { watchStopReason } from "@chitti/core/signals.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
-import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
+import {
+  AudioLines,
+  Bell,
+  Files,
+  LayoutPanelTop,
+  Monitor,
+  Phone,
+  Plug,
+  Plus,
+  Search,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { navigate } from "../../lib/router";
+import { revealMessage } from "../../lib/reveal";
+import { navigate, useRoute } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
@@ -24,6 +37,7 @@ import { calls } from "../call/callSession";
 import { onCall, useCallSession } from "../call/useCall";
 import { draftFor } from "../chat/drafts";
 import { findInChat } from "../chat/FindChat";
+import { ShownFilesPage, useShownFiles } from "../files/ShownFiles";
 import { RoutinePage, triggerIcon } from "../routines/RoutinePage";
 import { BotRules, useBotRules } from "../rules/BotRules";
 import { watch } from "../screen/screenStore";
@@ -34,16 +48,18 @@ import { AddSkill, SkillPage } from "./Skills";
 import "./profile.css";
 
 export type Place =
-  | { name: "uses" | "rules" | "voice" | "model" | "askers" | "skills" }
+  | { name: "files" | "uses" | "rules" | "voice" | "model" | "askers" | "skills" }
   | { name: "routine"; key: string }
   | { name: "thing"; key: string; title: string }
   | { name: "skill"; skill: string };
 
-const TITLES = { rules: "Rules", voice: "Voice", model: "Model", skills: "Add a skill" };
+const TITLES = { files: "Files", rules: "Rules", voice: "Voice", model: "Model", skills: "Add a skill" };
 
 export function BotProfile({ botId, phone, onClose }: { botId: string; phone: boolean; onClose: () => void }) {
   const { state } = useChitti();
   const s = state.bots[botId];
+  const route = useRoute();
+  const viewingFile = route.name === "bot" && route.page !== undefined;
   const [places, setPlaces] = useState<Place[]>([]);
   const [editing, setEditing] = useState(false);
   const pane = useRef<HTMLElement>(null);
@@ -77,6 +93,11 @@ export function BotProfile({ botId, phone, onClose }: { botId: string; phone: bo
   );
   const showPlace = (at: Place) => {
     switch (at.name) {
+      case "files":
+        return page(
+          TITLES.files,
+          <ShownFilesPage s={s} onShow={(itemId) => inChat(() => revealMessage(botId, itemId))()} />,
+        );
       case "uses":
         return page(`What ${name} can use`, <CanUse bot={bot} open={open} />);
       case "askers":
@@ -107,7 +128,7 @@ export function BotProfile({ botId, phone, onClose }: { botId: string; phone: bo
       className={`${phone ? "pscreen " : ""}pane kpage bot-profile`}
       aria-label={`${name} details`}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.key !== "Escape" || event.defaultPrevented || viewingFile) return;
         if (place) back();
         else onClose();
       }}
@@ -196,6 +217,7 @@ function Body({
   const pages = Object.values(state.pages ?? {}).filter((page) => page.botId === bot.id);
   const uses = [...new Set(useUses(bot).map(brandOf))];
   const rules = useBotRules(bot).count;
+  const files = useShownFiles(s, null).total;
   const stopAsking = () => {
     setAsking(null);
     setProblem(null);
@@ -261,6 +283,13 @@ function Body({
         />
       </Group>
       <Group>
+        <OpenRow
+          icon={Files}
+          title="Files"
+          value={files === 0 ? "None yet" : files}
+          part="files"
+          onOpen={() => open({ name: "files" })}
+        />
         <OpenRow
           icon={Plug}
           title="Can use"

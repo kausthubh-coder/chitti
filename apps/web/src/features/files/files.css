@@ -467,3 +467,20 @@
   border-radius: 0;
   box-shadow: none;
 }
+.cx .gr .fileopen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.cx .gr:has(.fileopen:hover) {
+  background: var(--hover);
+}
+.cx .gr .filechat {
+  z-index: 1;
+  margin: -4px -10px -4px 0;
+}
+.cx .gr .filechat svg.i {
+  width: 19px;
+  height: 19px;
+  color: var(--ink3);
+}

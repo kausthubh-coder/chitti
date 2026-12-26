@@ -121,7 +121,13 @@ export function cardProblem(card: DynamicCard): string | null {
         if (change.before.trim() === change.after.trim()) return `"${change.label}" shows no change.`;
       }
   }
-  for (const url of card.blocks.flatMap((b) =>
+  for (const url of cardUrls(card))
+    if (url.startsWith("page:") && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
+  return null;
+}
+
+export const cardUrls = (card: DynamicCard): string[] =>
+  card.blocks.flatMap((b) =>
     b.type === "image"
       ? [b.url]
       : b.type === "links"
@@ -129,10 +135,7 @@ export function cardProblem(card: DynamicCard): string | null {
         : b.type === "findings"
           ? b.items.flatMap((f) => f.sources.map((source) => source.url))
           : [],
-  ))
-    if (url.startsWith("page:") && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
-  return null;
-}
+  );
 
 const isBlank = (value: CardValues[string] | undefined) =>
   value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
