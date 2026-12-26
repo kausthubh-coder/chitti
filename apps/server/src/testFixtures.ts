@@ -27,8 +27,12 @@ export function serialTest(name: string, run: () => void | Promise<void>, timeou
   concurrentTest(name, run, timeout, test.serial);
 }
 
-export function afterConcurrentTest(cleanup: () => void | Promise<void>) {
+export function afterConcurrentTest(
+  cleanup: () => void | Promise<void>,
+  registerFallback?: (cleanup: () => void | Promise<void>) => void,
+) {
   const cleanups = testCleanups.getStore();
+  if (!cleanups && registerFallback) return registerFallback(cleanup);
   if (!cleanups) throw new Error("A concurrent test must own its fixture");
   cleanups.push(cleanup);
 }

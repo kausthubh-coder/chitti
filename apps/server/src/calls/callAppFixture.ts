@@ -15,6 +15,12 @@ import { FakeVoice } from "./fakeVoice.ts";
 import type { Voice } from "./voice.ts";
 import { createVoices } from "./voices.ts";
 
+const serialCleanups: Array<() => void | Promise<void>> = [];
+
+export async function closeAll() {
+  for (const cleanup of serialCleanups.splice(0)) await cleanup();
+}
+
 export function boot(
   voices: Voice[] = [new FakeVoice()],
   ringMs = 5_000,
@@ -54,12 +60,15 @@ export function boot(
     await chitti.close();
   };
   const idle = () => Object.values(chitti.log.state().bots).every((b) => !b.turn);
-  afterConcurrentTest(async () => {
-    if (closed) return;
-    const deadline = Date.now() + 5_000;
-    while (!idle() && Date.now() < deadline) await settle(20);
-    await close();
-  });
+  afterConcurrentTest(
+    async () => {
+      if (closed) return;
+      const deadline = Date.now() + 5_000;
+      while (!idle() && Date.now() < deadline) await settle(20);
+      await close();
+    },
+    (cleanup) => serialCleanups.push(cleanup),
+  );
   const restart = async (how: { forAnUpdate?: boolean; prepare?: typeof prepare } = {}) => {
     if (how.forAnUpdate) await chitti.park();
     await close();
