@@ -1346,13 +1346,21 @@ export function summarize(s: BotState, card = openCard(s)): BotSummary {
   };
 }
 
+function botRow(s: BotState) {
+  const card = openCard(s);
+  return { ...summarize(s, card), state: s, card: s.call?.status === "ringing" ? null : card };
+}
+
+const madeRows = new WeakMap<BotState, ReturnType<typeof botRow>>();
+
+function rowOf(s: BotState) {
+  const row = madeRows.get(s) ?? botRow(s);
+  madeRows.set(s, row);
+  return row;
+}
+
 export function botRows(state: AppState) {
-  return orderBots(
-    Object.values(state.bots).map((s) => {
-      const card = openCard(s);
-      return { ...summarize(s, card), state: s, card: s.call?.status === "ringing" ? null : card };
-    }),
-  );
+  return orderBots(Object.values(state.bots).map(rowOf));
 }
 
 export type BotRow = ReturnType<typeof botRows>[number];

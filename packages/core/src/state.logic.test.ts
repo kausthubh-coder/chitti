@@ -5,7 +5,7 @@ import { activity, firstUnread, handoffLine, receipt } from "./chat.logic.ts";
 import { chatRows } from "./chatRows.logic.ts";
 import { accountLabel } from "./connections.logic.ts";
 import type { Bot, Card, ChittiEvent, EventBody } from "./protocol.ts";
-import { applyEvent, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
+import { applyEvent, botRows, emptyState, ITEMS_KEPT, summarize } from "./state.logic.ts";
 import { appRule, saved, siteRule } from "./testRules.ts";
 
 const bot: Bot = {
@@ -746,4 +746,23 @@ test("a bot watching all his T3 threads keeps that until it stops, gets no card 
       { type: "bot.deleted", botId: "inbox" },
     ]).t3Watch,
   ).toBeUndefined();
+});
+
+test("an event from one bot remakes that bot's row and keeps the others", () => {
+  const before = replay([
+    { type: "bot.created", bot },
+    { type: "bot.created", bot: { ...bot, id: "school", createdAt: 2 } },
+  ]);
+  const after = applyEvent(before, {
+    seq: 3,
+    at: 3000,
+    type: "item.added",
+    item: { kind: "bot", id: "said", botId: "inbox", at: 3000, text: "Inbox is clear.", harness: null },
+  });
+  const row = (state: typeof before, id: string) => botRows(state).find((made) => made.id === id)!;
+  expect(row(after, "school")).toBe(row(before, "school"));
+  expect(row(before, "inbox").line).toBe("Keeps Gmail tidy.");
+  expect(row(after, "inbox").line).toBe("Inbox is clear.");
+  expect(row(after, "inbox").state).toBe(after.bots.inbox!);
+  expect(botRows(after).map(({ id }) => id)).toEqual(["inbox", "school"]);
 });
