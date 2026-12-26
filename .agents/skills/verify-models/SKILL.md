@@ -26,6 +26,6 @@ Use the README table as the checklist. For each model, trace its actions through
 
 ## Run the models
 
-`docs/statecharts/check-all.sh` runs every checking config in a few minutes. It prints one line per run and exits non-zero on any broken rule or error.
+`docs/statecharts/check-all.sh` runs every checking config, three at a time. It prints one line per run and exits non-zero on any broken rule or error. A model whose spec, config, view and checker are the same as in an earlier passing run, in any checkout, is not run again; its line ends with `(same files passed before)`. So run it as often as you like. `FRESH=1` runs every model again, and `JOBS=1` runs one at a time. Setting `TLA2TOOLS` or `JAVA` bypasses the shared cache.
 
 Done means every line says `holds`. Report each model's state count.
