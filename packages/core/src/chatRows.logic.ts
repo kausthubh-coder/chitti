@@ -21,6 +21,17 @@ export type Quiet = Exclude<ChatItem, Talk>;
 
 export type Did = { steps: Step[]; handoffs: NoteHandoff[] };
 
+const sameStep = (a: Step, b: Step) => a.at === b.at && a.title === b.title && a.kind === b.kind && a.host === b.host;
+
+export const sameDid = (a: Did | null, b: Did | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.steps.length === b.steps.length &&
+    a.handoffs.length === b.handoffs.length &&
+    a.steps.every((step, i) => sameStep(step, b.steps[i]!)) &&
+    a.handoffs.every((handoff, i) => handoff === b.handoffs[i]));
+
 export type ChatRow =
   | { type: "stamp"; id: string; stamp: Stamp }
   | { type: "talk"; id: string; item: Talk; first: boolean; last: boolean; did: Did | null }

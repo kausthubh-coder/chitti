@@ -10,13 +10,12 @@ import {
   type Talk,
   unsentLine,
 } from "@chitti/core/chat.logic";
-import type { Did } from "@chitti/core/chatRows.logic";
+import { type Did, sameDid } from "@chitti/core/chatRows.logic";
 import { filesIn } from "@chitti/core/files.logic";
 import { HUMAN, type Quote } from "@chitti/core/protocol";
-import { clock } from "@chitti/core/today.logic";
 import { otherFiles } from "@chitti/core/voiceNote.logic";
 import { GitPullRequest, ListChecks, Plus, Reply, SmilePlus, Square, Volume2 } from "lucide-react";
-import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, memo, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, delivery, useChitti } from "../../lib/store";
 import { CopyText } from "../../ui/CopyText";
 import { Markdown } from "../../ui/Markdown";
@@ -233,12 +232,20 @@ function MessageMenu({
   );
 }
 
-export function Message({
+const sameMessage = (
+  { did: wasDid, ...was }: ComponentProps<typeof MessageRow>,
+  { did, ...is }: ComponentProps<typeof MessageRow>,
+) => sameDid(wasDid, did) && (Object.keys(is) as (keyof typeof is)[]).every((key) => Object.is(was[key], is[key]));
+
+export const Message = memo(MessageRow, sameMessage);
+
+function MessageRow({
   item,
+  time,
   did,
   speech,
   opened,
-  present,
+  quotePresent,
   follows,
   first,
   last,
@@ -248,17 +255,18 @@ export function Message({
   onReply,
 }: {
   item: Talk;
+  time: string;
   did: Did | null;
   speech: ReplySpeech;
   opened: Opened;
-  present: (id: string) => boolean;
+  quotePresent: boolean;
   follows: boolean;
   first: boolean;
   last: boolean;
   receipt: Receipt["label"] | null;
-  onOpen: (menu: boolean) => void;
+  onOpen: (opened: Opened) => void;
   onClose: () => void;
-  onReply: () => void;
+  onReply: (item: Talk) => void;
 }) {
   const mine = item.kind === "user";
   const groups = reactionGroups(item.reactions);
@@ -273,11 +281,11 @@ export function Message({
   const line = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
   const [showsDid, setShowsDid] = useState(false);
-  const open = opened?.id === item.id;
+  const open = opened !== null;
 
   const openHere = (menu: boolean) => {
     setBelow((line.current?.getBoundingClientRect().top ?? 999) < 150);
-    onOpen(menu);
+    onOpen({ id: item.id, menu });
   };
   const cancelPress = () => {
     if (press.current) clearTimeout(press.current.timer);
@@ -311,7 +319,7 @@ export function Message({
         </p>
       ) : null}
       {item.replyTo && !follows ? (
-        <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={present(item.replyTo.id)} />
+        <QuoteLine quote={item.replyTo} by={mine ? HUMAN : item.botId} present={quotePresent} />
       ) : null}
       {media && !mediaOnly ? media : null}
       <div className="mline" ref={line}>
@@ -342,11 +350,11 @@ export function Message({
           <button type="button" onClick={() => openHere(false)} aria-label="React" title="React">
             <SmilePlus className="i s" />
           </button>
-          <button type="button" onClick={onReply} aria-label="Reply" title="Reply">
+          <button type="button" onClick={() => onReply(item)} aria-label="Reply" title="Reply">
             <Reply className="i s" />
           </button>
           <ReadReply item={item} speech={speech} />
-          <time dateTime={new Date(item.at).toISOString()}>{clock(item.at)}</time>
+          <time dateTime={new Date(item.at).toISOString()}>{time}</time>
         </div>
         <Reply className="i s swipereply" aria-hidden="true" />
         {open ? (
@@ -355,14 +363,14 @@ export function Message({
             speech={speech}
             menu={opened.menu}
             below={below}
-            onReply={onReply}
+            onReply={() => onReply(item)}
             onDid={did ? () => setShowsDid(!showsDid) : null}
             onClose={onClose}
           />
         ) : null}
       </div>
       <time className="mtime" aria-hidden="true">
-        {clock(item.at)}
+        {time}
       </time>
       {speech.failed === item.id ? (
         <p className="rc" role="status">

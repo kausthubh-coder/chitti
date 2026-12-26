@@ -1,12 +1,13 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, firstReplyState, jobLine } from "@chitti/core/bots.logic";
-import { isTalk, newSince, quoteOf, receipt } from "@chitti/core/chat.logic";
+import { isTalk, newSince, quoteOf, receipt, type Talk } from "@chitti/core/chat.logic";
 import { type ChatRow, chatRows, openAsks, type Quiet } from "@chitti/core/chatRows.logic";
 import type { BotState, ChatItemOf, Live } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { canUndo } from "@chitti/core/rules.logic";
+import { clock } from "@chitti/core/today.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useVisibleTiming } from "../../lib/paint";
 import { atScreen, onReturn } from "../../lib/read";
@@ -161,18 +162,30 @@ function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
   );
 }
 
+function StreamedReplies({ botId }: { botId: string }) {
+  const { live } = useChitti();
+  return Object.values(live)
+    .filter((l) => l.botId === botId)
+    .map((l) => <StreamedReply key={l.itemId} live={l} />);
+}
+
+function OpenAsks({ botId }: { botId: string }) {
+  const { state } = useChitti();
+  return openAsks(state, botId).map((ask) => <AskCard key={ask.id} ask={ask} />);
+}
+
 const atOf = (row: ChatRow) => ("items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0);
 
-function ChatItems({
+const ChatItems = memo(function ChatItems({
   s,
-  live,
+  streaming,
   unread,
   unsent,
   draft,
   onCall,
 }: {
   s: BotState;
-  live: Record<string, Live>;
+  streaming: boolean;
   unread: string | null;
   unsent: Delivery[];
   draft: DraftStore;
@@ -180,23 +193,21 @@ function ChatItems({
 }) {
   const now = useNow(60_000);
   const speech = useReplySpeech(onCall);
-  const { state } = useChitti();
   const [opened, setOpened] = useState<Opened>(null);
   const close = useCallback(() => setOpened(null), []);
   const chat = useRef<HTMLDivElement>(null);
-  const reply = (itemId: string) => {
+  const reply = useCallback((item: Talk) => draft.edit({ reply: { quote: quoteOf(item) } }), [draft]);
+  useChatSwipe(chat, (itemId) => {
     const item = s.items.find(({ id }) => id === itemId);
-    if (isTalk(item)) draft.edit({ reply: { quote: quoteOf(item) } });
-  };
-  useChatSwipe(chat, reply);
+    if (isTalk(item)) reply(item);
+  });
   const { rows, working } = chatRows(s, now);
-  const present = (id: string) => rows.some((row) => row.id === id);
+  const present = new Set(rows.map(({ id }) => id));
   const unreadAt = s.items.find(({ id }) => id === unread)?.at;
   const newRow = unreadAt ? rows.find((row) => atOf(row) >= unreadAt) : undefined;
   const sent = receipt(s);
-  const streaming = Object.values(live).filter((l) => l.botId === s.bot.id);
-  const first = s.turn || streaming.length ? null : firstReplyState(s);
-  const empty = !s.items.length && !s.turn && !s.partial && !streaming.length && !unsent.length;
+  const first = s.turn || streaming ? null : firstReplyState(s);
+  const empty = !s.items.length && !s.turn && !s.partial && !streaming && !unsent.length;
   const show = (row: ChatRow, index: number) => {
     switch (row.type) {
       case "stamp":
@@ -221,16 +232,17 @@ function ChatItems({
             key={row.id}
             item={row.item}
             did={row.did}
-            opened={opened}
+            time={clock(row.item.at)}
+            opened={opened?.id === row.id ? opened : null}
             speech={speech}
-            present={present}
+            quotePresent={row.item.replyTo ? present.has(row.item.replyTo.id) : false}
             follows={row.item.replyTo?.id === rows[index - 1]?.id && !row.item.replyTo?.excerpt}
             first={row.first}
             last={row.last}
             receipt={sent?.id === row.id ? sent.label : null}
-            onOpen={(menu) => setOpened({ id: row.id, menu })}
+            onOpen={setOpened}
             onClose={close}
-            onReply={() => reply(row.id)}
+            onReply={reply}
           />
         );
     }
@@ -245,15 +257,11 @@ function ChatItems({
         ) : null,
         show(row, index),
       ])}
-      {streaming.map((l) => (
-        <StreamedReply key={l.itemId} live={l} />
-      ))}
+      <StreamedReplies botId={s.bot.id} />
       {unsent.map((row) => (
         <UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />
       ))}
-      {openAsks(state, s.bot.id).map((ask) => (
-        <AskCard key={ask.id} ask={ask} />
-      ))}
+      <OpenAsks botId={s.bot.id} />
       {first ? (
         <p className="ev" role="status">
           {first}
@@ -270,7 +278,7 @@ function ChatItems({
       <AddSelection s={s} draft={draft} />
     </div>
   );
-}
+});
 
 const JUMP_AFTER_PX = 400;
 
@@ -401,8 +409,10 @@ function useUnread(s: BotState | undefined, via: "catchup" | "live") {
 
 function useUnsent(s: BotState | undefined) {
   const { rows } = useSyncExternalStore(delivery.subscribe, delivery.read);
-  const mine = rows.filter(({ message }) => message.botId === s?.bot.id && message.createdSeq === s?.createdSeq);
-  return mine.filter(({ message }) => !s?.items.some((item) => item.id === message.id));
+  return useMemo(() => {
+    const mine = rows.filter(({ message }) => message.botId === s?.bot.id && message.createdSeq === s?.createdSeq);
+    return mine.filter(({ message }) => !s?.items.some((item) => item.id === message.id));
+  }, [rows, s]);
 }
 
 export function ChatView({
@@ -509,7 +519,14 @@ export function ChatView({
         {phone ? <Offline /> : null}
       </header>
       <div className="scroll" ref={scroller.ref} onScroll={scroller.onScroll}>
-        <ChatItems s={s} live={live} unread={unread} unsent={unsent} draft={draft} onCall={onCall(call)} />
+        <ChatItems
+          s={s}
+          streaming={Object.values(live).some((l) => l.botId === botId)}
+          unread={unread}
+          unsent={unsent}
+          draft={draft}
+          onCall={onCall(call)}
+        />
       </div>
       {scroller.away ? (
         <button type="button" className="rb jump" onClick={scroller.jump} aria-label="Jump to latest">

@@ -1,6 +1,6 @@
 import type { Talk } from "@chitti/core/chat.logic";
 import { plainMarkdown } from "@chitti/core/markdown.logic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { speechClips } from "./reply.logic";
 
 export function useReplySpeech(inCall: boolean) {
@@ -26,7 +26,8 @@ export function useReplySpeech(inCall: boolean) {
     if (inCall) stop();
   }, [inCall, stop]);
 
-  const toggle = (item: Talk) => {
+  const read = useRef<(item: Talk) => void>(() => {});
+  read.current = (item) => {
     stop();
     setFailed(null);
     if (item.id === playing || inCall || item.kind !== "bot" || item.privateToChat || !available) return;
@@ -72,6 +73,8 @@ export function useReplySpeech(inCall: boolean) {
     setPlaying(item.id);
     next(0);
   };
-  return { available: available && !inCall, playing, failed, toggle };
+  const toggle = useCallback((item: Talk) => read.current(item), []);
+  const offered = available && !inCall;
+  return useMemo(() => ({ available: offered, playing, failed, toggle }), [offered, playing, failed, toggle]);
 }
 export type ReplySpeech = ReturnType<typeof useReplySpeech>;
