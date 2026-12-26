@@ -1327,7 +1327,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ul class="rules">
 <li>On connect, an app sends the last event number it has and the chat on screen.</li>
 <li>IF it is up to 500 behind, THEN it gets every missed event in one catch-up message; ELSE one snapshot.</li>
-<li>The snapshot carries every bot, its live status and the cards waiting on you, but each chat as a summary: its newest message of each kind, open cards, open step lists, a live call and open handoffs. Cards, work labels, failed runs and routine schedules live outside the chat, so Today reads the same as from a full snapshot.</li>
+<li>The snapshot carries every bot, its live status and the cards waiting on you, but each chat as a summary: its newest message of each kind, open cards, open step lists, a live call and open handoffs. Open cards, work labels, failed runs and routine schedules live outside the chat, so Today reads the same as from a full snapshot.</li>
+<li>An answered or withdrawn card comes with its chat, not with the first snapshot (<code>firstAnswer()</code>, <code>chatAnswer()</code>). On the production log the first snapshot went from 188 KB to 65 KB compressed. Older phone apps still get every card at once.</li>
 <li>The server writes a failed turn's reason into its <code>turn.ended</code> event, so no client has to find the error in a chat it may only have a summary of. Only the chat on screen comes whole.</li>
 <li>Opening another chat asks for it once (<code>chat</code>). Chitti answers with that bot's whole state as of the last event it sent on this socket, so an event that crosses the load lands once.</li>
 <li>A catch-up keeps only the newest step list of each step item. On the production log a 500-event catch-up went from 775 KB to 103 KB.</li>

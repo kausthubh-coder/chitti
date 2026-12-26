@@ -48,6 +48,7 @@ test("after a dropped connection the client resumes from the last event it saw a
     catchup: true,
     cardLedger: true,
     chatsOnOpen: true,
+    cardsWithChat: true,
   });
   first.receive({ type: "snapshot", state: { seq: 7, bots: {} } });
   first.close();
@@ -57,7 +58,7 @@ test("after a dropped connection the client resumes from the last event it saw a
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 7, catchup: true, cardLedger: true, chatsOnOpen: true },
+    { type: "hello", after: 7, catchup: true, cardLedger: true, chatsOnOpen: true, cardsWithChat: true },
     { type: "command", commandId: "cmd-1", command: { type: "turn.stop", botId: "school" } },
   ]);
   second.receive({ type: "receipt", receipt: { commandId: "cmd-1", ok: true } });
@@ -116,7 +117,7 @@ test("switching routes keeps the seen cursor and resends commands with the origi
   const next = sockets[1]!;
   next.open();
   expect(next.sent.map((entry) => JSON.parse(entry))).toEqual([
-    { type: "hello", after: 9, catchup: true, cardLedger: true, chatsOnOpen: true },
+    { type: "hello", after: 9, catchup: true, cardLedger: true, chatsOnOpen: true, cardsWithChat: true },
     { type: "command", commandId: "switch-command", command },
   ]);
   next.receive({ type: "receipt", receipt: { commandId: "switch-command", ok: true } });
@@ -188,6 +189,7 @@ test("coming back after missed events shows the server's state in one render, ne
     catchup: true,
     cardLedger: true,
     chatsOnOpen: true,
+    cardsWithChat: true,
   });
   second.receive({ type: "catchup", events: missed });
 
@@ -292,7 +294,7 @@ test("a command the server closed the socket over fails once and isn't sent agai
   const second = FakeSocket.all[1]!;
   second.open();
   expect(second.sent.map((s) => JSON.parse(s))).toEqual([
-    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true },
+    { type: "hello", after: 0, catchup: true, cardLedger: true, chatsOnOpen: true, cardsWithChat: true },
   ]);
   client.close();
 });
@@ -368,6 +370,7 @@ test("open includes socket, hello and applying state; a warm resume measures fre
       catchup: true,
       cardLedger: true,
       chatsOnOpen: true,
+      cardsWithChat: true,
       timings: true,
     });
     at(238);

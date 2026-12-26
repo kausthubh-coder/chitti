@@ -43,7 +43,7 @@ import {
   UploadRequest,
   WebhookSetup,
 } from "@chitti/core/protocol";
-import { compactCatchup, summaryState } from "@chitti/core/sync.logic";
+import { chatAnswer, compactCatchup, firstAnswer, summaryState } from "@chitti/core/sync.logic";
 import type { Server, ServerWebSocket } from "bun";
 import type { z } from "zod";
 import type { Chitti } from "../app.ts";
@@ -101,6 +101,7 @@ type ChittiData = {
   route: TimingRoute;
   ready: boolean;
   timings: boolean;
+  cardsWithChat: boolean;
   unsubscribe: (() => void)[];
 };
 type VncData = { kind: "vnc"; tcp: TcpSocket | null; queue: Buffer[]; stopWatching?: () => void };
@@ -325,6 +326,7 @@ export function startHttp(opts: {
     if (parsed.type === "hello") {
       if (ws.data.ready && !(ws.data.timings && parsed.timings)) return;
       ws.data.timings = parsed.timings === true;
+      ws.data.cardsWithChat = parsed.cardsWithChat === true;
       const capability = parsed.timings ? { timings: true as const } : {};
       const state = appState();
       const missed =
@@ -340,7 +342,9 @@ export function startHttp(opts: {
       )
         send(ws, {
           type: "snapshot",
-          state: parsed.chatsOnOpen ? summaryState(state, parsed.open) : state,
+          ...(parsed.cardsWithChat
+            ? { state: firstAnswer(state), chat: parsed.open ? chatAnswer(state, parsed.open) : undefined }
+            : { state: parsed.chatsOnOpen ? summaryState(state, parsed.open) : state }),
           ...capability,
         });
       else if (missed.length || parsed.timings)
@@ -378,8 +382,11 @@ export function startHttp(opts: {
       return;
     }
     if (parsed.type === "chat") {
-      const bot = chitti.log.state().bots[parsed.botId];
-      if (ws.data.ready && bot) send(ws, { type: "chat", bot });
+      const state = chitti.log.state();
+      const answer = ws.data.cardsWithChat
+        ? chatAnswer(state, parsed.botId)
+        : state.bots[parsed.botId] && { bot: state.bots[parsed.botId]! };
+      if (ws.data.ready && answer) send(ws, { type: "chat", ...answer });
       return;
     }
     if (parsed.type === "timings") {
@@ -601,6 +608,7 @@ export function startHttp(opts: {
             nativeDeviceId,
             ready: false,
             timings: false,
+            cardsWithChat: false,
             unsubscribe: [],
             ...socketAuth,
           },

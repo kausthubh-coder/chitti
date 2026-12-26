@@ -2713,6 +2713,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
     catchup: z.literal(true).optional(),
     cardLedger: z.literal(true).optional(),
     chatsOnOpen: z.literal(true).optional(),
+    cardsWithChat: z.literal(true).optional(),
     open: BotId.optional(),
     notices: z.unknown().optional(),
     timings: z.literal(true).optional(),
@@ -2727,11 +2728,16 @@ export type Receipt =
   | { commandId: string; ok: true; itemId?: string; assist?: AssistResult }
   | { commandId: string; ok: false; error: string };
 
+export type ChatAnswer = {
+  bot: BotState;
+  cards?: Record<string, Omit<CardState, "card"> & { card?: Card }>;
+};
+
 export type ServerMessage =
-  | { type: "snapshot"; state: AppState; timings?: true }
+  | { type: "snapshot"; state: AppState; chat?: ChatAnswer; timings?: true }
   | { type: "catchup"; events: ChittiEvent[]; timings?: true }
   | { type: "event"; event: ChittiEvent }
-  | { type: "chat"; bot: BotState }
+  | ({ type: "chat" } & ChatAnswer)
   | { type: "changed"; views: RestView[] }
   | { type: "live"; live: Live | { botId: string; itemId: string; text: null } }
   | { type: "receipt"; receipt: Receipt }

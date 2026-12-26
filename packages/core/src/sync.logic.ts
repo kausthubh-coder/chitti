@@ -1,5 +1,5 @@
 import { handoffOpen } from "./chat.logic.ts";
-import type { AppState, BotState, ChatItem, ChittiEvent, RestView } from "./protocol.ts";
+import type { AppState, BotState, CardState, ChatAnswer, ChatItem, ChittiEvent, RestView } from "./protocol.ts";
 import { ITEMS_KEPT } from "./state.logic.ts";
 
 const ITEMS_SAVED = 40;
@@ -29,6 +29,36 @@ export function summaryState(state: AppState, open?: string): AppState {
   return { ...state, bots };
 }
 
+const cardsThat = (state: AppState, stay: (card: CardState) => boolean) =>
+  Object.fromEntries(Object.entries(state.cards).filter(([, card]) => stay(card)));
+
+function withoutFinishedWork(s: BotState): BotState {
+  const { recentWork: _finished, ...rest } = s;
+  return rest;
+}
+
+export function firstAnswer(state: AppState): AppState {
+  const { bots, ...rest } = summaryState(state);
+  return {
+    ...rest,
+    bots: Object.fromEntries(Object.entries(bots).map(([id, s]) => [id, withoutFinishedWork(s)])),
+    cards: cardsThat(state, ({ status }) => status === "open"),
+  };
+}
+
+export function chatAnswer(state: AppState, botId: string): ChatAnswer | undefined {
+  const s = state.bots[botId];
+  if (!s) return;
+  const shown = new Map(s.items.map((item) => [item.id, item]));
+  const cards = Object.values(state.cards).flatMap((saved) => {
+    if (saved.botId !== botId) return [];
+    const item = shown.get(saved.id);
+    const { card, ...record } = saved;
+    return [[saved.id, item?.kind === "card" && item.card === card ? record : saved] as const];
+  });
+  return { bot: withoutFinishedWork(s), cards: Object.fromEntries(cards) };
+}
+
 function savedItems(s: BotState, saved?: BotState): ChatItem[] {
   const settled =
     s.partial && saved?.bot.createdAt === s.bot.createdAt
@@ -40,16 +70,26 @@ function savedItems(s: BotState, saved?: BotState): ChatItem[] {
 }
 
 export function listToKeep(state: AppState, saved?: AppState | null): AppState {
-  const cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.status === "open"));
+  const cards = cardsThat(state, ({ status }) => status === "open");
   const bots: Record<string, BotState> = {};
   for (const [id, s] of Object.entries(state.bots))
     bots[id] = { ...s, items: savedItems(s, saved?.bots[id]), partial: true };
   return { ...state, bots, cards, memory: {}, activity: [] };
 }
 
-export function withChat(state: AppState, chat: BotState): AppState {
-  if (!state.bots[chat.bot.id]) return state;
-  return { ...state, bots: { ...state.bots, [chat.bot.id]: chat } };
+export function withChat(state: AppState, { bot, cards = {} }: ChatAnswer): AppState {
+  if (!state.bots[bot.bot.id]) return state;
+  const shown = new Map(bot.items.map((item) => [item.id, item]));
+  const whole = Object.values(cards).flatMap(({ card, ...record }): CardState[] => {
+    const item = shown.get(record.id);
+    const asked = card ?? (item?.kind === "card" ? item.card : undefined);
+    return asked ? [{ ...record, card: asked }] : [];
+  });
+  return {
+    ...state,
+    bots: { ...state.bots, [bot.bot.id]: bot },
+    cards: { ...state.cards, ...Object.fromEntries(whole.map((card) => [card.id, card])) },
+  };
 }
 
 export const PAST_GAP = "past-gap";
@@ -79,15 +119,13 @@ export function withPast(state: AppState, past: Past | null): AppState {
     at: past.items.at(-1)?.at ?? 0,
     text: "Some messages in between aren't shown",
   };
-  return withChat(state, {
-    ...s,
-    items: [
-      ...rest.filter(isEarlierCall),
-      ...past.items.map((item) => loaded.get(item.id) ?? item),
-      ...(s.items.some(({ id, kind }) => kind !== "call" && found.has(id)) ? [] : [gap]),
-      ...rest.filter((item) => !isEarlierCall(item)),
-    ],
-  });
+  const items = [
+    ...rest.filter(isEarlierCall),
+    ...past.items.map((item) => loaded.get(item.id) ?? item),
+    ...(s.items.some(({ id, kind }) => kind !== "call" && found.has(id)) ? [] : [gap]),
+    ...rest.filter((item) => !isEarlierCall(item)),
+  ];
+  return withChat(state, { bot: { ...s, items } });
 }
 
 export function compactCatchup(events: ChittiEvent[]): ChittiEvent[] {
