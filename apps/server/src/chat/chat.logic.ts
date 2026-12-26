@@ -22,7 +22,31 @@ export const withoutTags = (text: string) =>
 export const liveWithoutTags = (text: string) =>
   withoutTags(text.replace(/\[(m(s(g( [0-9a-z-]{0,40}(, [^\]\n]{0,40})?)?)?)?)?$/i, ""));
 
-export const finishedPart = (text: string) => /[\s\S]*(?:\n\n|^(?![|#>*\-\d]).*[.!?]\s)/m.exec(text)?.[0] ?? "";
+export function finishedPart(text: string) {
+  let offset = 0;
+  let finishedAt = 0;
+  let fence = "";
+  let inMarkdownBlock = false;
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    const start = offset;
+    offset += line.length;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.trimEnd());
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = "";
+    } else if (marker?.[1]) {
+      fence = marker[1];
+    } else if (!line.trim()) {
+      inMarkdownBlock = false;
+      finishedAt = offset;
+    } else if (inMarkdownBlock || /^[ \t#>*•+\-\d]|\|/.test(line)) {
+      inMarkdownBlock = true;
+    } else {
+      const sentence = /[^\n]*[.!?](?:[ \t]+|\r?\n)/.exec(line);
+      if (sentence) finishedAt = start + sentence[0].length;
+    }
+  }
+  return text.slice(0, finishedAt);
+}
 
 export function findTalk(s: BotState, tag: string): Talk | null {
   const short = tag
