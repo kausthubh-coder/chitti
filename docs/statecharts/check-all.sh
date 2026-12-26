@@ -1,5 +1,5 @@
 #!/bin/bash
-set -eu
+set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tool=""
 for candidate in "$HOME/.claude/skills/statechart/scripts/statechart" "$HOME/.agents/skills/statechart/scripts/statechart"; do
@@ -11,7 +11,9 @@ passed="$HOME/.cache/chitti/models"
 mkdir -p "$passed"
 tool_files="$(dirname "$(realpath "$tool")")"
 tool_hash="$(cd "$tool_files" && find . -type f -not -path './test/*' -not -path './node_modules/*' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-64)"
-export here tool out passed tool_hash
+cacheable=1
+if [ -n "${TLA2TOOLS:-}" ] || [ -n "${JAVA:-}" ]; then cacheable=0; fi
+export here tool out passed tool_hash cacheable
 
 inputs() {
   local spec="$1" config="$2" view="$3" sibling
@@ -33,7 +35,7 @@ run() {
   cd "$here/$folder"
   local key
   key="$(inputs "$spec" "$config" "$view" | shasum -a 256 | cut -c1-64)"
-  if [ "${FRESH:-}" != 1 ] && [ -s "$passed/$key" ]; then
+  if [ "$cacheable" = 1 ] && [ "${FRESH:-}" != 1 ] && [ -s "$passed/$key" ]; then
     printf '%-24s holds   %s states (same files passed before)\n' "$name" "$(cat "$passed/$key")"
     return 0
   fi
@@ -46,7 +48,7 @@ run() {
   states="$(grep -o -m1 'TLC reached [0-9,]* states' "$report" 2>/dev/null | grep -o '[0-9,]*' || true)"
   if [ "$status" -eq 0 ] && [ -n "$states" ] && ! grep -q -e '^## .* breaks$' -e '^## Rules not checked' "$report"; then
     printf '%-24s holds   %s states\n' "$name" "$states"
-    if [ "$key" = "$(inputs "$spec" "$config" "$view" | shasum -a 256 | cut -c1-64)" ]; then
+    if [ "$cacheable" = 1 ] && [ "$key" = "$(inputs "$spec" "$config" "$view" | shasum -a 256 | cut -c1-64)" ]; then
       echo "$states" >"$passed/$key.$$" && mv "$passed/$key.$$" "$passed/$key"
     fi
   else
@@ -57,7 +59,7 @@ run() {
 export -f inputs run
 
 failed=0
-xargs -L 1 -P "${JOBS:-3}" bash -c 'set -eu; run "$@"' run <<'MODELS' || failed=1
+xargs -L 1 -P "${JOBS:-3}" bash -c 'set -euo pipefail; run "$@"' run <<'MODELS' || failed=1
 bot BotAtWork.tla BotAtWork.cfg view.ts
 bot LoginSwitch.tla LoginSwitch.cfg
 voice VoiceTask.tla VoiceTask.cfg
