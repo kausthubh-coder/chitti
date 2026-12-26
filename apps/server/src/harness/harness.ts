@@ -20,6 +20,7 @@ export type TurnRequest = {
   browser: { socket: string } | null;
   scripts?: ScriptGrant;
   calls?: CallGate;
+  heard?: (quietIsNormal: boolean) => void;
   signal: AbortSignal;
 };
 
@@ -49,7 +50,7 @@ export type HarnessEvent =
   | { type: "context"; usedTokens: number; windowTokens: number | null }
   | { type: "limits"; limits: Limits };
 
-export type TurnFailure = "limit" | "login" | "model" | "outage" | "session" | "unconfirmed" | "failed";
+export type TurnFailure = "limit" | "login" | "model" | "outage" | "session" | "unconfirmed" | "silent" | "failed";
 
 export type TurnResult = {
   session: string;

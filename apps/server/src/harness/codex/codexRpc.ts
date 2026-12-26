@@ -22,6 +22,7 @@ export class CodexRpc {
     private readonly log: (line: string) => void = () => {},
     private readonly env: Record<string, string | undefined> = process.env,
     private readonly initializeMs = 15_000,
+    private readonly answerMs = 120_000,
   ) {}
 
   onNotification(listener: (n: Notification) => void) {
@@ -79,7 +80,7 @@ export class CodexRpc {
 
   private send<T>(method: string, params: unknown): Promise<T> {
     const id = this.nextId++;
-    const timeout = method === "initialize" ? this.initializeMs : 120_000;
+    const timeout = method === "initialize" ? this.initializeMs : this.answerMs;
     const timer = setTimeout(() => this.pending.get(id)?.reject(new Error(CODEX_ERRORS.outage)), timeout);
     return new Promise<T>((resolve, reject) => {
       if (!this.proc) throw new Error(CODEX_ERRORS.outage);

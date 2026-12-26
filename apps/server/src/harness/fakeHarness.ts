@@ -2,6 +2,8 @@ import type { HarnessName } from "@chitti/core/protocol";
 import type { Account, Harness, HarnessEvent, Limits, SignIn, TurnRequest, TurnResult } from "./harness.ts";
 
 const HOLDS_MS = 60_000;
+const STALLS_MS = 24 * 60 * 60_000;
+const TRIED_BEFORE = /The previous attempt may have started this request|Check what already happened before continuing/;
 
 class TurnedAway extends Error {}
 
@@ -155,6 +157,7 @@ export class FakeHarness implements Harness {
     const accountTools = /^account_tools: *(\{[^\n]*\}) *$/m.exec(text);
     const account = /^use_account: *(\{[^\n]+\}) *$/m.exec(text);
     const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
+    const stall = /^stall: *(once|always)$/im.exec(text);
     const tool = /^tool:\s*(need_you|confirm_action)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
@@ -203,6 +206,8 @@ export class FakeHarness implements Harness {
         site: "moodle.school.edu",
         ...(url ? { link: { label: "Open in your browser", url } } : {}),
       });
+    } else if (stall && (/always/i.test(stall[1]!) || !TRIED_BEFORE.test(request.text))) {
+      await pause(STALLS_MS, request.signal);
     } else if (browse) {
       emit({ type: "step", itemId: `chrome-${turn}`, step: { kind: "browse", title: "Used Chrome" } });
       await whenAllowed(request, "browse", () => pause(Number(browse[1]) * 1000, request.signal));

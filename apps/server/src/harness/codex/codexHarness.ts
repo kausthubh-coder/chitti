@@ -31,6 +31,8 @@ export type SkillsList = { data: { cwd: string; skills: { name: string; scope: s
 type ActiveTurn = {
   turnId: string | null;
   calls: TurnRequest["calls"];
+  heard: TurnRequest["heard"];
+  quietItem: string | null;
   worked: boolean;
   acknowledge: () => void;
   emit: (event: HarnessEvent) => void;
@@ -63,9 +65,10 @@ export type CodexLive = {
   close(): void;
 };
 
-type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort" | "calls">;
+type TurnInput = Pick<TurnRequest, "answerId" | "signal" | "text" | "images" | "model" | "effort" | "calls" | "heard">;
 
 const NOT_CALLS = ["userMessage", "agentMessage", "reasoning", "plan", "contextCompaction"];
+const QUIET_ITEMS = ["reasoning", "contextCompaction"];
 
 const _readOnly = { type: "readOnly" as const, networkAccess: false };
 
@@ -114,10 +117,11 @@ export class CodexHarness implements Harness {
     private readonly log: (line: string) => void = () => {},
     command = ["codex", "app-server"],
     private readonly home: CodexHome | null = null,
+    answerMs?: number,
   ) {
     const { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM } = process.env;
     const env = { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM, CODEX_HOME: home?.dir, HOME: home?.home };
-    this.rpc = new CodexRpc(command, (request) => this.answer(request), log, env);
+    this.rpc = new CodexRpc(command, (request) => this.answer(request), log, env, undefined, answerMs);
     this.rpc.onNotification((n) => this.onNotification(n));
   }
 
@@ -303,6 +307,8 @@ export class CodexHarness implements Harness {
       const turn: ActiveTurn = {
         turnId: null,
         calls: request.calls,
+        heard: request.heard,
+        quietItem: null,
         worked: false,
         acknowledge: () => {
           if (request.answerId) accept();
@@ -326,7 +332,13 @@ export class CodexHarness implements Harness {
     });
     const abort = () => {
       const turn = this.active.get(session);
-      if (turn?.turnId) this.rpc.request("turn/interrupt", { threadId: session, turnId: turn.turnId }).catch(() => {});
+      if (!turn?.turnId) return;
+      this.rpc.request("turn/interrupt", { threadId: session, turnId: turn.turnId }).catch((error: unknown) => {
+        if (this.active.get(session) !== turn) return;
+        if (error instanceof CodexRejection) return turn.done("interrupted");
+        this.log("Codex didn't answer an interrupt. Restarting its app-server.");
+        return this.rpc.close();
+      });
     };
     request.signal.addEventListener("abort", abort, { once: true });
     try {
@@ -548,6 +560,10 @@ export class CodexHarness implements Harness {
       if (method === "item/started") turn.calls?.started(String(item.id), String(item.tool ?? item.type));
       if (method === "item/completed") turn.calls?.ended(String(item.id));
     }
+    if (method === "item/started" && QUIET_ITEMS.includes(String(item?.type))) turn.quietItem = String(item?.id);
+    if (method === "error" || (method === "item/completed" && String(item?.id) === turn.quietItem))
+      turn.quietItem = null;
+    turn.heard?.(turn.quietItem !== null);
     switch (method) {
       case "turn/started":
         turn.turnId ??= (params.turn as { id: string }).id;

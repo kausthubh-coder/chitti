@@ -22,6 +22,7 @@ export type CallGate = {
 
 export type Session = CallGate & {
   waiting(): boolean;
+  inCall(): boolean;
   leave(reason: string, limitMs: number): Promise<void>;
   turnedAway(): boolean;
   close(): void;
@@ -145,7 +146,8 @@ export function createSafePoint(log: EventLog, now: () => number = Date.now) {
     };
     sessions.add(session);
     const started = (id: string, tool: string) => void session.calls.set(id, { tool, since: now() });
-    const waiting = () => session.held > 0 || session.calls.size > 0 || session.asked.size > 0;
+    const inCall = () => session.held > 0 || session.calls.size > 0;
+    const waiting = () => inCall() || session.asked.size > 0;
     return {
       asked: (id) => void session.asked.add(id),
       forgetAsked() {
@@ -169,6 +171,7 @@ export function createSafePoint(log: EventLog, now: () => number = Date.now) {
         changed();
       },
       waiting,
+      inCall,
       async leave(reason, limitMs) {
         const until = now() + limitMs;
         session.leaving = reason;

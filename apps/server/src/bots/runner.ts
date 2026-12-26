@@ -72,6 +72,7 @@ import {
   sessionsInMemory,
   staleCards,
 } from "./session.logic.ts";
+import { SILENT_MS, type SilenceClock, watchSilence } from "./silence.ts";
 import {
   freeWorker,
   MAIN_WORKER,
@@ -105,6 +106,7 @@ export type RunnerDeps = {
   holdReportsMs?: number;
   onCall?: (botId: string) => boolean;
   answerRetryMs?: number;
+  silenceClock?: SilenceClock;
   safePoint?: SafePoint;
 };
 
@@ -119,6 +121,12 @@ const STEPS_ASIDE =
 
 const TASK_CHANGED =
   "The manager just updated your task. This call didn't go through. The updated task comes next, in this same conversation.";
+
+const WENT_SILENT =
+  "Chitti stopped this attempt because the model sent nothing for a long time. This call didn't go through.";
+
+const SILENT_MINUTES = `${SILENT_MS / 60_000} minutes`;
+const TRIED_AGAIN = `Heard nothing from the model for ${SILENT_MINUTES}, so tried again`;
 
 const NOT_HIM = "If a note says the user interrupted your last turn, that was Chitti: he didn't stop you.";
 
@@ -178,6 +186,7 @@ type Worker = Running & {
   trail: Trail;
   quiet: boolean;
   moved?: true;
+  wentSilent?: true;
   revision: number;
   claims: Set<string>;
   briefs: Set<string>;
@@ -349,6 +358,7 @@ export function createRunner(deps: RunnerDeps) {
   const answerRetries = new Map<string, ReturnType<typeof setTimeout>>();
   const managerWaits = new Map<string, ManagerWait>();
   const outagesInARow = new Map<string, number>();
+  const wentSilent = new Set<string>();
   const deferredSignals = new Map<string, SignalTurn>();
   const privateNextTurn = new Set<string>();
   const openTrails = new Map<string, string>();
@@ -447,6 +457,9 @@ export function createRunner(deps: RunnerDeps) {
 
   const isTakenOver = (botId: string) =>
     Object.values(log.state().cards).some((card) => card.botId === botId && card.status === "open" && card.heldBy);
+
+  const heHasItsScreen = (botId: string) =>
+    isTakenOver(botId) || Object.values(log.state().takeOvers).some(({ botIds }) => botIds.includes(botId));
 
   function stepAside(botId: string, manager: Manager) {
     if (manager.steppedAside || manager.controller.signal.aborted || isTakenOver(botId)) return;
@@ -745,14 +758,50 @@ export function createRunner(deps: RunnerDeps) {
   ) {
     const harness = harnesses[login]!;
     const calls = deps.safePoint?.open(botId, worker, harness.name === "codex");
-    const run = harness.run({ ...request, calls, signal: controller.signal }, emit);
+    const silence = new AbortController();
+    let quietIsNormal = false;
+    const listening = watchSilence({
+      clock: deps.silenceClock,
+      isExpected: () => quietIsNormal || !calls || calls.inCall() || heHasItsScreen(botId),
+      onSilent() {
+        if (closed || controller.signal.aborted) return;
+        deps.report?.(
+          `${botId}: ${worker ?? "manager"} on ${login} (${request.model}) sent nothing for ${SILENT_MINUTES}`,
+        );
+        void calls?.leave(WENT_SILENT, 0);
+        silence.abort();
+      },
+    });
+    const run = harness.run(
+      {
+        ...request,
+        calls,
+        heard(normal) {
+          quietIsNormal = normal;
+          listening.heard();
+        },
+        signal: AbortSignal.any([controller.signal, silence.signal]),
+      },
+      (event) => {
+        if (event.type !== "limits") listening.heard();
+        emit(event);
+      },
+    );
     active.set(run, { controller, calls });
     owner.calls = calls;
     owner.endWaits = request.tools.endWaits;
     try {
       const result = await run;
+      if (silence.signal.aborted && !controller.signal.aborted && result.status !== "completed")
+        return {
+          ...result,
+          status: "failed" as const,
+          error: `The model sent nothing for ${SILENT_MINUTES}.`,
+          failure: "silent" as const,
+        };
       return calls?.turnedAway() ? { ...result, status: "interrupted" as const, error: null } : result;
     } finally {
+      listening.stop();
       active.delete(run);
       calls?.close();
     }
@@ -1592,13 +1641,17 @@ export function createRunner(deps: RunnerDeps) {
     if (closed) return;
     const failure = result.status === "failed" ? (result.failure ?? failureFrom(result.error)) : null;
     const unconfirmed = failure === "unconfirmed";
+    const silent = failure === "silent";
     if (unconfirmed || result.status === "completed") startedWork = true;
     const steppedAside = manager.steppedAside && result.status !== "completed" && !b.stopped && !isPaused(botId);
     const isOut = failure !== null && !manager.controller.signal.aborted && takeOut(login, failure);
     const outages = failure === "outage" && startedWork ? (outagesInARow.get(botId) ?? 0) + 1 : 0;
-    const triesAgain = isOut || (failure === "outage" && outages <= MAX_OUTAGE_RETRIES);
+    const triesAgain =
+      isOut || (failure === "outage" && outages <= MAX_OUTAGE_RETRIES) || (silent && !wentSilent.has(botId));
+    if (!triesAgain) wentSilent.delete(botId);
+    else if (silent) wentSilent.add(botId);
     if (outages && triesAgain) outagesInARow.set(botId, outages);
-    else if (startedWork) outagesInARow.delete(botId);
+    else if (startedWork && !silent) outagesInARow.delete(botId);
     const usedSession = result.session || manager.session;
     if (result.status === "completed") acceptAnswer();
     for (const id of manager.told)
@@ -1616,6 +1669,7 @@ export function createRunner(deps: RunnerDeps) {
     } else if (harness === "claude" && !routineId && result.status !== "failed") compactWhenIdle(botId);
     if (triesAgain || steppedAside || (!keepsPartialReply && result.status !== "completed")) setAsideWords();
     if (!keepsPartialReply) writing = "";
+    if (silent && triesAgain && !steppedAside && !b.stopped) trail.add({ kind: "tool", title: TRIED_AGAIN });
     postSaidSoFar();
     b.manager = null;
     deps.live({ botId, itemId: messageId, text: null });
@@ -1720,8 +1774,8 @@ export function createRunner(deps: RunnerDeps) {
     const anotherLogin = subscriptions().some(
       ({ id }) => id !== login && readyAt(accessOf(id), Date.now()) <= Date.now(),
     );
-    if (triesAgain || (!startedWork && anotherLogin)) {
-      if (!isOut) rest(login);
+    if (triesAgain || (!startedWork && anotherLogin && !silent)) {
+      if (!isOut && !silent) rest(login);
       deps.report?.(`${botId}: ${login} manager unavailable (${result.error ?? "unknown error"})`);
       if (pendingAnswer && !answerAccepted) {
         const waiting = queued(botId).filter((entry) => entry.answerId !== answerId);
@@ -1732,12 +1786,12 @@ export function createRunner(deps: RunnerDeps) {
     if (routineRunIds.length)
       b.routineOutcome = {
         status: "failed",
-        reason: "The model call failed.",
+        reason: silent ? "The model stopped responding." : "The model call failed.",
       };
     signalTurn?.putBack(false, false);
     signalTurn?.done();
     bringBack(botId, unfinished);
-    if (pendingAnswer && !answerAccepted) return unconfirmed ? "unconfirmed" : undefined;
+    if (pendingAnswer && !answerAccepted) return unconfirmed || silent ? "unconfirmed" : undefined;
     finishReports(botId, [reportId]);
     b.failureItemId = deps.newId();
     deps.report?.(`${botId}: ${login} manager stopped (${result.error ?? "unknown error"})`);
@@ -1749,11 +1803,13 @@ export function createRunner(deps: RunnerDeps) {
         id: b.failureItemId,
         botId,
         at: Date.now(),
-        text: answerAccepted
-          ? `${nameOf(log.state(), botId)} received your card answer but couldn't finish the turn. Check the chat before continuing.`
-          : unconfirmed
-            ? "I lost contact before I could confirm what happened. Check the result before trying again."
-            : `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
+        text: silent
+          ? "The model stopped responding twice, so I stopped. Check what's already done, then tell me to go on."
+          : answerAccepted
+            ? `${nameOf(log.state(), botId)} received your card answer but couldn't finish the turn. Check the chat before continuing.`
+            : unconfirmed
+              ? "I lost contact before I could confirm what happened. Check the result before trying again."
+              : `${nameOf(log.state(), botId)} couldn't finish this turn. Send your message again to retry.`,
       },
     });
   }
@@ -1988,6 +2044,11 @@ export function createRunner(deps: RunnerDeps) {
           deps.report?.(`${botId}: ${name} moves off ${login} (${result.error ?? "unknown error"})`);
           continue;
         }
+        if (failure === "silent" && !worker.quiet && !worker.wentSilent) {
+          worker.wentSilent = true;
+          worker.trail.add({ kind: "tool", title: TRIED_AGAIN });
+          continue;
+        }
         b.workers.delete(name);
         const done = finishWorker(botId, b, worker, result, attempt.final, tokens, failure, isOut);
         const pausing = isPaused(botId);
@@ -2156,7 +2217,7 @@ export function createRunner(deps: RunnerDeps) {
         ? `\n\nPrevious assignment (background only, not approval): ${JSON.stringify(previous)}`
         : "";
     const recovery =
-      worker.revision || worker.moved || worker.carriesOn || previous
+      worker.revision || worker.moved || worker.wentSilent || worker.carriesOn || previous
         ? `\n\n${NOT_HIM} Check what already happened before continuing. Follow the latest update. Do not repeat actions or assume approval.`
         : "";
     const text =
@@ -2286,7 +2347,11 @@ export function createRunner(deps: RunnerDeps) {
     const kept = threadOf(botId, worker.name);
     if (kept && worker.name !== MAIN_WORKER && reason === "session")
       keepThread(botId, worker.name, kept.subscription, null);
-    return { event, report: `${head}\nFailed: ${result.error ?? "unknown error"}`, status };
+    const twice =
+      reason === "silent"
+        ? " Chitti already tried once more. Verify what already happened before repeating any action."
+        : "";
+    return { event, report: `${head}\nFailed: ${result.error ?? "unknown error"}${twice}`, status };
   }
 
   function stopWork(botId: string, name?: string): string {

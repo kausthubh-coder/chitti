@@ -346,6 +346,48 @@ test("a leftover result from the turn before doesn't close the tools of this one
   expect(open).toEqual([true, false]);
 });
 
+test("Claude says when it may be quiet for long: while it compacts and after its answer, never in between", async () => {
+  const harness = new ClaudeHarness();
+  const heard: boolean[] = [];
+  const at = (name: string) => log.push([name, heard.at(-1)]);
+  const log: [string, boolean | undefined][] = [];
+  claudeTalks(async function* (inbox) {
+    const first = await inbox.next();
+    yield { type: "system", subtype: "init", session_id: "s" };
+    at("started");
+    yield { type: "system", subtype: "status", status: "requesting", session_id: "s" };
+    yield { type: "system", subtype: "thinking_tokens", estimated_tokens: 900, estimated_tokens_delta: 900 };
+    at("thinking");
+    yield { type: "system", subtype: "status", status: "compacting", session_id: "s" };
+    at("compacting");
+    yield { type: "system", subtype: "compact_boundary", uuid: "k", session_id: "s" };
+    at("compacted");
+    yield { type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "backup" }], session_id: "s" };
+    yield* says("m", "The backup is running");
+    at("answering");
+    yield answered(first);
+    at("a command still runs");
+    yield* says("n", "The backup is done");
+    at("woken by the command");
+    yield answered();
+  });
+  const signal = new AbortController().signal;
+  const result = await harness.run(
+    { ...request("s", signal), heard: (quietIsNormal) => heard.push(quietIsNormal) },
+    () => {},
+  );
+  expect(result.status).toBe("completed");
+  expect(log).toEqual([
+    ["started", false],
+    ["thinking", false],
+    ["compacting", true],
+    ["compacted", false],
+    ["answering", false],
+    ["a command still runs", true],
+    ["woken by the command", false],
+  ]);
+});
+
 test("a helper's report is final: what it left running is stopped and says nothing more", async () => {
   const stopped: string[] = [];
   claudeTalks(async function* (inbox) {

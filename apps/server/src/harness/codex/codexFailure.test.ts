@@ -7,7 +7,7 @@ import type { HarnessEvent, TurnRequest } from "../harness.ts";
 import { CodexHarness } from "./codexHarness.ts";
 import { CodexRpc } from "./codexRpc.ts";
 
-function fixture(script: string, screen = false) {
+function fixture(script: string, screen = false, answerMs?: number) {
   const root = mkdtempSync(join(tmpdir(), "chitti-codex-failures-"));
   const path = join(root, "server.ts");
   const record = join(root, "methods");
@@ -39,12 +39,8 @@ function fixture(script: string, screen = false) {
   );
   const logs: string[] = [];
   const command = [process.execPath, path];
-  const harness = new CodexHarness((line) => logs.push(line), command, {
-    dir: root,
-    home: root,
-    computerUse: screen,
-    cuaRepl: screen ? { command: "fixture" } : null,
-  });
+  const home = { dir: root, home: root, computerUse: screen, cuaRepl: screen ? { command: "fixture" } : null };
+  const harness = new CodexHarness((line) => logs.push(line), command, home, answerMs);
   const events: HarnessEvent[] = [];
   const run = (options: Partial<TurnRequest> = {}) =>
     harness.run(
@@ -314,3 +310,58 @@ test("a terminal Codex rejection in the start reply settles without a second not
   expect(result.error).toContain("sign-in");
   expect(app.events.filter((event) => event.type === "accepted")).toHaveLength(0);
 }, 2000);
+
+test("Codex says when it may be quiet for long: while it reasons and while it compacts", async () => {
+  const app = fixture(`
+    if (method === "turn/start") {
+      start();
+      const item = (at, type, id) => notify("item/" + at, {turnId: "turn", item: {id, type}});
+      item("started", "reasoning", "r1");
+      notify("item/reasoning/summaryTextDelta", {turnId: "turn", itemId: "r1", delta: "Hm"});
+      item("completed", "reasoning", "r1");
+      item("started", "commandExecution", "c1");
+      item("completed", "commandExecution", "c1");
+      item("started", "contextCompaction", "k1");
+      item("completed", "contextCompaction", "k1");
+      item("started", "reasoning", "r2");
+      notify("error", {turnId: "turn", willRetry: true, error: {message: "Reconnecting... 1/5"}});
+      send({method: "account/rateLimits/updated", params: {rateLimits: {primary: null, secondary: null, rateLimitReachedType: null}}});
+      finish();
+      continue;
+    }
+  `);
+  const heard: boolean[] = [];
+  expect((await app.run({ heard: (quietIsNormal) => heard.push(quietIsNormal) })).status).toBe("completed");
+  expect(heard).toEqual([true, true, false, false, false, true, false, true, false, false]);
+});
+
+test("a stopped turn that Codex no longer runs ends right away", async () => {
+  const stop = new AbortController();
+  const app = fixture(`
+    if (method === "turn/start") { start(); notify("turn/started", {turn: {id: "turn"}}); continue; }
+    if (method === "turn/interrupt") { reject("no active turn to interrupt"); continue; }
+  `);
+  const result = await app.run({ signal: stop.signal, heard: () => stop.abort() });
+  expect(result).toEqual({ session: "fresh", status: "interrupted", error: null });
+});
+
+test("an app-server that doesn't answer an interrupt is restarted and the session goes on", async () => {
+  const stop = new AbortController();
+  const app = fixture(
+    `
+    if (method === "turn/start" && params.input[0].text === "Hang") {
+      start();
+      notify("turn/started", {turn: {id: "turn"}});
+      continue;
+    }
+    if (method === "turn/interrupt") continue;
+  `,
+    false,
+    300,
+  );
+  const hung = await app.run({ text: "Hang", signal: stop.signal, heard: () => stop.abort() });
+  expect(hung.status).toBe("failed");
+  expect(app.logs).toContain("Codex didn't answer an interrupt. Restarting its app-server.");
+  expect(await app.run({ session: "fresh" })).toEqual({ session: "fresh", status: "completed", error: null });
+  expect(app.calls().filter(([method]) => method === "initialize")).toHaveLength(2);
+});

@@ -289,6 +289,8 @@ export class ClaudeHarness implements Harness {
     let stillRunning: string[] = [];
     let reported = false;
     let idle = false;
+    let compacting = false;
+    let answered = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
     const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
@@ -443,6 +445,8 @@ export class ClaudeHarness implements Harness {
           (m.type === "system" && m.subtype === "task_started")
         )
           markStarted();
+        if (m.type === "stream_event") answered = false;
+        if (m.type === "system" && m.subtype === "status") compacting = m.status === "compacting";
         if (m.type === "stream_event") this.onStream(m as never, blocks, usage, emit, request.calls);
         else if (m.type === "assistant") this.onAssistant(m as never, emit, browsing);
         else if (m.type === "user" && Array.isArray(m.message.content)) {
@@ -476,6 +480,7 @@ export class ClaudeHarness implements Harness {
           );
           emit({ type: "limits", limits: this.lastLimits });
         } else if (m.type === "system" && m.subtype === "compact_boundary") {
+          compacting = false;
           const meta = (m as { compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number } })
             .compact_metadata;
           this.log(`Claude compacted the session from ${meta?.pre_tokens} to ${meta?.post_tokens ?? "?"} tokens`);
@@ -518,8 +523,10 @@ export class ClaudeHarness implements Harness {
           if (status === "completed") markStarted();
           for (const uuid of m.user_message_uuids ?? []) inbox.unanswered.delete(uuid);
           const parked = m.terminal_reason === "hook_stopped";
-          if (!inbox.unanswered.size || failure || parked) await finish();
+          answered = !inbox.unanswered.size || !!failure || parked;
+          if (answered) await finish();
         }
+        request.heard?.(compacting || answered);
       }
     } catch (caught) {
       if (request.signal.aborted) status = "interrupted";

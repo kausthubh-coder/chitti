@@ -38,6 +38,7 @@ import { moveOldBots } from "./bots/jobs.ts";
 import { createRunner, originKey, RESUME_AFTER_RESTART, withHeard } from "./bots/runner.ts";
 import { newScriptFolderProblem, scriptAccessTool } from "./bots/scriptAccess.ts";
 import { openSessions } from "./bots/sessions.ts";
+import type { SilenceClock } from "./bots/silence.ts";
 import { createStoppedJobs } from "./bots/stoppedJobs.ts";
 import { answersOutLoud, didntTalk, newsOnCall, scrubSpeech, withoutScreen } from "./calls/calls.logic.ts";
 import { type CallClient, createCalls } from "./calls/calls.ts";
@@ -167,6 +168,7 @@ export type AppOptions = {
   holdReportsMs?: number;
   noticeGraceMs?: number;
   answerRetryMs?: number;
+  silenceClock?: SilenceClock;
   t3Db?: string;
   t3?: T3Options | null;
   sampleThreads?: Record<string, ThreadDetail>;
@@ -421,6 +423,7 @@ export function createChitti(options: AppOptions) {
     holdReportsMs: options.holdReportsMs,
     onCall: (botId) => calls.busy().includes(botId),
     answerRetryMs: options.answerRetryMs,
+    silenceClock: options.silenceClock,
     safePoint,
   });
   const subscriptions = createSubscriptions({
