@@ -9,22 +9,26 @@ import {
   questionOf,
   waitingOn,
 } from "@chitti/core/questions.logic";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import type { Choice } from "@chitti/core/shortcuts.logic";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLanding } from "../../lib/reveal";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { Buttons, ListCard, OpenCard, Problem, useAnswer, useShown, WhoAsked } from "./Card";
 import { Clip } from "./CardFacts";
+import type { DraftStore } from "./drafts";
 
-export function AskCard({ ask }: { ask: OpenAsk }) {
+export function AskCard({ ask, draft }: { ask: OpenAsk; draft?: DraftStore | undefined }) {
   const { id, key, cards, questions } = ask;
-  if (questions) return <QuestionCard cards={cards} />;
+  if (questions) return <QuestionCard cards={cards} draft={draft} />;
   return key ? <ListCard ask={{ id, key, cards }} /> : <OpenCard card={cards[0]!} />;
 }
 
 const focusCard = (card: RefObject<HTMLElement | null>) => card.current?.focus({ preventScroll: true });
 
-function QuestionCard({ cards }: { cards: CardState[] }) {
+const never = () => () => {};
+
+function QuestionCard({ cards, draft }: { cards: CardState[]; draft: DraftStore | undefined }) {
   const [openId, setOpenId] = useState(cards[0]!.id);
   const [all, setAll] = useState(false);
   const within = useRef<HTMLElement>(null);
@@ -37,7 +41,14 @@ function QuestionCard({ cards }: { cards: CardState[] }) {
   const question = questionOf(asked.card)!;
   return (
     <section ref={within} tabIndex={-1} className="acard" aria-label={question.prompt}>
-      <Current key={asked.id} within={within} asked={asked} question={question} line={questionLine(asked, cards)} />
+      <Current
+        key={asked.id}
+        within={within}
+        asked={asked}
+        question={question}
+        line={questionLine(asked, cards)}
+        draft={draft}
+      />
       {others.length ? (
         <div className="cqs">
           {shown.map(({ id, card, waiter }) => {
@@ -73,11 +84,13 @@ function Current({
   asked,
   question,
   line,
+  draft,
 }: {
   within: RefObject<HTMLElement | null>;
   asked: CardState;
   question: Question;
   line: string;
+  draft: DraftStore | undefined;
 }) {
   const { prompt, body, hint, options } = question;
   const { busy, error, answer } = useAnswer(asked);
@@ -97,6 +110,14 @@ function Current({
   };
   const latest = useRef({ pick, write });
   latest.current = { pick, write };
+  useEffect(() => {
+    if (!draft || busy || !options.length) return;
+    const choices: Choice[] = typing ? options : [...options, { key: own, label: "Something else", own: true }];
+    const give = (key: string) => (key === own ? latest.current.write() : latest.current.pick(key));
+    return draft.ask({ cardId: asked.id, choices, give });
+  }, [draft, busy, options, typing, own, asked.id]);
+  const letter = useSyncExternalStore(draft?.subscribe ?? never, () => draft?.read().letter);
+  const marked = letter?.cardId === asked.id ? letter.key : error ? null : picked;
   useEffect(() => {
     const card = within.current;
     if (!card || !options.length) return;
@@ -150,7 +171,7 @@ function Current({
             <button
               key={option.key}
               type="button"
-              className={picked === option.key && !error ? "cop on" : "cop"}
+              className={marked === option.key ? "cop on" : "cop"}
               disabled={busy}
               onClick={() => pick(option.key)}
             >
@@ -159,7 +180,12 @@ function Current({
             </button>
           ))}
           {typing ? null : (
-            <button type="button" className="cop else" disabled={busy} onClick={write}>
+            <button
+              type="button"
+              className={marked === own ? "cop else on" : "cop else"}
+              disabled={busy}
+              onClick={write}
+            >
               <i>{own}</i>
               <span>Something else</span>
             </button>

@@ -9,6 +9,7 @@ import { clock } from "@chitti/core/today.logic";
 import { ArrowDown, ChevronLeft, ChevronRight, Monitor } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { somethingOnTop } from "../../lib/keys";
 import { useVisibleTiming } from "../../lib/paint";
 import { atScreen, onReturn } from "../../lib/read";
 import { useReveal } from "../../lib/reveal";
@@ -169,9 +170,11 @@ function StreamedReplies({ botId }: { botId: string }) {
     .map((l) => <StreamedReply key={l.itemId} live={l} />);
 }
 
-function OpenAsks({ botId }: { botId: string }) {
+function OpenAsks({ botId, draft }: { botId: string; draft: DraftStore }) {
   const { state } = useChitti();
-  return openAsks(state, botId).map((ask) => <AskCard key={ask.id} ask={ask} />);
+  return openAsks(state, botId).map((ask, index, all) => (
+    <AskCard key={ask.id} ask={ask} draft={index === all.length - 1 ? draft : undefined} />
+  ));
 }
 
 const atOf = (row: ChatRow) => ("items" in row ? row.items[0]!.at : "item" in row ? row.item.at : 0);
@@ -261,7 +264,7 @@ const ChatItems = memo(function ChatItems({
       {unsent.map((row) => (
         <UnsentMessage key={row.message.id} row={row} draft={draft} last={row === unsent.at(-1)} />
       ))}
-      <OpenAsks botId={s.bot.id} />
+      <OpenAsks botId={s.bot.id} draft={draft} />
       {first ? (
         <p className="ev" role="status">
           {first}
@@ -448,11 +451,7 @@ export function ChatView({
     const listen = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || e.defaultPrevented)
         return;
-      if (
-        !scroller.ref.current ||
-        document.querySelector("dialog[open],[role=dialog],.callscreen,.psheet,.screen-overlay,.tbscrim")
-      )
-        return;
+      if (!scroller.ref.current || somethingOnTop()) return;
       if (infoOpen && (e.target as Element | null)?.closest?.("aside")) return;
       e.preventDefault();
       setFinding(true);

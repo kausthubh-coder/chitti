@@ -99,15 +99,16 @@
   font: var(--t-meta);
   color: var(--ink3);
 }
-.cx .skillmenu kbd {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 5px;
-  font: 500 11px / 18px var(--font);
-  text-align: center;
-  color: var(--ink2);
-  background: var(--bubble);
+.cx .letterhint {
+  position: absolute;
+  inset: 11px 50px 11px 44px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+  font: 400 14px / 22px var(--font);
+  color: var(--ink3);
+  pointer-events: none;
 }
 .cx.phone .skillmenu {
   padding-left: 0;

@@ -3,6 +3,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
 import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
+import { chatStep, nextChat } from "@chitti/core/shortcuts.logic";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Pin, Plus, Search, Settings, SquarePen, X } from "lucide-react";
 import {
@@ -16,6 +17,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useOrderedBots } from "../../lib/bots";
+import { holdsText, onMac, somethingOnTop } from "../../lib/keys";
 import { revealMessage } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -183,6 +185,28 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
     return () => removeEventListener("keydown", onKey);
   }, [phone, find]);
 
+  const step = useRef((_by: 1 | -1) => {});
+  step.current = (by) => {
+    const { spot, pins, rest } = chatList(bots, { skipped });
+    const all = [...(spot ? [spot] : []), ...pins, ...(showHidden ? rest : withoutHidden(rest, hidden).shown)];
+    const botId = nextChat(
+      all.map(({ id }) => id),
+      current,
+      by,
+    );
+    if (botId) navigate({ name: "bot", botId });
+  };
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const by = chatStep(event);
+      if (!by || event.defaultPrevented || holdsText(event.target) || somethingOnTop()) return;
+      event.preventDefault();
+      step.current(by);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
   const openCard = current ? byId.get(current)?.card?.id : undefined;
   useEffect(() => {
     if (openCard && skipped.includes(openCard)) setSkipped(openCard, false);
@@ -287,7 +311,7 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
           type="button"
           className="tap"
           aria-label="Search chats"
-          title="Search (Ctrl K)"
+          title={`Search (${onMac ? "⌘" : "Ctrl"} K)`}
           onClick={find}
         >
           <Search className="i" />

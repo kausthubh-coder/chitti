@@ -387,6 +387,25 @@
 .cx .quietbtn.danger {
   color: var(--bad);
 }
+.cx kbd {
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font: 500 11px / 18px var(--font);
+  text-align: center;
+  color: var(--ink2);
+  background: var(--bubble);
+}
+.cx .gr kbd {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 24px;
+}
 .cx .donechip {
   flex: none;
   display: inline-flex;

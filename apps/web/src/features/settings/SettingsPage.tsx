@@ -1,9 +1,10 @@
 import { accountRows } from "@chitti/core/connections.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
-import { Bell, SunMoon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bell, Keyboard, SunMoon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { TOUCH_ONLY } from "../../lib/keys";
 import { navigate, type Route } from "../../lib/router";
-import { useChitti } from "../../lib/store";
+import { useChitti, useMedia } from "../../lib/store";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
 import { useSave } from "../../lib/useSave";
 import { Group, OpenRow, Problem, Row, Segments, SwitchRow } from "../../ui/kit";
@@ -20,6 +21,7 @@ import { HistoryPage } from "../history/HistoryPage";
 import { RulesPage } from "../rules/RulesPage";
 import { UsagePage, usePlans } from "../usage/UsagePage";
 import { PAGES } from "./pages";
+import { ShortcutsSheet } from "./Shortcuts";
 import "./settings.css";
 
 const LOOKS: { value: ThemeChoice; label: string }[] = [
@@ -88,6 +90,8 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   const plans = usePlans().data?.subscriptions ?? [];
   const { rows: devices, data } = useDevices();
   const key = useCallKey();
+  const touchOnly = useMedia(TOUCH_ONLY);
+  const [shortcuts, setShortcuts] = useState(false);
   const broken = accountRows(view?.apps ?? []).filter(({ account }) => account.health !== "working");
   const brokenServers = (view?.mcps ?? []).filter(needsHim);
   const needing = broken.length + brokenServers.length;
@@ -152,8 +156,12 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
           title="Look"
           end={<Segments label="Look" options={LOOKS} picked={theme} onPick={setTheme} />}
         />
+        {touchOnly ? null : (
+          <OpenRow icon={Keyboard} title="Keyboard shortcuts" value={<kbd>?</kbd>} onOpen={() => setShortcuts(true)} />
+        )}
       </Group>
       <Problem>{problem}</Problem>
+      {shortcuts ? <ShortcutsSheet onClose={() => setShortcuts(false)} /> : null}
     </div>
   );
 }

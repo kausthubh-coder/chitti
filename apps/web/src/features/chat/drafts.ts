@@ -1,4 +1,5 @@
 import type { Attachment, Bot, PagePart, Quote, Receipt, VoiceNote } from "@chitti/core/protocol";
+import type { Letter, Lettered } from "@chitti/core/shortcuts.logic";
 
 export const pendingChatKey = "chitti.pending-chat.v1";
 export function forgetChatRecovery() {
@@ -16,7 +17,15 @@ export type Draft = {
   part?: PagePart | undefined;
   voiceNote?: VoiceNote | undefined;
 };
-type State = { current: Draft; saved: Draft[]; notice: string; uploading: boolean };
+export type Asked = Lettered & { give: (key: string) => void };
+type State = {
+  current: Draft;
+  saved: Draft[];
+  notice: string;
+  uploading: boolean;
+  asked: Asked | null;
+  letter: Letter | null;
+};
 
 const empty = (): Draft => ({ text: "", files: [], reply: null });
 const occupied = (d: Draft) => Boolean(d.text || d.reply || d.part || d.files.length);
@@ -25,13 +34,14 @@ export function releaseFiles(files: Pending[]) {
 }
 
 function createDraft() {
-  let state: State = { current: empty(), saved: [], notice: "", uploading: false };
+  let state: State = { current: empty(), saved: [], notice: "", uploading: false, asked: null, letter: null };
   const listeners = new Set<() => void>();
   const update = (patch: Partial<State>) => {
-    state = { ...state, ...patch };
+    state = { ...state, ...(patch.current ? { letter: null } : {}), ...patch };
     for (const notify of listeners) notify();
   };
-  const edit = (patch: Partial<Draft>) => update({ current: { ...state.current, ...patch } });
+  const edit = (patch: Partial<Draft>, letter: Letter | null = null) =>
+    update({ current: { ...state.current, ...patch }, letter });
   return {
     read: () => state,
     subscribe(listener: () => void) {
@@ -41,6 +51,12 @@ function createDraft() {
       };
     },
     edit,
+    ask(asked: Asked) {
+      update({ asked });
+      return () => {
+        if (state.asked === asked) update({ asked: null });
+      };
+    },
     notice(message: string) {
       update({ notice: message });
     },

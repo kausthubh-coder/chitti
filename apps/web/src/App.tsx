@@ -11,6 +11,7 @@ import { ScreenBoundary } from "./features/screen/ScreenBoundary";
 import { ScreenOnly } from "./features/screen/ScreenOnly";
 import { ScreenOverlay } from "./features/screen/Viewer";
 import { isSettings, Settings } from "./features/settings/SettingsPage";
+import { ShortcutsKey } from "./features/settings/Shortcuts";
 import { ThreadView } from "./features/threads/ThreadView";
 import { useOrderedBots } from "./lib/bots";
 import { useChatBadge } from "./lib/read";
@@ -105,6 +106,7 @@ function Main() {
       <ScreenBoundary>
         <ScreenOverlay phone={phone} />
       </ScreenBoundary>
+      <ShortcutsKey />
       <CallLayer phone={phone} covered={phone && (info || live !== null)} onUncover={closeInfo} />
     </div>
   );

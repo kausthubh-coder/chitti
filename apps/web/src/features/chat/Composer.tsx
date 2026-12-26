@@ -1,4 +1,5 @@
 import type { Bot } from "@chitti/core/protocol";
+import { type Letter, letterChoice, pressedLetter } from "@chitti/core/shortcuts.logic";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
 import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { TOUCH_ONLY } from "../../lib/keys";
 import { delivery, useChitti, useNow } from "../../lib/store";
 import { calls } from "../call/callSession";
 import type { DraftStore, Pending } from "./drafts";
@@ -77,10 +79,14 @@ export function Composer({
     notice: note,
     saved,
     uploading,
+    asked,
+    letter,
   } = useSyncExternalStore(draft.subscribe, draft.read);
   const { status } = useChitti();
   const { sessionError } = useSyncExternalStore(delivery.subscribe, delivery.read);
   const replying = reply?.quote;
+  const pressed = useRef<Letter | null>(null);
+  const choice = letterChoice(asked, letter);
   const [frame, setFrame] = useState<ScreenFrame | null>(null);
   const capture = useRef<AbortController | null>(null);
   const [picking, setPicking] = useState(false);
@@ -134,8 +140,8 @@ export function Composer({
     if (replying || part) area.current?.focus();
   }, [replying, part]);
 
-  const update = (value: string) => {
-    draft.edit({ text: value });
+  const update = (value: string, letter: Letter | null = null) => {
+    draft.edit({ text: value }, letter);
     setActiveSkill(0);
   };
   const stopDictation = useCallback(() => {
@@ -155,6 +161,11 @@ export function Composer({
   );
 
   const send = () => {
+    if (asked && choice) {
+      update("");
+      asked.give(choice.key);
+      return;
+    }
     if (uploading || picking) return;
     stopDictation();
     setListening(false);
@@ -163,7 +174,10 @@ export function Composer({
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    pressed.current = null;
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    const empty = !text && !pending.length && !reply && !part && !uploading;
+    if (asked && empty && !matchMedia(TOUCH_ONLY).matches) pressed.current = pressedLetter(asked, e.nativeEvent);
     if (e.key === "Enter" && e.repeat) {
       e.preventDefault();
       return;
@@ -190,9 +204,14 @@ export function Composer({
       }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-      if (!(e.ctrlKey || e.metaKey) && window.matchMedia("(pointer: coarse) and (hover: none)").matches) return;
+      if (!(e.ctrlKey || e.metaKey) && matchMedia(TOUCH_ONLY).matches) return;
       e.preventDefault();
       send();
+    }
+    if (e.key === "Escape" && choice) {
+      e.preventDefault();
+      update(text);
+      return;
     }
     if (e.key === "Escape" && (replying || part)) {
       e.preventDefault();
@@ -460,10 +479,23 @@ export function Composer({
             aria-activedescendant={
               skillMenuOpen ? `${skillMenuId}-${Math.min(activeSkill, suggestions.length - 1)}` : undefined
             }
-            onChange={(e) => update(e.target.value)}
+            onChange={(e) => {
+              const { value } = e.target;
+              update(value, pressed.current?.key === value.toUpperCase() ? pressed.current : null);
+            }}
             onKeyDown={onKey}
             onPaste={onPaste}
           />
+          <span className="letterhint" role="status">
+            {choice ? (
+              <>
+                <kbd>Enter</kbd>
+                <span className="ell">
+                  {choice.own ? "Write your own answer" : `Answer ${choice.key}: ${choice.label}`}
+                </span>
+              </>
+            ) : null}
+          </span>
           {listening ? (
             <Recording onStop={dictate} />
           ) : (
@@ -484,7 +516,13 @@ export function Composer({
                 </button>
               ) : null}
               {text.trim() || pending.length ? (
-                <button type="button" className="snd" disabled={uploading || picking} onClick={send} aria-label="Send">
+                <button
+                  type="button"
+                  className="snd"
+                  disabled={uploading || picking}
+                  onClick={send}
+                  aria-label={choice ? `Answer ${choice.key}` : "Send"}
+                >
                   <ArrowUp className="i s" strokeWidth={2.5} />
                 </button>
               ) : talking ? null : (
