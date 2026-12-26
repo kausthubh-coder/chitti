@@ -4,14 +4,19 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { createDelivery } from "../features/chat/delivery";
 import { hearVoice } from "../features/chat/hearVoice";
 import { sendFile } from "../features/chat/sendFile";
+import { forgetList, savedList, savedListKey, saveList } from "./savedList";
 
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 const androidScreen =
   location.pathname.startsWith("/screen/") &&
   (new URLSearchParams(location.search).get("client") === "android" || "ReactNativeWebView" in window);
+let signedOut = false;
 function signInAgain(removed: boolean) {
+  if (signedOut) return;
+  signedOut = true;
   delivery.reset();
+  forgetList();
   const query = new URLSearchParams({ next: location.pathname + location.search });
   if (removed) query.set("removed", "1");
   location.replace(`${DEVICE_SIGN_IN_PATH}?${query}`);
@@ -23,8 +28,12 @@ async function checkDeviceSession() {
   return response;
 }
 
+const FAST_RETRIES = 60;
+
 export const client = createClient({
   url: wsUrl,
+  saved: androidScreen ? null : savedList(),
+  retryMs: (attempt) => Math.min(attempt < FAST_RETRIES ? 1_000 : 5_000, 400 * 2 ** attempt),
   onSynced() {
     void delivery.connect();
   },
@@ -58,8 +67,13 @@ window.addEventListener("pageshow", (event) => {
   }
 });
 addEventListener("online", () => client.reconnectNow());
+window.addEventListener("storage", (event) => {
+  if (event.key === savedListKey && event.newValue === null && event.storageArea === localStorage) signInAgain(false);
+});
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") client.reconnectNow(true);
+  if (document.visibilityState === "visible") return client.reconnectNow(true);
+  const { state, hasState } = client.getSnapshot();
+  if (hasState && !signedOut && !androidScreen) saveList(state);
 });
 
 export function useChitti() {

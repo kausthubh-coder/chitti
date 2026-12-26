@@ -17,6 +17,7 @@ import { useChatBadge } from "./lib/read";
 import { navigate, parse, useRoute } from "./lib/router";
 import { useChitti, useMedia } from "./lib/store";
 import { AvatarOnline } from "./ui/Avatar";
+import { Offline } from "./ui/Offline";
 
 export function App() {
   const route = useRoute();
@@ -69,12 +70,18 @@ function Main() {
   const profile = botId !== null && info && (phone || !live) && !(making && !phone);
 
   const main = botId ? (
-    <div
-      className="chat-under"
-      inert={thread !== null || (phone && live !== null) || (phone && (info || making !== null))}
-    >
-      <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={profile} onInfo={toggleInfo} />
-    </div>
+    !hasState && !state.bots[botId] ? (
+      <div className={phone ? "pscreen" : "col"}>
+        <header className="hd">{phone ? <Offline /> : null}</header>
+      </div>
+    ) : (
+      <div
+        className="chat-under"
+        inert={thread !== null || (phone && live !== null) || (phone && (info || making !== null))}
+      >
+        <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={profile} onInfo={toggleInfo} />
+      </div>
+    )
   ) : route.name === "needs" ? (
     <NeedsYou phone={phone} />
   ) : isSettings(route) ? (
