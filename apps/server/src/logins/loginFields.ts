@@ -13,7 +13,7 @@ export type PageFields = { controls: PageControl[]; text: string; settled: boole
 export type FoundControl = { sessionId: string | undefined; objectId: string; host: string; address: string };
 export type FoundControls = Partial<Record<StepField, FoundControl>>;
 
-type DomNode = {
+export type DomNode = {
   backendNodeId: number;
   nodeName: string;
   attributes?: string[];
@@ -224,7 +224,7 @@ async function readFields(
   };
 }
 
-async function objectFor(cdp: Cdp, sessionId: string | undefined, backendNodeId: number, signal: AbortSignal) {
+export async function objectFor(cdp: Cdp, sessionId: string | undefined, backendNodeId: number, signal: AbortSignal) {
   const { object } = await cdp.send<{ object: { objectId: string } }>(
     "DOM.resolveNode",
     { backendNodeId },
@@ -237,7 +237,7 @@ async function objectFor(cdp: Cdp, sessionId: string | undefined, backendNodeId:
 const withHelpers = (run: (...given: never[]) => unknown, ...helpers: ((...given: never[]) => unknown)[]) =>
   `function (...given) { ${helpers.join("; ")}; return (${run}).apply(this, given); }`;
 
-async function readFrom<T>(
+export async function readFrom<T>(
   cdp: Cdp,
   sessionId: string | undefined,
   objectId: string,

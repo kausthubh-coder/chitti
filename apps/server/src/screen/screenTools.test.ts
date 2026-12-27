@@ -342,7 +342,7 @@ test("DownloadsPerSite: a yes covers one site for one turn, and switching downlo
   access("school", { downloads: "ask" });
   const visit = { ...downloadPrompt(site), tool_name: "access_browser_origin" };
   expect(await prompt("school", "browser", visit)).toBe(true);
-  expect(await prompt("school", "browser", { ...visit, tool_name: "upload_browser_files" })).toBe(true);
+  expect(await prompt("school", "browser", { ...visit, tool_name: "upload_browser_files" })).toBe(false);
   expect(await prompt("school", "browser", { ...visit, sensitive_data: "browsing_history" })).toBe(false);
   expect(await prompt("school", "browser", downloadPrompt("https://school.example@other.example"))).toBe(false);
   expect(cards()).toEqual([]);

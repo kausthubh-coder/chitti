@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { jsonWithoutKeys } from "../logins/serviceKeys.logic.ts";
 import type { ScreenEvent } from "../screen/screenTools.ts";
 import type { ScreenOutcome } from "../usage/ledger.ts";
+import { UPLOAD_PROMPT, USE_ATTACH_FILE } from "./browserUse.logic.ts";
 import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -32,6 +33,7 @@ type Call = {
   id: Message["id"];
   prompts: AbortController;
   running: boolean;
+  triedUpload?: boolean;
   finish: (outcome: ScreenOutcome, reply?: () => void) => void;
 };
 
@@ -117,6 +119,8 @@ const guard = (params: object, signal: AbortSignal) =>
   });
 
 async function decidePrompt(message: Message) {
+  const { tool_name: wants } = (message.params?._meta ?? {}) as { tool_name?: unknown };
+  if (current && wants === UPLOAD_PROMPT) current.triedUpload = true;
   const allowed = current
     ? await guard({ prompt: message.params?._meta }, current.prompts.signal)
         .then(async (response) => ((await response.json()) as { ok?: boolean }).ok === true)
@@ -269,6 +273,7 @@ const replies = eachLine(runtime.stdout, (line) => {
   else if (current?.id === message.id && current?.running) {
     const call = current;
     call.running = false;
+    if (call.triedUpload) message.result?.content?.push({ type: "text", text: USE_ATTACH_FILE });
     call.finish(outcomeOf(message), () => toBot(message));
   }
 }).finally(() => process.exit());

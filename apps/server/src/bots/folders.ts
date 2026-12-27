@@ -31,11 +31,12 @@ export const PLUGIN_SKILLS = join(import.meta.dir, "plugin-skills");
 const BUILT_IN_MARK = ".chitti-built-in";
 const RETIRED_SKILL_SOURCES = [join("vendor", "cursor-plugins", "pstack"), join("vendor", "tstack")];
 export const botFolder = (home: string, id: string) => join(botsRoot(home), id);
-export async function botFile(home: string, id: string, path: string) {
+export async function botFile(home: string, id: string, path: string, granted: readonly string[] = []) {
   const folder = await realpath(botFolder(home, id)).catch(() => null);
   const file = folder ? await realpath(resolve(folder, path)).catch(() => null) : null;
   const info = file ? await stat(file).catch(() => null) : null;
-  if (!folder || !file?.startsWith(folder + sep) || !info?.isFile())
+  const allowed = folder && file && [folder, ...granted].some((root) => file.startsWith(root + sep));
+  if (!allowed || !info?.isFile())
     throw new Error(`There's no file at ${path} in your folder. Use a path like files/resume.pdf.`);
   return { path: file, size: info.size };
 }

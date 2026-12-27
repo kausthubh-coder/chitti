@@ -82,7 +82,7 @@ const site = Bun.serve({
     return new Response(
       `<title>Page</title><a href="${pathname}/next">Next</a><form method="post"><input name="note"></form>
         <button onclick="if (confirm('Leave?')) location.href += '/agreed'">Agree</button>
-        <a href="/statement.csv" download>Statement</a>`,
+        <a href="/statement.csv" download>Statement</a><label>Paper<input type="file"></label>`,
       { headers: { "content-type": "text/html" } },
     );
   },
@@ -92,6 +92,19 @@ const FORM = "document.forms[0].submit()";
 const REDIRECT = 'setTimeout(() => (location.href += "/redirected"), 300)';
 const POPUP = 'void window.open(location.href + "/popup")';
 
+async function chitti(name: string, args: object) {
+  const response = await fetch(endpoint.url, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${endpoint.token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const { result } = (await response.json()) as Reply;
+  return result?.content?.map((part) => part.text).join("\n") ?? "";
+}
 async function waitFor(what: string, check: () => Promise<boolean>) {
   const deadline = Date.now() + 5000;
   while (!(await check())) {
@@ -168,23 +181,31 @@ try {
   assert.match(saved, /saved/);
   console.log("ok a call can start by waiting for a download");
 
+  const refused = await send("tools/call", {
+    name: "js",
+    arguments: {
+      code: `var opening = mine.playwright.waitForEvent("filechooser", { timeoutMs: 8000 });
+        await mine.playwright.locator("input[type=file]").click({});
+        await (await opening).setFiles(["/etc/hosts"]);`,
+    },
+  });
+  const held = `nodeRepl.write(await mine.playwright.evaluate(() => [...document.querySelector("[type=file]").files].map((file) => file.name).join() || "nothing"))`;
+  assert.match(refused.result?.content?.map((part) => part.text).join("\n") ?? "", /Call Chitti's attach_file/);
+  assert.match(await js(held), /nothing/);
+  await Bun.write(join(home, "bots", "probe", "files", "resume.pdf"), "resume");
+  const page = `${site.url}mine/next/redirected`;
+  const listed = await chitti("attach_file", { site: page });
+  const field = /(\S+) "Paper"/.exec(listed)?.[1];
+  assert(field, listed);
+  assert.match(await chitti("attach_file", { site: page, files: ["files/resume.pdf"], field }), /Attached resume\.pdf/);
+  assert.match(await js(held), /resume\.pdf/);
+  console.log(
+    "ok the runtime can't choose a file and names attach_file, which attaches it, and the bot sees it on the page",
+  );
+
   const agree = `await mine.playwright.getByRole("button", { name: "Agree" }).click({})`;
   await send("tools/call", { name: "js", arguments: { code: agree } });
-  const answered = await fetch(endpoint.url, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${endpoint.token}`,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "page_dialog", arguments: { answer: "accept" } },
-    }),
-  });
-  assert.match(await answered.text(), /Accepted the confirm/);
+  assert.match(await chitti("page_dialog", { answer: "accept" }), /Accepted the confirm/);
   await waitFor("/agreed", async () => (await chrome.pages()).some((page) => page.url.endsWith("/redirected/agreed")));
   assert.match(await js('nodeRepl.write(await mine.playwright.locator("a").first().innerText({}))'), /Next/);
   console.log("ok a page moves on when its dialog is answered between calls, and the bot can read it");

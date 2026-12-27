@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { isWebSite } from "@chitti/core/approval.logic";
 import { bookedProblem, bookedRows } from "@chitti/core/bookings.logic";
@@ -14,6 +15,7 @@ import {
 } from "@chitti/core/protocol";
 import { z } from "zod";
 import { botFile } from "../bots/folders.ts";
+import { allowedFile } from "../bots/scriptAccess.ts";
 import { pageOf } from "../bots/workers.logic.ts";
 import { APPROVAL_ASKED, askedReply, type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest } from "../cards/execution.ts";
@@ -191,7 +193,7 @@ export function createApprovals(deps: {
         .min(1)
         .max(1024)
         .optional()
-        .describe("A file you'll upload or attach, as a path in your folder like files/resume.pdf"),
+        .describe("A file you upload or attach, as the path you gave attach_file, like files/resume.pdf"),
     }),
     async run({ why, action, title, site, details, payment, booking: block, preview, email, written, file }, ctx) {
       if (action === "pay" && !payment)
@@ -208,7 +210,9 @@ export function createApprovals(deps: {
       if (owner)
         return `${owner} is already on this form. No card was shown. Leave it to them and report what you have.`;
       const work = cards.assignment(ctx.botId);
-      const attached = file ? await botFile(deps.botsHome, ctx.botId, file) : null;
+      const attached = file
+        ? await allowedFile(deps.botsHome, log.state().bots[ctx.botId]!.bot, file, homedir())
+        : null;
       const { id, card, says, rule, request, before } = await review(
         ctx.botId,
         {

@@ -25,7 +25,11 @@ test("the bot writes every message and does the work with the same hands as its 
   );
   expect(prompt).not.toContain("Delegate long browser tasks");
   const helper = workerInstructions(bot("infra"), "/bots/infra", "sol", true);
-  for (const line of ["chitti_chrome drives your own Chrome", "cua_repl drives the Mac's apps"]) {
+  for (const line of [
+    "chitti_chrome drives your own Chrome",
+    "to attach a file to a page, find attach_file with ToolSearch",
+    "cua_repl drives the Mac's apps",
+  ]) {
     expect(prompt).toContain(line);
     expect(helper).toContain(line);
   }

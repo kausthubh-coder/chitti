@@ -107,6 +107,7 @@ import { openRoutineHistory } from "./routines/history.ts";
 import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
+import { attachFileTool } from "./screen/attachFile.ts";
 import { CONTROL_GRACE_MS, createBrowserStreams } from "./screen/browserStream.ts";
 import { needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
@@ -676,7 +677,18 @@ export function createChitti(options: AppOptions) {
       ...cards.tools,
       findPlacesTool(maps),
       scriptAccessTool({ log, home: homedir(), managerHarness: runner.managerHarness, show: cards.show }),
-      ...(options.browse ? [pageDialogTool(dialogs, leases, log)] : []),
+      ...(options.browse
+        ? [
+            pageDialogTool(dialogs, leases, log),
+            attachFileTool({
+              log,
+              leases,
+              botsHome: options.home,
+              userHome: homedir(),
+              chromeFor: browsers.chromeFor,
+            }),
+          ]
+        : []),
       makePdfTool({ log, botsHome: options.home, userHome: homedir() }),
       pages.tool,
       sharing.tool,

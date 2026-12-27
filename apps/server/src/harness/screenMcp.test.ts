@@ -11,6 +11,7 @@ type Guarded = {
     since?: number;
     done?: { tool: string; outcome: string };
     resting?: true;
+    prompt?: { tool_name: string };
   };
 };
 
@@ -34,6 +35,7 @@ function startRuntime(options: { browsers?: string; checkMs?: number; agent?: st
       const { params } = (await request.json()) as Guarded;
       asked.push(params);
       if (params.done) return Response.json({ ok: true });
+      if (params.prompt) return Response.json({ ok: false });
       const calls = params.resting ? rests : screens;
       return new Response(new ReadableStream<string>({ start: (stream) => void calls.push(stream) }));
     },
@@ -72,7 +74,10 @@ function startRuntime(options: { browsers?: string; checkMs?: number; agent?: st
       buffer = lines.pop()!;
       for (const line of lines) {
         const { id, result } = JSON.parse(line);
-        replies.set(id, { text: result.content[0].text, isError: result.isError === true });
+        replies.set(id, {
+          text: result.content.map((part: { text: string }) => part.text).join("\n"),
+          isError: result.isError === true,
+        });
       }
     }
   })();
@@ -175,6 +180,19 @@ test("TakenBeforeItStarts: a call still waiting on the browser check never start
   await bot.screen(1, { type: "held", seq: 10 });
   expect((await bot.reply(2)).text).toBe("ran look");
   expect(ran(bot.heard())).not.toContain("click");
+});
+
+test("UseAttachFile: when the runtime may not choose a file, the bot hears which tool to use, once", async () => {
+  const bot = startRuntime();
+  bot.call(1, "upload");
+  await bot.screen(0, { type: "held", seq: 5 });
+  expect((await bot.reply(1)).text).toStartWith(
+    "upload decline\nNothing was attached: chitti_chrome can't choose files. Call Chitti's attach_file",
+  );
+  expect(bot.asked.flatMap(({ prompt }) => prompt ?? [])).toEqual([{ tool_name: "upload_browser_files" }]);
+  bot.call(2, "look");
+  await bot.screen(1, { type: "held", seq: 6 });
+  expect((await bot.reply(2)).text).toBe("ran look");
 });
 
 test("Refused: a refused call never reaches the runtime", async () => {

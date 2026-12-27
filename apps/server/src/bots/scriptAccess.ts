@@ -1,7 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { botName } from "@chitti/core/bots.logic";
-import type { ApprovalCard, AppState, EventBody, HarnessName } from "@chitti/core/protocol";
+import type { ApprovalCard, AppState, Bot, EventBody, HarnessName } from "@chitti/core/protocol";
 import {
   askedGrant,
   MAX_SCRIPT_FOLDERS,
@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { botFile } from "./folders.ts";
 import { FOLDER_SPELLING, scriptFolderProblem } from "./scriptAccess.logic.ts";
 
 export function resolveScriptFolder(input: string, home: string): { folder: string } | { problem: string } {
@@ -41,6 +42,11 @@ export function checkedScriptGrant(grant: ScriptGrant, home: string): ScriptGran
       return "folder" in checked && checked.folder === folder;
     }),
   };
+}
+
+export function allowedFile(botsHome: string, bot: Bot, path: string, home: string) {
+  const { folders } = checkedScriptGrant(scriptGrantOf(screenAccessOf(bot)), home);
+  return botFile(botsHome, bot.id, path.startsWith("~/") ? join(home, path.slice(2)) : path, folders);
 }
 
 export const SCRIPT_ACCESS_ASKED =

@@ -60,6 +60,7 @@ test("a bot starts with the everyday tools under 8,000 tokens, and the rest wait
       "work",
     ]);
     expect(tools.length).toBeGreaterThan(loaded.length + 10);
+    expect(tools.map(({ name }) => name)).toContain("attach_file");
     const size = loaded.reduce(
       (total, { name, description, inputSchema }) =>
         total + JSON.stringify({ name, description, inputSchema }).length / CHARS_PER_TOOL_TOKEN,

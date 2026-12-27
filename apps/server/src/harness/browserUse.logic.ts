@@ -22,10 +22,14 @@ export const ComputerPrompt = z.object({
   riskLevel: z.string().max(60).optional(),
 });
 
+export const UPLOAD_PROMPT = "upload_browser_files";
+export const USE_ATTACH_FILE =
+  "Nothing was attached: chitti_chrome can't choose files. Call Chitti's attach_file (find it with ToolSearch) with this page's address and the file's path. It works for file fields and for buttons that open a file chooser, so don't press the button first.";
+
 export const BrowserPrompt = z.object({
   connector_id: z.literal("browser-use"),
   codex_approval_kind: z.literal("mcp_tool_call"),
-  tool_name: z.enum(["access_browser_origin", "upload_browser_files", "download_browser_files"]),
+  tool_name: z.enum(["access_browser_origin", "download_browser_files"]),
   sensitive_data: z.never().optional(),
   origin: z
     .string()

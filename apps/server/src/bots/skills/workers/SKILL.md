@@ -16,7 +16,7 @@ description: How bots get work done, and when the bot runs helpers in parallel. 
 
 `chitti_chrome` runs JavaScript that drives this bot's own Chrome. The first call is one entry point on its own, like `await cua.createBrowserTab("chrome", "https://...")`; its result documents the whole API. Other workers share this Chrome, so stay on your own tabs. Tabs stay open between turns, and `await cua.listTabs()` finds them.
 
-- Attach files through the page's own file chooser with a full path in your folder. Files the page downloads land where the API says; copy what you need into your folder.
+- Attach files with `attach_file` (find it with ToolSearch), not through a file chooser: `chitti_chrome` can't choose files. See Files in the cards skill. Files the page downloads land where the API says; copy what you need into your folder.
 - A page dialog (alert, confirm, prompt, "Leave site?") holds up every call on that tab. `page_dialog` shows it and answers it. A confirm that pays, sends, posts, submits or deletes is the final click of that action.
 - Kausthubh or another bot may have the screen. A call waits its turn. If he used your Chrome meanwhile, the call says so and does not run: look again and carry on from what he left.
 
