@@ -204,6 +204,9 @@
 .cx.phone .needs {
   padding-inline: 4px;
 }
+.cx .needs .acard > :is(.cbtns, .cops) {
+  position: static;
+}
 .cx .needswho {
   align-self: flex-start;
   display: flex;
