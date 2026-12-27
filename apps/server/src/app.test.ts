@@ -440,7 +440,7 @@ test("writing work goes to an Opus worker in its own session, apart from the man
   c.close();
 });
 
-test("a bot runs as many helpers as it has jobs, and stop_work can stop one by name", async () => {
+test("a bot runs a helper for each of four jobs, and stop_work can stop one by name", async () => {
   const { port, chitti } = boot(0, 2000);
   const c = await client(port);
   c.send({ type: "bot.create", id: "research", job: "", apps: [] });
@@ -3743,7 +3743,7 @@ test("a turn written before origins replays as chat", () => {
   }
 });
 
-test("the manager can give independent work to more than three workers, address the tenth and stop everyone", async () => {
+test("the manager can give independent work to four workers, is refused a fifth, and can address the last and stop everyone", async () => {
   const { port, chitti } = boot(0, 2000);
   await dispatchOverHttp(port, { type: "bot.create", id: "engineering", apps: [], job: "" });
   const { url, token } = chitti.gateway.endpoint("engineering", "manager");
@@ -3766,16 +3766,17 @@ test("the manager can give independent work to more than three workers, address 
     return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
   };
   try {
-    for (let i = 1; i <= 10; i++) expect(await delegate(i)).toContain(`helper "sol${i === 1 ? "" : `-${i}`}"`);
-    expect(chitti.log.state().bots.engineering!.works).toHaveLength(10);
-    expect(chitti.runner.stopWork("engineering", "sol-10")).toBe("Stopped Sol 10.");
+    for (let i = 1; i <= 4; i++) expect(await delegate(i)).toContain(`helper "sol${i === 1 ? "" : `-${i}`}"`);
+    expect(await delegate(5)).toStartWith("No new work started. You already have 4 helpers running");
+    expect(chitti.log.state().bots.engineering!.works).toHaveLength(4);
+    expect(chitti.runner.stopWork("engineering", "sol-4")).toBe("Stopped Sol 4.");
   } finally {
     chitti.runner.stopWork("engineering");
   }
   await fallbackWaitFor(() => !chitti.log.state().bots.engineering!.turn);
   expect(
     chitti.log.ofTypes(["work.ended"], 0).filter((e) => e.type === "work.ended" && e.status === "interrupted"),
-  ).toHaveLength(10);
+  ).toHaveLength(4);
 });
 
 test("deleting a bot invalidates both MCP endpoints even if its name is reused", async () => {

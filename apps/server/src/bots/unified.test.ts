@@ -648,6 +648,102 @@ test("a change before session startup reaches the same worker even when the firs
   expect(Object.keys(f.app.log.state().failedRuns ?? {})).toEqual([]);
 });
 
+function heldHelpers(f: ReturnType<typeof fixture>) {
+  type End = "completed" | "failed" | "limit";
+  const running = new Map<string, (end: End) => void>();
+  spyOn(f.codex, "run").mockImplementation(async (request) => {
+    const done = Promise.withResolvers<End | "interrupted">();
+    const brief = request.text.split("\n")[0]!;
+    running.set(brief, done.resolve);
+    request.signal.addEventListener("abort", () => done.resolve("interrupted"));
+    const end = await done.promise;
+    running.delete(brief);
+    const session = `session-${brief}`;
+    if (end === "limit") return { session, status: "failed", error: "usage limit reached", failure: "limit" };
+    return { session, status: end, error: end === "failed" ? "It broke" : null };
+  });
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 400 && !check(); i++) await Bun.sleep(5);
+    expect(check()).toBe(true);
+  };
+  return {
+    running,
+    until,
+    works: (id = botId) => f.app.log.state().bots[id]?.works?.map(({ worker }) => worker) ?? [],
+    fill: async (id = botId, count = 4) => {
+      const before = running.size;
+      for (let n = 1; n <= count; n++)
+        expect(await f.app.runner.work(id, { brief: `${id} job ${n}` })).toContain("is on it");
+      await until(() => running.size === before + count);
+    },
+  };
+}
+
+test("ten jobs asked for together start four helpers, which can still be changed, and a finished one makes room", async () => {
+  const f = fixture();
+  const { running, until, works } = heldHelpers(f);
+  const asked = await Promise.all(Array.from({ length: 10 }, (_, i) => f.tool("work", { brief: `Job ${i + 1}` })));
+  expect(asked.map((reply) => reply.includes("is on it"))).toEqual([...Array(4).fill(true), ...Array(6).fill(false)]);
+  expect(asked[4]).toContain("You already have 4 helpers running (sol, sol-2, sol-3 and sol-4)");
+  await until(() => running.size === 4);
+  expect(await f.tool("work", { brief: "Only the first page", helper: "sol-2" })).toStartWith("Updated Sol 2");
+  expect(works()).toEqual(["sol", "sol-2", "sol-3", "sol-4"]);
+  running.get("Job 1")!("completed");
+  await until(() => works().length === 3);
+  expect(await f.tool("work", { brief: "Job 5", helper: "sol" })).toStartWith("Sol is on it");
+  expect(await f.tool("work", { brief: "Job 6" })).toStartWith("No new work started.");
+  await f.tool("stop_work", {});
+  await f.idle();
+});
+
+test("a helper frees its place when it fails, crashes, hits its limit, is stopped or its bot is paused or reset", async () => {
+  const f = fixture();
+  const { running, until, works, fill } = heldHelpers(f);
+  const runner = f.app.runner;
+  await fill();
+  running.get("jarvis job 1")!("failed");
+  await until(() => works().length === 3);
+  expect(await runner.work(botId, { brief: "After a failure" })).toContain("is on it");
+  expect(await runner.work(botId, { brief: "One too many" })).toStartWith("No new work started.");
+  await f.tool("stop_work", { worker: "sol-2" });
+  expect(await runner.work(botId, { brief: "After a stop" })).toContain("is on it");
+  expect(await runner.work(botId, { brief: "One too many" })).toStartWith("No new work started.");
+  f.command({ type: "chat.reset", botId });
+  await f.idle();
+  await fill();
+  f.command({ type: "bot.update", botId, patch: { paused: true } });
+  await f.idle();
+  f.command({ type: "bot.update", botId, patch: { paused: false } });
+  await f.idle();
+  await fill();
+  const save = spyOn(f.app.ledger, "saveAvailability").mockImplementation(() => {
+    throw new Error("disk full");
+  });
+  running.get("jarvis job 1")!("limit");
+  await until(() => works().length === 3);
+  save.mockRestore();
+  await f.tool("stop_work", {});
+  await f.idle();
+});
+
+test("two bots share eight places, a third does its own work, and deleting a bot or restarting frees them", async () => {
+  const f = fixture();
+  const { fill, works } = heldHelpers(f);
+  for (const id of ["school", "inbox"]) f.command({ type: "bot.create", id, apps: [], job: "" });
+  await fill();
+  await fill("school");
+  const refused = await f.app.runner.work("inbox", { brief: "Sort the mail" });
+  expect(refused).toContain("8 are running: 4 for jarvis and 4 for school. Do this job yourself.");
+  expect(works("inbox")).toEqual([]);
+  f.command({ type: "bot.delete", botId: "school" });
+  expect(await f.app.runner.work("inbox", { brief: "Sort the mail" })).toContain("is on it");
+  const app = await f.restart();
+  for (let n = 1; n <= 4; n++) expect(await app.runner.work(botId, { brief: `Fresh job ${n}` })).toContain("is on it");
+  expect(await app.runner.work(botId, { brief: "Fresh job 5" })).toStartWith("No new work started.");
+  app.runner.stop(botId);
+  app.runner.stop("inbox");
+});
+
 test("a worker with a held report keeps its name for follow-ups while independent work starts", async () => {
   const f = fixture();
   const finish = Promise.withResolvers<void>();

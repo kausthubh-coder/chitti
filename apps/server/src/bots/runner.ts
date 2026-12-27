@@ -74,6 +74,7 @@ import {
 } from "./session.logic.ts";
 import {
   freeWorker,
+  helpersFull,
   MAIN_WORKER,
   MANAGER_THREAD,
   pagesIn,
@@ -1855,6 +1856,20 @@ export function createRunner(deps: RunnerDeps) {
     return null;
   }
 
+  function noRoom(botId: string): string | null {
+    const active = (b?: Busy) => [...(b?.workers.values() ?? [])].filter((w) => !w.controller.signal.aborted);
+    const b = busy.get(botId);
+    const mine = active(b).map(({ name, origin }) => ({
+      name,
+      reportsHere: threadFor(origin) === threadFor(b!.origin),
+    }));
+    const others = [...busy].flatMap(([id, other]) => {
+      const helpers = id === botId ? 0 : active(other).length;
+      return helpers ? [{ bot: nameOf(log.state(), id), helpers }] : [];
+    });
+    return helpersFull(mine, others);
+  }
+
   async function work(botId: string, { brief, helper, label }: WorkRequest): Promise<string> {
     const named = helper?.trim().toLowerCase() || null;
     const b0 = busy.get(botId);
@@ -1871,6 +1886,8 @@ export function createRunner(deps: RunnerDeps) {
       )
         return `${workerLabel(worker.name)} is already on this. No new work started. Continue with helper "${worker.name}" or wait for its report.`;
     }
+    const full = running ? null : noRoom(botId);
+    if (full) return full;
     for (const thing of [...claims, DESKTOP]) b0?.manager?.claims.delete(thing);
     if (named && running) {
       if (running.controller.signal.aborted) return `${named} is stopping. Wait for it to finish before reassigning.`;
@@ -1963,6 +1980,35 @@ export function createRunner(deps: RunnerDeps) {
         harness: WORKER_HARNESS[kind],
       });
     }
+    function end(result: TurnResult, final: string, tokens: number, failure: TurnFailure | null, isOut: boolean) {
+      b.workers.delete(name);
+      const done = finishWorker(botId, b, worker, result, final, tokens, failure, isOut);
+      const pausing = isPaused(botId);
+      if (!worker.quiet && (!pausing || done.status !== "interrupted")) {
+        if (pausing) finishedAnyway(botId, worker.task);
+        const ids = routineRunIds.filter((id) => b.routineRunIds.has(id));
+        const report =
+          ids.length || worker.origin.type !== "chat"
+            ? {
+                text: done.report,
+                ...(ids.length ? { routineRunIds: ids } : {}),
+                origin: worker.origin,
+              }
+            : done.report;
+        log.append(done.event, { type: "reports.changed", botId, reports: [...held(botId), report] });
+      } else log.append(done.event);
+      const still = [...b.workers.values()].some((w) => !w.quiet);
+      if (still && held(botId).length && done.status !== "failed" && !deps.onCall?.(botId)) holdReports(botId, b);
+      else {
+        const note = still
+          ? `\n\nStill working: ${[...b.workers.values()]
+              .filter((w) => !w.quiet)
+              .map((w) => w.name)
+              .join(", ")}. Leave those assignments with their workers.`
+          : "";
+        if (!deliverReports(botId, note)) drain(botId);
+      }
+    }
     async function run() {
       let tokens = 0;
       while (true) {
@@ -1988,39 +2034,18 @@ export function createRunner(deps: RunnerDeps) {
           deps.report?.(`${botId}: ${name} moves off ${login} (${result.error ?? "unknown error"})`);
           continue;
         }
-        b.workers.delete(name);
-        const done = finishWorker(botId, b, worker, result, attempt.final, tokens, failure, isOut);
-        const pausing = isPaused(botId);
-        if (!worker.quiet && (!pausing || done.status !== "interrupted")) {
-          if (pausing) finishedAnyway(botId, worker.task);
-          const ids = routineRunIds.filter((id) => b.routineRunIds.has(id));
-          const report =
-            ids.length || worker.origin.type !== "chat"
-              ? {
-                  text: done.report,
-                  ...(ids.length ? { routineRunIds: ids } : {}),
-                  origin: worker.origin,
-                }
-              : done.report;
-          log.append(done.event, { type: "reports.changed", botId, reports: [...held(botId), report] });
-        } else log.append(done.event);
-        const still = [...b.workers.values()].some((w) => !w.quiet);
-        if (still && held(botId).length && done.status !== "failed" && !deps.onCall?.(botId)) holdReports(botId, b);
-        else {
-          const note = still
-            ? `\n\nStill working: ${[...b.workers.values()]
-                .filter((w) => !w.quiet)
-                .map((w) => w.name)
-                .join(", ")}. Leave those assignments with their workers.`
-            : "";
-          if (!deliverReports(botId, note)) drain(botId);
-        }
-        return;
+        return end(result, attempt.final, tokens, failure, isOut);
       }
     }
-    void run().catch((error) =>
-      deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`),
-    );
+    const crashed = (error: unknown) =>
+      deps.report?.(`${workerLabel(name)} for ${botId} crashed: ${error instanceof Error ? error.stack : error}`);
+    void run()
+      .catch((error) => {
+        crashed(error);
+        if (closed || b.workers.get(name) !== worker) return;
+        end({ session: worker.session ?? "", status: "failed", error: String(error) }, "", 0, null, false);
+      })
+      .catch(crashed);
   }
 
   function holdReports(botId: string, b: Busy) {

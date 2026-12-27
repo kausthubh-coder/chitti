@@ -333,7 +333,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
 <ul class="rules">
-<li>The manager calls <code>work</code> with a brief, a short label and, to continue a job, the helper's name. There is no limit on how many helpers run.</li>
+<li>The manager calls <code>work</code> with a brief, a short label and, to continue a job, the helper's name. A bot runs at most four helpers at once and all bots together eight (<code>helpersFull</code> in <code>workers.logic.ts</code>). IF there is no room, THEN nothing starts and the manager hears who is busy.</li>
 <li>Chitti picks the model: Sol for helpers and Opus for coding threads, or your choice under Models. A job goes to the other provider when the usual one reaches 90% usage and the other has more room (<code>selectHelper</code>, <code>selectCoder</code> in <code>crew.logic.ts</code>).</li>
 <li>Parallel workers share the bot's Chrome. Each uses its own tabs. The runner refuses a second helper with the same brief.</li>
 <li>A helper holds each page whose full address is in its brief, each page it asks to submit on, and the Mac's apps from its first call there. Everyone else in the bot is refused until it finishes, and hears who has it (<code>claim</code> in <code>runner.ts</code>). The manager holds things the same way until its turn ends or it hands the job over.</li>

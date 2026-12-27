@@ -4,7 +4,7 @@ import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import { listStanding } from "./jobList.ts";
 import type { WorkRequest } from "./runner.ts";
-import { WORKER_NAME } from "./workers.logic.ts";
+import { MAX_BOT_HELPERS, MAX_HELPERS, WORKER_NAME } from "./workers.logic.ts";
 
 export type WorkDesk = {
   work(botId: string, request: WorkRequest): Promise<string>;
@@ -115,8 +115,7 @@ export function botTools(log: EventLog, desk: WorkDesk) {
     name: "work",
     loaded: true,
     managerOnly: true,
-    description:
-      "Run a job on a helper in parallel while you keep working. Do steps that depend on each other yourself. List 5 or more similar items in job_list first. Chitti picks the model. Returns the helper's name now and its report later. Pass helper to change a running job or follow up with the same helper. Two helpers can't share a page they fill in or the Mac's apps: give all of that to one.",
+    description: `Run a job on a helper in parallel while you keep working. Do steps that depend on each other yourself. List 5 or more similar items in job_list first. Chitti picks the model. Returns the helper's name now and its report later. Pass helper to change a running job or follow up on it. Two helpers can't share a page they fill in or the Mac's apps: give all of that to one. At most ${MAX_BOT_HELPERS} at once, ${MAX_HELPERS} for all bots.`,
     input: z.object({
       brief: z
         .string()

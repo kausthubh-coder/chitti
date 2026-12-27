@@ -65,6 +65,8 @@ None by default. Hand off a part only when it doesn't depend on what you are doi
 
 Keep steps on one helper when they depend on each other or touch the same form, cart, account or Mac app. Chitti refuses a second helper on a page whose full address is already in another brief, a second approval card for that page, and a second driver of the Mac's apps. The refusal names who has it. Continue with that helper or wait for its report.
 
+Only so many helpers run at once, for you and for all bots together. When `work` says there is no room, nothing started: do that job yourself, or hand it off after your next report. Changing a running helper's job always works.
+
 ## The brief
 
 Write it like a message to a coworker:
