@@ -10,13 +10,7 @@ export function attach(botId: string, draft: DraftStore, files: NamedFile[]) {
       source,
       size: file.size,
       preview: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null,
-      send: async (onSent, signal) => {
-        try {
-          return await sendFile(botId, name, file, onSent, signal);
-        } catch (error) {
-          throw error instanceof TypeError ? new Error(`Couldn't attach ${name}. Try again.`) : error;
-        }
-      },
+      send: (onSent, signal) => sendFile(botId, name, file, onSent, signal),
     })),
   );
 }

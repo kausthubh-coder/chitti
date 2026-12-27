@@ -1,5 +1,6 @@
 import { randomId } from "@chitti/core/client";
 import type { Attachment, Bot, PagePart, Quote, Receipt, VoiceNote } from "@chitti/core/protocol";
+import { UploadFailed } from "@chitti/core/upload.logic";
 
 export const pendingChatKey = "chitti.pending-chat.v1";
 export function forgetChatRecovery() {
@@ -15,7 +16,7 @@ export type Pending = Attachment & Shown;
 export type Attaching = Shown & {
   send: (onSent: (part: number) => void, signal: AbortSignal) => Promise<string>;
 };
-export type Upload = Attaching & { id: string; part: number; failed: boolean };
+export type Upload = Attaching & { id: string; part: number; failed: string | null };
 export type Reply = { quote: Quote; selection?: boolean };
 export type Draft = {
   text: string;
@@ -27,6 +28,7 @@ export type Draft = {
 type State = { current: Draft; saved: Draft[]; notice: string; uploads: Upload[]; queued: (() => void) | null };
 
 const empty = (): Draft => ({ text: "", files: [], reply: null });
+const fixFirst = (name: string) => `Try ${name} again or remove it, then send.`;
 const occupied = (d: Draft) => Boolean(d.text || d.reply || d.part || d.files.length);
 export function releaseFiles(files: Shown[]) {
   for (const file of files) if (file.preview) URL.revokeObjectURL(file.preview);
@@ -65,11 +67,8 @@ function createDraft() {
         });
       } catch (error) {
         if (stop.signal.aborted) continue;
-        patchUpload(id, { failed: true });
-        update({
-          queued: null,
-          notice: error instanceof Error ? error.message : `Couldn't attach ${name}. Try again.`,
-        });
+        patchUpload(id, { failed: (error instanceof UploadFailed && error.reason) || "Didn't attach" });
+        if (state.queued) update({ queued: null, notice: fixFirst(name) });
       }
     }
     sending = null;
@@ -102,7 +101,7 @@ function createDraft() {
       update({
         uploads: [
           ...state.uploads,
-          ...files.slice(0, room).map((file) => ({ ...file, id: randomId(), part: 0, failed: false })),
+          ...files.slice(0, room).map((file) => ({ ...file, id: randomId(), part: 0, failed: null })),
         ],
         queued: null,
         notice: left.length
@@ -112,7 +111,7 @@ function createDraft() {
       void sendWaiting();
     },
     retry(upload: Upload) {
-      patchUpload(upload.id, { failed: false, part: 0 });
+      patchUpload(upload.id, { failed: null, part: 0 });
       update({ notice: "" });
       void sendWaiting();
     },
@@ -121,7 +120,7 @@ function createDraft() {
     },
     sendWhenAttached(send: () => void) {
       const failed = state.uploads.find((upload) => upload.failed);
-      if (failed) update({ notice: `Try ${failed.name} again or remove it, then send.` });
+      if (failed) update({ notice: fixFirst(failed.name) });
       else update({ queued: send });
     },
     dontSendYet() {

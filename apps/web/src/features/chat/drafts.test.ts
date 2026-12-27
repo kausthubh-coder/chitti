@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Receipt } from "@chitti/core/protocol";
+import { UploadFailed } from "@chitti/core/upload.logic";
 import { type Attaching, draftFor } from "./drafts";
 
 const rejected = { commandId: "req", ok: false, error: "The message was removed." } as const;
@@ -102,8 +103,8 @@ test("no partial send while a pick uploads, and its completion keeps new text", 
   draft.attach([pick("trip.mp4")]);
   sending[1]!.fail();
   await settled();
-  expect(draft.read().notice).toBe("Couldn't attach trip.mp4. Try again.");
-  expect(draft.read().uploads.map(({ failed }) => failed)).toEqual([true]);
+  expect(draft.read().notice).toBe("");
+  expect(draft.read().uploads.map(({ failed }) => failed)).toEqual(["Didn't attach"]);
 });
 
 test("files added during an upload wait their turn and keep their order", async () => {
@@ -145,6 +146,30 @@ test("one failed file doesn't stop the others, and goes again when he asks", asy
     notice: "",
     current: { files: [{ name: "b.png" }, { name: "a.png" }] },
   });
+  expect(sends).toBe(0);
+});
+
+test("a file that fails says why, and a waiting Send tells him what to fix", async () => {
+  const draft = draftFor({ id: "reason", createdAt: 1 });
+  const { sending, pick } = mac();
+  let sends = 0;
+  draft.attach([
+    {
+      ...pick("backup.zip"),
+      send: () => Promise.reject(new UploadFailed("backup.zip", "The Mac only has room for 500 MB more.")),
+    },
+    pick("a.png"),
+  ]);
+  await settled();
+  expect(draft.read()).toMatchObject({
+    notice: "",
+    uploads: [{ failed: "The Mac only has room for 500 MB more." }, { failed: null }],
+  });
+  draft.cancel(draft.read().uploads[0]!);
+  draft.sendWhenAttached(() => sends++);
+  sending[0]!.fail();
+  await settled();
+  expect(draft.read()).toMatchObject({ queued: null, notice: "Try a.png again or remove it, then send." });
   expect(sends).toBe(0);
 });
 

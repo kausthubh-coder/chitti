@@ -170,6 +170,7 @@ try {
   await message.fill("Keep this draft");
   await page.evaluate(() => window.fixture.rejected());
   await button("Review", page.locator(".compnote")).waitFor();
+  await shot("saved-draft");
   assert.equal(await message.inputValue(), "Keep this draft");
   await button("Review", page.locator(".compnote")).click();
   assert.equal(await message.inputValue(), "Delayed rejection");

@@ -1,5 +1,5 @@
 import { fileType, formatBytes, pictureUrl } from "@chitti/core/files.logic";
-import { FileText, RotateCw, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { KIND_ICON } from "../files/FileCards";
 import { ImageViewer } from "../files/ImageViewer";
@@ -15,19 +15,7 @@ export function Ring({ part }: { part: number | null }) {
   );
 }
 
-function Progress({ upload, onRetry }: { upload: Upload; onRetry: () => void }) {
-  if (upload.failed)
-    return (
-      <button
-        type="button"
-        className="again"
-        aria-label={`Try ${upload.name} again`}
-        title="Try again"
-        onClick={onRetry}
-      >
-        <RotateCw className="i s" />
-      </button>
-    );
+function Progress({ upload }: { upload: Upload }) {
   const known = upload.part > 0 && upload.part < 1;
   return (
     <span
@@ -42,11 +30,10 @@ function Progress({ upload, onRetry }: { upload: Upload; onRetry: () => void }) 
 }
 
 function detail(file: Pending | Upload) {
-  if ("path" in file || (!file.failed && file.part === 0))
+  if ("path" in file || file.part === 0)
     return [fileType(file.name)?.label ?? "File", file.size === undefined ? "" : formatBytes(file.size)]
       .filter(Boolean)
       .join(" · ");
-  if (file.failed) return "Didn't attach";
   return file.part < 1 ? `${Math.floor(file.part * 100)}%` : "Saving on the Mac…";
 }
 
@@ -70,11 +57,34 @@ function Tile({
   const src = unseen ? null : (file.preview ?? stored);
   const Icon = kind ? KIND_ICON[kind] : FileText;
   const hide = () => setUnseen(true);
+  const remove = (
+    <button type="button" className="rm" aria-label={`Remove ${file.name}`} onClick={onRemove}>
+      <X className="i s" strokeWidth={2.5} />
+    </button>
+  );
+  if (upload?.failed)
+    return (
+      <li className={`doc failed k-${kind ?? "text"}`} title={file.source ?? file.name}>
+        <span className="badge">
+          {src && kind === "image" ? <img src={src} alt="" onError={hide} /> : <Icon className="i s" />}
+        </span>
+        <span className="txt">
+          <b>{file.name}</b>
+          <span className="meta" role="alert">
+            {upload.failed}
+          </span>
+          <button type="button" className="again" aria-label={`Try ${file.name} again`} onClick={onRetry}>
+            Try again
+          </button>
+        </span>
+        {remove}
+      </li>
+    );
   return (
     <li
-      className={`${src ? "pic" : `doc k-${kind ?? "text"}`}${upload?.failed ? " failed" : ""}`}
+      className={src ? "pic" : `doc k-${kind ?? "text"}`}
       title={file.source ?? file.name}
-      aria-busy={upload && !upload.failed ? true : undefined}
+      aria-busy={upload ? true : undefined}
     >
       {src && kind === "video" ? (
         <video src={src} muted playsInline preload="metadata" aria-label={file.name} onError={hide} />
@@ -85,16 +95,14 @@ function Tile({
       ) : (
         <span className="badge">{upload ? null : <Icon className="i s" />}</span>
       )}
-      {upload ? <Progress upload={upload} onRetry={onRetry} /> : null}
+      {upload ? <Progress upload={upload} /> : null}
       {src ? null : (
         <span className="txt">
           <b>{file.name}</b>
           <span className="meta">{detail(file)}</span>
         </span>
       )}
-      <button type="button" className="rm" aria-label={`Remove ${file.name}`} onClick={onRemove}>
-        <X className="i s" strokeWidth={2.5} />
-      </button>
+      {remove}
     </li>
   );
 }
@@ -118,6 +126,10 @@ export function AttachmentTray({
     if (count > before.current) tray.current?.scrollTo({ left: tray.current.scrollWidth });
     before.current = count;
   }, [count]);
+  const failures = uploads.filter(({ failed }) => failed).length;
+  useEffect(() => {
+    if (failures) tray.current?.querySelector(".failed")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [failures]);
   const tile = (file: Pending | Upload, onRemove: () => void, onRetry = () => {}) => (
     <Tile
       key={file.id ?? ("path" in file ? file.path : file.name)}

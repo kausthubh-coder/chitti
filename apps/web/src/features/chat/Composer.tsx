@@ -1,6 +1,18 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  CircleAlert,
+  LayoutPanelTop,
+  Mic,
+  Paperclip,
+  PencilLine,
+  Plus,
+  Reply,
+  Scan,
+  X,
+} from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -269,43 +281,6 @@ export function Composer({
           onPick={pickSkill}
         />
       ) : null}
-      {sessionError && status === "online" ? (
-        <div className="compnote" role="status">
-          <span className="ell">Can't check saved messages on this device.</span>
-          <button type="button" onClick={() => void delivery.connect()}>
-            Check again
-          </button>
-        </div>
-      ) : null}
-      {note ? (
-        <div className="compnote" role="status">
-          <span>{note}</span>
-          <button type="button" aria-label="Dismiss notice" onClick={() => draft.notice("")}>
-            <X className="i s" />
-          </button>
-        </div>
-      ) : null}
-      {saved.length ? (
-        <div className="compnote">
-          <span className="ell">
-            {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`}:{" "}
-            {saved[0]!.text || saved[0]!.files[0]?.name || "Reply"}
-          </span>
-          <button
-            type="button"
-            disabled={uploads.length > 0}
-            onClick={() => {
-              draft.review();
-              area.current?.focus();
-            }}
-          >
-            Review
-          </button>
-          <button type="button" aria-label="Discard saved draft" onClick={() => draft.discard()}>
-            <X className="i s" />
-          </button>
-        </div>
-      ) : null}
       {frame ? (
         <ScreenPick
           frame={frame}
@@ -400,6 +375,46 @@ export function Composer({
             </p>
           ) : null}
           {hasFiles ? <AttachmentTray botId={botId} draft={draft} files={pending} uploads={uploads} /> : null}
+          {sessionError && status === "online" ? (
+            <div className="compnote" role="status">
+              <CircleAlert className="i s" aria-hidden />
+              <span className="ell">Can't check saved messages on this device.</span>
+              <button type="button" onClick={() => void delivery.connect()}>
+                Check again
+              </button>
+            </div>
+          ) : null}
+          {note ? (
+            <div className="compnote" role="status">
+              <CircleAlert className="i s bad" aria-hidden />
+              <span>{note}</span>
+              <button type="button" aria-label="Dismiss notice" onClick={() => draft.notice("")}>
+                <X className="i s" />
+              </button>
+            </div>
+          ) : null}
+          {saved.length ? (
+            <div className="compnote">
+              <PencilLine className="i s" aria-hidden />
+              <span className="ell">
+                {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`}:{" "}
+                {saved[0]!.text || saved[0]!.files[0]?.name || "Reply"}
+              </span>
+              <button
+                type="button"
+                disabled={uploads.length > 0}
+                onClick={() => {
+                  draft.review();
+                  area.current?.focus();
+                }}
+              >
+                Review
+              </button>
+              <button type="button" aria-label="Discard saved draft" onClick={() => draft.discard()}>
+                <X className="i s" />
+              </button>
+            </div>
+          ) : null}
           <textarea
             ref={area}
             rows={1}

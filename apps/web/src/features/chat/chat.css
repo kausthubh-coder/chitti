@@ -78,7 +78,7 @@
     mask-image: linear-gradient(var(--cover));
   }
 }
-.cx.phone :is(.hd :is(.rb, .offline), .comp > .crow > .fld, .comp .plus > .rb, .compnote, .jump) {
+.cx.phone :is(.hd :is(.rb, .offline), .comp > .crow > .fld, .comp .plus > .rb, .jump) {
   background: color-mix(in oklch, var(--field) 92%, transparent);
 }
 .cx .chat {
@@ -713,29 +713,30 @@
     mask-image: linear-gradient(to top, var(--cover));
   }
 }
-.cx .compnote {
+.cx .fld .compnote {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  padding: 5px 6px 5px 16px;
-  border-radius: 20px;
-  background: var(--field);
-  box-shadow: var(--float);
+  gap: 6px;
+  padding-top: 6px;
   font: 400 13px / 18px var(--font);
   color: var(--ink2);
 
+  > .i {
+    flex: none;
+    color: var(--ink3);
+  }
+  > .bad {
+    color: var(--bad);
+  }
   span {
     flex: 1;
   }
   button {
-    display: grid;
-    place-items: center;
     flex: none;
-    min-width: 30px;
-    min-height: 30px;
+    min-width: 32px;
+    height: 28px;
     padding: 0 6px;
-    border-radius: 15px;
     font-weight: 600;
     color: var(--ink);
   }
