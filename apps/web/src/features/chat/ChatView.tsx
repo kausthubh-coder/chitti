@@ -36,6 +36,7 @@ import { Composer } from "./Composer";
 import { ResultCard } from "./DynamicCard";
 import type { Delivery } from "./delivery";
 import { type DraftStore, draftFor } from "./drafts";
+import { FileDrop } from "./FileDrop";
 import { FIND_IN_CHAT, FindChat } from "./FindChat";
 import { Message, type Opened, showOriginal, UnsentMessage } from "./Message";
 import { useChatSwipe } from "./useChatSwipe";
@@ -129,8 +130,8 @@ const firstTasks = [
   ["Set a rule", "Please remember this rule. Ask me before "],
 ];
 function FirstConversation({ s, draft }: { s: BotState; draft: DraftStore }) {
-  const { current, saved } = useSyncExternalStore(draft.subscribe, draft.read);
-  const editable = !current.text && !current.files.length && !current.reply && !saved.length;
+  const { current, saved, uploads } = useSyncExternalStore(draft.subscribe, draft.read);
+  const editable = !current.text && !current.files.length && !uploads.length && !current.reply && !saved.length;
   return (
     <div className="hello first-steps">
       <Avatar bot={s.bot} face="resting" size={68} />
@@ -541,6 +542,7 @@ export function ChatView({
         draft={draft}
         talking={talking}
       />
+      <FileDrop botId={botId} name={name} draft={draft} />
     </div>
   );
 }

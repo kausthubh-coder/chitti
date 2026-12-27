@@ -222,7 +222,7 @@ try {
   await shot("crop");
   const uploadResponse = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/files?"));
   await button("Add to draft").click();
-  await page.locator('.up li[title="Lab Calendar"]').waitFor();
+  await page.locator('.up li:not([aria-busy])[title="Lab Calendar"]').waitFor();
   assert.equal(uploads, 1);
   const preview = await page
     .locator(".up li img")
@@ -260,11 +260,11 @@ try {
   await area.press("Shift+ArrowRight");
   await picker.getByText(/330 × 200/).waitFor();
   await button("Add to draft").click();
-  await page.locator('.up li[title="Lab Notes"]').waitFor();
+  await page.locator('.up li:not([aria-busy])[title="Lab Notes"]').waitFor();
   assert.equal(uploads, 2);
   assert.deepEqual(await sources(), ["Lab Calendar", "Lab Notes"]);
   await shot("two-picks");
-  await page.locator('.up li[title="Lab Notes"] button').click();
+  await page.locator('.up li[title="Lab Notes"] .rm').click();
   assert.deepEqual(await sources(), ["Lab Calendar"]);
   console.log("PASS exact hover preview, two distinct app picks, keyboard resizing and independent removal");
   const go = async (id) => {
@@ -279,8 +279,8 @@ try {
   assert.equal(await page.locator(".up li").count(), 0);
   await go("errands");
   assert.equal(await message.inputValue(), "Keep this draft");
-  await page.locator('.up li[title="Lab Calendar"]').waitFor();
-  await page.locator(".up li button").click();
+  await page.locator('.up li:not([aria-busy])[title="Lab Calendar"]').waitFor();
+  await page.locator(".up li .rm").click();
   assert.equal(await page.locator(".up li").count(), 0);
   console.log("PASS stopped tracks, cancel, refusal, exact cropped pixels, source label and draft isolation");
   await page.evaluate(() => {

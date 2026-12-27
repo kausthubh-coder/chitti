@@ -1,10 +1,37 @@
 import { expect, test } from "bun:test";
 import type { Receipt } from "@chitti/core/protocol";
-import { draftFor } from "./drafts";
+import { type Attaching, draftFor } from "./drafts";
 
 const rejected = { commandId: "req", ok: false, error: "The message was removed." } as const;
 const accepted = { commandId: "req", ok: true } as const;
 const file = { path: "files/map.png", name: "Map", preview: null, source: "Maps" };
+
+type Sent = { name: string; onSent: (part: number) => void; done: () => void; fail: () => void; stopped: boolean };
+function mac() {
+  const sending: Sent[] = [];
+  const pick = (name: string): Attaching => ({
+    name,
+    preview: null,
+    size: 3,
+    send: (onSent, signal) =>
+      new Promise((resolve, reject) => {
+        const sent: Sent = {
+          name,
+          onSent,
+          done: () => resolve(`files/${name}`),
+          fail: () => reject(new Error(`Couldn't attach ${name}. Try again.`)),
+          stopped: false,
+        };
+        signal.addEventListener("abort", () => {
+          sent.stopped = true;
+          reject(signal.reason);
+        });
+        sending.push(sent);
+      }),
+  });
+  return { sending, pick };
+}
+const settled = () => Bun.sleep(0);
 const reply = { quote: { id: "m1", text: "Station", from: "school" }, selection: true };
 
 test("when the Mac rejects a send, the original text, quoted selection and attachment return together", async () => {
@@ -57,9 +84,9 @@ test("a late failure never overwrites a newer draft, including in another chat",
 
 test("no partial send while a pick uploads, and its completion keeps new text", async () => {
   const draft = draftFor({ id: "desk", createdAt: 1 });
+  const { sending, pick } = mac();
   draft.edit({ text: "First" });
-  const response = Promise.withResolvers<(typeof file)[]>();
-  const pending = draft.upload("Uploading", () => response.promise);
+  draft.attach([pick("map.png")]);
   draft.edit({ text: "Updated" });
   let count = 0;
   await draft.send(async () => {
@@ -67,16 +94,103 @@ test("no partial send while a pick uploads, and its completion keeps new text", 
     return accepted;
   });
   expect(count).toBe(0);
-  response.resolve([file]);
-  await pending;
-  expect(draft.read().current).toMatchObject({ text: "Updated", files: [file] });
-  draft.remove(file);
+  sending[0]!.done();
+  await settled();
+  expect(draft.read().current).toMatchObject({ text: "Updated", files: [{ path: "files/map.png", name: "map.png" }] });
+  draft.remove(draft.read().current.files[0]!);
   expect(draft.read().current.files).toHaveLength(0);
-  await draft.upload("Uploading", async () => {
-    throw Error("Upload failed");
+  draft.attach([pick("trip.mp4")]);
+  sending[1]!.fail();
+  await settled();
+  expect(draft.read().notice).toBe("Couldn't attach trip.mp4. Try again.");
+  expect(draft.read().uploads.map(({ failed }) => failed)).toEqual([true]);
+});
+
+test("files added during an upload wait their turn and keep their order", async () => {
+  const draft = draftFor({ id: "order", createdAt: 1 });
+  const { sending, pick } = mac();
+  draft.attach([pick("a.png")]);
+  draft.attach([pick("b.png")]);
+  sending[0]!.onSent(0.427);
+  expect(draft.read().uploads.map(({ name, part }) => [name, part])).toEqual([
+    ["a.png", 0.427],
+    ["b.png", 0],
+  ]);
+  expect(sending).toHaveLength(1);
+  sending[0]!.done();
+  await settled();
+  sending[1]!.done();
+  await settled();
+  expect(draft.read().current.files.map(({ path }) => path)).toEqual(["files/a.png", "files/b.png"]);
+  expect(draft.read().uploads).toEqual([]);
+});
+
+test("one failed file doesn't stop the others, and goes again when he asks", async () => {
+  const draft = draftFor({ id: "retry", createdAt: 1 });
+  const { sending, pick } = mac();
+  draft.attach([pick("a.png"), pick("b.png")]);
+  sending[0]!.fail();
+  await settled();
+  sending[1]!.done();
+  await settled();
+  expect(draft.read().current.files.map(({ name }) => name)).toEqual(["b.png"]);
+  let sends = 0;
+  draft.sendWhenAttached(() => sends++);
+  expect(draft.read().notice).toBe("Try a.png again or remove it, then send.");
+  draft.retry(draft.read().uploads[0]!);
+  sending[2]!.done();
+  await settled();
+  expect(draft.read()).toMatchObject({
+    uploads: [],
+    notice: "",
+    current: { files: [{ name: "b.png" }, { name: "a.png" }] },
   });
-  expect(draft.read().notice).toBe("Upload failed");
-  expect(draft.read().uploading).toBe(false);
+  expect(sends).toBe(0);
+});
+
+test("removing a file during its upload stops it and starts the next", async () => {
+  const draft = draftFor({ id: "cancel", createdAt: 1 });
+  const { sending, pick } = mac();
+  draft.attach([pick("movie.mp4"), pick("note.txt")]);
+  draft.cancel(draft.read().uploads[0]!);
+  await settled();
+  expect(sending[0]!.stopped).toBe(true);
+  expect(sending[1]!.name).toBe("note.txt");
+  sending[1]!.done();
+  await settled();
+  expect(draft.read()).toMatchObject({ uploads: [], notice: "", current: { files: [{ name: "note.txt" }] } });
+});
+
+test("Send during an upload goes once when every file is attached, unless he changes the message", async () => {
+  const draft = draftFor({ id: "queued", createdAt: 1 });
+  const { sending, pick } = mac();
+  let sends = 0;
+  draft.edit({ text: "Look at these" });
+  draft.attach([pick("a.png"), pick("b.png")]);
+  draft.sendWhenAttached(() => sends++);
+  sending[0]!.done();
+  await settled();
+  expect(sends).toBe(0);
+  sending[1]!.done();
+  await settled();
+  expect(sends).toBe(1);
+  draft.attach([pick("c.png")]);
+  draft.sendWhenAttached(() => sends++);
+  draft.edit({ text: "Look at these, wait" });
+  sending[2]!.done();
+  await settled();
+  expect(sends).toBe(1);
+  expect(draft.read().queued).toBeNull();
+});
+
+test("a message takes 10 files and names what was left out", () => {
+  const draft = draftFor({ id: "many", createdAt: 1 });
+  const { pick } = mac();
+  draft.attach(Array.from({ length: 9 }, (_, i) => pick(`${i}.png`)));
+  draft.attach([pick("ten.png"), pick("eleven.png")]);
+  expect(draft.read().uploads).toHaveLength(10);
+  expect(draft.read().notice).toBe("A message can have up to 10 files. eleven.png was left out.");
+  draft.clear();
 });
 
 test("two replies rejected out of order can both be recovered without a duplicate send", async () => {

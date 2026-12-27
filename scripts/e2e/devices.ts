@@ -345,7 +345,7 @@ async function drive(useAccess: boolean) {
         const stored = await upload;
         assert.equal(stored.request().headers()["x-chitti"], "1");
         assert.equal(stored.status(), 200);
-        await page.locator(".up li").first().waitFor();
+        await page.locator(".up li:not([aria-busy])").first().waitFor();
         console.log("ok public: Composer attachment upload accepted");
       }
       const composer = page.getByLabel("Message errands");
