@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ChatHits, SearchHit } from "./protocol.ts";
-import { bestAndRest, excerpt, findNamed, kindsFound, namedChat } from "./search.logic.ts";
+import { bestAndRest, excerpt, findNamed, findRoutines, kindsFound, namedChat, splitByName } from "./search.logic.ts";
 
 const entries = [
   { key: "infra", label: "infra", words: "infra domains and servers. Pay $12.20 to renew kausthubh.dev?" },
@@ -102,4 +102,72 @@ test("the best match stands alone, the rest stays with its chat, and one kind sh
     groups: [{ botId: "school", hits: [hit("card", "b")] }],
   });
   expect(bestAndRest([], null)).toEqual({ best: null, groups: [] });
+});
+
+const keysOf = ({ named, rest }: { named: { key: string }[]; rest: { key: string }[] }) => ({
+  named: named.map(({ key }) => key),
+  rest: rest.map(({ key }) => key),
+});
+
+const routines = [
+  { key: "weekly", label: "Morning cleanup report", words: "routine schedule Say what left the inbox" },
+  { key: "cleanup", label: "Morning cleanup", words: "routine schedule Archive newsletters and promos" },
+  { key: "end", label: "End of day", words: "routine schedule List what is still open" },
+  { key: "start", label: "Start of day", words: "routine schedule Read the calendar" },
+];
+const routinesFound = (query: string) => keysOf(findRoutines(routines, query));
+
+test("only an exact word of a name puts it first; what it is about, a typo and short words come after", () => {
+  const places = [
+    { key: "rules", label: "Rules", words: "permissions approvals" },
+    { key: "notifications", label: "Notifications", words: "sound banner" },
+    { key: "look", label: "Look", words: "theme dark light" },
+  ];
+  const split = (query: string) => keysOf(splitByName(places, query));
+  expect(split("notifications")).toEqual({ named: ["notifications"], rest: [] });
+  expect(split("notif")).toEqual({ named: ["notifications"], rest: [] });
+  expect(split("rule")).toEqual({ named: ["rules"], rest: [] });
+  expect(split("dark")).toEqual({ named: [], rest: ["look"] });
+  expect(split("roles")).toEqual({ named: [], rest: ["rules"] });
+  expect(split("no")).toEqual({ named: [], rest: ["notifications"] });
+  expect(split("the")).toEqual({ named: [], rest: [] });
+  expect(split("")).toEqual({ named: [], rest: [] });
+});
+
+test("a routine is found by its name with the closest name first, and by what it does", () => {
+  expect(routinesFound("morning cleanup")).toEqual({ named: ["cleanup", "weekly"], rest: [] });
+  expect(routinesFound("newsletters")).toEqual({ named: [], rest: ["cleanup"] });
+  expect(routinesFound("routine").named).toEqual([]);
+  expect(routinesFound("routine").rest).toHaveLength(4);
+});
+
+test("one word out of a long name, or a word that only means the same, stays below the messages", () => {
+  const school = [
+    { key: "moodle", label: "Check Moodle for new work", words: "routine schedule" },
+    { key: "mail", label: "WebAssign mail", words: "routine schedule" },
+  ];
+  const split = (query: string) => keysOf(findRoutines(school, query));
+  expect(split("new")).toEqual({ named: [], rest: ["moodle"] });
+  expect(split("check moodle")).toEqual({ named: ["moodle"], rest: [] });
+  expect(split("inbox")).toEqual({ named: [], rest: ["mail"] });
+  expect(split("mail")).toEqual({ named: ["mail"], rest: [] });
+});
+
+test("run or pause before a routine's name finds that routine, and those words alone find none", () => {
+  expect(routinesFound("run morning cleanup").named).toEqual(["cleanup", "weekly"]);
+  expect(routinesFound("Turn off end of day").named).toEqual(["end"]);
+  expect(routinesFound("start of day").named).toEqual(["start"]);
+  expect(routinesFound("run")).toEqual({ named: [], rest: [] });
+  expect(routinesFound("pause ")).toEqual({ named: [], rest: [] });
+});
+
+test("names never push more than three rows above the messages", () => {
+  const checks = ["mail", "grades", "bills", "news"].map((what) => ({
+    key: what,
+    label: `Check ${what}`,
+    words: "routine schedule",
+  }));
+  const { named, rest } = keysOf(findRoutines(checks, "check"));
+  expect(named).toEqual(["mail", "grades", "bills"]);
+  expect(rest).toEqual(["news"]);
 });

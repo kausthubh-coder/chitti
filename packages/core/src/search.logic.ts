@@ -102,7 +102,7 @@ const typosIn = (word: string) => (word.length < 5 || /\d/.test(word) ? 0 : word
 function closeness(wanted: Wanted, found: Word, typos: boolean): number {
   if (found.word === wanted.word) return 1;
   if (found.stem === wanted.stem) return 0.9;
-  if (wanted.unfinished && found.word.startsWith(wanted.word)) return 0.7;
+  if (wanted.unfinished && found.word.startsWith(wanted.word)) return WORD_START;
   if (wanted.group && found.group === wanted.group) return 0.5;
   if (!typos || found.word[0] !== wanted.word[0]) return 0;
   const allowed = typosIn(wanted.word);
@@ -272,6 +272,38 @@ export function findNamed<T extends Named>(entries: readonly T[], query: string,
   for (const [place, entry] of entries.entries())
     index.put(entry.key, [{ at: -place, name: entry.label, text: entry.words, entry }]);
   return index.find(query, { limit }).map(({ entry }) => entry);
+}
+
+const NAME_LETTERS = 3;
+const NAMES_FIRST = 3;
+const WORD_START = 0.7;
+
+function isNamed(query: string, label: string): boolean {
+  const typed = wordsIn(query);
+  const name = wordsIn(label);
+  if (!typed.length) return false;
+  if (typed.join(" ") === name.join(" ")) return true;
+  const wanted = wantedIn(query, true);
+  const words = name.filter((word) => !COMMON.has(word)).map(wordOf);
+  if (!wanted.length || wanted.length * 2 < words.length || typed.join("").length < NAME_LETTERS) return false;
+  return wanted.every((want) => words.some((word) => closeness(want, word, false) >= WORD_START));
+}
+
+export function splitByName<T extends Named>(entries: readonly T[], query: string): { named: T[]; rest: T[] } {
+  const named = entries
+    .filter(({ label }) => isNamed(query, label))
+    .sort((a, b) => wordsIn(a.label).length - wordsIn(b.label).length)
+    .slice(0, NAMES_FIRST);
+  return { named, rest: findNamed(entries, query).filter((entry) => !named.includes(entry)) };
+}
+
+const ROUTINE_VERB = /^\s*(?:run|start|pause|stop|resume|turn (?:on|off))\s+(?=\S)/i;
+
+export function findRoutines<T extends Named>(routines: readonly T[], query: string) {
+  const whole = splitByName(routines, query);
+  if (whole.named.length) return whole;
+  const asked = splitByName(routines, query.replace(ROUTINE_VERB, ""));
+  return asked.named.length ? asked : whole;
 }
 
 export const HIT_KINDS: Record<SearchHit["kind"], string> = {

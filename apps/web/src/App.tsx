@@ -1,3 +1,4 @@
+import type { Routine } from "@chitti/core/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { BotProfile } from "./features/bots/BotProfile";
 import { NewBot } from "./features/bots/NewBot";
@@ -37,6 +38,7 @@ function Main() {
   useChatBadge(bots, hasState && status === "online");
   const [making, setMaking] = useState<"first" | "new" | null>(null);
   const [info, setInfo] = useState(false);
+  const [routine, setRoutine] = useState<string | null>(null);
 
   const firstBot = bots[0]?.id;
   useEffect(() => {
@@ -51,6 +53,13 @@ function Main() {
     navigate({ name: "bot", botId: at.botId });
     setInfo(true);
   }, []);
+  const openRoutine = useCallback(({ id, botId }: Routine) => {
+    setMaking(null);
+    setInfo(true);
+    setRoutine(id);
+    navigate({ name: "bot", botId });
+  }, []);
+  const routineShown = useCallback(() => setRoutine(null), []);
   const closeInfo = useCallback(() => setInfo(false), []);
   const botId = route.name === "bot" ? route.botId : null;
   const waiting = bots.filter((b) => b.status === "need" && b.id !== botId).length;
@@ -92,11 +101,18 @@ function Main() {
   return (
     <div className={`cx ${phone ? "phone" : `desk${live && !making ? " paged" : profile ? "" : " wide"}`}`}>
       <div className="list-under" inert={phone && (away || making !== null)}>
-        <ChatList route={route} phone={phone} onNewBot={openNew} />
+        <ChatList route={route} phone={phone} onNewBot={openNew} onRoutine={openRoutine} />
       </div>
       {making && !phone ? maker : main}
       {botId && profile ? (
-        <BotProfile key={`profile-${botId}`} botId={botId} phone={phone} onClose={closeInfo} />
+        <BotProfile
+          key={`profile-${botId}`}
+          botId={botId}
+          phone={phone}
+          routine={routine}
+          onRoutineShown={routineShown}
+          onClose={closeInfo}
+        />
       ) : null}
       {making && !phone ? null : live}
       {thread}

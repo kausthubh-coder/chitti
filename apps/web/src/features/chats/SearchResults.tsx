@@ -1,17 +1,32 @@
 import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, jobLine } from "@chitti/core/bots.logic";
 import { timeLabel } from "@chitti/core/chat.logic";
-import { type ChatHits, SearchResults as Found, type SearchHit } from "@chitti/core/protocol";
-import { bestAndRest, findNamed, HIT_KINDS, hitLead, kindsFound, type Named } from "@chitti/core/search.logic";
+import { type ChatHits, SearchResults as Found, type Routine, type SearchHit } from "@chitti/core/protocol";
+import { scheduleOf } from "@chitti/core/routineView.logic";
+import { describeTrigger } from "@chitti/core/schedule.logic";
+import {
+  bestAndRest,
+  findRoutines,
+  HIT_KINDS,
+  hitLead,
+  kindsFound,
+  type Named,
+  splitByName,
+} from "@chitti/core/search.logic";
 import type { BotRow } from "@chitti/core/state.logic";
-import { CircleHelp, Clock, FileText, type LucideIcon, MessageCircle, Phone, Settings } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { CircleHelp, Clock, FileText, type LucideIcon, MessageCircle, Pause, Phone, Play, Plus } from "lucide-react";
+import { Fragment, type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { revealMessage } from "../../lib/reveal";
 import { navigate } from "../../lib/router";
-import { client, useNow } from "../../lib/store";
+import { client, useChitti, useNow } from "../../lib/store";
+import { useSave } from "../../lib/useSave";
 import { Avatar } from "../../ui/Avatar";
+import { Problem } from "../../ui/kit";
 import { draftFor } from "../chat/drafts";
-import { PAGES } from "../settings/pages";
+import { useDevices } from "../devices/DevicesPage";
+import { triggerIcon } from "../routines/RoutinePage";
+import { PLACES } from "../settings/pages";
 import { rememberSearch, useSearches } from "./saved";
 
 const TYPING_PAUSE_MS = 120;
@@ -55,6 +70,23 @@ function useMessageMatches(query: string, scope: string | null) {
   };
 }
 
+function useRoutineMatches(query: string) {
+  const { routines } = useChitti().state;
+  const entries = useMemo(
+    () =>
+      Object.values(routines).map((routine) => ({
+        key: routine.id,
+        label: routine.title,
+        words: `routine schedule ${routine.prompt}`,
+        routine,
+      })),
+    [routines],
+  );
+  return useMemo(() => findRoutines(entries, query), [entries, query]);
+}
+
+const NEW_BOT: Named = { key: "new-bot", label: "New bot", words: "add create make another" };
+
 const Words = ({ hit }: { hit: SearchHit }) =>
   hit.parts.map((part, at) => (part.hit ? <mark key={at}>{part.text}</mark> : part.text));
 
@@ -75,12 +107,45 @@ function Faces({ title, bots, onPick }: { title: string; bots: BotRow[]; onPick:
   );
 }
 
+function RoutineActs({ routine, onRun }: { routine: Routine; onRun: () => void }) {
+  const { problem, save } = useSave();
+  return (
+    <>
+      {scheduleOf(routine) ? (
+        <button
+          type="button"
+          className="hit"
+          onClick={async () => {
+            if (await save({ type: "routine.run", routineId: routine.id })) onRun();
+          }}
+        >
+          <Play className="i s" />
+          <span className="grow">Run {routine.title} now</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="hit"
+        onClick={() => save({ type: "routine.update", routineId: routine.id, patch: { enabled: !routine.enabled } })}
+      >
+        {routine.enabled ? <Pause className="i s" /> : <Play className="i s" />}
+        <span className="grow">
+          {routine.enabled ? "Pause" : "Turn on"} {routine.title}
+        </span>
+      </button>
+      <Problem>{problem}</Problem>
+    </>
+  );
+}
+
 export function SearchResults({
   query,
   scope,
   bots,
   onQuery,
   onScope,
+  onNewBot,
+  onRoutine,
   onDone,
 }: {
   query: string;
@@ -88,11 +153,15 @@ export function SearchResults({
   bots: BotRow[];
   onQuery: (query: string) => void;
   onScope: (botId: string | null) => void;
+  onNewBot: () => void;
+  onRoutine: (routine: Routine) => void;
   onDone: () => void;
 }) {
   const now = useNow();
   const recent = useSearches();
   const { matches, failed, pending } = useMessageMatches(query, scope);
+  const routines = useRoutineMatches(query);
+  const host = useDevices().data?.host ?? "";
   const [picked, setPicked] = useState<SearchHit["kind"] | null>(null);
   const [wide, setWide] = useState<string | null>(null);
   const text = query.trim();
@@ -124,19 +193,22 @@ export function SearchResults({
     words: `${b.id} ${botName(b.state.bot)} ${jobLine(b.state.bot.job)}`,
     row: b,
   }));
-  const places = [
-    {
-      name: "settings" as const,
-      label: "Settings",
-      words: "plugins accounts phone theme appearance dashboard t3",
-      icon: Settings,
-    },
-    ...PAGES,
-  ].map((page) => ({ ...page, key: page.name }));
-  const foundChats = scope || kind ? [] : findNamed(chats, query);
-  const foundPlaces = scope || kind ? [] : findNamed(places, query);
+  const places = PLACES.map((place) => ({
+    ...place,
+    key: place.label,
+    words: place.name === "devices" ? `${place.words} ${host}` : place.words,
+  }));
+  const none = { named: [], rest: [] };
+  const everywhere = !scope && !kind;
+  const foundChats = everywhere ? splitByName(chats, query) : none;
+  const foundPlaces = everywhere ? splitByName(places, query) : none;
+  const foundRoutines = everywhere ? routines : none;
+  const foundNew = everywhere ? splitByName([NEW_BOT], query) : none;
   const named = scope ? undefined : bots.find((b) => text.toLowerCase().startsWith(`${b.id} `));
-  const empty = !foundChats.length && !foundPlaces.length && !matches.length && !pending;
+  const empty =
+    [foundChats, foundPlaces, foundRoutines, foundNew].every((found) => !found.named.length && !found.rest.length) &&
+    !matches.length &&
+    !pending;
   const open = (botId: string, hit: SearchHit) => {
     rememberSearch(text);
     if (hit.kind === "file") return navigate({ name: "bot", botId, page: hit.path });
@@ -159,6 +231,41 @@ export function SearchResults({
       </span>
     </button>
   );
+  const chatRow = ({ row: b, label }: (typeof chats)[number]) =>
+    row(b.id, <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} />, label, b.line, () =>
+      navigate({ name: "bot", botId: b.id }),
+    );
+  const placeRow = ({ key, label, name, icon: Icon, line }: (typeof places)[number]) => (
+    <button key={key} type="button" className="hit" onClick={() => navigate({ name })}>
+      <Icon className="i s" />
+      <span className="grow">{label}</span>
+      {line ? <small>{line}</small> : null}
+    </button>
+  );
+  const newBotRow = ({ key, label }: Named) => (
+    <button key={key} type="button" className="hit" onClick={onNewBot}>
+      <Plus className="i s" />
+      <span className="grow">{label}</span>
+    </button>
+  );
+  const routineRow = ({ routine }: { routine: Routine }) => {
+    const Icon = triggerIcon(routine.schedule);
+    const owner = bots.find((b) => b.id === routine.botId);
+    const line = [
+      owner ? botName(owner.state.bot) : null,
+      routine.enabled ? null : "Paused",
+      describeTrigger(routine.schedule),
+    ];
+    return row(routine.id, <Icon className="i s" />, routine.title, line.filter(Boolean).join(" · "), () =>
+      onRoutine(routine),
+    );
+  };
+  const [routine, ...otherRoutines] = foundRoutines.named;
+  const showAll = (botId: string) => (event: MouseEvent<HTMLButtonElement>) => {
+    const last = event.currentTarget.previousElementSibling;
+    flushSync(() => setWide(botId));
+    (last?.nextElementSibling as HTMLElement | null)?.focus();
+  };
   return (
     <div className="results">
       {kinds.length > 1 ? (
@@ -172,11 +279,17 @@ export function SearchResults({
           )}
         </div>
       ) : null}
-      {foundChats.map(({ row: b, label }) =>
-        row(b.id, <Avatar bot={b.state.bot} face={avatarFace(b.state, b)} size={44} />, label, b.line, () =>
-          navigate({ name: "bot", botId: b.id }),
-        ),
-      )}
+      {foundChats.named.map(chatRow)}
+      {foundNew.named.map(newBotRow)}
+      {foundPlaces.named.map(placeRow)}
+      {routine ? (
+        <Fragment key={routine.key}>
+          {routineRow(routine)}
+          <RoutineActs routine={routine.routine} onRun={() => onRoutine(routine.routine)} />
+        </Fragment>
+      ) : null}
+      {otherRoutines.map(routineRow)}
+      {foundChats.rest.map(chatRow)}
       {best && bestBot ? (
         <button type="button" className="hit best" onClick={() => open(best.botId, best.hit)}>
           <Avatar bot={bestBot} face="resting" size={44} />
@@ -223,19 +336,16 @@ export function SearchResults({
               );
             })}
             {hits.length > shown.length ? (
-              <button type="button" className="hit more" onClick={() => setWide(botId)}>
+              <button type="button" className="hit more" onClick={showAll(botId)}>
                 {hits.length - shown.length} more in {name}
               </button>
             ) : null}
           </section>
         );
       })}
-      {foundPlaces.map(({ key, label, name, icon: Icon }) => (
-        <button key={key} type="button" className="hit" onClick={() => navigate({ name })}>
-          <Icon className="i s" />
-          <span className="grow">{label}</span>
-        </button>
-      ))}
+      {foundPlaces.rest.map(placeRow)}
+      {foundRoutines.rest.map(routineRow)}
+      {foundNew.rest.map(newBotRow)}
       {named
         ? row(
             "send",

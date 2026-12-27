@@ -3,6 +3,7 @@ import { avatarFace } from "@chitti/core/avatar.logic";
 import { botName, chatList, isPinned, rowWords } from "@chitti/core/bots.logic";
 import { isUnread, timeLabel } from "@chitti/core/chat.logic";
 import { withoutHidden } from "@chitti/core/hidden.logic";
+import type { Routine } from "@chitti/core/protocol";
 import type { BotRow } from "@chitti/core/state.logic";
 import { Pin, Plus, Search, Settings, SquarePen, X } from "lucide-react";
 import {
@@ -80,7 +81,7 @@ function useRowGestures(openMenu: (at: MenuAt) => void) {
 }
 
 function moveFocus(event: KeyboardEvent<HTMLElement>) {
-  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-chat]")];
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-chat], .hit")];
   const index = rows.indexOf(event.target as HTMLButtonElement);
   if (index < 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const inPins = rows[index]!.classList.contains("pin");
@@ -133,7 +134,17 @@ function Peek({ row, away, onTop }: { row: BotRow | undefined; away: boolean; on
   );
 }
 
-export function ChatList({ route, phone, onNewBot }: { route: Route; phone: boolean; onNewBot: () => void }) {
+export function ChatList({
+  route,
+  phone,
+  onNewBot,
+  onRoutine,
+}: {
+  route: Route;
+  phone: boolean;
+  onNewBot: () => void;
+  onRoutine: (routine: Routine) => void;
+}) {
   const { state, hasState } = useChitti();
   const bots = useOrderedBots(state);
   const hidden = useHidden();
@@ -228,6 +239,14 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
     flushSync(clear);
     opener.current?.focus();
   };
+  const moveInResults = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") close();
+    else if (event.key === "Enter" && event.repeat) event.preventDefault();
+    else if (event.key === "ArrowUp" && event.target === event.currentTarget.querySelector(".hit")) {
+      event.preventDefault();
+      search.current?.focus();
+    } else moveFocus(event);
+  };
   const scoped = scope ? byId.get(scope) : undefined;
   const menuRow = menu ? byId.get(menu.botId) : undefined;
   const settings = (
@@ -320,19 +339,27 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
         {phone ? null : bar}
       </header>
       {searching ? (
-        <div className="scroll">
+        <section className="scroll" aria-label="Search results" onKeyDown={moveInResults}>
           <SearchResults
             query={query}
             scope={scope}
             bots={bots}
-            onQuery={setQuery}
+            onQuery={(words) => {
+              setQuery(words);
+              if (!phone) search.current?.focus();
+            }}
             onScope={(id) => {
               setScope(id);
               search.current?.focus();
             }}
+            onNewBot={() => {
+              close();
+              onNewBot();
+            }}
+            onRoutine={onRoutine}
             onDone={clear}
           />
-        </div>
+        </section>
       ) : (
         <div className="scroll" ref={scroll} data-scrolled={scrolled || undefined}>
           <nav aria-label="Chats" onKeyDown={moveFocus}>

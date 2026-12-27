@@ -758,6 +758,9 @@
 .cx.phone .hit:is(.named, .best) {
   padding-inline: 16px;
 }
+.cx.phone .hit.named:has(> .i) {
+  padding-left: 19px;
+}
 .cx .hit b {
   display: block;
   font: 600 16px / 21px var(--font);
@@ -805,6 +808,11 @@
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
+}
+.cx .hit small {
+  flex: none;
+  font: inherit;
+  color: var(--ink3);
 }
 .cx .hit.more {
   padding-left: 49px;

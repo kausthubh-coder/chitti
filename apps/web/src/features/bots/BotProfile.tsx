@@ -11,7 +11,7 @@ import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
@@ -41,7 +41,19 @@ export type Place =
 
 const TITLES = { rules: "Rules", voice: "Voice", model: "Model", skills: "Add a skill" };
 
-export function BotProfile({ botId, phone, onClose }: { botId: string; phone: boolean; onClose: () => void }) {
+export function BotProfile({
+  botId,
+  phone,
+  routine,
+  onRoutineShown,
+  onClose,
+}: {
+  botId: string;
+  phone: boolean;
+  routine: string | null;
+  onRoutineShown: () => void;
+  onClose: () => void;
+}) {
   const { state } = useChitti();
   const s = state.bots[botId];
   const [places, setPlaces] = useState<Place[]>([]);
@@ -49,6 +61,12 @@ export function BotProfile({ botId, phone, onClose }: { botId: string; phone: bo
   const pane = useRef<HTMLElement>(null);
   const openers = useRef<string[]>([]);
   const depth = useRef(0);
+  useLayoutEffect(() => {
+    if (!routine || state.routines[routine]?.botId !== botId) return;
+    openers.current = [routine];
+    setPlaces([{ name: "routine", key: routine }]);
+    onRoutineShown();
+  }, [routine, state.routines, botId, onRoutineShown]);
   useEffect(() => {
     const deeper = places.length > depth.current;
     const back = places.length < depth.current;

@@ -1,4 +1,16 @@
-import { Clock, Gauge, KeyRound, type LucideIcon, Monitor, Phone, Plug, ShieldCheck } from "lucide-react";
+import {
+  Bell,
+  Clock,
+  Gauge,
+  KeyRound,
+  type LucideIcon,
+  Monitor,
+  Phone,
+  Plug,
+  Settings,
+  ShieldCheck,
+  SunMoon,
+} from "lucide-react";
 
 export const PAGES: {
   name: "devices" | "accounts" | "passwords" | "rules" | "usage" | "history" | "calls";
@@ -18,4 +30,34 @@ export const PAGES: {
   { name: "usage", label: "Usage", words: "subscriptions plans claude chatgpt limits", icon: Gauge },
   { name: "history", label: "History", words: "approvals approved denied log tools activity", icon: Clock },
   { name: "calls", label: "Calls", words: "voice elevenlabs key phone", icon: Phone },
+];
+
+export const PLACES: {
+  name: "settings" | (typeof PAGES)[number]["name"];
+  label: string;
+  words: string;
+  icon: LucideIcon;
+  line?: string;
+}[] = [
+  {
+    name: "settings",
+    label: "Settings",
+    words: "preferences options plugins accounts phone dashboard t3",
+    icon: Settings,
+  },
+  {
+    name: "settings",
+    label: "Notifications",
+    words: "sound banner alerts mute quiet",
+    icon: Bell,
+    line: "Sound and banners",
+  },
+  {
+    name: "settings",
+    label: "Look",
+    words: "theme appearance dark light mode system",
+    icon: SunMoon,
+    line: "Light or dark",
+  },
+  ...PAGES,
 ];
