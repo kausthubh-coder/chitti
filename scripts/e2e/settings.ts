@@ -49,6 +49,7 @@ await checkChat(
     for (const [row, path] of [
       [/^Mac|Your Mac/, "devices"],
       [/^Passwords/, "passwords"],
+      [/^Routines/, "routines"],
       [/^Usage/, "usage"],
       [/^History/, "history"],
       [/^Calls/, "calls"],
@@ -59,6 +60,22 @@ await checkChat(
       await shot(path);
       await page.goto(`${base}/settings`);
     }
+
+    await page.goto(`${base}/routines`);
+    const cleanup = page.getByRole("switch", { name: "Morning cleanup, inbox" });
+    const runs = () => Object.values(log.state().routines).find(({ title }) => title === "Morning cleanup")!.enabled;
+    await cleanup.click();
+    await saved(() => assert.equal(runs(), false));
+    await page.getByRole("region", { name: "Paused" }).getByText("Morning cleanup").waitFor();
+    await cleanup.click();
+    await saved(() => assert.equal(runs(), true));
+    const troubled = page.getByRole("region", { name: "Needs a look" });
+    await troubled.getByRole("button").first().getByText("Moodle's sign-in page didn't load.").waitFor();
+    await troubled.getByRole("button", { name: /^Check Moodle/ }).click();
+    await button("Run now").waitFor();
+    await shot("routine");
+    await button("Back").click();
+    await page.waitForURL(`${base}/routines`);
 
     await page.goto(`${base}/accounts`);
     await button("Add an app").click();

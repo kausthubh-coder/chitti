@@ -1,9 +1,10 @@
 import { accountRows } from "@chitti/core/connections.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
+import { routineRows } from "@chitti/core/routineList.logic";
 import { Bell, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
 import { navigate, type Route } from "../../lib/router";
-import { useChitti } from "../../lib/store";
+import { useChitti, useNow } from "../../lib/store";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
 import { useSave } from "../../lib/useSave";
 import { Group, OpenRow, Problem, Row, Segments, SwitchRow } from "../../ui/kit";
@@ -17,6 +18,7 @@ import { BrokenAccount } from "../connections/SignIn";
 import { useConnections } from "../connections/useConnections";
 import { DevicesPage, useDevices } from "../devices/DevicesPage";
 import { HistoryPage } from "../history/HistoryPage";
+import { RoutinesPage } from "../routines/RoutinesPage";
 import { RulesPage } from "../rules/RulesPage";
 import { UsagePage, usePlans } from "../usage/UsagePage";
 import { PAGES } from "./pages";
@@ -41,6 +43,8 @@ function pageOf(route: SettingsRoute) {
       return <PasswordsPage item={route.item} />;
     case "rules":
       return <RulesPage />;
+    case "routines":
+      return <RoutinesPage item={route.item} />;
     case "usage":
       return <UsagePage />;
     case "history":
@@ -92,6 +96,8 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   const brokenServers = (view?.mcps ?? []).filter(needsHim);
   const needing = broken.length + brokenServers.length;
   const out = plans.some(({ signedIn }) => signedIn === false);
+  const routines = routineRows(state, useNow(60_000));
+  const troubled = routines.filter(({ group }) => group === "look").length;
   const week = weeklyUse(plans[0]?.windows ?? []);
   const row = (name: (typeof PAGES)[number]["name"], value?: ReactNode, title?: string, sub?: string) => {
     const page = PAGES.find((p) => p.name === name)!;
@@ -135,6 +141,14 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
         {row("rules", Object.keys(state.rules).length || null)}
       </Group>
       <Group>
+        {row(
+          "routines",
+          troubled ? (
+            <span className="bad">{troubled === 1 ? "1 needs a look" : `${troubled} need a look`}</span>
+          ) : (
+            routines.length || null
+          ),
+        )}
         {row("usage", out ? <span className="bad">Signed out</span> : week === null ? null : `${week}% this week`)}
         {row("history")}
       </Group>

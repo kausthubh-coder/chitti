@@ -1307,7 +1307,8 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Tap a bot's face in its chat to open its profile: what it's for, routines, what it can use, its rules, voice and model.</li>
 <li><b>Rules</b> in Settings lists every rule as a sentence. Tap one to change or remove it, or add one in your own words (<code>approvals/ruleWords.ts</code> turns them into a rule you see before it saves). Bots show the same list in chat with <code>show_rules</code>.</li>
 <li>A bot's face shows its state. Both apps play the same table of poses (<code>packages/core/src/facePoses.ts</code>); the web draws it as SVG and Android in Kotlin (<code>modules/chitti-face</code>). A bot can wear one accessory.</li>
-<li>Settings has nine rows: Notifications, Mac and devices, Accounts and plugins, Passwords, Rules, Usage, History, Calls and Look.</li>
+<li>Settings has ten rows on the web: Notifications, Mac and devices, Accounts and plugins, Passwords, Rules, Routines, Usage, History, Calls and Look. Android has all but Routines.</li>
+<li><b>Routines</b> in Settings (<code>/routines</code>) lists every bot's routines. The ones that failed, wait for you or can't run come first, then the next to run, then the paused ones (<code>routineList.logic.ts</code>). Pause and resume there. Tap one to open its page.</li>
 <li>Both apps are black, white and grey with soft cards.</li>
 <li>Connect signs in to apps from inside Chitti: 14 listed apps, 23 more as chips, any MCP URL, GitHub by token.</li>
 <li>The phone app checks for updates on open and every 6 hours, downloads in the background and installs in one tap.</li>

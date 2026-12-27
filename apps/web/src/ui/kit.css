@@ -272,6 +272,31 @@
   transform: translateX(19px);
 }
 
+.cx .gr.both {
+  gap: 0;
+  padding: 0;
+}
+.cx .gr.both:has(.opens:hover) {
+  background: var(--hover);
+}
+.cx .gr.both:has(.opens:active) {
+  background: var(--select);
+}
+.cx .opens {
+  flex: 1;
+  min-width: 0;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 0 9px 16px;
+  text-align: left;
+}
+.cx .gr.both .switch {
+  align-self: stretch;
+  padding: 0 16px;
+}
+
 .cx .segs {
   display: flex;
   border: 0;

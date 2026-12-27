@@ -9,6 +9,7 @@ export type Route =
   | { name: "accounts"; item?: string }
   | { name: "passwords"; item?: string }
   | { name: "rules" }
+  | { name: "routines"; item?: string }
   | { name: "usage" }
   | { name: "history" }
   | { name: "calls" }
@@ -26,8 +27,8 @@ export function parse(pathname: string): Route {
   if (bot) return { name: "bot", botId: bot[1]! };
   const screen = /^\/screen\/([a-z][a-z0-9-]*)\/?$/.exec(pathname);
   if (screen) return { name: "screen", botId: screen[1]! };
-  const item = /^\/(accounts|passwords)\/([^/]+)$/.exec(pathname);
-  if (item) return { name: item[1] as "accounts" | "passwords", item: decodeURIComponent(item[2]!) };
+  const item = /^\/(accounts|passwords|routines)\/([^/]+)$/.exec(pathname);
+  if (item) return { name: item[1] as "accounts" | "passwords" | "routines", item: decodeURIComponent(item[2]!) };
   const [, name = ""] = pathname.split("/");
   if (name === "connections") return { name: "accounts" };
   if (name === "approvals" || name === "activity") return { name: "history" };
@@ -37,6 +38,7 @@ export function parse(pathname: string): Route {
     name === "accounts" ||
     name === "passwords" ||
     name === "rules" ||
+    name === "routines" ||
     name === "usage" ||
     name === "history" ||
     name === "calls" ||

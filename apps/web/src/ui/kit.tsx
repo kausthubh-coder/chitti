@@ -142,6 +142,36 @@ export function SwitchRow({
   );
 }
 
+export function OpenSwitchRow({
+  onOpen,
+  on,
+  onChange,
+  disabled,
+  name,
+  ...look
+}: RowLook & { onOpen: () => void; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; name: string }) {
+  return (
+    <div className={rowClass(look, " both")}>
+      <button type="button" className="opens" onClick={onOpen}>
+        <RowBody {...look} />
+      </button>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={name}
+        className="switch"
+        disabled={disabled}
+        onClick={() => onChange(!on)}
+      >
+        <span className="sw" aria-hidden="true">
+          <i />
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export function PickRow({
   name,
   options,

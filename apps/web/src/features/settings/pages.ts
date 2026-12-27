@@ -1,7 +1,7 @@
-import { Clock, Gauge, KeyRound, type LucideIcon, Monitor, Phone, Plug, ShieldCheck } from "lucide-react";
+import { Clock, Gauge, KeyRound, type LucideIcon, Monitor, Phone, Plug, Repeat, ShieldCheck } from "lucide-react";
 
 export const PAGES: {
-  name: "devices" | "accounts" | "passwords" | "rules" | "usage" | "history" | "calls";
+  name: "devices" | "accounts" | "passwords" | "rules" | "routines" | "usage" | "history" | "calls";
   label: string;
   words: string;
   icon: LucideIcon;
@@ -15,6 +15,7 @@ export const PAGES: {
     words: "permissions approvals allow ask never without asking",
     icon: ShieldCheck,
   },
+  { name: "routines", label: "Routines", words: "schedule repeat runs paused failed", icon: Repeat },
   { name: "usage", label: "Usage", words: "subscriptions plans claude chatgpt limits", icon: Gauge },
   { name: "history", label: "History", words: "approvals approved denied log tools activity", icon: Clock },
   { name: "calls", label: "Calls", words: "voice elevenlabs key phone", icon: Phone },
