@@ -25,6 +25,12 @@ export function columnWidths(row: CustomRow): ("fill" | "hug")[] {
   return widths.includes("fill") ? widths : widths.map((width, i) => (i === 0 ? "fill" : width));
 }
 
+const opening = ({ align, parts: [first] }: Column) =>
+  `${align} ${first!.type} ${first!.type === "text" ? first!.size : ""}`;
+
+export const startsAtTop = (row: CustomRow): boolean[] =>
+  row.columns.map((column) => row.columns.some((other) => other !== column && opening(other) === opening(column)));
+
 function needs(part: CustomPart): number {
   switch (part.type) {
     case "text":

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { columnWidths, trendPoints } from "./customCard.logic.ts";
+import { columnWidths, startsAtTop, trendPoints } from "./customCard.logic.ts";
 import { blockText, cardProblem, drawnBlocks, forEveryApp } from "./dynamicCard.logic.ts";
 import { CustomBlock, CustomRow, DynamicCard } from "./protocol.ts";
 
@@ -30,6 +30,15 @@ test("text takes the room; icons, badges and right-aligned prices keep their own
   expect(columnWidths(CustomRow.parse(job))).toEqual(["hug", "fill", "hug"]);
   const hour = column([text("3 PM", "small"), { type: "icon", name: "rain" }], "center");
   expect(columnWidths(CustomRow.parse(row([hour, hour, hour])))).toEqual(["fill", "fill", "fill"]);
+});
+
+test("two teams start on the same line when only one has a badge; everything else is centered", () => {
+  const team = (name: string, score: string, ...more: unknown[]) =>
+    column([text(name, "title"), text(score, "big"), ...more], "center");
+  const final = column([text("Final", "small", "quiet"), { type: "badge", text: "OT" }], "center");
+  const game = row([team("Carolina", "4", { type: "badge", text: "Win", tone: "good" }), final, team("Boston", "3")]);
+  expect(startsAtTop(CustomRow.parse(game))).toEqual([true, false, true]);
+  expect(startsAtTop(CustomRow.parse(job))).toEqual([false, false, false]);
 });
 
 test("refuses layouts he couldn't read on his phone and says what to change", () => {

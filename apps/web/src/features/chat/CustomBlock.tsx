@@ -1,4 +1,4 @@
-import { columnWidths, trendPoints } from "@chitti/core/customCard.logic";
+import { columnWidths, startsAtTop, trendPoints } from "@chitti/core/customCard.logic";
 import { assetPath } from "@chitti/core/dynamicCard.logic";
 import type { CustomBlock, CustomIcon, CustomPart, CustomRow } from "@chitti/core/protocol";
 import {
@@ -184,10 +184,11 @@ function Part({ part, botId }: { part: CustomPart; botId: string }) {
 
 function Row({ row, botId }: { row: CustomRow; botId: string }) {
   const tracks = columnWidths(row).map((width) => (width === "fill" ? "minmax(0, 1fr)" : "minmax(0, max-content)"));
+  const top = startsAtTop(row);
   const inside = (
     <div className="xcols" style={{ gridTemplateColumns: [...tracks, ...(row.url ? ["16px"] : [])].join(" ") }}>
       {row.columns.map((column, i) => (
-        <div key={i} data-align={column.align}>
+        <div key={i} data-align={column.align} data-top={top[i] || undefined}>
           {column.parts.map((part, p) => (
             <Part key={p} part={part} botId={botId} />
           ))}

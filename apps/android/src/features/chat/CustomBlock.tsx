@@ -1,4 +1,4 @@
-import { columnWidths, trendPoints } from "@chitti/core/customCard.logic";
+import { columnWidths, startsAtTop, trendPoints } from "@chitti/core/customCard.logic";
 import { assetPath } from "@chitti/core/dynamicCard.logic";
 import type { CustomBlock, CustomIcon, CustomPart, CustomRow } from "@chitti/core/protocol";
 import {
@@ -233,6 +233,7 @@ function Part({ part, align, botId }: { part: CustomPart; align: keyof typeof SI
 function Row({ row, botId, open }: { row: CustomRow; botId: string; open: (url: string) => void }) {
   const { c } = useTheme();
   const widths = columnWidths(row);
+  const top = startsAtTop(row);
   const url = row.url;
   const inside = (
     <>
@@ -240,7 +241,7 @@ function Row({ row, botId, open }: { row: CustomRow; botId: string; open: (url: 
         <View
           key={i}
           style={[
-            { gap: 2, alignItems: SIDE[column.align] },
+            { gap: 2, alignItems: SIDE[column.align], alignSelf: top[i] ? "flex-start" : "center" },
             widths[i] === "fill" ? { flex: 1 } : { flexGrow: 0, flexShrink: 1 },
           ]}
         >

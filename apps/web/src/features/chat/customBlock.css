@@ -93,6 +93,9 @@
     gap: 2px;
     min-width: 0;
   }
+  > [data-top] {
+    align-self: start;
+  }
   > [data-align="center"] {
     justify-items: center;
     text-align: center;
