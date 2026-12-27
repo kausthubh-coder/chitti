@@ -11,6 +11,7 @@ import {
   type CardField,
   checklistCount,
   drawnBlocks,
+  fitsBeside,
   foldedTo,
   hasFields,
   isField,
@@ -32,7 +33,7 @@ import {
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import { placesPath } from "@chitti/core/places.logic";
-import type { Booked, CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import type { Booked, CardState, ChatItemOf, CustomTone, DynamicCard } from "@chitti/core/protocol";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Linking, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -46,16 +47,34 @@ import { BookedFace } from "../bookings/BookedFace";
 import { openFile } from "../files/files";
 import { Places } from "../places/Places";
 import { Rows } from "./CardFacts";
-import { ButtonRow, Buttons, CardButton, Choice, Choices, Frame, More, Problem, Quiet, useAnswer } from "./cardParts";
+import { Custom } from "./CustomBlock";
+import {
+  Badge,
+  ButtonRow,
+  Buttons,
+  CardButton,
+  Choice,
+  Choices,
+  Detail,
+  Frame,
+  Meter,
+  Problem,
+  Quiet,
+  useAnswer,
+} from "./cardParts";
 
-const STATE_WORD: Record<string, string> = {
-  doing: "In progress",
-  blocked: "Blocked",
-  skipped: "Skipped",
-  cancelled: "Cancelled",
-  now: "Now",
+const STATE: Record<string, { word: string; tone: CustomTone }> = {
+  doing: { word: "In progress", tone: "plain" },
+  blocked: { word: "Blocked", tone: "warn" },
+  skipped: { word: "Skipped", tone: "quiet" },
+  cancelled: { word: "Cancelled", tone: "quiet" },
+  now: { word: "Now", tone: "plain" },
 };
-const SURE = { high: "Sure", medium: "Fairly sure", low: "Not sure" };
+const SURE: Record<string, { word: string; tone: CustomTone }> = {
+  high: { word: "Sure", tone: "good" },
+  medium: { word: "Fairly sure", tone: "quiet" },
+  low: { word: "Not sure", tone: "warn" },
+};
 const TEXT = { fontSize: 15, lineHeight: 21 };
 const TABULAR = { ...TEXT, fontVariant: ["tabular-nums" as const] };
 
@@ -66,12 +85,47 @@ function openLink(botId: string, url: string) {
   if (path) void Linking.openURL(path.startsWith("/") ? `${getServer().replace(/\/$/, "")}${path}` : path);
 }
 
-function Line({ title, note, state, when }: { title: string; note?: string; state: string; when?: string }) {
+function Headed({ title, badge, over = false }: { title: string; badge?: ReactNode; over?: boolean }) {
   const { c } = useTheme();
-  const doing = state === "now" || state === "doing";
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+      <T
+        color={over ? c.ink2 : c.ink}
+        style={[
+          TEXT,
+          { flex: 1, fontFamily: over ? FONTS.regular : FONTS.medium },
+          over && { textDecorationLine: "line-through" },
+        ]}
+      >
+        {title}
+      </T>
+      {badge}
+    </View>
+  );
+}
+
+type LineProps = { title: string; note?: string; state: string; when?: string; joined?: boolean };
+
+function Line({ title, note, state, when, joined = false }: LineProps) {
+  const { c } = useTheme();
+  const blocked = state === "blocked";
+  const filled = state === "now" || state === "doing" || blocked;
   const over = state === "skipped" || state === "cancelled";
   return (
-    <View style={{ flexDirection: "row", gap: 10 }}>
+    <View style={{ flexDirection: "row", gap: 12 }}>
+      {joined ? (
+        <View
+          style={{
+            position: "absolute",
+            top: 24,
+            bottom: -12,
+            left: 8,
+            width: 2,
+            borderRadius: 1,
+            backgroundColor: c.line2,
+          }}
+        />
+      ) : null}
       <View
         style={{
           width: 18,
@@ -81,21 +135,16 @@ function Line({ title, note, state, when }: { title: string; note?: string; stat
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: state === "done" ? c.ink2 : "transparent",
-          borderWidth: state === "done" ? 0 : doing ? 5 : 1.5,
-          borderColor: doing ? c.ink : c.line2,
+          borderWidth: state === "done" ? 0 : filled ? 5 : 1.5,
+          borderColor: blocked ? c.need : filled ? c.ink : c.ink3,
         }}
       >
         {state === "done" ? <Check size={12} color={c.onInk} strokeWidth={2.5} /> : null}
       </View>
       <View style={{ flex: 1 }}>
-        {when ? <Quiet small>{when}</Quiet> : null}
-        <T color={over ? c.ink3 : c.ink} style={TEXT}>
-          {title}
-          {STATE_WORD[state] ? (
-            <T v="meta" color={state === "blocked" ? c.need : c.ink3}>{`  ${STATE_WORD[state]}`}</T>
-          ) : null}
-        </T>
-        {note ? <Quiet small>{note}</Quiet> : null}
+        {when ? <Detail>{when}</Detail> : null}
+        <Headed title={title} over={over} badge={STATE[state] ? <Badge {...STATE[state]!} /> : null} />
+        {note ? <Detail>{note}</Detail> : null}
       </View>
     </View>
   );
@@ -139,13 +188,11 @@ function Table({ columns, rows }: Omit<Extract<CardDisplay, { type: "table" }>, 
               style={{ paddingVertical: 9, gap: 1, borderTopWidth: i ? 1 : 0, borderTopColor: c.line }}
             >
               <View style={{ flexDirection: "row", alignItems: "baseline", gap: 12 }}>
-                <T style={[TEXT, { flex: 1, fontFamily: FONTS.semibold }]}>{row.title}</T>
-                {row.aside ? <Quiet small>{row.aside}</Quiet> : null}
+                <T style={[TEXT, { flex: 1, fontFamily: FONTS.medium }]}>{row.title}</T>
+                {row.aside ? <Detail>{row.aside}</Detail> : null}
               </View>
               {row.lines.map((line) => (
-                <Quiet key={line.label} small>
-                  {line.text}
-                </Quiet>
+                <Detail key={line.label}>{line.text}</Detail>
               ))}
             </View>
           ))
@@ -173,10 +220,11 @@ function Table({ columns, rows }: Omit<Extract<CardDisplay, { type: "table" }>, 
                   <T
                     key={i}
                     v={r ? "body" : "cap"}
-                    color={r ? c.ink : c.ink3}
+                    color={r ? c.ink : c.ink2}
                     style={[
-                      r ? TABULAR : null,
-                      { width: widths[i], flexGrow: widths[i], paddingVertical: 7, paddingRight: 12 },
+                      r ? TABULAR : { fontSize: 14, lineHeight: 20 },
+                      r && !i ? { fontFamily: FONTS.medium } : null,
+                      { width: widths[i], flexGrow: widths[i], paddingVertical: 8, paddingRight: 12 },
                       { textAlign: numeric[i] ? "right" : "left" },
                     ]}
                   >
@@ -195,6 +243,8 @@ function Table({ columns, rows }: Omit<Extract<CardDisplay, { type: "table" }>, 
 function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type: "places" }>; botId: string }) {
   const { c } = useTheme();
   switch (block.type) {
+    case "custom":
+      return <Custom block={block} botId={botId} open={(url) => openLink(botId, url)} />;
     case "text":
       return <Markdown text={block.text} color={c.ink} botId={botId} />;
     case "facts":
@@ -206,11 +256,11 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {block.items.map((stat, i) => (
             <View key={i} style={{ flexGrow: 1, flexBasis: statColumns(block.items.length) === 2 ? "40%" : 90 }}>
-              <Quiet small>{stat.label}</Quiet>
+              <Detail>{stat.label}</Detail>
               <T v="title" style={{ fontVariant: ["tabular-nums"] }}>
                 {stat.value}
               </T>
-              {stat.note ? <Quiet small>{stat.note}</Quiet> : null}
+              {stat.note ? <Detail>{stat.note}</Detail> : null}
             </View>
           ))}
         </View>
@@ -218,22 +268,9 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
     case "bars": {
       const widths = barWidths(block.items);
       return (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 12 }}>
           {block.items.map((bar, i) => (
-            <View key={i} style={{ gap: 4 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
-                <T style={[TEXT, { flex: 1 }]}>{bar.label}</T>
-                <T style={TABULAR}>{bar.text ?? String(bar.value)}</T>
-              </View>
-              <View
-                style={{
-                  width: `${Math.max(widths[i]! * 100, 1)}%`,
-                  height: 6,
-                  borderRadius: 3,
-                  backgroundColor: c.ink2,
-                }}
-              />
-            </View>
+            <Meter key={i} large label={bar.label} text={bar.text ?? String(bar.value)} share={widths[i]!} />
           ))}
         </View>
       );
@@ -249,18 +286,22 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
             resizeMode="cover"
             style={{ width: "100%", aspectRatio: 16 / 10, borderRadius: 14, backgroundColor: c.sunken }}
           />
-          {block.caption ? <Quiet small>{block.caption}</Quiet> : null}
+          {block.caption ? <Detail>{block.caption}</Detail> : null}
         </Pressable>
       );
     }
     case "timeline":
       return (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 16 }}>
           {timelineGroups(block.items).map((group, g) => (
-            <View key={g} style={{ gap: 8 }}>
-              {group.day ? <Quiet small>{group.day}</Quiet> : null}
+            <View key={g} style={{ gap: 14 }}>
+              {group.day ? (
+                <Detail color={c.ink} style={{ fontFamily: FONTS.semibold, marginBottom: -6 }}>
+                  {group.day}
+                </Detail>
+              ) : null}
               {group.items.map((item, i) => (
-                <Line key={i} {...item} />
+                <Line key={i} {...item} joined={i < group.items.length - 1} />
               ))}
             </View>
           ))}
@@ -269,8 +310,8 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
     case "checklist": {
       const { done, total } = checklistCount(block.items);
       return (
-        <View style={{ gap: 8 }}>
-          <Quiet small>{`${done} of ${total} done`}</Quiet>
+        <View style={{ gap: 14 }}>
+          <Meter label={`${done} of ${total} done`} share={total ? done / total : 0} />
           {block.items.map((item, i) => (
             <Line key={i} title={item.label} note={item.note} state={item.state} />
           ))}
@@ -279,26 +320,35 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
     }
     case "findings":
       return (
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 14 }}>
           {block.items.map((finding, i) => (
-            <View key={i}>
-              <T style={TEXT}>
-                {`${i + 1}. ${finding.claim}`}
-                {finding.confidence ? <T v="meta" color={c.ink3}>{`  ${SURE[finding.confidence]}`}</T> : null}
-              </T>
-              {finding.detail ? <Quiet small>{finding.detail}</Quiet> : null}
+            <View key={i} style={i ? { paddingTop: 14, borderTopWidth: 1, borderTopColor: c.line } : undefined}>
+              <Headed
+                title={finding.claim}
+                badge={finding.confidence ? <Badge {...SURE[finding.confidence]!} /> : null}
+              />
+              {finding.detail ? <Detail>{finding.detail}</Detail> : null}
               {finding.sources.map((source, s) => (
                 <Pressable
                   key={s}
                   onPress={() => openLink(botId, source.url)}
                   accessibilityRole="link"
                   hitSlop={{ top: 4, bottom: 6 }}
-                  style={{ flexDirection: "row", gap: 12, marginTop: 6 }}
+                  style={{ flexDirection: "row", gap: 12, marginTop: 8 }}
                 >
-                  <T lines={1} style={[TEXT, { flex: 1, textDecorationLine: "underline" }]}>
+                  <T
+                    lines={1}
+                    style={{
+                      flex: 1,
+                      fontFamily: FONTS.medium,
+                      fontSize: 14,
+                      lineHeight: 20,
+                      textDecorationLine: "underline",
+                    }}
+                  >
                     {source.label}
                   </T>
-                  <Quiet small>{sourceHost(source.url)}</Quiet>
+                  <Detail>{sourceHost(source.url)}</Detail>
                 </Pressable>
               ))}
             </View>
@@ -307,29 +357,41 @@ function Display({ block, botId }: { block: Exclude<CardDisplay, Booked | { type
       );
     case "changes":
       return (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 14 }}>
           {block.items.map((change, i) => (
             <View key={i}>
-              <Quiet small>{change.label}</Quiet>
-              <T style={[TEXT, { fontFamily: FONTS.medium }]}>
+              <Detail>{change.label}</Detail>
+              <View
+                style={
+                  fitsBeside(change.before, change.after) ? { flexDirection: "row", flexWrap: "wrap", gap: 10 } : null
+                }
+              >
                 {change.before.trim() ? (
                   <T color={c.ink3} style={[TEXT, { textDecorationLine: "line-through" }]}>
                     {change.before}
                   </T>
                 ) : null}
-                {`${change.before.trim() ? "  " : ""}${change.after.trim() || "Removed"}`}
-              </T>
-              {change.note ? <Quiet small>{change.note}</Quiet> : null}
+                <T style={[TEXT, { fontFamily: FONTS.medium }]}>{change.after.trim() || "Removed"}</T>
+              </View>
+              {change.note ? <Detail>{change.note}</Detail> : null}
             </View>
           ))}
         </View>
       );
     case "links":
-      return block.links.map((link) => (
-        <More key={link.url} onPress={() => openLink(botId, link.url)}>
-          {link.label}
-        </More>
-      ));
+      return (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {block.links.map((link) => (
+            <CardButton
+              key={link.url}
+              title={link.label}
+              role="link"
+              onPress={() => openLink(botId, link.url)}
+              style={{ flexGrow: 1, minHeight: 44, borderRadius: 12 }}
+            />
+          ))}
+        </View>
+      );
   }
 }
 
@@ -378,7 +440,7 @@ function Calendar({
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {WEEKDAYS.map((day, i) => (
           <View key={i} style={[DAY_CELL, { height: 28 }]}>
-            <Quiet small>{day}</Quiet>
+            <Detail>{day}</Detail>
           </View>
         ))}
         {monthGrid(month.getFullYear(), month.getMonth()).map((day, i) => {
@@ -455,7 +517,8 @@ function Control({
                 role={multiple ? "checkbox" : "radio"}
                 mark={optionLetter(i)}
                 title={option.label}
-                note={"why" in option ? [option.why, ...option.facts].filter(Boolean).join(" · ") : option.note}
+                facts={"facts" in option ? option.facts : undefined}
+                note={"why" in option ? option.why : option.note}
                 first={!i}
                 on={on}
                 onPress={() =>
@@ -481,7 +544,7 @@ function Control({
             onPick={(iso) => onChange(pickRangeDay(picks, iso))}
           />
           <View accessibilityLiveRegion="polite">
-            <Quiet small>{rangeHint(field, picks)}</Quiet>
+            <Detail>{rangeHint(field, picks)}</Detail>
           </View>
         </>
       );
@@ -524,8 +587,8 @@ function Control({
           </View>
           {field.low || field.high ? (
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
-              <Quiet small>{field.low ?? ""}</Quiet>
-              <Quiet small>{field.high ?? ""}</Quiet>
+              <Detail>{field.low ?? ""}</Detail>
+              <Detail>{field.high ?? ""}</Detail>
             </View>
           ) : null}
         </>
@@ -630,7 +693,7 @@ export function DynamicForm({ asked, card, wide }: { asked: CardState; card: Dyn
               </T>
             </Pressable>
           ) : null}
-          <Quiet small>{page.review ? "Check your answers" : `${page.index + 1} of ${page.total}`}</Quiet>
+          <Detail>{page.review ? "Check your answers" : `${page.index + 1} of ${page.total}`}</Detail>
         </View>
       ) : null}
       {field ? (
@@ -651,7 +714,7 @@ export function DynamicForm({ asked, card, wide }: { asked: CardState; card: Dyn
             value={Object.hasOwn(draft, field.id) ? draft[field.id] : undefined}
             onChange={(value) => save({ step, draft: { ...draft, [field.id]: value } })}
           />
-          {field.help ? <Quiet small>{field.help}</Quiet> : null}
+          {field.help ? <Detail>{field.help}</Detail> : null}
         </View>
       ) : null}
       {page?.review
