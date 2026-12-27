@@ -1,8 +1,9 @@
-import type { CardAnswer, CardState } from "@chitti/core/protocol";
+import type { CardAnswer, CardState, CustomTone } from "@chitti/core/protocol";
+import type { Tokens } from "@chitti/core/tokens.gen";
 import * as LocalAuthentication from "expo-local-authentication";
 import { Check } from "lucide-react-native";
 import { type ReactNode, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, type StyleProp, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, type StyleProp, type TextStyle, View, type ViewStyle } from "react-native";
 import { feel } from "../../lib/haptics";
 import { getClient } from "../../lib/store";
 import { FONTS, useTheme } from "../../lib/theme";
@@ -54,6 +55,72 @@ export function Quiet({ children, small = false, lines }: { children: ReactNode;
   );
 }
 
+export function Detail({ children, color, style }: { children: ReactNode; color?: string; style?: TextStyle }) {
+  const { c } = useTheme();
+  return (
+    <T color={color ?? c.ink2} style={[{ fontSize: 14, lineHeight: 20 }, style]}>
+      {children}
+    </T>
+  );
+}
+
+export const toneColor = (tone: CustomTone, c: Tokens) =>
+  ({ plain: c.ink, quiet: c.ink2, good: c.good, warn: c.need, bad: c.bad })[tone];
+
+export function Badge({ word, tone }: { word: string; tone: CustomTone }) {
+  const { c } = useTheme();
+  const color = toneColor(tone, c);
+  return (
+    <View style={{ paddingHorizontal: 8, paddingVertical: 1, borderRadius: 10, backgroundColor: `${color}17` }}>
+      <T v="cap" color={color} lines={1}>
+        {word}
+      </T>
+    </View>
+  );
+}
+
+export function Meter({
+  label,
+  text,
+  share,
+  tone = "plain",
+  large = false,
+}: {
+  label: string;
+  text?: string;
+  share: number;
+  tone?: CustomTone;
+  large?: boolean;
+}) {
+  const { c } = useTheme();
+  const size = large ? { fontSize: 15, lineHeight: 21 } : undefined;
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+        <Detail color={large ? c.ink : undefined} style={{ flexShrink: 1, ...size }}>
+          {label}
+        </Detail>
+        {text ? (
+          <Detail color={c.ink} style={{ fontFamily: FONTS.medium, fontVariant: ["tabular-nums"], ...size }}>
+            {text}
+          </Detail>
+        ) : null}
+      </View>
+      <View style={{ height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: c.line }}>
+        <View
+          style={{
+            width: `${share * 100}%`,
+            minWidth: 3,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: toneColor(tone, c),
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function Problem({ error }: { error: string | null }) {
   const { c } = useTheme();
   return error ? (
@@ -72,6 +139,7 @@ export function CardButton({
   danger = false,
   busy = false,
   off = false,
+  role = "button",
   style,
   onPress,
 }: {
@@ -81,6 +149,7 @@ export function CardButton({
   danger?: boolean;
   busy?: boolean;
   off?: boolean;
+  role?: "button" | "link";
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
 }) {
@@ -93,7 +162,7 @@ export function CardButton({
         feel.toggle();
         onPress?.();
       }}
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityLabel={title}
       accessibilityState={{ disabled: off, busy }}
       hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
@@ -222,6 +291,7 @@ export function Frame({ label, wide = false, children }: { label: string; wide?:
 export function Choice({
   mark,
   title,
+  facts = [],
   note,
   on = false,
   first = false,
@@ -232,6 +302,7 @@ export function Choice({
 }: {
   mark: string;
   title: string;
+  facts?: readonly string[];
   note?: string | null;
   on?: boolean;
   first?: boolean;
@@ -250,7 +321,7 @@ export function Choice({
       }}
       android_ripple={{ color: c.select }}
       accessibilityRole={role}
-      accessibilityLabel={note ? `${title}. ${note}` : title}
+      accessibilityLabel={[title, ...facts, note].filter(Boolean).join(". ")}
       accessibilityState={role === "button" ? { disabled: off } : { checked: on, disabled: off }}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 14 }}
     >
@@ -285,7 +356,12 @@ export function Choice({
         <T color={quiet ? c.ink3 : c.ink} style={{ fontSize: 15, lineHeight: 21 }}>
           {title}
         </T>
-        {note ? <Quiet small>{note}</Quiet> : null}
+        {facts.length ? (
+          <Detail color={c.ink} style={{ fontVariant: ["tabular-nums"] }}>
+            {facts.join(" · ")}
+          </Detail>
+        ) : null}
+        {note ? <Detail>{note}</Detail> : null}
       </View>
     </Pressable>
   );

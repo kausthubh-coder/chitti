@@ -1,4 +1,5 @@
 import { bookedProblem, bookedText, isBooked } from "./bookings.logic.ts";
+import { customProblem, customText, customUrls } from "./customCard.logic.ts";
 import { dateText, dayNumber, isRealDate, minutesOf, TIME, timeText } from "./dates.logic.ts";
 import { pageOf } from "./markdown.logic.ts";
 import { placeUrl } from "./places.logic.ts";
@@ -44,7 +45,7 @@ export const fieldsOf = (card: DynamicCard): CardField[] => card.blocks.filter(i
 
 export const hasFields = (card: DynamicCard): boolean => card.blocks.some(isField);
 
-const NEW_BLOCKS: ReadonlySet<CardBlock["type"]> = new Set(["places", "booking", "flight"]);
+const NEW_BLOCKS: ReadonlySet<CardBlock["type"]> = new Set(["places", "booking", "flight", "custom"]);
 
 export const drawnBlocks = (card: DynamicCard): CardBlock[] => card.drawn ?? card.blocks;
 
@@ -111,6 +112,10 @@ export function cardProblem(card: DynamicCard): string | null {
       const problem = bookedProblem(block);
       if (problem) return problem;
     }
+    if (block.type === "custom") {
+      const problem = customProblem(block);
+      if (problem) return problem;
+    }
     if (block.type === "places" && new Set(block.places).size !== block.places.length)
       return "The same place is on the card twice.";
     if (block.type === "table" && block.rows.some((row) => row.length !== block.columns.length))
@@ -126,9 +131,11 @@ export function cardProblem(card: DynamicCard): string | null {
       ? [b.url]
       : b.type === "links"
         ? b.links.map((l) => l.url)
-        : b.type === "findings"
-          ? b.items.flatMap((f) => f.sources.map((source) => source.url))
-          : [],
+        : b.type === "custom"
+          ? customUrls(b)
+          : b.type === "findings"
+            ? b.items.flatMap((f) => f.sources.map((source) => source.url))
+            : [],
   ))
     if (url.startsWith("page:") && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
   return null;
@@ -254,6 +261,9 @@ export function sourceHost(url: string): string {
   }
 }
 
+const BESIDE = 30;
+export const fitsBeside = (before: string, after: string): boolean => before.length + after.length <= BESIDE;
+
 const TIMELINE_STATE = { done: "done", now: "now", next: "", cancelled: "cancelled" } as const;
 const CHECK_STATE = { done: "[x]", doing: "[~]", todo: "[ ]", blocked: "[!]", skipped: "[-]" } as const;
 
@@ -266,6 +276,8 @@ export function blockText(block: CardDisplay): string {
     case "booking":
     case "flight":
       return bookedText(block);
+    case "custom":
+      return customText(block);
     case "facts":
       return block.rows.map((r) => `${r.label}: ${r.value}`).join("\n");
     case "table":

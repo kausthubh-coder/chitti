@@ -1409,6 +1409,14 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Chitti writes those facts into the approval's rows too. New apps draw the face once. Notifications, History and older apps read the rows.</li>
 </ol>
 
+<h3>Cards a bot designs</h3>
+<p class="what">The bot picks the layout. Chitti owns how it looks and checks that it reads well.</p>
+<ol>
+<li>The bot calls <code>show_card</code> with a <code>custom</code> block: rows, columns and parts such as text, badges, icons, meters and trends. It names a role for each text, never a color or a size.</li>
+<li><code>customProblem</code> measures it against a phone's width. IF a word would break, the columns don't fit, two rows are big or it is too long, THEN the card is refused with what to change.</li>
+<li>Both apps share <code>columnWidths</code>, so the columns split the same way. An older app gets the words and links as text.</li>
+</ol>
+
 <h3>Places on Google Maps</h3>
 <p class="what">The bot picks places. Chitti gets every fact on the card from Google.</p>
 <ol>
@@ -1473,6 +1481,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>Which decisions appear in approval history and how the week is counted</td><td><code>events/eventLog.ts</code> counts the last seven days across all pages. <code>http/server.ts</code> returns the totals with the first <code>GET /api/approvals</code> page.</td></tr>
 <tr><td>Editing an email on its card</td><td><code>packages/core/src/emailEdit.logic.ts</code>, <code>features/chat/EmailCard.tsx</code> on both apps, <code>connections/email.logic.ts</code></td></tr>
 <tr><td>Composed card blocks</td><td><code>DynamicCard</code> in <code>protocol.ts</code>, <code>dynamicCard.logic.ts</code>, <code>features/chat/DynamicCard.tsx</code></td></tr>
+<tr><td>What a bot can put on a card it designs</td><td><code>CustomBlock</code> in <code>protocol.ts</code>, <code>customCard.logic.ts</code>, <code>features/chat/CustomBlock.tsx</code>, <code>show_card.md</code></td></tr>
 <tr><td>What a restart does</td><td><code>restart/safePoint.ts</code> (when it may stop), <code>restart/stoppedWork.ts</code> (what goes on), <code>park</code> and <code>carryOn</code> in <code>bots/runner.ts</code>, <code>scripts/release.mjs</code></td></tr>
 <tr><td>Memory size and refusals</td><td><code>memory/botMemory.logic.ts</code></td></tr>
 <tr><td>What matches a search, and in what order</td><td><code>packages/core/src/search.logic.ts</code></td></tr>

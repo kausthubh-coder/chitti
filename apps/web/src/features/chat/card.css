@@ -45,7 +45,7 @@
 }
 .cx .ckv {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   margin-top: 12px;
 
   > div {
@@ -56,9 +56,10 @@
   dt {
     flex: none;
     max-width: 50%;
-    color: var(--ink3);
+    color: var(--ink2);
   }
   dd {
+    font-weight: 500;
     text-align: right;
   }
   > .long {
@@ -75,6 +76,7 @@
       margin-bottom: 2px;
     }
     dd {
+      font-weight: 400;
       text-align: left;
     }
   }
@@ -143,7 +145,7 @@
     gap: 18px;
   }
   dt {
-    color: var(--ink3);
+    color: var(--ink2);
   }
   > :has(.cgrow) dt {
     padding-top: 5px;
@@ -416,8 +418,12 @@
   }
   small {
     display: block;
-    font: 400 13px / 17px var(--font);
-    color: var(--ink3);
+    font: 400 14px / 20px var(--font);
+    color: var(--ink2);
+  }
+  .cofacts {
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
   }
 }
 .cx :is(.cop, .crate) input {
@@ -645,9 +651,9 @@
   > label {
     font-weight: 600;
   }
-  small {
+  > label small {
     font-weight: 400;
-    color: var(--ink3);
+    color: var(--ink2);
   }
   .in {
     min-height: 44px;
@@ -719,13 +725,16 @@
     border-collapse: collapse;
   }
   :is(th, td) {
-    padding: 7px 12px 7px 0;
+    padding: 8px 14px 8px 0;
     text-align: left;
     vertical-align: top;
   }
   th {
-    font: 500 13px / 18px var(--font);
-    color: var(--ink3);
+    font: 500 14px / 20px var(--font);
+    color: var(--ink2);
+  }
+  td:first-child {
+    font-weight: 500;
   }
   td {
     border-top: 1px solid var(--line);
@@ -745,7 +754,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 12px;
-    padding: 9px 0;
+    padding: 10px 0;
 
     + li {
       border-top: 1px solid var(--line);
@@ -755,8 +764,8 @@
     font-weight: 500;
   }
   :is(span, small) {
-    font: 400 13px / 18px var(--font);
-    color: var(--ink3);
+    font: 400 14px / 20px var(--font);
+    color: var(--ink2);
   }
   span {
     line-height: 21px;
@@ -767,43 +776,53 @@
 }
 .cx .cstats {
   display: grid;
-  gap: 12px;
-  margin-top: 12px;
+  column-gap: 12px;
+  margin-top: 6px;
 
   p {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding-top: 8px;
   }
-
   small {
-    display: block;
-    font: 400 13px / 18px var(--font);
-    color: var(--ink3);
+    font: 400 14px / 20px var(--font);
+    color: var(--ink2);
+
+    &:first-child {
+      align-self: end;
+    }
   }
   b {
-    margin-top: auto;
-    font: 600 22px / 28px var(--font);
+    font: 600 24px / 30px var(--font);
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
 }
 .cx .cbars {
   display: grid;
-  gap: 10px;
-  margin-top: 12px;
+  gap: 12px;
+  margin-top: 14px;
 
-  p {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0 12px;
+  .cmeter {
+    font: 400 15px / 21px var(--font);
+    color: var(--ink);
   }
-  i {
-    flex-basis: 100%;
-    max-width: 100%;
-    height: 6px;
-    margin-top: 4px;
-    border-radius: 3px;
-    background: var(--ink2);
+}
+.cx .clinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+
+  .cbtn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    border-radius: 12px;
+
+    &:hover {
+      background: color-mix(in oklch, var(--bubble-2), var(--ink) 5%);
+    }
   }
 }
 .cx .cimage {
@@ -812,31 +831,39 @@
   img {
     display: block;
     width: 100%;
-    border-radius: 14px;
+    border-radius: 12px;
   }
   figcaption {
     margin-top: 6px;
-    font: 400 13px / 18px var(--font);
-    color: var(--ink3);
+    font: 400 14px / 20px var(--font);
+    color: var(--ink2);
   }
 }
 .cx .clist {
   margin-top: 12px;
 
   h4 {
-    margin: 10px 0 6px;
-    font: 500 13px / 18px var(--font);
-    color: var(--ink3);
+    margin: 16px 0 8px;
+    font: 600 14px / 20px var(--font);
+  }
+  > section:first-child h4 {
+    margin-top: 0;
+  }
+  .cmeter {
+    margin-bottom: 14px;
   }
   :is(ol, ul) {
-    display: grid;
-    gap: 8px;
     list-style: none;
   }
   li {
+    position: relative;
     display: grid;
-    grid-template-columns: 18px 1fr;
-    gap: 10px;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 12px;
+
+    + li {
+      margin-top: 14px;
+    }
   }
   li > i {
     display: grid;
@@ -845,8 +872,18 @@
     height: 18px;
     margin-top: 2px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1.5px var(--line2);
+    box-shadow: inset 0 0 0 1.5px var(--ink3);
     color: var(--on-me);
+  }
+  &.times li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    top: 24px;
+    bottom: -12px;
+    left: 8px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--line2);
   }
   [data-state="done"] > i {
     background: var(--ink2);
@@ -855,55 +892,80 @@
   :is([data-state="now"], [data-state="doing"]) > i {
     box-shadow: inset 0 0 0 5px var(--ink);
   }
-  [data-state="blocked"] em {
-    color: var(--need);
+  [data-state="blocked"] > i {
+    box-shadow: inset 0 0 0 5px var(--need);
   }
-  :is([data-state="skipped"], [data-state="cancelled"]) > span {
-    color: var(--ink3);
-  }
-  time {
-    display: block;
+  :is([data-state="skipped"], [data-state="cancelled"]) b {
+    font-weight: 400;
+    color: var(--ink2);
+    text-decoration: line-through;
   }
 }
-.cx :is(.clist, .cfindings, .cchanges) :is(small, em, time) {
-  font: 400 13px / 18px var(--font);
-  color: var(--ink3);
+.cx :is(.clist, .cfindings) p:has(> b) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+
+  > b {
+    min-width: 0;
+    font-weight: 500;
+    text-wrap: pretty;
+  }
 }
-.cx :is(.clist, .cfindings, .cchanges) small {
+.cx :is(.clist, .cfindings, .cchanges) :is(small, time) {
   display: block;
+  font: 400 14px / 20px var(--font);
+  color: var(--ink2);
+  text-wrap: pretty;
 }
-.cx :is(.clist, .cfindings) em {
-  margin-left: 6px;
+.cx .clist time {
+  font-variant-numeric: tabular-nums;
 }
 .cx .cfindings {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   margin-top: 12px;
   list-style: none;
 
+  li + li {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
   a {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    margin-top: 6px;
+    margin-top: 8px;
+    font: 500 14px / 20px var(--font);
+    text-decoration-color: var(--line2);
     text-underline-offset: 3px;
   }
 }
 .cx .cchanges {
   display: grid;
-  gap: 10px;
+  gap: 14px;
   margin-top: 12px;
 
   dt {
-    font: 400 13px / 18px var(--font);
-    color: var(--ink3);
+    font: 400 14px / 20px var(--font);
+    color: var(--ink2);
+  }
+  del,
+  ins {
+    display: block;
   }
   del {
-    margin-right: 8px;
     color: var(--ink3);
   }
   ins {
     text-decoration: none;
     font-weight: 500;
+  }
+  .beside :is(del, ins) {
+    display: inline;
+  }
+  .beside del {
+    margin-right: 10px;
   }
 }

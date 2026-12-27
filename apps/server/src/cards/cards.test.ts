@@ -1,8 +1,9 @@
 import { expect, setSystemTime, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Card } from "@chitti/core/protocol";
+import { cardProblem } from "@chitti/core/dynamicCard.logic";
+import { type Card, DynamicCard } from "@chitti/core/protocol";
 import { stepLine, waitingOn } from "@chitti/core/questions.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { createApprovals } from "../approvals/approvals.ts";
@@ -562,4 +563,11 @@ test("a bot check that other items don't wait for shows its card and lets the bo
   expect(log.state().bots.school!.queue!.map(({ text }) => text)).toEqual([
     "Kausthubh took over for 9 seconds and finished the step. Look at the screen, don't repeat what he did, and continue the task. This isn't an approval to pay, send or submit. This was for Halden Lab and Halden Works: finish them now.",
   ]);
+});
+
+test("every example in the bots' card guide is a card Chitti accepts", () => {
+  const guide = readFileSync(join(import.meta.dir, "../bots/skills/cards/show_card.md"), "utf8");
+  const examples = [...guide.matchAll(/```json\r?\n([\s\S]*?)```/g)].map(([, json]) => JSON.parse(json!));
+  expect(examples.length).toBe(6);
+  for (const example of examples) expect(cardProblem(DynamicCard.parse({ type: "dynamic", ...example }))).toBeNull();
 });

@@ -18,6 +18,7 @@
 | `places` | places from `find_places` on a map, each with its photo, rating, price, hours and travel time |
 | `booking` | one place he booked: `place`, `date`, and any of `end_date`, `time`, `people`, `details`, `address`, `confirmation`, `price`, `status` |
 | `flight` | one flight: `airline`, `number`, `from` and `to` with each airport's `code` and `at`, and any of `city`, `terminal`, `gate`, `seat`, `confirmation`, `price`, `status` |
+| `custom` | a card you lay out yourself, when no other block fits; see "Design your own" |
 | `choice` | options to pick; `multiple: true` allows several |
 | `ranked_choice` | 2 to 5 options, best first, each with a short `why` and up to 3 `facts` |
 | `text_input`, `number_input`, `date_input` | a typed value; give numbers a `unit`, `min` and `max` |
@@ -30,6 +31,7 @@
 - With answer blocks he gets a notification, and his answers arrive later as one message. Without them the card sits in chat with no notification; use it instead of a long message.
 - He sees one question at a time. With two or more, he reviews his answers before sending.
 - Shape by job: a trip or school week is a `timeline`, work in progress a `checklist`, research `findings`, an edited form `changes`, a table, stay or ticket he has a `booking`, a flight he has a `flight`, flights, jobs or apartments to pick from a `ranked_choice`.
+- Weather, a score, a package on its way, a budget, a person he is about to meet or a short list with prices is a `custom`. If a block above fits, use that one.
 - A `booking` or `flight` holds only facts you read in the confirmation, on the page or in the email. Leave the rest out. `at` is the clock at that airport with its offset, so a flight from Tokyo to San Francisco leaves `2027-01-10T17:05+09:00` and lands `2027-01-10T09:25-08:00`. Put both flights of a round trip in one card. These blocks only show; to book, change or cancel, use `confirm_action` with the same facts in `booking`.
 - Somewhere to go is one `find_places` call, then one card with one `places` block and nothing else in it. Pass the ids, best first, up to 6. Chitti fills in every fact, so your message only says which one you'd pick and why. For "near me" with no place named, get his spot from `phone_location`, pass it to `find_places`, and leave `near` out of the card.
 - Every finding needs a source you read. Mark shaky ones `low` instead of dropping them.
@@ -96,6 +98,74 @@ A flight he has:
       "seat": "14C",
       "status": "on_time"
     }
+  ]
+}
+```
+
+## Design your own
+
+`custom` takes up to 10 `rows`. A row has 1 to 5 `columns` side by side, and a column stacks up to 4 `parts`. You choose what goes where. Chitti sets the fonts, colors and spacing, so it looks right in light and dark on his phone and laptop.
+
+| Part | Use it for |
+| --- | --- |
+| `text` | words, in `size` `big`, `title`, `body` or `small` |
+| `badge` | a status in one to three words: "On time", "Closes Fri" |
+| `icon` | what a row is about, by `name` |
+| `picture` | an `https://` or `page:` picture with `alt`; `shape` `wide`, `square` or `round` |
+| `meter` | a part of a whole: `label`, `text` ("$320 of $500") and `share` from 0 to 1 |
+| `trend` | a line over time: `label` and 3 to 60 `values`, oldest first |
+
+Start from what he wants to know, then build down:
+
+1. Put the answer first: one number or word in `big`, with a short `body` line that says what it means for him. Only one row can have `big` text.
+2. Name things in `title` or `body`. Put details in `small` with the `quiet` tone.
+3. Leave color for meaning: `good`, `warn` and `bad` only when the words say so too. Everything else stays `plain` or `quiet`.
+4. For a list, give every row the same columns: an `icon` or `picture`, then `title` over `small`, then a price or badge with `align` `end`. Use the `divided` style from the second row on, and `url` when a row opens something.
+5. For equal columns, like hours or two teams, `center` every one of them.
+6. Use one `panel` row at most, for the thing to remember or a strip of small columns.
+7. Don't repeat the card's title, and leave out facts you don't have.
+
+Chitti refuses a card that would be hard to read on his phone and says what to change: text that breaks in the middle of a word, columns that don't fit, or over 900 characters. Shorten the words or use fewer columns, then send it again.
+
+Weather with a strip of hours:
+
+```json
+{
+  "title": "Raleigh today",
+  "blocks": [
+    { "type": "custom", "rows": [
+      { "columns": [
+        { "parts": [{ "type": "text", "text": "61°", "size": "big" }, { "type": "text", "text": "Rain from 3 PM, take a jacket" }] },
+        { "align": "end", "parts": [{ "type": "icon", "name": "rain" }] }
+      ] },
+      { "style": "panel", "columns": [
+        { "align": "center", "parts": [{ "type": "text", "text": "Now", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "cloud" }, { "type": "text", "text": "61°" }] },
+        { "align": "center", "parts": [{ "type": "text", "text": "3 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "rain" }, { "type": "text", "text": "58°" }] },
+        { "align": "center", "parts": [{ "type": "text", "text": "6 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "storm" }, { "type": "text", "text": "54°" }] }
+      ] }
+    ] }
+  ]
+}
+```
+
+A list where each row opens its page:
+
+```json
+{
+  "title": "Two jobs opened today",
+  "blocks": [
+    { "type": "custom", "rows": [
+      { "url": "https://jobs.example.com/1", "columns": [
+        { "parts": [{ "type": "icon", "name": "briefcase" }] },
+        { "parts": [{ "type": "text", "text": "Firmware intern", "size": "title" }, { "type": "text", "text": "Acme Robotics, Raleigh", "size": "small", "tone": "quiet" }] },
+        { "align": "end", "parts": [{ "type": "text", "text": "$38/hr" }, { "type": "badge", "text": "New", "tone": "good" }] }
+      ] },
+      { "url": "https://jobs.example.com/2", "style": "divided", "columns": [
+        { "parts": [{ "type": "icon", "name": "briefcase" }] },
+        { "parts": [{ "type": "text", "text": "Embedded co-op", "size": "title" }, { "type": "text", "text": "Birch Labs, remote", "size": "small", "tone": "quiet" }] },
+        { "align": "end", "parts": [{ "type": "text", "text": "$34/hr" }, { "type": "badge", "text": "Closes Fri", "tone": "warn" }] }
+      ] }
+    ] }
   ]
 }
 ```

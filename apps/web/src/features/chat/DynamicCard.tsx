@@ -10,6 +10,7 @@ import {
   type CardField,
   checklistCount,
   drawnBlocks,
+  fitsBeside,
   foldedTo,
   hasFields,
   isField,
@@ -27,64 +28,50 @@ import {
 } from "@chitti/core/dynamicCard.logic";
 import { pageOf } from "@chitti/core/markdown.logic";
 import { placesPath } from "@chitti/core/places.logic";
-import type { CardState, ChatItemOf, DynamicCard } from "@chitti/core/protocol";
+import type { CardState, ChatItemOf, CustomTone, DynamicCard } from "@chitti/core/protocol";
 import { Check } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { pathOf } from "../../lib/router";
 import { client } from "../../lib/store";
 import { Markdown } from "../../ui/Markdown";
 import { BookedFace } from "../bookings/BookedFace";
 import { ChatImage } from "../files/ChatImage";
-import { openFile } from "../files/FileCards";
 import { Places } from "../places/Places";
 import { Buttons, useAnswer } from "./Card";
 import { Rows } from "./CardFacts";
+import { CardLink } from "./CardLink";
+import { Custom } from "./CustomBlock";
 
-const STATE_WORD: Record<string, string> = {
-  doing: "In progress",
-  blocked: "Blocked",
-  skipped: "Skipped",
-  cancelled: "Cancelled",
-  now: "Now",
+const STATE: Record<string, { word: string; tone: CustomTone }> = {
+  doing: { word: "In progress", tone: "plain" },
+  blocked: { word: "Blocked", tone: "warn" },
+  skipped: { word: "Skipped", tone: "quiet" },
+  cancelled: { word: "Cancelled", tone: "quiet" },
+  now: { word: "Now", tone: "plain" },
 };
-const SURE = { high: "Sure", medium: "Fairly sure", low: "Not sure" };
+const SURE: Record<string, { word: string; tone: CustomTone }> = {
+  high: { word: "Sure", tone: "good" },
+  medium: { word: "Fairly sure", tone: "quiet" },
+  low: { word: "Not sure", tone: "warn" },
+};
 
-function Link({
-  botId,
-  url,
-  className,
-  children,
-}: {
-  botId: string;
-  url: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const page = pageOf(url);
-  if (page)
-    return (
-      <a className={className} href={pathOf({ name: "bot", botId, page })} onClick={(e) => openFile(e, botId, page)}>
-        {children}
-      </a>
-    );
-  const href = assetPath(botId, url);
-  return href ? (
-    <a className={className} href={href} target="_blank" rel="noreferrer noopener">
-      {children}
-    </a>
-  ) : null;
-}
+const Badge = ({ word, tone }: { word: string; tone: CustomTone }) => (
+  <em className="cbadge" data-tone={tone}>
+    {word}
+  </em>
+);
 
 function Line({ title, note, state, when }: { title: string; note?: string; state: string; when?: string }) {
   return (
     <li data-state={state}>
       <i aria-hidden="true">{state === "done" ? <Check className="i s" /> : null}</i>
-      <span>
+      <div>
         {when ? <time>{when}</time> : null}
-        {title}
-        {STATE_WORD[state] ? <em>{STATE_WORD[state]}</em> : null}
+        <p>
+          <b>{title}</b>
+          {STATE[state] ? <Badge {...STATE[state]!} /> : null}
+        </p>
         {note ? <small>{note}</small> : null}
-      </span>
+      </div>
     </li>
   );
 }
@@ -175,6 +162,8 @@ function Display({
     case "booking":
     case "flight":
       return <BookedFace block={block} />;
+    case "custom":
+      return <Custom block={block} botId={botId} />;
     case "text":
       return <Markdown text={block.text} botId={botId} />;
     case "facts":
@@ -198,10 +187,12 @@ function Display({
       return (
         <div className="cbars">
           {block.items.map((bar, i) => (
-            <p key={i}>
+            <p key={i} className="cmeter">
               <span>{bar.label}</span>
               <span>{bar.text ?? bar.value}</span>
-              <i style={{ width: `${Math.max(widths[i]! * 100, 1)}%` }} />
+              <i aria-hidden="true">
+                <i style={{ width: `${widths[i]! * 100}%` }} />
+              </i>
             </p>
           ))}
         </div>
@@ -214,9 +205,9 @@ function Display({
       return (
         <figure className="cimage">
           {pageOf(block.url) ? (
-            <Link botId={botId} url={block.url}>
+            <CardLink botId={botId} url={block.url}>
               {image}
-            </Link>
+            </CardLink>
           ) : (
             image
           )}
@@ -226,7 +217,7 @@ function Display({
     }
     case "timeline":
       return (
-        <div className="clist">
+        <div className="clist times">
           {timelineGroups(block.items).map((group, g) => (
             <section key={g}>
               {group.day ? <h4>{group.day}</h4> : null}
@@ -243,9 +234,14 @@ function Display({
       const { done, total } = checklistCount(block.items);
       return (
         <div className="clist">
-          <h4>
-            {done} of {total} done
-          </h4>
+          <p className="cmeter">
+            <span>
+              {done} of {total} done
+            </span>
+            <i aria-hidden="true">
+              <i style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+            </i>
+          </p>
           <ul>
             {block.items.map((item, i) => (
               <Line key={i} title={item.label} note={item.note} state={item.state} />
@@ -259,14 +255,16 @@ function Display({
         <ol className="cfindings">
           {block.items.map((finding, i) => (
             <li key={i}>
-              {finding.claim}
-              {finding.confidence ? <em>{SURE[finding.confidence]}</em> : null}
+              <p>
+                <b>{finding.claim}</b>
+                {finding.confidence ? <Badge {...SURE[finding.confidence]!} /> : null}
+              </p>
               {finding.detail ? <small>{finding.detail}</small> : null}
               {finding.sources.map((source, s) => (
-                <Link key={s} botId={botId} url={source.url}>
+                <CardLink key={s} botId={botId} url={source.url}>
                   {source.label}
                   <small>{sourceHost(source.url)}</small>
-                </Link>
+                </CardLink>
               ))}
             </li>
           ))}
@@ -276,7 +274,7 @@ function Display({
       return (
         <dl className="cchanges">
           {block.items.map((change, i) => (
-            <div key={i}>
+            <div key={i} className={fitsBeside(change.before, change.after) ? "beside" : undefined}>
               <dt>{change.label}</dt>
               <dd>
                 {change.before.trim() ? <del>{change.before}</del> : null}
@@ -289,13 +287,13 @@ function Display({
       );
     case "links":
       return (
-        <>
+        <div className="clinks">
           {block.links.map((link) => (
-            <Link key={link.url} botId={botId} url={link.url} className="cmore">
+            <CardLink key={link.url} botId={botId} url={link.url} className="cbtn">
               {link.label}
-            </Link>
+            </CardLink>
           ))}
-        </>
+        </div>
       );
   }
 }
@@ -364,7 +362,8 @@ function Choices({
     <div className="cops">
       {field.options.map((option, i) => {
         const on = picks.includes(option.label);
-        const note = "why" in option ? [option.why, ...option.facts].filter(Boolean).join(" · ") : option.note;
+        const note = "why" in option ? option.why : option.note;
+        const facts = "facts" in option ? option.facts : [];
         return (
           <label key={option.label} className={on ? "cop on" : "cop"}>
             <input
@@ -381,6 +380,7 @@ function Choices({
             <i>{on ? <Check className="i s" /> : optionLetter(i)}</i>
             <span>
               {option.label}
+              {facts.length ? <small className="cofacts">{facts.join(" · ")}</small> : null}
               {note ? <small>{note}</small> : null}
             </span>
           </label>
