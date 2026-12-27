@@ -233,6 +233,54 @@ export function createDelivery(
       publish();
     }
   }
+  async function send(botId: string, draft: DraftStore): Promise<void> {
+    const { current: sent, uploads } = draft.read();
+    if (uploads.length) {
+      draft.sendWhenAttached(() => void send(botId, draft));
+      return;
+    }
+    if (!sent.text.trim() && !sent.files.length) return;
+    if (starting) {
+      await starting;
+      if (draft.read().current !== sent || draft.read().uploads.length) return;
+    }
+    const { state, status } = client.getSnapshot();
+    const bot = state.bots[botId];
+    if (!bot || draftFor(bot.bot) !== draft) return;
+    const onlyHere = privateMessage(state, botId, sent);
+    if (!onlyHere && (!scope || (!connected && status === "online"))) {
+      draft.notice("Can’t save this message yet. Nothing was sent.");
+      return;
+    }
+    const id = randomId();
+    const result = Promise.withResolvers<Receipt | null>();
+    const row: Delivery = {
+      message: {
+        id,
+        botId,
+        createdAt: bot.bot.createdAt,
+        createdSeq: bot.createdSeq,
+        draft: {
+          ...sent,
+          files: sent.files.map(({ path, name, source }) => ({ path, name, source, preview: null })),
+        },
+      },
+      status: "sending",
+      onlyHere,
+      finish: result.resolve,
+    };
+    rows.set(id, row);
+    if (!onlyHere && !persist()) {
+      rows.delete(id);
+      draft.notice("Couldn’t save this message in this tab. Nothing was sent.");
+      return;
+    }
+    publish();
+    return draft.send(() => {
+      void dispatch(row);
+      return result.promise;
+    });
+  }
   return {
     connect,
     disconnect,
@@ -244,50 +292,7 @@ export function createDelivery(
       };
     },
     read: () => visible,
-    async send(botId: string, draft: DraftStore) {
-      const { current: sent, uploading } = draft.read();
-      if (uploading || (!sent.text.trim() && !sent.files.length)) return;
-      if (starting) {
-        await starting;
-        if (draft.read().current !== sent || draft.read().uploading) return;
-      }
-      const { state, status } = client.getSnapshot();
-      const bot = state.bots[botId];
-      if (!bot || draftFor(bot.bot) !== draft) return;
-      const onlyHere = privateMessage(state, botId, sent);
-      if (!onlyHere && (!scope || (!connected && status === "online"))) {
-        draft.notice("Can’t save this message yet. Nothing was sent.");
-        return;
-      }
-      const id = randomId();
-      const result = Promise.withResolvers<Receipt | null>();
-      const row: Delivery = {
-        message: {
-          id,
-          botId,
-          createdAt: bot.bot.createdAt,
-          createdSeq: bot.createdSeq,
-          draft: {
-            ...sent,
-            files: sent.files.map(({ path, name, source }) => ({ path, name, source, preview: null })),
-          },
-        },
-        status: "sending",
-        onlyHere,
-        finish: result.resolve,
-      };
-      rows.set(id, row);
-      if (!onlyHere && !persist()) {
-        rows.delete(id);
-        draft.notice("Couldn’t save this message in this tab. Nothing was sent.");
-        return;
-      }
-      publish();
-      return draft.send(() => {
-        void dispatch(row);
-        return result.promise;
-      });
-    },
+    send,
     sendVoice(botId: string, draft: DraftStore, { file, ms, wave }: Take) {
       const bot = client.getSnapshot().state.bots[botId];
       if (!bot) return;
@@ -317,7 +322,7 @@ export function createDelivery(
     },
     review(id: string, draft: DraftStore) {
       const row = rows.get(id);
-      if (!row || !current(row) || row.status !== "rejected" || draft.read().uploading) return;
+      if (!row || !current(row) || row.status !== "rejected" || draft.read().uploads.length) return;
       draft.review(row.message.draft);
       if (row.error) draft.notice(row.error);
       remove(row);

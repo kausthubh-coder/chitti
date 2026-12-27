@@ -482,6 +482,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>After a routine runs, the bot's first reply has a small â†» label with the routine's name.</li>
 <li>Use <b>Find in chat</b> or press Ctrl F or Command F to search the loaded conversation. Enter and Shift Enter move between matching messages. Escape closes search. The browser remembers the message and offset you were reading in this tab.</li>
 <li>Each bot has its own web draft. A failed send returns to an untouched composer. If you have already started typing, <b>Review</b> swaps the two drafts. The draft text stays in memory and disappears on reload. An uploaded file can remain in the botâ€™s folder even if you remove its attachment.</li>
+<li>Files come in through the Add menu, a drop anywhere on the chat or a paste (<code>chat/FileDrop.tsx</code>, <code>chat/attach.ts</code>). The draft keeps the queue and uploads one file at a time (<code>chat/drafts.ts</code>), so an upload carries on when you open another chat. One failed file doesn&#39;t stop the others. <b>Send</b> during an upload waits for the last file, and any change to the message cancels the wait.</li>
 <li><b>Point and chat</b> asks your browser for a screen or window. Chitti stops capture after one frame. Hover to preview a selection, click or drag to choose it and use the arrows to move it. Shift with an arrow changes its size. Only <b>Add to draft</b> uploads the selected area. Sending the message is a separate step.</li>
 </ul>
 

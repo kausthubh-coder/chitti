@@ -1,17 +1,28 @@
 import { uploadFile } from "@chitti/core/upload.logic";
 
-function putFile(url: string, file: File, onSent: (part: number) => void) {
-  return new Promise<boolean>((resolve) => {
+type Sending = { method: string; url: string; file: File; headers?: Record<string, string> };
+
+function sendBytes({ method, url, file, headers = {} }: Sending, onSent: (part: number) => void, signal?: AbortSignal) {
+  return new Promise<Response>((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("PUT", url);
-    request.upload.onprogress = (e) => onSent(e.loaded / file.size);
-    request.onload = () => resolve(request.status === 200);
-    request.onerror = () => resolve(false);
+    request.open(method, url);
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.upload.onprogress = (e) => onSent(e.total ? e.loaded / e.total : 1);
+    request.onload = () => resolve(new Response(request.responseText, { status: request.status }));
+    request.onerror = () => reject(new TypeError("The file didn't go through."));
+    request.onabort = () => reject(signal?.reason);
+    signal?.addEventListener("abort", () => request.abort(), { once: true });
     request.send(file);
   });
 }
 
-export function sendFile(botId: string, name: string, file: File, onSent: (part: number) => void) {
+export function sendFile(
+  botId: string,
+  name: string,
+  file: File,
+  onSent: (part: number) => void,
+  signal?: AbortSignal,
+) {
   return uploadFile(
     botId,
     { name, size: file.size },
@@ -21,9 +32,10 @@ export function sendFile(botId: string, name: string, file: File, onSent: (part:
           method: "POST",
           headers: { "content-type": "application/json", "x-chitti": "1" },
           body: JSON.stringify(body),
+          signal: signal ?? null,
         }),
-      toCloud: (url) => putFile(url, file, onSent),
-      toMac: (path) => fetch(path, { method: "POST", headers: { "x-chitti": "1" }, body: file }),
+      toCloud: async (url) => (await sendBytes({ method: "PUT", url, file }, onSent, signal)).status === 200,
+      toMac: (url) => sendBytes({ method: "POST", url, file, headers: { "x-chitti": "1" } }, onSent, signal),
     },
   );
 }

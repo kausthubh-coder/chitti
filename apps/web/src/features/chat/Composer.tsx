@@ -1,6 +1,18 @@
 import type { Bot } from "@chitti/core/protocol";
 import { skillQuery } from "@chitti/core/skillMenu.logic";
-import { ArrowUp, AudioLines, LayoutPanelTop, Mic, Paperclip, Plus, Reply, Scan, X } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  CircleAlert,
+  LayoutPanelTop,
+  Mic,
+  Paperclip,
+  PencilLine,
+  Plus,
+  Reply,
+  Scan,
+  X,
+} from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -14,10 +26,12 @@ import {
 } from "react";
 import { delivery, useChitti, useNow } from "../../lib/store";
 import { calls } from "../call/callSession";
-import type { DraftStore, Pending } from "./drafts";
+import { AttachmentTray, Ring } from "./AttachmentTray";
+import { attach } from "./attach";
+import { type NamedFile, pastedFiles } from "./attach.logic";
+import type { DraftStore } from "./drafts";
 import { captureFrame, type ScreenFrame, ScreenPick } from "./ScreenPick";
 import { SkillMenu, useSkillOptions } from "./SkillMenu";
-import { sendFile } from "./sendFile";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { canRecord, type Take } from "./voiceTake";
 
@@ -38,14 +52,6 @@ const Speech =
     }
   ).SpeechRecognition ??
   (globalThis as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
-
-const pastedName = (file: File, index: number) => {
-  const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
-  const d = new Date();
-  const two = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-  return `screenshot-${stamp}${index ? `-${index + 1}` : ""}.${ext}`;
-};
 
 function Recording({ onStop }: { onStop: () => void }) {
   const [since] = useState(Date.now);
@@ -76,7 +82,8 @@ export function Composer({
     current: { text, files: pending, reply, part },
     notice: note,
     saved,
-    uploading,
+    uploads,
+    queued,
   } = useSyncExternalStore(draft.subscribe, draft.read);
   const { status } = useChitti();
   const { sessionError } = useSyncExternalStore(delivery.subscribe, delivery.read);
@@ -155,7 +162,7 @@ export function Composer({
   );
 
   const send = () => {
-    if (uploading || picking) return;
+    if (picking) return;
     stopDictation();
     setListening(false);
     setActiveSkill(0);
@@ -225,36 +232,9 @@ export function Composer({
     r.start();
   };
 
-  const upload = async (files: { file: File; name: string; source?: string }[]) => {
+  const add = (files: NamedFile[]) => {
     setMenu(false);
-    if (!files.length || draft.read().uploading) return;
-    if (draft.read().current.files.length + files.length > 10) {
-      draft.notice("A message can have up to 10 attachments.");
-      return;
-    }
-    await draft.upload(
-      files.length === 1 ? `Attaching ${files[0]!.name}…` : `Attaching ${files.length} files…`,
-      async () => {
-        const added: Pending[] = [];
-        for (const { file, name, source } of files) {
-          try {
-            const path = await sendFile(botId, name, file, (part) =>
-              draft.notice(part < 1 ? `Attaching ${name}… ${Math.floor(part * 100)}%` : `Saving ${name} on the Mac…`),
-            );
-            added.push({
-              path,
-              name,
-              source,
-              preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
-            });
-          } catch (error) {
-            if (added.length) draft.edit({ files: [...draft.read().current.files, ...added] });
-            throw error instanceof TypeError ? new Error(`Couldn't attach ${name}. Try again.`) : error;
-          }
-        }
-        return added;
-      },
-    );
+    attach(botId, draft, files);
     area.current?.focus();
   };
 
@@ -266,7 +246,7 @@ export function Composer({
 
   const pickScreen = async () => {
     setMenu(false);
-    if (capture.current || uploading) return;
+    if (capture.current) return;
     const controller = new AbortController();
     capture.current = controller;
     setPicking(true);
@@ -282,16 +262,12 @@ export function Composer({
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
-    if (!images.length) return;
+    const files = pastedFiles(Array.from(e.clipboardData.files), e.clipboardData.getData("text/plain"));
+    if (!files.length) return;
     e.preventDefault();
-    upload(
-      images.map((file, i) => ({
-        file,
-        name: file.name && file.name !== "image.png" ? file.name : pastedName(file, i),
-      })),
-    );
+    add(files);
   };
+  const hasFiles = pending.length > 0 || uploads.length > 0;
 
   return (
     <div className="comp" ref={ref}>
@@ -305,45 +281,6 @@ export function Composer({
           onPick={pickSkill}
         />
       ) : null}
-      {sessionError && status === "online" ? (
-        <div className="compnote" role="status">
-          <span className="ell">Can't check saved messages on this device.</span>
-          <button type="button" onClick={() => void delivery.connect()}>
-            Check again
-          </button>
-        </div>
-      ) : null}
-      {note ? (
-        <div className="compnote" role="status">
-          <span>{note}</span>
-          {!uploading ? (
-            <button type="button" aria-label="Dismiss notice" onClick={() => draft.notice("")}>
-              <X className="i s" />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {saved.length ? (
-        <div className="compnote">
-          <span className="ell">
-            {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`}:{" "}
-            {saved[0]!.text || saved[0]!.files[0]?.name || "Reply"}
-          </span>
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => {
-              draft.review();
-              area.current?.focus();
-            }}
-          >
-            Review
-          </button>
-          <button type="button" aria-label="Discard saved draft" onClick={() => draft.discard()}>
-            <X className="i s" />
-          </button>
-        </div>
-      ) : null}
       {frame ? (
         <ScreenPick
           frame={frame}
@@ -351,7 +288,7 @@ export function Composer({
           onClose={() => setFrame(null)}
           onAdd={(file, source) => {
             setFrame(null);
-            void upload([{ file, name: file.name, source }]);
+            add([{ file, name: file.name, source }]);
           }}
         />
       ) : null}
@@ -369,12 +306,12 @@ export function Composer({
           </button>
           {menu ? (
             <div className="cmenu">
-              <button type="button" className="mi" disabled={uploading} onClick={() => file.current?.click()}>
+              <button type="button" className="mi" onClick={() => file.current?.click()}>
                 <Paperclip className="i s" />
                 Photos and files
               </button>
               {typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
-                <button type="button" className="mi" disabled={picking || uploading} onClick={pickScreen}>
+                <button type="button" className="mi" disabled={picking} onClick={pickScreen}>
                   <Scan className="i s" />
                   Part of your screen
                 </button>
@@ -400,7 +337,7 @@ export function Composer({
             multiple
             hidden
             onChange={(e) => {
-              upload(Array.from(e.target.files ?? [], (f) => ({ file: f, name: f.name })));
+              add(Array.from(e.target.files ?? [], (f) => ({ file: f, name: f.name })));
               e.target.value = "";
             }}
           />
@@ -437,17 +374,46 @@ export function Composer({
               </button>
             </p>
           ) : null}
-          {pending.length ? (
-            <ul className="up" aria-label="Attachments">
-              {pending.map((a) => (
-                <li key={a.path} title={a.source ?? a.name}>
-                  {a.preview ? <img src={a.preview} alt={a.name} /> : <span>{a.name}</span>}
-                  <button type="button" aria-label={`Remove ${a.name}`} onClick={() => draft.remove(a)}>
-                    <X className="i s" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {hasFiles ? <AttachmentTray botId={botId} draft={draft} files={pending} uploads={uploads} /> : null}
+          {sessionError && status === "online" ? (
+            <div className="compnote" role="status">
+              <CircleAlert className="i s" aria-hidden />
+              <span className="ell">Can't check saved messages on this device.</span>
+              <button type="button" onClick={() => void delivery.connect()}>
+                Check again
+              </button>
+            </div>
+          ) : null}
+          {note ? (
+            <div className="compnote" role="status">
+              <CircleAlert className="i s bad" aria-hidden />
+              <span>{note}</span>
+              <button type="button" aria-label="Dismiss notice" onClick={() => draft.notice("")}>
+                <X className="i s" />
+              </button>
+            </div>
+          ) : null}
+          {saved.length ? (
+            <div className="compnote">
+              <PencilLine className="i s" aria-hidden />
+              <span className="ell">
+                {saved.length === 1 ? "Saved draft" : `${saved.length} saved drafts`}:{" "}
+                {saved[0]!.text || saved[0]!.files[0]?.name || "Reply"}
+              </span>
+              <button
+                type="button"
+                disabled={uploads.length > 0}
+                onClick={() => {
+                  draft.review();
+                  area.current?.focus();
+                }}
+              >
+                Review
+              </button>
+              <button type="button" aria-label="Discard saved draft" onClick={() => draft.discard()}>
+                <X className="i s" />
+              </button>
+            </div>
           ) : null}
           <textarea
             ref={area}
@@ -468,11 +434,10 @@ export function Composer({
             <Recording onStop={dictate} />
           ) : (
             <span className="cend">
-              {canRecord() && !talking && !text.trim() && !pending.length ? (
+              {canRecord() && !talking && !text.trim() && !hasFiles ? (
                 <button
                   type="button"
                   className="mic"
-                  disabled={uploading}
                   onClick={() => {
                     setMenu(false);
                     setRecording(true);
@@ -483,8 +448,19 @@ export function Composer({
                   <Mic className="i" />
                 </button>
               ) : null}
-              {text.trim() || pending.length ? (
-                <button type="button" className="snd" disabled={uploading || picking} onClick={send} aria-label="Send">
+              {queued ? (
+                <button
+                  type="button"
+                  className="snd"
+                  onClick={draft.dontSendYet}
+                  aria-label="Don't send yet"
+                  title="Sends as soon as your files are attached. Press to hold it."
+                >
+                  <Ring part={null} />
+                  <X className="i s" strokeWidth={2.5} />
+                </button>
+              ) : text.trim() || hasFiles ? (
+                <button type="button" className="snd" disabled={picking} onClick={send} aria-label="Send">
                   <ArrowUp className="i s" strokeWidth={2.5} />
                 </button>
               ) : talking ? null : (
