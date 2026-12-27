@@ -117,7 +117,7 @@ await checkChat("reload-delivery", async ({ page, base, chitti, shot, touch }) =
   await page
     .locator('.crow input[type="file"]')
     .setInputFiles({ name: "seats.txt", mimeType: "text/plain", buffer: Buffer.from("Window seat") });
-  await page.locator(".up li").waitFor();
+  await page.locator(".up li:not([aria-busy])").waitFor();
   await send.click();
   const missing = (await ids()).at(-1)!;
   assert(missing);

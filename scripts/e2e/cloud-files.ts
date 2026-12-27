@@ -67,7 +67,7 @@ try {
   };
   const started = Date.now();
   await attach(clip);
-  await page.getByText(/^Attaching holiday\.mp4… [1-9]\d?%$/).waitFor({ timeout: 60_000 });
+  await page.locator('.up [role="progressbar"][aria-valuenow]').waitFor({ timeout: 60_000 });
   for (const [width, theme] of [
     [1440, "light"],
     [1440, "dark"],
@@ -79,7 +79,7 @@ try {
     await page.screenshot({ path: join(shots, `uploading-${width}-${theme}.png`) });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator(".up li").first().waitFor({ timeout: 600_000 });
+  await page.locator(".up li:not([aria-busy])").first().waitFor({ timeout: 600_000 });
   console.log(`ok   ${VIDEO_BYTES / 1e6} MB video attached in ${Math.round((Date.now() - started) / 1000)} s`);
   assert.deepEqual(puts, [new URL(access.endpoint).host]);
   const saved = join(home, "bots", botId, "files", "holiday.mp4");
@@ -89,7 +89,7 @@ try {
   const notes = join(home, "notes.csv");
   await Bun.write(notes, "day,plan\nMonday,pack\n");
   await attach(notes);
-  await page.locator(".up li").nth(1).waitFor();
+  await page.locator(".up li:not([aria-busy])").nth(1).waitFor();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const get = page.getByRole("link", { name: "Download notes.csv" });
   await get.waitFor();
