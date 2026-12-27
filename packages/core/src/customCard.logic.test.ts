@@ -77,6 +77,27 @@ test("measures the letters, not how many there are", () => {
   expect(problem(row([column([text("ノースカロライナ州では午後三時から雨が降る見込みです")]), truck]))).toBe(null);
 });
 
+test("words joined by a slash can't share a line break", () => {
+  const day = column([text("Mon", "small"), text("72°/54°")], "center");
+  expect(problem(row([day, day, day, day, day]))).toBe(
+    'Custom row 1: A word in "72°/54°" would break in the middle. Use fewer columns or shorter words.',
+  );
+  expect(problem(row([day, day, day]))).toBe(null);
+});
+
+test("stars and emoji are wider than letters", () => {
+  const picture = column([{ type: "picture", url: "https://example.com/a.png", alt: "Food" }]);
+  const place = (name: string, rating: string) =>
+    problem(
+      row([picture, column([text(name, "title")]), column([text(rating)], "end")], { url: "https://example.com" }),
+    );
+  expect(place("Commonwealth Kitchen", "⭐⭐⭐⭐⭐")).toBe(
+    'Custom row 1: A word in "Commonwealth Kitchen" would break in the middle. Use fewer columns or shorter words.',
+  );
+  expect(place("Commonwealth Kitchen", "⭐ 4.8")).toBe(null);
+  expect(problem(row([column([text("🎉".repeat(8), "big")])]))).toContain("is too long to be big");
+});
+
 test("a trend with its label is enough for a card", () => {
   expect(problem(row([column([{ type: "trend", label: "Daily spending", values: [12, 30, 8] }])]))).toBe(null);
 });

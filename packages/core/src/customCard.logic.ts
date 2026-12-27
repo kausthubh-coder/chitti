@@ -13,8 +13,10 @@ const MOST_LETTERS = 900;
 const FONT = { big: 32, title: 16, body: 15, small: 14, badge: 13 } as const;
 const BADGE_PADDING = 16;
 const BREAKS_ANYWHERE = "\u2e80";
+const SYMBOL = /[\u2190-\u2e7f\u{1f000}-\u{1ffff}]/u;
 
 function letterWidth(letter: string): number {
+  if (SYMBOL.test(letter)) return 1.3;
   if (/[\sijlI.,:;'’!|·]/.test(letter)) return 0.28;
   if (/[frt()[\]/-]/.test(letter)) return 0.4;
   if (/[mMW%@]/.test(letter) || letter >= BREAKS_ANYWHERE) return 1;
@@ -84,7 +86,7 @@ function partProblem(part: CustomPart, room: number, alone: boolean): string | n
   if (part.type !== "text") return null;
   if (part.size === "big" && needs(part) > room)
     return `${quoted(part.text)} is too long to be big. Keep big to a few characters, or make it a title.`;
-  const word = Math.max(...part.text.split(/[\s/-]+|(?=[\u2e80-\u{10ffff}])/u).map((each) => widthOf(each, part.size)));
+  const word = Math.max(...part.text.split(/[\s-]+|(?=[\u2e80-\u{10ffff}])/u).map((each) => widthOf(each, part.size)));
   if (!alone && word > room)
     return `A word in ${quoted(part.text)} would break in the middle. Use fewer columns or shorter words.`;
   if (!alone && needs(part) > room * LINES_BESIDE)

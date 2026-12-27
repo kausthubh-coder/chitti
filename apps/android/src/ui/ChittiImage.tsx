@@ -25,7 +25,7 @@ export function ChittiImage({ path, onError, ...props }: Props) {
         if (response.ok) {
           const blob = await response.blob();
           if (!request.signal.aborted) reader.readAsDataURL(blob);
-        } else if (!request.signal.aborted) missing();
+        } else if (response.status < 500 && !request.signal.aborted) missing();
       })
       .catch(() => {});
     return () => request.abort();
