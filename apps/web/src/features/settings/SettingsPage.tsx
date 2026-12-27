@@ -1,6 +1,6 @@
 import { accountRows } from "@chitti/core/connections.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
-import { Bell, SunMoon } from "lucide-react";
+import { Bell, SunMoon, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti } from "../../lib/store";
@@ -57,7 +57,7 @@ function pageOf(route: SettingsRoute) {
 export function Settings({ route, phone }: { route: SettingsRoute; phone: boolean }) {
   const list = (
     <LargePage title="Settings" onBack={phone ? () => navigate({ name: "home" }) : undefined} backLabel="Back to chats">
-      <SettingsList current={phone ? null : route.name === "settings" ? "accounts" : route.name} />
+      <SettingsList phone={phone} current={phone ? null : route.name === "settings" ? "accounts" : route.name} />
     </LargePage>
   );
   if (phone)
@@ -80,7 +80,7 @@ export function Settings({ route, phone }: { route: SettingsRoute; phone: boolea
   );
 }
 
-function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
+function SettingsList({ phone, current }: { phone: boolean; current: SettingsRoute["name"] | null }) {
   const { state, status } = useChitti();
   const { off, problem, save } = useSave();
   const theme = useTheme();
@@ -91,6 +91,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   const broken = accountRows(view?.apps ?? []).filter(({ account }) => account.health !== "working");
   const brokenServers = (view?.mcps ?? []).filter(needsHim);
   const needing = broken.length + brokenServers.length;
+  const needingNames = [...new Set([...broken.map(({ app }) => app.name), ...brokenServers.map(({ name }) => name)])];
   const out = plans.some(({ signedIn }) => signedIn === false);
   const week = weeklyUse(plans[0]?.windows ?? []);
   const row = (name: (typeof PAGES)[number]["name"], value?: ReactNode, title?: string, sub?: string) => {
@@ -108,7 +109,17 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
   };
   return (
     <div className="kbody">
-      {needing && current !== "accounts" ? (
+      {needing && !phone ? (
+        <Group>
+          <OpenRow
+            icon={TriangleAlert}
+            title={needing === 1 ? "1 account or plugin needs you" : `${needing} accounts and plugins need you`}
+            bad={needingNames.join(", ")}
+            onOpen={() => navigate({ name: "accounts" })}
+          />
+        </Group>
+      ) : null}
+      {needing && phone ? (
         <Group>
           {broken.map((account) => (
             <BrokenAccount key={`${account.app.key}/${account.account.name}`} row={account} main />
@@ -127,10 +138,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
         )}
       </Group>
       <Group>
-        {row(
-          "accounts",
-          needing ? <span className="bad">{needing === 1 ? "1 needs you" : `${needing} need you`}</span> : null,
-        )}
+        {row("accounts")}
         {row("passwords", view?.logins.length || null)}
         {row("rules", Object.keys(state.rules).length || null)}
       </Group>
