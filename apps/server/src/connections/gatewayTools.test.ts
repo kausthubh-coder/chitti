@@ -871,3 +871,58 @@ test("a result cut for length says how much is missing and how to see the rest",
     "…(cut: this is the first 12000 of 20000 characters. Ask for fewer items, or the next page, to see the rest.)",
   ]);
 });
+
+test("history keeps how many emails were read and the message that asked, and nothing they said", async () => {
+  const messages = [
+    { sender: "priya@example.test", subject: "Biopsy results", messageText: "They came back clear." },
+    { sender: "duo@example.test", subject: "Your code is 482913", messageText: "Password: hunter2" },
+  ];
+  const f = setup(["gmail"], {
+    connections: async () => [
+      {
+        id: "gmail_1",
+        name: "personal",
+        integration: "gmail",
+        identityLabel: null,
+        lastHealth: { status: "active" },
+      },
+    ],
+    tools: async () => [],
+    schema: async () => null,
+    call: async () => ({ text: JSON.stringify({ messages }), isError: false, structuredResult: { messages } }),
+    removeAccount: async () => {},
+    renameAccount: async () => {},
+    addAccount: async () => ({ url: "" }),
+  });
+  f.log.append({
+    type: "item.added",
+    item: { kind: "user", id: "ask-1", botId: "inbox", at: 1, text: "anything from the clinic?" },
+  });
+  await f.run(`${P}/GMAIL_FETCH_EMAILS`, undefined, { query: "from:priya@example.test biopsy" });
+  const [use] = f.log.state().activity;
+  expect(use).toEqual({
+    id: expect.any(String),
+    botId: "inbox",
+    app: "gmail",
+    tool: `${P}/GMAIL_FETCH_EMAILS`,
+    subject: "2 emails",
+    outcome: "allowed",
+    origin: { type: "chat" },
+    messageId: "ask-1",
+    at: expect.any(Number),
+  });
+});
+
+test("a failed call keeps no trace of what came back", async () => {
+  const f = setup(["gmail"], {
+    connections: async () => [],
+    tools: async () => [],
+    schema: async () => null,
+    call: async () => ({ text: "Secret", isError: true, structuredResult: { messages: [1, 2] } }),
+    removeAccount: async () => {},
+    renameAccount: async () => {},
+    addAccount: async () => ({ url: "" }),
+  });
+  await expect(f.run(`${P}/GMAIL_FETCH_EMAILS`)).rejects.toThrow("Secret");
+  expect(f.log.state().activity.map(({ outcome, subject }) => [outcome, subject])).toEqual([["failed", undefined]]);
+});

@@ -27,7 +27,7 @@ import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execut
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { ToolContext } from "../tools/gateway.ts";
-import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
+import { describe, PhoneArgsError, phoneArgs, phoneSubject, phoneText } from "./phone.logic.ts";
 
 export const PHONE_WAIT_MS = 45_000;
 export const ONCE_MS = 10 * 60_000;
@@ -84,10 +84,23 @@ export function createPhone(deps: PhoneDeps) {
     }
   });
 
-  const record = (botId: string, plugin: string, action: string, outcome: ToolUse["outcome"], origin?: RunOrigin) =>
+  const record = (
+    { botId, plugin: { id }, action, args, origin }: Pick<Held, "botId" | "plugin" | "action" | "args" | "origin">,
+    outcome: ToolUse["outcome"],
+    data?: unknown,
+  ) =>
     log.append({
       type: "tool.used",
-      use: { id: newId(), botId, app: phoneApp(plugin), tool: `${plugin}.${action}`, outcome, at: now(), origin },
+      use: {
+        id: newId(),
+        botId,
+        app: phoneApp(id),
+        tool: `${id}.${action}`,
+        subject: phoneSubject(id, action, args, data),
+        outcome,
+        at: now(),
+        origin,
+      },
     });
 
   function askForAccess(h: Held, card: Extract<Card, { type: "phone-access" }>) {
@@ -161,7 +174,7 @@ export function createPhone(deps: PhoneDeps) {
   ): Promise<{ text: string; done: boolean }> {
     const stopped = (text: string) => ({ text, done: false });
     if (!permitted(h.botId, h.plugin, h.action)) {
-      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
+      record(h, "refused");
       return stopped(
         `Kausthubh's access or rules changed, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`,
       );
@@ -169,14 +182,14 @@ export function createPhone(deps: PhoneDeps) {
     const { inMinutes, ...rest } = h.args;
     const args = typeof inMinutes === "number" ? { ...rest, at: now() + inMinutes * 60_000 } : h.args;
     if (typeof args.at === "number" && args.at < now()) {
-      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
+      record(h, "refused");
       return stopped(
         `That time passed while it waited for his OK, so Chitti didn't ${describe(h.plugin.id, h.action, h.args)}.`,
       );
     }
     const device = phoneFor(log.state(), h.plugin.id);
     if (!device) {
-      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
+      record(h, "failed");
       return stopped(`${h.plugin.name} is off on his phone now.`);
     }
     if (approvalId) {
@@ -218,11 +231,11 @@ export function createPhone(deps: PhoneDeps) {
     const refusal = refusals.get(request.id);
     if (refusal) {
       refusals.delete(request.id);
-      record(h.botId, h.plugin.id, h.action, "refused", h.origin);
+      record(h, "refused");
       return stopped(refusal);
     }
     if (!result) {
-      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
+      record(h, "failed");
       return stopped(
         h.plugin.actions[h.action] === "read"
           ? "His phone didn't answer in time. It may be off or offline. Don't retry right away; tell him if it matters."
@@ -230,7 +243,7 @@ export function createPhone(deps: PhoneDeps) {
       );
     }
     if (!result.ok) {
-      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
+      record(h, "failed");
       if (result.reason === "permission" || result.reason === "off")
         return stopped(
           `${h.plugin.name} needs his OK on the phone: ${result.error} He can fix it in Chitti on his phone under Settings, Accounts and plugins, This phone.`,
@@ -239,10 +252,10 @@ export function createPhone(deps: PhoneDeps) {
     }
     try {
       const text = phoneText(h.plugin.id, h.action, result.data, now(), args);
-      record(h.botId, h.plugin.id, h.action, outcome, h.origin);
+      record(h, outcome, result.data);
       return { text, done: true };
     } catch {
-      record(h.botId, h.plugin.id, h.action, "failed", h.origin);
+      record(h, "failed");
       return stopped(
         "His phone answered with something Chitti couldn't read. The Chitti app on his phone may need an update.",
       );
@@ -272,7 +285,7 @@ export function createPhone(deps: PhoneDeps) {
     if (!bot) return "No such bot.";
     const act = actOf(botId, plugin, input.action, origin);
     const refused = (rule: Rule | undefined) => {
-      record(botId, plugin.id, input.action, "refused", origin);
+      record({ botId, plugin, action: input.action, args, origin }, "refused");
       return permissions.refusal(rule, describe(plugin.id, input.action, args));
     };
     const first = permissions.now(act);
@@ -405,10 +418,9 @@ export function createPhone(deps: PhoneDeps) {
       proceed(h, answer.decision, item.id);
       return true;
     }
-    record(h.botId, h.plugin.id, h.action, "declined", h.origin);
+    record(h, "declined");
     if (answer.type === "access")
-      for (const [, sibling] of settle(h.botId, h.plugin, "no"))
-        record(sibling.botId, sibling.plugin.id, sibling.action, "declined", sibling.origin);
+      for (const [, sibling] of settle(h.botId, h.plugin, "no")) record(sibling, "declined");
     deps.tellBot(
       h.botId,
       answer.type === "dismissed"

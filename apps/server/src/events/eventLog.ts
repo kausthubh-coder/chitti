@@ -5,6 +5,7 @@ import type {
   ApprovalHistory,
   ApprovalRecord,
   AppState,
+  BotState,
   ChittiEvent,
   EmailEdit,
   EventBody,
@@ -28,6 +29,12 @@ type ApprovalRow = Omit<ApprovalRecord, "card" | "together" | "written"> & {
   written: string | null;
 };
 const WEEK = 7 * 24 * 60 * 60_000;
+
+function withStart(bot: BotState | undefined, use: ToolUse): ToolUse {
+  const origin = use.origin ?? toolOrigin(use.botId) ?? bot?.turn?.origin ?? CHAT_ORIGIN;
+  const said = bot?.items.findLast((item) => item.kind === "user" && !item.notHisWords && item.at <= use.at);
+  return { ...use, origin, ...(origin.type === "chat" && said ? { messageId: said.id } : {}) };
+}
 
 export function openEventLog(path: string, now: () => number = Date.now) {
   const db = new Database(path, { create: true, strict: true });
@@ -241,17 +248,7 @@ export function openEventLog(path: string, now: () => number = Date.now) {
     return bodies.map((written, i) => {
       const body =
         written.type === "tool.used"
-          ? {
-              ...written,
-              use: {
-                ...written.use,
-                origin:
-                  written.use.origin ??
-                  toolOrigin(written.use.botId) ??
-                  before.bots[written.use.botId]?.turn?.origin ??
-                  CHAT_ORIGIN,
-              },
-            }
+          ? { ...written, use: withStart(before.bots[written.use.botId], written.use) }
           : resolving
             ? withTurnOutcome(before, written)
             : written;

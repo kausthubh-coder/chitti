@@ -568,11 +568,13 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
   const moodleRoutine = moodleCheck.type === "routine.added" ? moodleCheck.routine.id : "";
   const routines: EventBody[] = [
     moodleCheck,
-    routine("inbox", "Morning cleanup", "Archive newsletters and promos; ask before unsubscribing.", {
-      kind: "weekly",
-      time: "07:00",
-      days: everyDay,
-    }),
+    routine(
+      "inbox",
+      "Morning cleanup",
+      "Archive newsletters and promos; ask before unsubscribing.",
+      { kind: "weekly", time: "07:00", days: everyDay },
+      "seed-cleanup",
+    ),
     routine(
       "infra",
       "Renewals",
@@ -616,15 +618,24 @@ function labEvents(now: number): { at: number; body: EventBody }[] {
     ...(
       [
         ["infra", "cf", "cloudflare.registrar.renew", "approved", 2],
-        ["school", "drive", "drive.files.get", "allowed", 9],
-        ["research", "notion", "notion.pages.create", "allowed", 26],
-        ["inbox", "gmail", "gmail.users.messages.modify", "allowed", 488],
+        ["school", "drive", "drive.files.get", "allowed", 9, "Lab 7 handout"],
+        ["research", "notion", "notion.pages.create", "allowed", 26, "Laptop stands"],
+        ["inbox", "gmail", "gmail.users.messages.modify", "allowed", 488, "14 emails", "seed-cleanup"],
         ["inbox", "gmail", "gmail.users.messages.send", "declined", 2400],
       ] as const
     ).map(
-      ([botId, app, tool, outcome, minutes]): EventBody => ({
+      ([botId, app, tool, outcome, minutes, subject, routineId]): EventBody => ({
         type: "tool.used",
-        use: { id: id(), botId, app, tool, outcome, at: ago(minutes) },
+        use: {
+          id: id(),
+          botId,
+          app,
+          tool,
+          subject,
+          outcome,
+          ...(routineId ? { origin: { type: "routine", routineId } } : {}),
+          at: ago(minutes),
+        },
       }),
     ),
   ];

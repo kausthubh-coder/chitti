@@ -41,10 +41,20 @@ export type Place =
 
 const TITLES = { rules: "Rules", voice: "Voice", model: "Model", skills: "Add a skill" };
 
-export function BotProfile({ botId, phone, onClose }: { botId: string; phone: boolean; onClose: () => void }) {
+export function BotProfile({
+  botId,
+  routine,
+  phone,
+  onClose,
+}: {
+  botId: string;
+  routine?: string;
+  phone: boolean;
+  onClose: () => void;
+}) {
   const { state } = useChitti();
   const s = state.bots[botId];
-  const [places, setPlaces] = useState<Place[]>([]);
+  const [places, setPlaces] = useState<Place[]>(routine ? [{ name: "routine", key: routine }] : []);
   const [editing, setEditing] = useState(false);
   const pane = useRef<HTMLElement>(null);
   const openers = useRef<string[]>([]);

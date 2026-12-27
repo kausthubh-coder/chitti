@@ -8,6 +8,7 @@ import { looksLikeKey } from "../cto/cto.logic.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import type { PluginGate } from "../plugins/plugins.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { safeName } from "../tools/subject.logic.ts";
 import { pullRequestOf, threadLines } from "./t3.logic.ts";
 import type { T3 } from "./t3.ts";
 import { withoutSecrets } from "./t3Api.logic.ts";
@@ -218,7 +219,7 @@ export function t3Tools(deps: { log: EventLog; gate: PluginGate; t3: () => T3 | 
       const heAsked = (ctx.origin ?? CHAT_ORIGIN).type === "chat";
       if (access().unasked && (!at.machine || heAsked)) {
         const reply = await begin();
-        gate.used("t3", botId, "t3_start");
+        gate.used("t3", botId, "t3_start", safeName(input.project && name));
         return reply;
       }
       return gate.perform(

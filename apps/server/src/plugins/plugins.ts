@@ -15,10 +15,10 @@ export function pluginGate(log: EventLog, cards: Cards, permissions: Permissions
   };
   return {
     available,
-    used(id: PluginId, botId: string, tool: string) {
+    used(id: PluginId, botId: string, tool: string, subject?: string) {
       log.append({
         type: "tool.used",
-        use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, outcome: "allowed" },
+        use: { id: newId(), at: Date.now(), botId, app: pluginApp(id), tool, subject, outcome: "allowed" },
       });
     },
     async perform(

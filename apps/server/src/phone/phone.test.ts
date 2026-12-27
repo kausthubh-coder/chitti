@@ -111,7 +111,7 @@ test("an allowed read goes to the phone and comes back as plain lines", async ()
 });
 
 test("codes in texts never reach the bot", async () => {
-  const { use, phoneAnswers } = setup();
+  const { use, phoneAnswers, log } = setup();
   const reply = use("phone_messages", { action: "read", limit: 2 });
   await phoneAnswers(() => [
     { address: "22395", body: "Your Duo verification code is 482 913. It expires in 10 min.", at: NOW, sent: false },
@@ -121,6 +121,7 @@ test("codes in texts never reach the bot", async () => {
   expect(text).not.toContain("482");
   expect(text).toContain("from 22395: [hidden: this looks like a sign-in code or password message]");
   expect(text).toContain("from Mom (+19195550142): Dinner at 7, bring $20");
+  expect(log.state().activity.map(({ subject }) => subject)).toEqual(["2 texts"]);
 });
 
 test("a bot without access gets a card, and Always lets it through and remembers", async () => {

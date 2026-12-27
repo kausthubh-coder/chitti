@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
+import { counted, safeName } from "../tools/subject.logic.ts";
 import {
   classChangePlan,
   fieldsOf,
@@ -63,10 +64,10 @@ export function plannerTools(deps: {
   const readLinks = (): Links => (existsSync(deps.linksFile) ? JSON.parse(readFileSync(deps.linksFile, "utf8")) : {});
   const saveLinks = (links: Links) => writeFileSync(deps.linksFile, `${JSON.stringify(links, null, 2)}\n`);
   const agent = (botId: string) => `Chitti ${botId}`;
-  const record = (botId: string, tool: string, outcome: "allowed" | "failed") =>
+  const record = (botId: string, tool: string, subject: string | undefined) =>
     deps.log.append({
       type: "tool.used",
-      use: { id: deps.newId(), botId, app: "kriyan", tool, outcome, at: Date.now() },
+      use: { id: deps.newId(), botId, app: "kriyan", tool, subject, outcome: "allowed", at: Date.now() },
     });
 
   async function taskById(taskId: string): Promise<KriyanTask | null> {
@@ -154,7 +155,7 @@ export function plannerTools(deps: {
         lines.push(`added ${item.key}: ${item.title}`);
       }
       saveLinks(links);
-      record(botId, `planner_sync ${items.length}`, "allowed");
+      record(botId, "planner_sync", counted(items, "item"));
       return [
         `${counts.added} added, ${counts.updated} updated, ${counts.unchanged} unchanged${counts.skipped ? `, ${counts.skipped} skipped` : ""}.`,
         ...lines,
@@ -185,7 +186,7 @@ export function plannerTools(deps: {
         agent: agent(botId),
       });
       await kriyan.call("complete_task", { taskId, date: task.date, agent: agent(botId) });
-      record(botId, `planner_done ${key}`, "allowed");
+      record(botId, "planner_done", safeName(task.title));
       return `Ticked off ${task.title}.`;
     },
   });
@@ -210,7 +211,7 @@ export function plannerTools(deps: {
       await kriyan.call("delete_task", { taskId, agent: agent(botId) });
       const links = readLinks();
       saveLinks(Object.fromEntries(Object.entries(links).filter(([, id]) => id !== taskId)));
-      record(botId, `planner_remove ${task.title}`, "allowed");
+      record(botId, "planner_remove", safeName(task.title));
       return `Deleted "${task.title}" (${task.date ?? "no date"}): ${reason}. He can restore it in kriyan for 30 days.`;
     },
   });
@@ -273,7 +274,7 @@ export function plannerTools(deps: {
           lines.push(`Added a single "${series.title}" meeting on ${date} with the change.`);
         }
       }
-      record(botId, `planner_class_change ${change} ${series.title} ${date}`, "allowed");
+      record(botId, `planner_class_change ${change}`, safeName(`${series.title}, ${date}`));
       return lines.length ? `${lines.join(" ")} Source: ${reason}` : "Nothing to change.";
     },
   });

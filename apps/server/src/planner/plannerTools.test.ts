@@ -123,12 +123,13 @@ const ctx = { botId: "school", signal: new AbortController().signal };
 test("syncing school items twice adds each once and updates only what changed; class meetings aren't synced", async () => {
   const dir = mkdtempSync(join(tmpdir(), "chitti-planner-"));
   const fake = fakeKriyan();
+  const log = openEventLog(join(dir, "events.sqlite"));
   const [, sync, done, remove] = plannerTools({
     kriyan: fake.kriyan,
     auth: null,
     openSignIn: null,
     callbackBase: "http://127.0.0.1:1",
-    log: openEventLog(join(dir, "events.sqlite")),
+    log,
     linksFile: join(dir, "kriyan-links.json"),
     newId: () => crypto.randomUUID(),
   });
@@ -193,6 +194,16 @@ test("syncing school items twice adds each once and updates only what changed; c
     'Deleted "CSC 316" (2026-10-26): CSC 316 calendar: no class Oct 26. He can restore it in kriyan for 30 days.',
   );
   expect(fake.tasks.has("old-class")).toBe(false);
+  expect(
+    log
+      .state()
+      .activity.slice(-3)
+      .map(({ tool, subject }) => [tool, subject]),
+  ).toEqual([
+    ["planner_done", "HW17 (due Oct 27 11:59 PM)"],
+    ["planner_sync", "1 item"],
+    ["planner_remove", "CSC 316"],
+  ]);
 });
 
 test("a class change touches only that meeting or the series, and never makes a second series", async () => {

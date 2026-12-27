@@ -105,3 +105,13 @@
   font: 400 14px / 20px var(--font);
   overflow-wrap: anywhere;
 }
+.cx .kept.began {
+  padding: 12px 16px 14px 62px;
+  color: var(--ink2);
+
+  & .cmore {
+    width: auto;
+    padding-top: 0;
+    color: var(--ink);
+  }
+}

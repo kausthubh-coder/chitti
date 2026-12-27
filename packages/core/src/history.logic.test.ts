@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { historyEntries, toolTitle } from "./history.logic.ts";
-import type { ApprovalRecord, ToolUse } from "./protocol.ts";
+import { historyEntries, startOf, titleOf, toolTitle } from "./history.logic.ts";
+import type { ApprovalRecord, AppState, ToolUse } from "./protocol.ts";
+import { emptyState } from "./state.logic.ts";
 
 const use = (id: string, at: number, outcome: ToolUse["outcome"]): ToolUse => ({
   id,
@@ -56,4 +57,63 @@ test("tool names read as words", () => {
   expect(toolTitle({ app: "drive", tool: "files.get" })).toBe("Read files");
   expect(toolTitle({ app: "gmail", tool: "users.messages.modify" })).toBe("Change messages");
   expect(toolTitle({ app: "card", tool: "fill_card shop.com" })).toBe("Fill card shop com");
+});
+
+test("a tool of a Google app reads without the app's long name", () => {
+  expect(toolTitle({ app: "drive", tool: "drive/school/GOOGLEDRIVE_FIND_FILE" })).toBe("Find file");
+  expect(toolTitle({ app: "cal", tool: "cal/main/GOOGLECALENDAR_EVENTS_LIST" })).toBe("Look at events");
+});
+
+test("a row says what was touched or how many, and reads as before when that wasn't saved", () => {
+  const title = (app: string, tool: string, subject?: string) => titleOf({ app, tool, subject });
+  expect(title("gmail", "gmail/school/GMAIL_FETCH_EMAILS", "14 emails")).toBe("Read 14 emails");
+  expect(title("gmail", "gmail/school/GMAIL_BATCH_MODIFY_MESSAGES", "1 email")).toBe("Change 1 email");
+  expect(title("notion", "notion/main/NOTION_SEARCH_NOTION_PAGE", "3 pages")).toBe("Find 3 pages");
+  expect(title("drive", "drive/school/GOOGLEDRIVE_GET_FILE_METADATA", "Lab 7 handout")).toBe(
+    "Read file metadata: Lab 7 handout",
+  );
+  expect(title("github", "github/main/GITHUB_CREATE_AN_ISSUE", "chitti")).toBe("Create an issue: chitti");
+  expect(title("phone.calendar", "calendar.events", "4 events")).toBe("Look at 4 events");
+  expect(title("phone.alarms", "alarms.set", "1 timer")).toBe("Set 1 timer");
+  expect(title("kriyan", "planner_sync", "12 items")).toBe("Sync 12 items");
+  expect(title("kriyan", "planner_sync 12")).toBe("Planner sync 12");
+  expect(title("gmail", "gmail/school/GMAIL_FETCH_EMAILS")).toBe("Read emails");
+});
+
+test("an opened row says what started it and where to go", () => {
+  const routine: AppState["routines"][string] = {
+    id: "r1",
+    botId: "inbox",
+    title: "Morning cleanup",
+    prompt: "",
+    schedule: { kind: "weekly", time: "07:00", days: [1] },
+    enabled: true,
+    createdAt: 0,
+    lastRunAt: null,
+  };
+  const state = { ...emptyState(), routines: { r1: routine } };
+  const start = (more: Partial<ToolUse>) => startOf({ ...use("a", 1, "allowed"), ...more }, state);
+  expect(start({})).toBeNull();
+  expect(start({ origin: { type: "chat" }, messageId: "m1" })).toEqual({
+    text: "Started by you in the chat",
+    routine: null,
+    itemId: "m1",
+  });
+  expect(start({ origin: { type: "routine", routineId: "r1" } })).toEqual({
+    text: "Started by routine Morning cleanup",
+    routine: { id: "r1", botId: "inbox" },
+  });
+  expect(start({ origin: { type: "routine", routineId: "gone", title: "Old one" } })).toEqual({
+    text: "Started by routine Old one",
+    routine: null,
+  });
+  expect(start({ origin: { type: "signal", kind: "gmail", signalId: "s", routineId: "r1" } })).toEqual({
+    text: "From an email",
+    routine: { id: "r1", botId: "inbox" },
+  });
+  expect(start({ origin: { type: "card", cardId: "c1" } })).toEqual({
+    text: "Follows your earlier answer",
+    routine: null,
+    itemId: "c1",
+  });
 });

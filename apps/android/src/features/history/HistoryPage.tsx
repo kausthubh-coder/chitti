@@ -1,13 +1,16 @@
 import { APPROVAL_PAGE_SIZE, readApprovalHistory } from "@chitti/core/approvalHistory";
 import { nameOf } from "@chitti/core/bots.logic";
-import { historyByDay, historyEntries } from "@chitti/core/history.logic";
-import type { ApprovalCard } from "@chitti/core/protocol";
+import { historyByDay, historyEntries, startOf } from "@chitti/core/history.logic";
+import type { ApprovalCard, ToolUse } from "@chitti/core/protocol";
 import { draftOf } from "@chitti/core/ruleEdit.logic";
 import { Fragment, useCallback, useState } from "react";
 import { View } from "react-native";
-import { useApiResult, useChitti, useNow } from "../../lib/store";
+import { openChat } from "../../lib/openChat";
+import { fetchChitti, getClient, useApiResult, useChitti, useNow } from "../../lib/store";
+import { T } from "../../ui/kit";
 import { Page } from "../../ui/Page";
 import { ActRow, EmptyPage, Group, Note, Segments } from "../../ui/rows";
+import { opener } from "../bots/places";
 import { ApprovalBody } from "../chat/Card";
 import { MoreFacts } from "../chat/CardFacts";
 import { More } from "../chat/cardParts";
@@ -36,6 +39,31 @@ function RuleUsed({ card }: { card: ApprovalCard }) {
   );
 }
 
+function UseDetails({ use }: { use: ToolUse }) {
+  const { state } = useChitti();
+  const start = startOf(use, state);
+  if (!start) return null;
+  const { text, routine, itemId } = start;
+  const showChat = () => {
+    if (itemId) void getClient().openAt(use.botId, itemId, fetchChitti);
+    openChat(use.botId, itemId);
+  };
+  return (
+    <View style={{ gap: 4, paddingHorizontal: 16, paddingBottom: 14 }}>
+      <T v="cap">{text}</T>
+      {routine ? (
+        <More left onPress={() => opener(routine.botId)("routine", { key: routine.id })}>
+          Open the routine
+        </More>
+      ) : state.bots[use.botId] ? (
+        <More left onPress={showChat}>
+          Open the chat
+        </More>
+      ) : null}
+    </View>
+  );
+}
+
 export function HistoryPage() {
   const { state } = useChitti();
   const now = useNow(60_000);
@@ -57,7 +85,9 @@ export function HistoryPage() {
         <Group key={day} label={day}>
           {list.map((entry) => {
             const result = `${nameOf(state, entry.botId)} · ${entry.result}`;
-            const unfolded = open === entry.key ? entry.record : null;
+            const opens = entry.record !== null || entry.use?.origin !== undefined;
+            const unfolded = opens && open === entry.key;
+            const { record } = entry;
             return (
               <Fragment key={entry.key}>
                 <ActRow
@@ -66,17 +96,18 @@ export function HistoryPage() {
                   sub={entry.bad ? undefined : result}
                   bad={entry.bad ? result : undefined}
                   value={clock(entry.at)}
-                  expanded={entry.record ? unfolded !== null : undefined}
+                  expanded={opens ? unfolded : undefined}
                   onAct={() => setOpen(open === entry.key ? null : entry.key)}
                 />
-                {unfolded ? (
+                {unfolded && record ? (
                   <View style={{ gap: 10, paddingHorizontal: 16, paddingBottom: 14 }}>
-                    <ApprovalBody card={unfolded.card} />
-                    <MoreFacts card={unfolded.card} />
-                    <WrittenAnswers card={unfolded.card} botId={unfolded.botId} written={unfolded.written} />
-                    <RuleUsed card={unfolded.card} />
+                    <ApprovalBody card={record.card} />
+                    <MoreFacts card={record.card} />
+                    <WrittenAnswers card={record.card} botId={record.botId} written={record.written} />
+                    <RuleUsed card={record.card} />
                   </View>
                 ) : null}
+                {unfolded && entry.use ? <UseDetails use={entry.use} /> : null}
               </Fragment>
             );
           })}

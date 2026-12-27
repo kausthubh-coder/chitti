@@ -1,7 +1,9 @@
-import { appName as brandName } from "./brands.ts";
+import { approvalOrigin } from "./approval.logic.ts";
+import { appName as brandName, toolkitOf } from "./brands.ts";
+import { routineOf } from "./origin.logic.ts";
 import { pluginOfApp } from "./phone.logic.ts";
 import { chittiPluginOfApp } from "./plugins.logic.ts";
-import type { ApprovalRecord, ToolUse } from "./protocol.ts";
+import type { ApprovalRecord, AppState, ToolUse } from "./protocol.ts";
 import { dayWord } from "./routineView.logic.ts";
 import { whyAllowed } from "./settled.logic.ts";
 
@@ -13,6 +15,7 @@ export type HistoryEntry = {
   result: string;
   bad: boolean;
   record: ApprovalRecord | null;
+  use: ToolUse | null;
 };
 
 const OUTCOMES: Record<ToolUse["outcome"], string> = {
@@ -39,9 +42,12 @@ const VERBS: Record<string, string> = {
   send: "Send",
   trash: "Delete",
   delete: "Delete",
+  set: "Set",
+  cancel: "Cancel",
+  sync: "Sync",
 };
 
-export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string {
+function toolWords({ app, tool }: Pick<ToolUse, "app" | "tool">): string[] {
   const names = tool
     .split("/")
     .at(-1)!
@@ -52,7 +58,11 @@ export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string 
     .split(".")
     .at(-1)!
     .replace(/[^a-z]/g, "");
-  const words = names.length > 1 && names[0] === own ? names.slice(1) : names;
+  return names.length > 1 && (names[0] === own || names[0] === toolkitOf(app)) ? names.slice(1) : names;
+}
+
+export function toolTitle(use: Pick<ToolUse, "app" | "tool">): string {
+  const words = toolWords(use);
   const at = words.findIndex((word) => VERBS[word]);
   const text =
     at === 0 && words.length > 1
@@ -61,6 +71,13 @@ export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string 
         ? `${VERBS[words[at]!]} ${words[at - 1]}`
         : words.join(" ");
   return `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
+}
+
+export function titleOf(use: Pick<ToolUse, "app" | "tool" | "subject">): string {
+  if (!use.subject) return toolTitle(use);
+  if (!/^\d+ [a-z ]+$/.test(use.subject)) return `${toolTitle(use)}: ${use.subject}`;
+  const verb = VERBS[toolWords(use).find((word) => VERBS[word]) ?? "list"]!;
+  return `${verb === "Search" ? "Find" : verb} ${use.subject}`;
 }
 
 const appName = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? brandName(app);
@@ -81,6 +98,7 @@ export function historyEntries(records: readonly ApprovalRecord[], uses: readonl
       result: answerLine(record),
       bad: false,
       record,
+      use: null,
     })),
     ...uses
       .filter(({ outcome }) => outcome !== "approved" && outcome !== "declined")
@@ -88,12 +106,26 @@ export function historyEntries(records: readonly ApprovalRecord[], uses: readonl
         key: use.id,
         botId: use.botId,
         at: use.at,
-        title: toolTitle(use),
+        title: titleOf(use),
         result: `${appName(use.app)} · ${OUTCOMES[use.outcome]}`,
         bad: use.outcome === "failed",
         record: null,
+        use,
       })),
   ].sort((a, b) => b.at - a.at);
+}
+
+export type Start = { text: string; routine: { id: string; botId: string } | null; itemId?: string };
+
+export function startOf({ origin, messageId }: ToolUse, state: AppState): Start | null {
+  if (!origin) return null;
+  const routine = state.routines[routineOf(origin) ?? ""];
+  const itemId = origin.type === "card" ? origin.cardId : messageId;
+  return {
+    text: approvalOrigin(origin, state) ?? "Started by you in the chat",
+    routine: routine ? { id: routine.id, botId: routine.botId } : null,
+    ...(itemId ? { itemId } : {}),
+  };
 }
 
 export function historyByDay(entries: readonly HistoryEntry[], now: number): [string, HistoryEntry[]][] {

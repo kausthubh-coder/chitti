@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseWhen, phoneText } from "./phone.logic.ts";
+import { parseWhen, phoneSubject, phoneText } from "./phone.logic.ts";
 
 const NOW = new Date("2026-10-27T09:00").getTime();
 
@@ -64,4 +64,22 @@ test("calendar titles come back whole, so the bot can pass them back as event_ti
       NOW,
     ),
   ).toBe(`- [5] Tue, Oct 27 at 9:00 AM–10:00 AM: ${title} (School)`);
+});
+
+test("history keeps counts and event titles from the phone, never people, places or texts", () => {
+  expect(phoneSubject("calendar", "events", { query: "doctor" }, [{ title: "Doctor" }])).toBe("1 event");
+  expect(phoneSubject("calendar", "add", { title: "Dentist", notes: "Gate code 4411", location: "Home" }, {})).toBe(
+    "Dentist",
+  );
+  expect(phoneSubject("alarms", "set", { inMinutes: 5, label: "Pills" }, {})).toBe("1 timer");
+  expect(phoneSubject("contacts", "search", { name: "Priya" }, [{ name: "Priya" }])).toBe("1 contact");
+  expect(phoneSubject("notifications", "recent", { app: "Bank" }, undefined)).toBeUndefined();
+  for (const [plugin, action, args] of [
+    ["messages", "send", { to: "+19195550142", text: "On my way" }],
+    ["open", "link", { url: "https://example.test", title: "Reset" }],
+    ["open", "directions", { destination: "12 Oak St" }],
+    ["open", "dial", { number: "9195550142" }],
+    ["location", "here", {}],
+  ] as const)
+    expect(phoneSubject(plugin, action, args, { address: "12 Oak St" })).toBeUndefined();
 });

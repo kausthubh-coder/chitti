@@ -1336,13 +1336,17 @@ export const ThreadDetail = z.object({
 });
 export type ThreadDetail = z.infer<typeof ThreadDetail>;
 
+export const SUBJECT_MAX = 80;
+
 export const ToolUse = z.object({
   id: z.string(),
   botId: z.string(),
   app: z.string(),
   tool: z.string(),
+  subject: z.string().min(1).max(SUBJECT_MAX).optional(),
   outcome: z.enum(["allowed", "approved", "declined", "refused", "failed"]),
   origin: RunOrigin.optional(),
+  messageId: z.string().optional(),
   at: z.number(),
 });
 export type ToolUse = z.infer<typeof ToolUse>;

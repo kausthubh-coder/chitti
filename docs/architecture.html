@@ -597,6 +597,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>Web and Android chat group approvals that share a bot and a kind of action on one site, or one account for Send and Other. Payments, merges and Mac app prompts each keep their own card.</li>
 <li>Allow all closes the cards you saw that are still eligible. Review adds new cards to the group. The server rejects requests with more than ten IDs or eligible cards from multiple groups. Each tool or bot gets its own answer from the same commit.</li>
 <li><code>GET /api/approvals</code> reads approvals and denials from the event log after closed cards leave the live state.</li>
+<li>A tool call that needed no card is a <code>tool.used</code> event. Its <code>subject</code> is a count or one title from the known tools in <code>connections/subject.logic.ts</code> and <code>phone/phone.logic.ts</code>, checked by <code>tools/subject.logic.ts</code>. IF the tool is unknown or the title looks private, THEN the subject stays empty.</li>
 <li>Approval history lists the newest decisions first and uses <code>before</code> to fetch older decisions.</li>
 <li>A failed delivery ends the turn and releases its leases. A queued answer can retry twice while later chat messages continue. If Claude accepts it and then fails, Astra gets the answer. Chitti keeps the same delivery ID on a retry and skips any manager session that already accepted it. If every session accepted the answer, the first provider to recover starts a fresh session and checks for actions already taken.</li>
 </ul>

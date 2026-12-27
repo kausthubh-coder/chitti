@@ -47,12 +47,18 @@ function Main() {
   const closeNew = useCallback(() => setMaking(null), []);
   const toggleInfo = useCallback(() => {
     const at = parse(location.pathname);
-    if (at.name !== "bot" || !at.live) return setInfo((open) => !open);
+    if (at.name !== "bot" || !(at.live || at.routine)) return setInfo((open) => !open);
     navigate({ name: "bot", botId: at.botId });
-    setInfo(true);
+    setInfo(at.live !== undefined);
   }, []);
-  const closeInfo = useCallback(() => setInfo(false), []);
+  const closeInfo = useCallback(() => {
+    const at = parse(location.pathname);
+    if (at.name === "bot" && at.routine) navigate({ name: "bot", botId: at.botId });
+    setInfo(false);
+  }, []);
   const botId = route.name === "bot" ? route.botId : null;
+  const routine = route.name === "bot" ? route.routine : undefined;
+  const infoOpen = info || routine !== undefined;
   const waiting = bots.filter((b) => b.status === "need" && b.id !== botId).length;
   const lesson = route.name === "bot" && route.page ? <FileView botId={route.botId} path={route.page} /> : null;
   const thread =
@@ -67,7 +73,7 @@ function Main() {
   if (home && hasState && !bots.length && !making) setMaking("first");
   if (!home && making === "first") setMaking(null);
   const away = botId !== null || route.name === "needs" || isSettings(route);
-  const profile = botId !== null && info && (phone || !live) && !(making && !phone);
+  const profile = botId !== null && infoOpen && (phone || !live) && !(making && !phone);
 
   const main = botId ? (
     !hasState && !state.bots[botId] ? (
@@ -77,7 +83,7 @@ function Main() {
     ) : (
       <div
         className="chat-under"
-        inert={thread !== null || (phone && live !== null) || (phone && (info || making !== null))}
+        inert={thread !== null || (phone && live !== null) || (phone && (infoOpen || making !== null))}
       >
         <ChatView key={botId} botId={botId} phone={phone} waiting={waiting} infoOpen={profile} onInfo={toggleInfo} />
       </div>
@@ -96,7 +102,13 @@ function Main() {
       </div>
       {making && !phone ? maker : main}
       {botId && profile ? (
-        <BotProfile key={`profile-${botId}`} botId={botId} phone={phone} onClose={closeInfo} />
+        <BotProfile
+          key={`profile-${botId}-${routine}`}
+          botId={botId}
+          routine={routine}
+          phone={phone}
+          onClose={closeInfo}
+        />
       ) : null}
       {making && !phone ? null : live}
       {thread}
@@ -105,7 +117,7 @@ function Main() {
       <ScreenBoundary>
         <ScreenOverlay phone={phone} />
       </ScreenBoundary>
-      <CallLayer phone={phone} covered={phone && (info || live !== null)} onUncover={closeInfo} />
+      <CallLayer phone={phone} covered={phone && (infoOpen || live !== null)} onUncover={closeInfo} />
     </div>
   );
 }

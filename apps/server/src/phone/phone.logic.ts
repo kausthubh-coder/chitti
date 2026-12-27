@@ -1,6 +1,7 @@
 import { looksSecret, SECRET_HIDDEN } from "@chitti/core/phone.logic";
 import type { PhoneExit } from "@chitti/core/protocol";
 import { z } from "zod";
+import { counted, safeName } from "../tools/subject.logic.ts";
 
 export type PhoneArgs = Record<string, unknown>;
 
@@ -281,6 +282,34 @@ export function describe(plugin: string, action: string, args: PhoneArgs): strin
       return `send you "${s("title")}"`;
     default:
       return `use ${plugin} on your phone`;
+  }
+}
+
+export function phoneSubject(plugin: string, action: string, args: PhoneArgs, data: unknown): string | undefined {
+  switch (`${plugin}.${action}`) {
+    case "alarms.list":
+      return counted(data, "alarm");
+    case "alarms.set":
+      return typeof args.inMinutes === "number" ? "1 timer" : "1 alarm";
+    case "alarms.cancel":
+      return "1 alarm";
+    case "calendar.calendars":
+      return counted(data, "calendar");
+    case "calendar.events":
+      return counted(data, "event");
+    case "calendar.add":
+      return safeName(args.title);
+    case "calendar.update":
+    case "calendar.delete":
+      return safeName(args.expectTitle);
+    case "contacts.search":
+      return counted(data, "contact");
+    case "messages.read":
+      return counted(data, "text");
+    case "notifications.recent":
+      return counted(data, "notification");
+    default:
+      return undefined;
   }
 }
 
