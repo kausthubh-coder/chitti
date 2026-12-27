@@ -1,153 +1,193 @@
-import { nameProblem, newBotCommand, ownLook, readyBots } from "@chitti/core/readyBots.logic";
-import { X } from "lucide-react";
+import {
+  nameProblem,
+  needsLine,
+  newBotCommand,
+  ownLook,
+  type ReadyBot,
+  readyBots,
+  swipedBots,
+} from "@chitti/core/readyBots.logic";
+import { ChevronLeft, X } from "lucide-react";
 import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { navigate } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
 import { BlobFace } from "../../ui/Avatar";
 import { Problem, Spinner } from "../../ui/kit";
-import { LookPicker } from "./LookPicker";
+import { type Own, OwnBot } from "./OwnBot";
+import { ReadyList } from "./ReadyList";
 import "./newBot.css";
 
 export function NewBot({ phone, first, onClose }: { phone: boolean; first: boolean; onClose: () => void }) {
   const { state } = useChitti();
-  const { off, busy, problem, setProblem, save } = useSave();
-  const [ready] = useState(() => readyBots(state));
-  const [look, setLook] = useState(() => ownLook(state));
-  const [name, setName] = useState("");
+  const { off, problem, setProblem, save } = useSave();
+  const [all] = useState(() => readyBots(state));
+  const [swiped] = useState(() => swipedBots(state));
+  const [own, setOwn] = useState<Own>(() => ({ name: "", job: "", look: ownLook(state) }));
   const [at, setAt] = useState(0);
+  const [seeAll, setSeeAll] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   const reel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const picked = ready[at];
-  const own = !picked;
-  const taken = own && name.trim() ? nameProblem(state, name) : null;
-  const waiting = busy || made !== null;
+  const picked = swiped[at];
+  const writing = !picked;
+  const listing = phone ? seeAll : !writing;
+  const taken = own.name.trim() ? nameProblem(state, own.name) : null;
+  const waiting = made !== null;
+  const unready = writing && (!own.name.trim() || taken !== null);
   const arrived = made !== null && state.bots[made] !== undefined;
   useLayoutEffect(() => {
     if (!arrived || made === null) return;
     onClose();
     navigate({ name: "bot", botId: made });
   }, [arrived, made, onClose]);
-  const pages = () => [...(reel.current?.children ?? [])] as HTMLElement[];
-  const middle = (page: HTMLElement) => page.offsetLeft + page.offsetWidth / 2;
+  useLayoutEffect(() => {
+    if (!phone || listing) return;
+    const page = reel.current?.querySelector<HTMLElement>(".on");
+    if (page) reel.current?.scrollTo({ left: page.offsetLeft });
+  }, [phone, listing]);
   const show = (index: number, still = matchMedia("(prefers-reduced-motion: reduce)").matches) => {
-    const page = pages()[index];
-    if (!page || !reel.current) return;
-    reel.current.scrollTo({ left: middle(page) - reel.current.clientWidth / 2, behavior: still ? "auto" : "smooth" });
-    if (index === ready.length) field.current?.focus({ preventScroll: true });
+    if (!reel.current) return;
+    reel.current.scrollTo({ left: index * reel.current.clientWidth, behavior: still ? "auto" : "smooth" });
+    if (index === swiped.length) field.current?.focus({ preventScroll: true });
+  };
+  const open = (index: number) => {
+    if (phone && !listing) return show(index);
+    flushSync(() => {
+      setSeeAll(false);
+      setAt(index);
+      setProblem(null);
+    });
+    if (index === swiped.length) field.current?.focus({ preventScroll: true });
   };
   const settle = () => {
     if (!reel.current) return;
-    const centre = reel.current.scrollLeft + reel.current.clientWidth / 2;
-    const all = pages();
-    const near = all.reduce(
-      (best, page, index) => (Math.abs(middle(page) - centre) < Math.abs(middle(all[best]!) - centre) ? index : best),
-      0,
-    );
+    const near = Math.round(reel.current.scrollLeft / reel.current.clientWidth);
     if (near === at) return;
     setAt(near);
     setProblem(null);
   };
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    if (waiting || off || (own && (!name.trim() || taken))) return;
-    const command = newBotCommand(
-      state,
-      picked ? { name: picked.id, job: picked.job, look: picked.look } : { name, job: "", look },
-    );
-    if (await save(command)) setMade(command.id);
+  const create = async (bot: ReadyBot | null) => {
+    if (waiting || off) return;
+    const command = newBotCommand(state, bot ? { name: bot.id, job: bot.job, look: bot.look } : own);
+    setMade(command.id);
+    if (!(await save(command))) setMade(null);
   };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (listing) event.currentTarget.querySelector<HTMLElement>(".readybots button, .noready button")?.focus();
+    else if (!unready) void create(picked ?? null);
+  };
+  const ownBot = (
+    <OwnBot
+      own={own}
+      shown={writing}
+      taken={taken}
+      field={field}
+      onChange={(next) => {
+        setOwn(next);
+        if (!writing) show(swiped.length, true);
+        setProblem(null);
+      }}
+    />
+  );
   return (
     <>
       {phone && !first ? <div className="scrim" onClick={onClose} aria-hidden="true" /> : null}
       <form
         className={`newbot kpage${phone ? (first ? " pscreen" : " pulled") : " col"}`}
         aria-label="New bot"
-        onSubmit={create}
+        onSubmit={submit}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !first) onClose();
-          if (event.target === field.current) return;
-          if (event.key === "ArrowRight") show(Math.min(at + 1, ready.length));
+          if (!phone || listing || (event.target as HTMLElement).closest("input,textarea")) return;
+          if (event.key === "ArrowRight") show(Math.min(at + 1, swiped.length));
           if (event.key === "ArrowLeft") show(Math.max(at - 1, 0));
         }}
       >
         <header>
-          {first ? (
-            <h1>Who do you want first?</h1>
-          ) : (
-            <>
-              <button type="button" className="kround" aria-label="Close" onClick={onClose}>
-                <X className="i" />
-              </button>
-              <h1 className="small">New bot</h1>
-            </>
+          {phone && listing ? (
+            <button type="button" className="kround" aria-label="Back" onClick={() => open(at)}>
+              <ChevronLeft className="i" />
+            </button>
+          ) : first ? null : (
+            <button type="button" className="kround" aria-label="Close" onClick={onClose}>
+              <X className="i" />
+            </button>
           )}
+          <h1 className={first ? undefined : "small"}>{first ? "Who do you want first?" : "New bot"}</h1>
         </header>
-        <div className="reel" ref={reel} onScroll={settle}>
-          {ready.map((bot, index) => (
-            <section key={bot.id} className={index === at ? "on" : undefined}>
-              <BlobFace {...bot.look} face={index === at ? "hello" : "resting"} size={188} playful={index === at} />
-              <h2>{bot.id}</h2>
-              <p>{bot.line}</p>
-              {index === at ? null : <Peek name={bot.id} onShow={() => show(index)} />}
-            </section>
-          ))}
-          <section className={own ? "own on" : "own"}>
-            <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={132} playful={own} />
-            <input
-              ref={field}
-              className="namein"
-              aria-label="Name"
-              placeholder="Name your bot"
-              value={name}
-              maxLength={24}
-              autoComplete="off"
-              spellCheck={false}
-              tabIndex={own ? 0 : -1}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (!own) show(ready.length, true);
-                setProblem(null);
-              }}
-            />
-            <p>{taken ? <span className="bad">{taken}</span> : "Give it a name. It asks you the rest."}</p>
-            <div inert={!own}>
-              <LookPicker look={look} onPick={setLook} />
-            </div>
-            {own ? null : <Peek name="your own" onShow={() => show(ready.length)} />}
-          </section>
-        </div>
+        {listing ? (
+          <ReadyList
+            bots={all}
+            making={made}
+            off={off}
+            typeFirst={!phone}
+            onPick={create}
+            onOwn={(job) => {
+              if (job) setOwn({ ...own, job });
+              open(swiped.length);
+            }}
+          />
+        ) : phone ? (
+          <div className="reel" ref={reel} onScroll={settle}>
+            {swiped.map((bot, index) => (
+              <section key={bot.id} className={index === at ? "on" : undefined}>
+                <BlobFace {...bot.look} face={index === at ? "hello" : "resting"} size={188} playful={index === at} />
+                <h2>{bot.id}</h2>
+                <p>{bot.line}</p>
+                <small>{needsLine(bot)}</small>
+              </section>
+            ))}
+            {ownBot}
+          </div>
+        ) : (
+          <div className="scroll">{ownBot}</div>
+        )}
         <footer>
           <Problem>{problem}</Problem>
-          <div className="dots" aria-hidden="true">
-            {[...ready, null].map((bot, index) => (
-              <i key={bot?.id ?? "own"} className={index === at ? "on" : undefined} />
-            ))}
-          </div>
-          <button type="submit" className="kbig" disabled={waiting || off || (own && (!name.trim() || Boolean(taken)))}>
-            {waiting ? (
-              <>
-                <Spinner />
-                Creating
-              </>
-            ) : own ? (
-              "Create"
-            ) : (
-              "Start chat"
-            )}
-          </button>
-          {ready.length ? (
-            <button type="button" className="quietbtn" disabled={waiting} onClick={() => show(own ? 0 : ready.length)}>
-              {own ? "See the ready-made ones" : "Make your own"}
-            </button>
+          {phone && !listing ? (
+            <div className="dots" aria-hidden="true">
+              {[...swiped, null].map((bot, index) => (
+                <i key={bot?.id ?? "own"} className={index === at ? "on" : undefined} />
+              ))}
+            </div>
           ) : null}
+          {listing ? (
+            <button type="button" className="kbig quiet" disabled={waiting} onClick={() => open(swiped.length)}>
+              Make your own
+            </button>
+          ) : (
+            <button type="submit" className="kbig" disabled={waiting || off || unready}>
+              {waiting ? (
+                <>
+                  <Spinner />
+                  Creating
+                </>
+              ) : writing ? (
+                "Create"
+              ) : (
+                "Start chat"
+              )}
+            </button>
+          )}
+          {listing || !swiped.length ? null : writing ? (
+            <button type="button" className="quietbtn" disabled={waiting} onClick={() => open(0)}>
+              See the ready-made ones
+            </button>
+          ) : (
+            <div className="duo">
+              <button type="button" className="quietbtn" disabled={waiting} onClick={() => setSeeAll(true)}>
+                See all
+              </button>
+              <button type="button" className="quietbtn" disabled={waiting} onClick={() => open(swiped.length)}>
+                Make your own
+              </button>
+            </div>
+          )}
         </footer>
       </form>
     </>
   );
 }
-
-const Peek = ({ name, onShow }: { name: string; onShow: () => void }) => (
-  <button type="button" className="sidepage" tabIndex={-1} aria-label={`Show ${name}`} onClick={onShow} />
-);

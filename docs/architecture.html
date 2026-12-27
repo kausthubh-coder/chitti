@@ -311,7 +311,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>The runner builds the prompt: shared text, manager role, the bot’s short memory. A session that starts fresh also gets a record of the earlier one.</li>
 <li>Opus calls <code>work</code>. The runner starts Sol in the background and logs <code>work.started</code>.</li>
 <li>Opus reacts 👍 to your message and ends its turn.</li>
-<li>Swipe through ready-made bots, or name your own and pick its face. One tap makes it and opens its chat. It has no accounts yet, asks you for what it needs, and asks before it acts.</li>
+<li>Pick a ready-made bot, or name your own, pick its face and write its job if you know it. A phone swipes through seven; a wide screen shows the whole list with search. One tap makes it and opens its chat. It has no accounts yet, asks you for what it needs, and asks before it acts.</li>
 <li>When you enter a first request during setup, Chitti saves the bot, chat message and queued request in one transaction. The manager picks it up through the usual queue. The request stays out of the bot’s permanent instructions.</li>
 <li>Sol resumes its Codex thread with the worker prompt, Chitti's tools and the bot's Chrome. The header says "working…".</li>
 <li>Sol finishes. The runner wraps its last message as <code>[Sol] On "&lt;task&gt;": &lt;report&gt;</code>.</li>
@@ -1498,7 +1498,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tr><td>A new event or command</td><td><code>protocol.ts</code>, then <code>state.logic.ts</code> and <code>commands.logic.ts</code></td></tr>
 <tr><td>Chat list order, who stands in front, skips and pins</td><td><code>packages/core/src/bots.logic.ts</code>, <code>ask.logic.ts</code>; web <code>features/chats/ChatList.tsx</code>; Android <code>app/index.tsx</code>, <code>features/chats/</code></td></tr>
 <tr><td>Settings</td><td>Web <code>features/settings/</code> (the eight rows), with a page each in <code>features/connections/</code>, <code>devices/</code>, <code>usage/</code>, <code>history/</code> and <code>call/</code>; Android <code>app/settings.tsx</code></td></tr>
-<tr><td>New bot</td><td>Web <code>features/bots/NewBot.tsx</code>; ready-made bots in <code>packages/core/src/readyBots.logic.ts</code></td></tr>
+<tr><td>New bot</td><td>Web <code>features/bots/NewBot.tsx</code>, with the list in <code>ReadyList.tsx</code> and your own in <code>OwnBot.tsx</code>; ready-made bots in <code>packages/core/src/readyBots.logic.ts</code></td></tr>
 <tr><td>A bot's profile</td><td>Web <code>features/bots/BotProfile.tsx</code>; Android <code>app/details/[id]/</code>, <code>features/bots/</code></td></tr>
 <tr><td>The colour of your messages</td><td><code>--me</code> in <code>apps/web/src/ui/theme.css</code>, then <code>bun run tokens</code></td></tr>
 <tr><td>What an app does when it comes back</td><td>The hello case in <code>http/server.ts</code>, <code>withEvents</code> in <code>packages/core/src/client.ts</code>, <code>latestNotices()</code> in <code>notices.logic.ts</code></td></tr>

@@ -55,26 +55,59 @@
   padding: 0 36px 16px;
   text-align: center;
 }
-.cx .reel > .own {
-  padding-inline: 20px;
+.cx .newbot .scroll {
+  padding: 0;
 }
-.cx .reel > .own > div {
+.cx .newbot .own {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  padding: 0 20px 16px;
+  text-align: center;
+}
+.cx .newbot .own > div {
   width: 100%;
   max-width: 400px;
-  margin-top: 18px;
+}
+.cx .newbot .own > div:last-child {
+  margin-top: 16px;
+  text-align: left;
+}
+.cx .newbot .own .quietbtn {
+  display: block;
+  margin: 4px auto 0;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.cx .newbot .own .namein {
+  margin-top: 0;
+}
+.cx .newbot .own textarea {
+  min-height: 66px;
+}
+.cx .newbot .own .lookpick {
+  margin: 4px 0 16px;
 }
 .cx .reel h2 {
   margin: 26px 0 8px;
   font: 700 32px / 38px var(--font);
   letter-spacing: -0.025em;
 }
-.cx .reel p {
+.cx .reel > section > p {
   max-width: 300px;
   font: 400 17px / 24px var(--font);
   color: var(--ink2);
   text-wrap: balance;
 }
-.cx .reel .bad {
+.cx .reel > section > small {
+  margin-top: 10px;
+  font: 400 14px / 20px var(--font);
+  color: var(--ink3);
+}
+.cx .newbot .own > .bad {
+  font: 400 15px / 21px var(--font);
   color: var(--bad);
 }
 .cx .newbot footer {
@@ -105,41 +138,104 @@
   width: 22px;
   opacity: 1;
 }
+.cx .newbot footer .duo .quietbtn {
+  text-align: center;
+}
+.cx .readyfind {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px 20px 12px;
+}
+.cx .readyfind .searchfield {
+  flex: 1 1 280px;
+  height: 44px;
+  border-radius: 22px;
+}
+.cx .readyfind .segs {
+  flex: 0 1 auto;
+  align-items: center;
+}
+.cx .readybots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 12px;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 4px 20px 20px;
+}
+.cx .readybots button {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--edge);
+  transition: transform 120ms var(--out);
+}
+.cx .readybots button:hover:not(:disabled) {
+  background: linear-gradient(var(--hover), var(--hover)) var(--card);
+}
+.cx .readybots button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.cx .readybots button:disabled:not([aria-busy="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+.cx .readybots button > span:last-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.cx .readybots b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 16px / 22px var(--font);
+}
+.cx .readybots b + span {
+  font: 400 14px / 20px var(--font);
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.cx .readybots small {
+  margin-top: 4px;
+  font: 400 13px / 18px var(--font);
+  color: var(--ink3);
+}
+.cx .noready {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 48px 20px;
+  color: var(--ink2);
+}
+.cx.phone .readyfind .segs {
+  flex-basis: 100%;
+}
+.cx.phone .readyfind .segs span {
+  padding-inline: 2px;
+}
 .cx.desk .newbot header {
   padding: 16px 24px 0;
 }
 .cx.desk .newbot:has(h1:not(.small)) header {
-  padding-top: 72px;
-}
-.cx.desk .reel {
-  padding: 0 calc(50% - 200px);
-}
-.cx.desk .reel > section {
-  flex-basis: 400px;
-}
-.cx .reel > section {
-  position: relative;
-}
-.cx .reel .sidepage {
-  position: absolute;
-  inset: 0;
+  padding-top: 40px;
 }
 .cx.desk .newbot footer {
   width: 360px;
   margin: 0 auto;
-  padding: 8px 0 56px;
+  padding: 12px 0 28px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .cx .newbot.pulled {
     animation: kit-rise 280ms var(--out);
   }
-  .cx.desk .reel > section {
-    transition:
-      opacity 300ms,
-      transform 400ms var(--out);
-  }
-}
-.cx.desk .reel > section:not(.on) {
-  opacity: 0.35;
-  transform: scale(0.72);
 }

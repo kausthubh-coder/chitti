@@ -1,8 +1,9 @@
-import { nameProblem, newBotCommand, ownLook, readyBots } from "@chitti/core/readyBots.logic";
+import { JOB_MAX } from "@chitti/core/protocol";
+import { nameProblem, needsLine, newBotCommand, ownLook, swipedBots } from "@chitti/core/readyBots.logic";
 import { router } from "expo-router";
 import { X } from "lucide-react-native";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { BackHandler, Pressable, ScrollView, type TextInput, useWindowDimensions, View } from "react-native";
+import { BackHandler, Keyboard, Pressable, ScrollView, type TextInput, useWindowDimensions, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, { FadeIn, SlideInDown, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,7 +12,7 @@ import { FONTS, OnSheet, useTheme } from "../../lib/theme";
 import { useSave } from "../../lib/useSave";
 import { BlobFace } from "../../ui/Avatar";
 import { Round, T } from "../../ui/kit";
-import { Big, Help, QuietButton } from "../../ui/rows";
+import { Big, Field, Group, Help, QuietButton } from "../../ui/rows";
 import { LookPicker } from "./LookPicker";
 import { NameField } from "./NameField";
 
@@ -23,9 +24,11 @@ export function NewBot({ onFirst }: { onFirst?: () => void }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { off, problem, setProblem, save } = useSave();
-  const [ready] = useState(() => readyBots(state));
+  const [ready] = useState(() => swipedBots(state));
   const [look, setLook] = useState(() => ownLook(state));
   const [name, setName] = useState("");
+  const [job, setJob] = useState("");
+  const [picking, setPicking] = useState(false);
   const [at, setAt] = useState(0);
   const [made, setMade] = useState<string | null>(null);
   const reel = useRef<ScrollView>(null);
@@ -58,12 +61,12 @@ export function NewBot({ onFirst }: { onFirst?: () => void }) {
     if (near === at) return;
     setAt(near);
     setProblem(null);
-    if (near !== ready.length) field.current?.blur();
+    if (near !== ready.length) Keyboard.dismiss();
   };
   const create = async () => {
     const command = newBotCommand(
       state,
-      picked ? { name: picked.id, job: picked.job, look: picked.look } : { name, job: "", look },
+      picked ? { name: picked.id, job: picked.job, look: picked.look } : { name, job, look },
     );
     setMade(command.id);
     if (!(await save(command))) setMade(null);
@@ -145,13 +148,22 @@ export function NewBot({ onFirst }: { onFirst?: () => void }) {
               <T color={c.ink2} style={{ maxWidth: 300, fontSize: 17, lineHeight: 24, textAlign: "center" }}>
                 {bot.line}
               </T>
+              <T v="meta" color={c.ink3} style={{ marginTop: 10 }}>
+                {needsLine(bot)}
+              </T>
             </>,
           ),
         )}
         {page(
           "own",
           <>
-            <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={132} />
+            <BlobFace {...look} face={name.trim() ? "hello" : "thinking"} size={112} />
+            <QuietButton title={picking ? "Done" : "Change look"} onPress={() => setPicking(!picking)} />
+            {picking ? (
+              <View style={{ alignSelf: "stretch", marginTop: 4 }}>
+                <LookPicker look={look} onPick={setLook} />
+              </View>
+            ) : null}
             <NameField
               input={field}
               placeholder="Name your bot"
@@ -162,11 +174,31 @@ export function NewBot({ onFirst }: { onFirst?: () => void }) {
                 setProblem(null);
               }}
             />
-            <T color={taken ? c.bad : c.ink2} style={{ fontSize: 17, lineHeight: 24, textAlign: "center" }}>
-              {taken ?? "Give it a name. It asks you the rest."}
-            </T>
-            <View style={{ alignSelf: "stretch", marginTop: 18 }}>
-              <LookPicker look={look} onPick={setLook} />
+            {taken ? (
+              <T color={c.bad} style={{ textAlign: "center" }}>
+                {taken}
+              </T>
+            ) : null}
+            <View style={{ alignSelf: "stretch", marginTop: 16 }}>
+              <Group
+                help={
+                  job.trim()
+                    ? "You can change this later in its profile."
+                    : "Leave it empty and it asks you in the chat."
+                }
+              >
+                <Field
+                  label="What should it do?"
+                  placeholder="Find cheap flights home for spring break. Ask before you book."
+                  value={job}
+                  maxLength={JOB_MAX}
+                  multiline
+                  autoCapitalize="sentences"
+                  autoCorrect
+                  onChangeText={setJob}
+                  style={{ minHeight: 74, textAlignVertical: "top" }}
+                />
+              </Group>
             </View>
           </>,
         )}

@@ -111,10 +111,9 @@ step("infra: approved the payment card");
 await shot("2-infra-approved");
 
 await page.getByRole("button", { name: "New bot" }).first().click();
-await page.getByRole("button", { name: "Show money", exact: true }).click();
-await page.getByRole("heading", { name: "money" }).waitFor();
+await page.getByLabel("Search ready-made bots").fill("subscriptions");
 await shot("3-new-bot");
-await page.getByRole("button", { name: "Start chat", exact: true }).click();
+await page.getByRole("button", { name: /^money/ }).click();
 await page.waitForURL(`${base}/b/money`);
 await page.getByLabel("Message money").fill("Find my Netflix receipts and plan what to cancel");
 await page.keyboard.press("Enter");
