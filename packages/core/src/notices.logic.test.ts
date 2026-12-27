@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Accessory } from "./accessories.logic.ts";
 import {
+  bannersOf,
   LIVE_AFTER_MS,
   nextNoticeAt,
   noticePush,
@@ -430,6 +431,31 @@ test("every face sent to the phone uses six-digit colors, the only hex Android c
       for (const paint of [face.color, ...face.marks.flatMap(({ fill, stroke }) => [fill, stroke])])
         if (paint !== undefined) expect(paint).toMatch(/^#[0-9a-f]{6}$/i);
     }
+});
+
+test("a laptop banner names the bot and the first line of the newest ask, and only for cards that make a sound", () => {
+  const banners = (...steps: { when: number; body: EventBody }[]) =>
+    bannersOf(see(replay(at(1, bot("infra", { name: "Infra" })), ...steps)));
+  const asked = card("infra", "c", 5, approval({ title: "Renew kausthubh.dev?" }));
+  const banner = {
+    tag: "c:5",
+    botId: "infra",
+    itemId: "c",
+    at: 5,
+    title: "Infra needs you",
+    body: "Renew kausthubh.dev?",
+  };
+  const finished = [started("infra", "t", 11), said("infra", "m", 12, "Done."), ended("infra", "t", 13)];
+  expect(banners(asked)).toEqual([banner]);
+  expect(banners(asked, ...finished)).toEqual([banner]);
+  expect(banners(...finished)).toEqual([]);
+  expect(banners(asked, card("infra", "d", 9, email("See you Friday.")))).toEqual([
+    { ...banner, tag: "d:9", itemId: "d", at: 9, body: "Send this to lee@ncsu.edu?" },
+  ]);
+  expect(banners(asked, at(6, { type: "chat.read", botId: "infra", readAt: 6 }))).toEqual([]);
+  expect(banners(asked, at(6, { type: "notifications.set", on: false }))).toEqual([]);
+  expect(banners(card("infra", "c", 5, email("Your code is 482913")))[0]?.body).toBe(PRIVATE_MESSAGE);
+  expect(banners(card("infra", "c", 5, approval({ title: "x".repeat(400) })))[0]?.body).toHaveLength(160);
 });
 
 test("bots that need him come first, then the newest", () => {

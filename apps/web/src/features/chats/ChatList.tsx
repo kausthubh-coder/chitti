@@ -16,7 +16,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useOrderedBots } from "../../lib/bots";
-import { revealMessage } from "../../lib/reveal";
+import { openAsk } from "../../lib/reveal";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
 import { Avatar } from "../../ui/Avatar";
@@ -193,10 +193,6 @@ export function ChatList({ route, phone, onNewBot }: { route: Route; phone: bool
     return () => clearTimeout(timer);
   }, [undo]);
 
-  const openAsk = (id: string, cardId: string) => {
-    navigate({ name: "bot", botId: id });
-    revealMessage(id, cardId);
-  };
   const actionsFor = (b: BotRow) =>
     rowActions(b, hidden, (row, hid) => {
       moveNow();

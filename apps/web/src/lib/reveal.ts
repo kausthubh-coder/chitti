@@ -1,5 +1,6 @@
 import { isLoaded } from "@chitti/core/sync.logic";
 import { useEffect } from "react";
+import { navigate } from "./router";
 import { client } from "./store";
 
 let wanted: { botId: string; itemId: string } | null = null;
@@ -12,6 +13,11 @@ export function revealMessage(botId: string, itemId: string) {
   wanted = { botId, itemId };
   if (!isOpen(itemId)) void client.openAt(botId, itemId);
   dispatchEvent(new Event(asked));
+}
+
+export function openAsk(botId: string, itemId: string) {
+  navigate({ name: "bot", botId });
+  revealMessage(botId, itemId);
 }
 
 function placeOf(itemId: string) {

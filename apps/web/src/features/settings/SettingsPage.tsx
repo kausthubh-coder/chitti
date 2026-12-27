@@ -1,7 +1,8 @@
 import { accountRows } from "@chitti/core/connections.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
-import { Bell, SunMoon } from "lucide-react";
+import { AppWindow, Bell, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
+import { setBanners, useBannerChoice } from "../../lib/banners";
 import { navigate, type Route } from "../../lib/router";
 import { useChitti } from "../../lib/store";
 import { setTheme, type ThemeChoice, useTheme } from "../../lib/theme";
@@ -27,6 +28,12 @@ const LOOKS: { value: ThemeChoice; label: string }[] = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
+
+const NO_BANNERS = {
+  insecure: "Works only when Chitti's address starts with https",
+  unsupported: "This browser can't show them",
+  blocked: "Blocked. Allow notifications for this page in your browser's settings.",
+};
 
 type SettingsRoute = Extract<Route, { name: "settings" | (typeof PAGES)[number]["name"] }>;
 
@@ -77,6 +84,21 @@ export function Settings({ route, phone }: { route: SettingsRoute; phone: boolea
         {pageOf(route)}
       </div>
     </div>
+  );
+}
+
+function BannerRow({ off }: { off: boolean }) {
+  const choice = useBannerChoice();
+  const look = { icon: AppWindow, title: "Banners in this browser" };
+  if (choice !== "on" && choice !== "off") return <Row {...look} sub={NO_BANNERS[choice]} />;
+  return (
+    <SwitchRow
+      {...look}
+      sub={off ? "Turn on Notifications first" : "When a bot needs you and Chitti is out of sight"}
+      on={choice === "on" && !off}
+      disabled={off}
+      onChange={(on) => void setBanners(on)}
+    />
   );
 }
 
@@ -146,6 +168,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
           disabled={off}
           onChange={(on) => save({ type: "notifications.set", on })}
         />
+        <BannerRow off={state.notificationsOff === true} />
         {row("calls", key?.saved ? "ElevenLabs" : null)}
         <Row
           icon={SunMoon}

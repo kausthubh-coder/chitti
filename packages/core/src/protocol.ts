@@ -2783,6 +2783,7 @@ export const BotNotice = z.object({
   needsHim: z.boolean(),
   short: z.string(),
   path: z.string(),
+  ask: z.object({ itemId: z.string(), text: z.string(), loudAt: z.number() }).optional(),
   lines: z.array(z.object({ from: z.enum(["bot", "you"]), text: z.string(), at: z.number() })),
   actions: z.array(NoticeAction),
   choices: z.array(NoticeAnswer),

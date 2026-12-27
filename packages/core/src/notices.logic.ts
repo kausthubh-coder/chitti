@@ -211,15 +211,13 @@ function newsOf(state: AppState, s: BotState, through: number) {
     .map(({ card }) => state.cards[card.id]!)
     .reverse();
   const failures = failuresOf(state, s.bot.id).filter(({ at }) => fresh(at));
-  const timesOf = (asked: CardState[]) => [
-    ...asked.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]),
-    ...failures.map(({ at }) => at),
-  ];
+  const timesOf = (asked: CardState[]) => asked.flatMap(({ postedAt = 0, remindedAt = 0 }) => [postedAt, remindedAt]);
+  const failedAt = failures.map(({ at }) => at);
   const mayAlert = (at: number) => fresh(at) && !state.notificationsOff && at > (state.notificationsOnAt ?? 0);
-  const loud = [...timesOf(cards.filter((card) => !isQuiet(card))), s.finished?.loud ? s.finished.at : 0];
-  const loudAt = Math.max(0, ...loud.filter(mayAlert));
-  const at = Math.max(0, ...[...timesOf(cards), s.finished?.at ?? 0].filter(fresh));
-  return { at, loudAt, failures, cards: cards.filter(({ postedAt = 0 }) => postedAt <= through) };
+  const askedAt = Math.max(0, ...timesOf(cards.filter((card) => !isQuiet(card))).filter(mayAlert));
+  const loudAt = Math.max(askedAt, ...[...failedAt, s.finished?.loud ? s.finished.at : 0].filter(mayAlert));
+  const at = Math.max(0, ...[...timesOf(cards), ...failedAt, s.finished?.at ?? 0].filter(fresh));
+  return { at, askedAt, loudAt, failures, cards: cards.filter(({ postedAt = 0 }) => postedAt <= through) };
 }
 
 export function unreadThrough(state: AppState, s: BotState): number | null {
@@ -230,7 +228,7 @@ export function unreadThrough(state: AppState, s: BotState): number | null {
 }
 
 function botNotice(state: AppState, s: BotState, through: number): BotNotice | null {
-  const { at, loudAt, failures, cards } = newsOf(state, s, through);
+  const { at, askedAt, loudAt, failures, cards } = newsOf(state, s, through);
   if (!at) return null;
   const botId = s.bot.id;
   const name = botName(s.bot);
@@ -288,6 +286,7 @@ function botNotice(state: AppState, s: BotState, through: number): BotNotice | n
     needsHim: waiting,
     short: waiting ? "needs you" : failure ? "ran into a problem" : "sent you a message",
     path: landsOn ? `/b/${botId}?item=${encodeURIComponent(landsOn)}` : `/b/${botId}`,
+    ...(card && ask ? { ask: { itemId: card.id, text: ask.text, loudAt: askedAt } } : {}),
     lines: [...asked, ...lines],
     actions: ask?.actions ?? [],
     choices: ask?.choices ?? [],
@@ -378,6 +377,25 @@ export function noticesOf(state: AppState, ledgerId: string, now: number, graceM
     bots: bots.sort((a, b) => Number(b.needsHim) - Number(a.needsHim) || b.at - a.at),
     live: liveNotice(state, now),
   };
+}
+
+export type Banner = { tag: string; botId: string; itemId: string; at: number; title: string; body: string };
+
+export function bannersOf({ bots }: NoticesMessage): Banner[] {
+  return bots.flatMap(({ botId, name, short, ask }) =>
+    ask?.loudAt
+      ? [
+          {
+            tag: `${ask.itemId}:${ask.loudAt}`,
+            botId,
+            itemId: ask.itemId,
+            at: ask.loudAt,
+            title: `${name} ${short}`,
+            body: clip(ask.text.split("\n")[0]!, 160),
+          },
+        ]
+      : [],
+  );
 }
 
 export function nextNoticeAt(state: AppState, now: number, graceMs: number): number {

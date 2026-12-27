@@ -28,6 +28,8 @@ async function checkDeviceSession() {
   return response;
 }
 
+export const NOTICES_CAME = "chitti-notices";
+
 const FAST_RETRIES = 60;
 
 export const client = createClient({
@@ -46,6 +48,9 @@ export const client = createClient({
     const response = await checkDeviceSession();
     return response?.headers.get("x-chitti-mac") === "unreachable" ? "mac-off" : null;
   },
+  ...(androidScreen
+    ? {}
+    : { onNotices: (notices) => dispatchEvent(new CustomEvent(NOTICES_CAME, { detail: notices })) }),
   visible: () => document.visibilityState === "visible",
   timing: androidScreen ? { client: "android", appLifecycle: false } : { client: "web", openedAt: 0 },
 });
