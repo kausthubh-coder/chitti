@@ -36,6 +36,12 @@ const ready: Record<string, unknown[]> = {
             { align: "end", parts: [{ type: "badge", text: "Overdue", tone: "bad" }] },
           ],
         },
+        {
+          columns: [
+            { parts: [{ type: "picture", url: "page:missing.png", alt: "🎵 Midnights" }] },
+            { parts: [words("Vinyl", "title"), words("$34", "small", "quiet")] },
+          ],
+        },
       ],
     },
   ],
@@ -127,7 +133,8 @@ await checkChat("custom-cards", async ({ page, chitti, base, shot }) => {
     await readable(card, id);
     await shot(id);
   }
-  await page.locator("#request-budget").getByRole("img", { name: "Dana Whitfield" }).waitFor();
+  const lost = (name: string) => page.locator("#request-budget").getByRole("img", { name }).textContent();
+  assert.deepEqual([await lost("Dana Whitfield"), await lost("🎵 Midnights")], ["D", "🎵"], "Missing pictures");
   const bars = await page
     .locator("#request-numbers .cbars .cmeter > i > i")
     .evaluateAll((all) =>

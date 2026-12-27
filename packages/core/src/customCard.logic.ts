@@ -10,8 +10,20 @@ const PICTURE = 48;
 const ICON = 24;
 const LINES_BESIDE = 4;
 const MOST_LETTERS = 900;
-const LETTER = { big: 20, title: 9.2, body: 7.6, small: 7.1 } as const;
-const BADGE = { letter: 7.4, padding: 18 };
+const FONT = { big: 32, title: 16, body: 15, small: 14, badge: 13 } as const;
+const BADGE_PADDING = 16;
+const BREAKS_ANYWHERE = "\u2e80";
+
+function letterWidth(letter: string): number {
+  if (/[\sijlI.,:;'’!|·]/.test(letter)) return 0.28;
+  if (/[frt()[\]/-]/.test(letter)) return 0.4;
+  if (/[mMW%@]/.test(letter) || letter >= BREAKS_ANYWHERE) return 1;
+  if (/[A-Zw]/.test(letter)) return 0.72;
+  return /[\d$€£+#&]/.test(letter) ? 0.65 : 0.58;
+}
+
+const widthOf = (text: string, size: keyof typeof FONT) =>
+  [...text].reduce((sum, letter) => sum + letterWidth(letter), 0) * FONT[size];
 
 const small = (part: CustomPart) =>
   part.type === "icon" || part.type === "badge" || (part.type === "picture" && part.shape !== "wide");
@@ -34,17 +46,17 @@ export const startsAtTop = (row: CustomRow): boolean[] =>
 function needs(part: CustomPart): number {
   switch (part.type) {
     case "text":
-      return part.text.length * LETTER[part.size];
+      return widthOf(part.text, part.size);
     case "badge":
-      return part.text.length * BADGE.letter + BADGE.padding;
+      return widthOf(part.text, "badge") + BADGE_PADDING;
     case "icon":
       return ICON;
     case "picture":
       return PICTURE;
     case "meter":
-      return (part.label.length + part.text.length) * LETTER.small + GAP;
+      return widthOf(part.label + part.text, "small") + GAP;
     case "trend":
-      return part.label.length * LETTER.small;
+      return widthOf(part.label, "small");
   }
 }
 
@@ -72,7 +84,7 @@ function partProblem(part: CustomPart, room: number, alone: boolean): string | n
   if (part.type !== "text") return null;
   if (part.size === "big" && needs(part) > room)
     return `${quoted(part.text)} is too long to be big. Keep big to a few characters, or make it a title.`;
-  const word = Math.max(...part.text.split(/[\s/-]+/).map((each) => each.length)) * LETTER[part.size];
+  const word = Math.max(...part.text.split(/[\s/-]+|(?=[\u2e80-\u{10ffff}])/u).map((each) => widthOf(each, part.size)));
   if (!alone && word > room)
     return `A word in ${quoted(part.text)} would break in the middle. Use fewer columns or shorter words.`;
   if (!alone && needs(part) > room * LINES_BESIDE)
@@ -80,15 +92,15 @@ function partProblem(part: CustomPart, room: number, alone: boolean): string | n
   return null;
 }
 
-export function customProblem(block: CustomBlock): string | null {
-  const biggest = block.rows.filter((row) =>
+export function customProblem(rows: readonly CustomRow[]): string | null {
+  const biggest = rows.filter((row) =>
     row.columns.some((column) => column.parts.some((part) => part.type === "text" && part.size === "big")),
   );
   if (biggest.length > 1) return "Only one row can have big text, so he knows where to look first.";
-  if (block.rows.filter((row) => row.style === "panel").length > 1)
+  if (rows.filter((row) => row.style === "panel").length > 1)
     return "Only one row can be a panel. Use divided rows for a list.";
   let letters = 0;
-  for (const [i, row] of block.rows.entries()) {
+  for (const [i, row] of rows.entries()) {
     const at = `Custom row ${i + 1}: `;
     const room = roomFor(row);
     if (Math.min(...room) < ICON)
@@ -98,6 +110,7 @@ export function customProblem(block: CustomBlock): string | null {
         const problem = partProblem(part, room[c]!, row.columns.length === 1);
         if (problem) return at + problem;
         if ("text" in part) letters += part.text.length;
+        if ("label" in part) letters += part.label.length;
       }
   }
   if (letters > MOST_LETTERS)

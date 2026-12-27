@@ -107,13 +107,12 @@ export function cardProblem(card: DynamicCard): string | null {
     if (field.type === "time_input" && timeChoices(field).length === 0)
       return `"${field.label}" has no time between its min and max.`;
   }
+  const designed = card.blocks.flatMap((block) => (block.type === "custom" ? block.rows : []));
+  const layout = designed.length ? customProblem(designed) : null;
+  if (layout) return layout;
   for (const block of card.blocks) {
     if (isBooked(block)) {
       const problem = bookedProblem(block);
-      if (problem) return problem;
-    }
-    if (block.type === "custom") {
-      const problem = customProblem(block);
       if (problem) return problem;
     }
     if (block.type === "places" && new Set(block.places).size !== block.places.length)
@@ -137,7 +136,7 @@ export function cardProblem(card: DynamicCard): string | null {
             ? b.items.flatMap((f) => f.sources.map((source) => source.url))
             : [],
   ))
-    if (url.startsWith("page:") && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
+    if (/^page:/i.test(url) && !pageOf(url)) return `"${url}" isn't a file in your folder.`;
   return null;
 }
 

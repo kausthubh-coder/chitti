@@ -120,7 +120,7 @@ function Picture({ part, botId }: { part: Extract<CustomPart, { type: "picture" 
         <ChatImage src={src} alt={part.alt} onError={() => setLost(true)} />
       ) : (
         <b role="img" aria-label={part.alt}>
-          {part.alt.charAt(0).toUpperCase()}
+          {[...part.alt][0]!.toUpperCase()}
         </b>
       )}
     </span>
