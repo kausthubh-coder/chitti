@@ -123,7 +123,8 @@ Start from what he wants to know, then build down:
 4. For a list, give every row the same columns: an `icon` or `picture`, then `title` over `small`, then a price or badge with `align` `end`. Use the `divided` style from the second row on, and `url` when a row opens something.
 5. For equal columns, like hours or two teams, `center` every one of them.
 6. Use one `panel` row at most, for the thing to remember or a strip of small columns.
-7. Don't repeat the card's title, and leave out facts you don't have.
+7. Say in words what an icon or a color shows. Screen readers and older apps get only the words.
+8. Don't repeat the card's title, and leave out facts you don't have.
 
 Chitti refuses a card that would be hard to read on his phone and says what to change: text that breaks in the middle of a word, columns that don't fit, or over 900 characters. Shorten the words or use fewer columns, then send it again.
 
@@ -139,9 +140,9 @@ Weather with a strip of hours:
         { "align": "end", "parts": [{ "type": "icon", "name": "rain" }] }
       ] },
       { "style": "panel", "columns": [
-        { "align": "center", "parts": [{ "type": "text", "text": "Now", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "cloud" }, { "type": "text", "text": "61°" }] },
-        { "align": "center", "parts": [{ "type": "text", "text": "3 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "rain" }, { "type": "text", "text": "58°" }] },
-        { "align": "center", "parts": [{ "type": "text", "text": "6 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "storm" }, { "type": "text", "text": "54°" }] }
+        { "align": "center", "parts": [{ "type": "text", "text": "Now", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "cloud" }, { "type": "text", "text": "61°" }, { "type": "text", "text": "Cloudy", "size": "small", "tone": "quiet" }] },
+        { "align": "center", "parts": [{ "type": "text", "text": "3 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "rain" }, { "type": "text", "text": "58°" }, { "type": "text", "text": "Rain", "size": "small", "tone": "quiet" }] },
+        { "align": "center", "parts": [{ "type": "text", "text": "6 PM", "size": "small", "tone": "quiet" }, { "type": "icon", "name": "storm" }, { "type": "text", "text": "54°" }, { "type": "text", "text": "Storm", "size": "small", "tone": "quiet" }] }
       ] }
     ] }
   ]

@@ -61,6 +61,61 @@ test("refuses layouts he couldn't read on his phone and says what to change", ()
   );
 });
 
+test("measures the letters, not how many there are", () => {
+  const truck = column([{ type: "icon", name: "truck" }], "end");
+  expect(problem(row([column([text("Out for delivery", "big")]), truck]))).toBe(null);
+  expect(problem(row([column([text("WWWWWWWWWWW", "big")])]))).toContain("is too long to be big");
+  const team = (name: string) => column([text(name, "title"), text("4", "big")], "center");
+  expect(problem(row([team("Hurricanes"), column([text("Final", "small")], "center"), team("Boston")]))).toBe(null);
+  const hour = (when: string) => column([text(when, "small")], "center");
+  const hours = (when: string) => row([hour("Now"), hour("3 PM"), hour("6 PM"), hour(when)], { style: "panel" });
+  expect(problem(hours("9 PM"))).toBe(null);
+  expect(problem(hours("Tomorrow"))).toBe(
+    'Custom row 1: A word in "Tomorrow" would break in the middle. Use fewer columns or shorter words.',
+  );
+  expect(problem(row([column([text("天気は雨です".repeat(3), "big")])]))).toContain("is too long to be big");
+  expect(problem(row([column([text("ノースカロライナ州では午後三時から雨が降る見込みです")]), truck]))).toBe(null);
+});
+
+test("words joined by a slash can't share a line break", () => {
+  const day = column([text("Mon", "small"), text("72°/54°")], "center");
+  expect(problem(row([day, day, day, day, day]))).toBe(
+    'Custom row 1: A word in "72°/54°" would break in the middle. Use fewer columns or shorter words.',
+  );
+  expect(problem(row([day, day, day]))).toBe(null);
+});
+
+test("stars and emoji are wider than letters", () => {
+  const picture = column([{ type: "picture", url: "https://example.com/a.png", alt: "Food" }]);
+  const place = (name: string, rating: string) =>
+    problem(
+      row([picture, column([text(name, "title")]), column([text(rating)], "end")], { url: "https://example.com" }),
+    );
+  expect(place("Commonwealth Kitchen", "⭐⭐⭐⭐⭐")).toBe(
+    'Custom row 1: A word in "Commonwealth Kitchen" would break in the middle. Use fewer columns or shorter words.',
+  );
+  expect(place("Commonwealth Kitchen", "⭐ 4.8")).toBe(null);
+  expect(problem(row([column([text("🎉".repeat(8), "big")])]))).toContain("is too long to be big");
+});
+
+test("a trend with its label is enough for a card", () => {
+  expect(problem(row([column([{ type: "trend", label: "Daily spending", values: [12, 30, 8] }])]))).toBe(null);
+});
+
+test("splitting a card into two custom blocks doesn't get around its limits", () => {
+  const two = (first: unknown, second: unknown) =>
+    cardProblem(
+      DynamicCard.parse({
+        type: "dynamic",
+        title: "T",
+        blocks: [first, second].map((each) => ({ type: "custom", rows: [each] })),
+      }),
+    );
+  const big = row([column([text("61°", "big")])]);
+  expect(two(big, big)).toBe("Only one row can have big text, so he knows where to look first.");
+  expect(two(big, job)).toBe(null);
+});
+
 test("one thing leads: a second row of big text or a second panel is refused", () => {
   const big = row([column([text("61°", "big")])]);
   expect(problem(big, big)).toBe("Only one row can have big text, so he knows where to look first.");
@@ -79,6 +134,9 @@ test("refuses a wall of text, a card with no words and files outside the bot's f
   const picture = { type: "picture", url: "page:../me.png", alt: "Dana" };
   expect(problem(row([column([picture]), column([text("Dana")])]))).toBe(
     '"page:../me.png" isn\'t a file in your folder.',
+  );
+  expect(problem(row([column([text("Menu")])], { url: "Page:menu.pdf" }))).toBe(
+    '"Page:menu.pdf" isn\'t a file in your folder.',
   );
 });
 

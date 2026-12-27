@@ -154,7 +154,7 @@ function Picture({ part, botId }: { part: PartOf<"picture">; botId: string }) {
       style={[frame, { alignItems: "center", justifyContent: "center" }]}
     >
       <T v="sub" color={c.ink2}>
-        {part.alt.charAt(0).toUpperCase()}
+        {[...part.alt][0]!.toUpperCase()}
       </T>
     </View>
   );
