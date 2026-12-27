@@ -40,6 +40,7 @@ Each feature lives in one folder with its UI, logic and tests. Pure logic goes i
 - Full check (CI runs this): `bun run check` (also fails when `packages/core/src/tokens.gen.ts` drifts from the web theme: `bun run tokens`)
 - Android: `apps/android/README.md` (emulator, debug build, Metro, release). Signed release APK: `bun run android:release`
 - Production service: `node scripts/service.mjs status | deploy <ref> | serve` (LaunchAgent `box.chitti`, port 4870, logs `~/box/logs/chitti.log`)
+- Back up, check or restore Chitti's data: `bun scripts/backup.ts` (`docs/backups.md`)
 
 ## Start and ship
 

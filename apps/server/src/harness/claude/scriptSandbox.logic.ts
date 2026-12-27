@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { ScriptGrant } from "@chitti/core/screenAccess.logic";
+import { backupsFolder } from "../../backup/backup.logic.ts";
 
 const CHITTI_SECRETS = [
   "secrets",
@@ -50,7 +51,7 @@ export function scriptReadDenials(paths: {
   return [
     ...new Set([
       paths.secretsDir,
-      ...chittiHomes.flatMap((home) => CHITTI_SECRETS.map((name) => join(home, name))),
+      ...chittiHomes.flatMap((home) => [backupsFolder(home), ...CHITTI_SECRETS.map((name) => join(home, name))]),
       ...USER_SECRETS.map((name) => join(paths.userHome, name)),
       ...paths.loginFolders.flatMap((dir) =>
         [".credentials.json", ".claude.json", "auth.json"].map((name) => join(dir, name)),
