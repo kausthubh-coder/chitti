@@ -30,6 +30,13 @@ test("the browser server reads as Chrome for both harnesses, whatever the code s
   });
 });
 
+test("reading a page names the site for both harnesses", () => {
+  const step = { kind: "browse", title: "Read rtings.com" } as const;
+  const url = "https://www.rtings.com/laptop-stand?ref=1";
+  expect(codexItemStep({ type: "mcpToolCall", server: "chitti", tool: "read_page", arguments: { url } })).toEqual(step);
+  expect(claudeToolStep("mcp__chitti__read_page", { url })).toEqual(step);
+});
+
 test("Claude tool calls read the same way", () => {
   expect(claudeToolStep("WebFetch", { url: "https://www.rtings.com/laptop-stand" })).toEqual({
     kind: "browse",

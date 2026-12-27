@@ -155,7 +155,7 @@ export class FakeHarness implements Harness {
     const accountTools = /^account_tools: *(\{[^\n]*\}) *$/m.exec(text);
     const account = /^use_account: *(\{[^\n]+\}) *$/m.exec(text);
     const phone = /^phone:\s*(phone_[a-z]+)\s+(\{[\s\S]*\})\s*$/im.exec(text);
-    const tool = /^tool:\s*(need_you|confirm_action)\s+(\{[\s\S]*\})\s*$/im.exec(text);
+    const tool = /^tool:\s*(need_you|confirm_action|read_page)\s+(\{[\s\S]*\})\s*$/im.exec(text);
     const react = /^react\s+(\S+)\s*([\s\S]*)$/i.exec(text);
     const replyTo = /^reply:\s*([\s\S]+)$/i.exec(text);
     const handoff = /^handoff:\s*(\S+)\s*\|\s*(.+)$/im.exec(text);

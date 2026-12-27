@@ -32,8 +32,9 @@ const PHONE_STEPS: Record<string, string> = {
   phone_open: "Sent something to your phone",
 };
 
-export function toolStep(server: string, tool: string): Step | null {
+export function toolStep(server: string, tool: string, input: unknown): Step | null {
   if (server === CHITTI_TOOL_SERVER) {
+    if (tool === "read_page") return readStep((input ?? {}) as Record<string, unknown>);
     const phone = PHONE_STEPS[tool];
     return phone ? { kind: "tool", title: phone } : null;
   }
@@ -41,6 +42,11 @@ export function toolStep(server: string, tool: string): Step | null {
   if (known) return { kind: known.kind, title: known.label };
   return { kind: "tool", title: `Used ${humanTool(server)}: ${humanTool(tool)}` };
 }
+
+const readStep = ({ url }: Record<string, unknown>): Step => ({
+  kind: "browse",
+  title: `Read ${hostOf(String(url ?? ""))}`,
+});
 
 type CommandAction = { type: string; name?: string; path?: string; query?: string; command?: string };
 
@@ -62,7 +68,7 @@ export function codexItemStep(item: Record<string, unknown>): Step | null {
       return { kind: "search", title: query ? `Searched the web for “${clip(query, 48)}”` : "Searched the web" };
     }
     case "mcpToolCall":
-      return toolStep(String(item.server ?? ""), String(item.tool ?? ""));
+      return toolStep(String(item.server ?? ""), String(item.tool ?? ""), item.arguments);
     case "dynamicToolCall":
       return { kind: "tool", title: `Used ${humanTool(String(item.tool ?? "a tool"))}` };
     case "fileChange": {
@@ -84,7 +90,7 @@ const CLAUDE_TOOLS: Record<string, (input: Record<string, unknown>) => Step> = {
   Glob: () => ({ kind: "search", title: "Looked for files" }),
   Grep: (i) => ({ kind: "search", title: `Searched files for “${clip(String(i.pattern ?? ""), 40)}”` }),
   WebSearch: (i) => ({ kind: "search", title: `Searched the web for “${clip(String(i.query ?? ""), 48)}”` }),
-  WebFetch: (i) => ({ kind: "browse", title: `Read ${hostOf(String(i.url ?? ""))}` }),
+  WebFetch: readStep,
   TodoWrite: () => ({ kind: "think", title: "Made a plan" }),
   Task: (i) => ({ kind: "tool", title: `Asked a helper: ${clip(String(i.description ?? ""), 40)}` }),
   Agent: (i) => ({ kind: "tool", title: `Asked a helper: ${clip(String(i.description ?? ""), 40)}` }),
@@ -97,7 +103,7 @@ export function claudeToolStep(name: string, input: Record<string, unknown>): St
   const known = CLAUDE_TOOLS[name];
   if (known) return known(input);
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name);
-  if (mcp) return toolStep(mcp[1]!, mcp[2]!);
+  if (mcp) return toolStep(mcp[1]!, mcp[2]!, input);
   return { kind: "tool", title: `Used ${humanTool(name)}` };
 }
 

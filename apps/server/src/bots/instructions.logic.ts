@@ -53,6 +53,9 @@ const CARDS = [
 const BROWSE =
   "chitti_chrome drives your own Chrome, and its first result explains the API. Tabs stay open between turns. What you type in email, phone, password and code fields reads back as <redacted>; the page has the real value. If a call hangs, a page dialog is probably open: page_dialog reads and answers it.";
 
+const READ_PAGE =
+  "To read a public web page, such as an article, docs or a price, find read_page with ToolSearch. It is faster than Chrome and leaves Chrome free. Use Chrome when read_page says the page needs it, or to click or sign in.";
+
 export function screenInstructions(bot: Bot) {
   const scripts = scriptGrantOf(screenAccessOf(bot));
   const allowed = scriptsCan(scripts);
@@ -74,7 +77,7 @@ function hands(bot: Bot, computer: boolean, blockedGoesTo: "the manager" | "Kaus
   const chrome = bot.screenAccess?.browser !== false;
   const mac = computer && bot.screenAccess?.mac !== false;
   return [
-    ...(chrome ? [BROWSE] : []),
+    ...(chrome ? [BROWSE, READ_PAGE] : []),
     ...(mac
       ? ["cua_repl drives the Mac's apps. Its first result explains the API. Websites stay in Chrome."]
       : bot.screenAccess?.mac === false

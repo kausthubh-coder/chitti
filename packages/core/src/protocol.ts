@@ -1341,6 +1341,7 @@ export const ToolUse = z.object({
   botId: z.string(),
   app: z.string(),
   tool: z.string(),
+  address: z.string().max(2048).optional(),
   outcome: z.enum(["allowed", "approved", "declined", "refused", "failed"]),
   origin: RunOrigin.optional(),
   at: z.number(),

@@ -50,6 +50,17 @@ test("an answer says where it was given, and a saved approval says so", () => {
   ]);
 });
 
+test("a page a bot read shows its address", () => {
+  const read = (address?: string) =>
+    historyEntries([], [{ ...use("a", 1, "allowed"), app: "web", tool: "read_page", address }])[0];
+  expect(read("https://www.tides.test/today?day=1")).toMatchObject({
+    title: "Read page",
+    result: "tides.test/today?day=1 · Without asking",
+  });
+  expect(read(`https://tides.test/${"a".repeat(500)}`)?.result).toBe(`tides.test/${"a".repeat(108)}… · Without asking`);
+  expect(read()?.result).toBe("Web · Without asking");
+});
+
 test("tool names read as words", () => {
   expect(toolTitle({ app: "phone.alarms", tool: "alarms.set" })).toBe("Set");
   expect(toolTitle({ app: "gmail", tool: "GMAIL_CREATE_EMAIL_DRAFT" })).toBe("Create email draft");

@@ -21,6 +21,7 @@ import { actionDigest, approvalResult, bindingOf, CHANGED, EXPIRED } from "../ca
 import type { EventLog } from "../events/eventLog.ts";
 import { accountsWithMcp } from "../mcp/accountsWithMcp.ts";
 import type { McpServers } from "../mcp/mcpServers.ts";
+import { PRIVATE_FIELD } from "../memory/secrets.logic.ts";
 import { defineTool, type ToolContext } from "../tools/gateway.ts";
 import { requestAccountAccess } from "./accountAccess.ts";
 import { type Accounts, type CallResult, type Connection, callerMistake, ResultUnconfirmed } from "./accounts.ts";
@@ -47,8 +48,6 @@ const MAX_RESULT = 12_000;
 const ALREADY_WENT = "This request_id already went ahead once. Don't repeat it; check the result instead.";
 const DECLINED = "Kausthubh said no. Don't do it.";
 const WORKING_REFRESH_MS = 60_000;
-const PRIVATE_FIELD =
-  /password|passcode|secret|token|api[_-]?key|authorization|cookie|cvv|card[_-]?number|^otp$|^pin$/i;
 
 const WRAPPER = /^(?:body|path|query|params|parameters|arguments|input)$/i;
 

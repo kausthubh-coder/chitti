@@ -99,6 +99,8 @@ import type { Kriyan, KriyanAuth } from "./planner/kriyan.ts";
 import { plannerTools } from "./planner/plannerTools.ts";
 import { pluginGate } from "./plugins/plugins.ts";
 import { createNotices } from "./push/notices.ts";
+import type { Network } from "./readPage/fetchPage.ts";
+import { readPageTool } from "./readPage/readPage.ts";
 import { latestAndroidRelease } from "./releases/releases.ts";
 import { createSafePoint } from "./restart/safePoint.ts";
 import { type StoppedWork, saveStoppedWork, takeStoppedWork } from "./restart/stoppedWork.ts";
@@ -179,6 +181,7 @@ export type AppOptions = {
   directory?: AppDirectory;
   webhookOrigin?: string;
   freezePage?: typeof freezePage;
+  network?: Network;
   report?: (line: string) => void;
 };
 
@@ -693,6 +696,7 @@ export function createChitti(options: AppOptions) {
         privateTurn: runner.privateTurn,
         speak: options.speakVoiceNote,
       }),
+      readPageTool({ log, newId, network: options.network }),
       searchTool(log, (botId) => botFolder(options.home, botId)),
       rememberTool(log),
       ...managerTools({

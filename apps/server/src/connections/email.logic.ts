@@ -1,5 +1,6 @@
 import { addressOf } from "@chitti/core/emailEdit.logic";
 import { EmailDraft, type EmailEdit } from "@chitti/core/protocol";
+import { decodeEntities } from "../text.logic.ts";
 
 type GmailSend =
   | { draftId: string }
@@ -266,7 +267,7 @@ function decodedBytes(body: string, encoding: string): Buffer {
   return how === "quoted-printable" ? quotedPrintable(body) : Buffer.from(body, "latin1");
 }
 
-function decodeCharset(bytes: Uint8Array, charset: string | null): string {
+export function decodeCharset(bytes: Uint8Array, charset: string | null): string {
   try {
     return new TextDecoder(charset ?? "utf-8").decode(bytes);
   } catch {
@@ -318,18 +319,11 @@ function addresses(value: string): string[] {
 }
 
 function htmlToText(html: string): string {
-  return html
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h\d)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#(\d{1,6});|&#x([\da-f]{1,5});/gi, (_, decimal?: string, hex?: string) =>
-      String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex!, 16)),
-    )
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n");
+  return decodeEntities(
+    html
+      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h\d)>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  ).replace(/\n{3,}/g, "\n\n");
 }

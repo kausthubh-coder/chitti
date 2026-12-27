@@ -15,6 +15,8 @@ export type HistoryEntry = {
   record: ApprovalRecord | null;
 };
 
+const ADDRESS_SHOWN = 120;
+
 const OUTCOMES: Record<ToolUse["outcome"], string> = {
   allowed: "Without asking",
   approved: "You said yes",
@@ -65,6 +67,11 @@ export function toolTitle({ app, tool }: Pick<ToolUse, "app" | "tool">): string 
 
 const appName = (app: string) => pluginOfApp(app)?.name ?? chittiPluginOfApp(app)?.name ?? brandName(app);
 
+const shortAddress = (address: string) => {
+  const shown = address.replace(/^https?:\/\/(?:www\.)?|\/$/g, "");
+  return shown.length > ADDRESS_SHOWN ? `${shown.slice(0, ADDRESS_SHOWN - 1)}…` : shown;
+};
+
 const answerLine = ({ card, result, via }: ApprovalRecord) => {
   if (via === "chitti" && result === "approved") return whyAllowed(card);
   const said = result === "approved" ? "You said yes" : "You said no";
@@ -89,7 +96,7 @@ export function historyEntries(records: readonly ApprovalRecord[], uses: readonl
         botId: use.botId,
         at: use.at,
         title: toolTitle(use),
-        result: `${appName(use.app)} · ${OUTCOMES[use.outcome]}`,
+        result: `${use.address ? shortAddress(use.address) : appName(use.app)} · ${OUTCOMES[use.outcome]}`,
         bad: use.outcome === "failed",
         record: null,
       })),
