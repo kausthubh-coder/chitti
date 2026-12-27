@@ -127,6 +127,10 @@ function Picture({ part, botId }: { part: Extract<CustomPart, { type: "picture" 
   );
 }
 
+export const Bar = ({ share }: { share: number }) => (
+  <i aria-hidden="true">{share > 0 ? <i style={{ width: `${share * 100}%` }} /> : null}</i>
+);
+
 const TREND = { width: 100, height: 40 };
 
 function Part({ part, botId }: { part: CustomPart; botId: string }) {
@@ -158,9 +162,7 @@ function Part({ part, botId }: { part: CustomPart; botId: string }) {
         <div className="cmeter" data-tone={part.tone}>
           <span>{part.label}</span>
           <span>{part.text}</span>
-          <i aria-hidden="true">
-            <i style={{ width: `${part.share * 100}%` }} />
-          </i>
+          <Bar share={part.share} />
         </div>
       );
     case "trend":

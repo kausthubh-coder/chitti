@@ -10,7 +10,7 @@ const PICTURE = 48;
 const ICON = 24;
 const LINES_BESIDE = 4;
 const MOST_LETTERS = 900;
-const LETTER = { big: 17.5, title: 9.2, body: 7.6, small: 7.1 } as const;
+const LETTER = { big: 20, title: 9.2, body: 7.6, small: 7.1 } as const;
 const BADGE = { letter: 7.4, padding: 18 };
 
 const small = (part: CustomPart) =>

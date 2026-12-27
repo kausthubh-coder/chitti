@@ -107,15 +107,17 @@ export function Meter({
         ) : null}
       </View>
       <View style={{ height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: c.line }}>
-        <View
-          style={{
-            width: `${share * 100}%`,
-            minWidth: 3,
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: toneColor(tone, c),
-          }}
-        />
+        {share > 0 ? (
+          <View
+            style={{
+              width: `${share * 100}%`,
+              minWidth: 3,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: toneColor(tone, c),
+            }}
+          />
+        ) : null}
       </View>
     </View>
   );

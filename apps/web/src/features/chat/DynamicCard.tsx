@@ -39,7 +39,7 @@ import { Places } from "../places/Places";
 import { Buttons, useAnswer } from "./Card";
 import { Rows } from "./CardFacts";
 import { CardLink } from "./CardLink";
-import { Custom } from "./CustomBlock";
+import { Bar, Custom } from "./CustomBlock";
 
 const STATE: Record<string, { word: string; tone: CustomTone }> = {
   doing: { word: "In progress", tone: "plain" },
@@ -190,9 +190,7 @@ function Display({
             <p key={i} className="cmeter">
               <span>{bar.label}</span>
               <span>{bar.text ?? bar.value}</span>
-              <i aria-hidden="true">
-                <i style={{ width: `${widths[i]! * 100}%` }} />
-              </i>
+              <Bar share={widths[i]!} />
             </p>
           ))}
         </div>
@@ -238,9 +236,7 @@ function Display({
             <span>
               {done} of {total} done
             </span>
-            <i aria-hidden="true">
-              <i style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-            </i>
+            <Bar share={total ? done / total : 0} />
           </p>
           <ul>
             {block.items.map((item, i) => (

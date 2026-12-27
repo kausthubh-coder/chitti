@@ -36,6 +36,8 @@ test("refuses layouts he couldn't read on his phone and says what to change", ()
   expect(problem(row([column([text("Your package is almost there", "big")])]))).toBe(
     'Custom row 1: "Your package is almost there" is too long to be big. Keep big to a few characters, or make it a title.',
   );
+  expect(problem(row([column([text("$1,234,567.89", "big")])]))).toBe(null);
+  expect(problem(row([column([text("8888888888888888", "big")])]))).toContain("is too long to be big");
   const words = column([text("Extraordinarily")]);
   expect(problem(row([words, words, words, words]))).toBe(
     'Custom row 1: A word in "Extraordinarily" would break in the middle. Use fewer columns or shorter words.',
