@@ -18,7 +18,7 @@ async function passTime(ms: number) {
   }
 }
 
-function fixture() {
+function fixture(manager?: "opus" | "astra") {
   const home = mkdtempSync(join(tmpdir(), "chitti-unified-"));
   const voice = new FakeVoice();
   const claude = new FakeHarness("claude", 1);
@@ -30,6 +30,7 @@ function fixture() {
       voices: createVoices(() => [voice]),
       callJoinMs: 0,
       harnesses: { claude, codex },
+      manager,
     });
   let app = boot();
   const command = (cmd: Command, id = crypto.randomUUID()) => app.dispatch(id, Command.parse(cmd));
@@ -258,6 +259,45 @@ test("a helper runs on the model he chose, and on Sol when he chose none", async
   f.models({});
   expect(await f.tool("work", { brief: "Read the menu" })).toStartWith("Sol is on it");
   await f.idle();
+});
+
+test("a choice for every bot reaches each bot without its own from the next message, and survives a restart", async () => {
+  const f = fixture();
+  const claude = spyOn(f.claude, "run");
+  const codex = spyOn(f.codex, "run");
+  const everyBot = (models: ModelSettings) => f.command({ type: "models.set", models });
+  const models = { manager: "astra", effort: "low", helpers: "opus", engineering: "astra" } as const;
+  expect(Command.safeParse({ type: "models.set", models: { manager: "sol" } }).success).toBe(false);
+  expect(await f.tool("manage_chitti", { command: { type: "models.set", models } })).toContain("Only Kausthubh");
+  f.chat("Before");
+  await f.idle();
+  expect(claude.mock.calls[0]![0]).toMatchObject({ model: "opus", effort: undefined });
+  expect(everyBot(models).ok).toBe(true);
+  f.chat("After");
+  await f.idle();
+  expect(codex.mock.calls[0]![0]).toMatchObject({ model: "astra", effort: "low" });
+  expect(await f.tool("work", { brief: "Sort notes" })).toStartWith("Opus worker is on it");
+  await f.idle();
+  const app = await f.restart();
+  expect(app.log.state().models).toEqual(models);
+  expect(app.runner.managerHarness(botId)).toBe("codex");
+  expect(app.runner.codingModel(botId)).toBe("astra");
+  f.models({ manager: "opus", engineering: "opus" });
+  expect(app.runner.managerHarness(botId)).toBe("claude");
+  expect(app.runner.codingModel(botId)).toBe("opus");
+  claude.mockClear();
+  f.chat("Its own choice");
+  await f.idle();
+  expect(claude.mock.calls[0]![0]).toMatchObject({ model: "opus", effort: "low" });
+});
+
+test("a choice for every bot wins over the server's starting value, which comes back when he clears it", () => {
+  const f = fixture("astra");
+  expect(f.app.runner.managerHarness(botId)).toBe("codex");
+  f.command({ type: "models.set", models: { manager: "opus" } });
+  expect(f.app.runner.managerHarness(botId)).toBe("claude");
+  f.command({ type: "models.set", models: {} });
+  expect(f.app.runner.managerHarness(botId)).toBe("codex");
 });
 
 test("spoken questions, follow-ups and chat share one manager session", async () => {

@@ -1,4 +1,5 @@
 import { accountRows } from "@chitti/core/connections.logic";
+import { modelWord } from "@chitti/core/modelSettings.logic";
 import { weeklyUse } from "@chitti/core/plans.logic";
 import { Bell, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -19,6 +20,7 @@ import { DevicesPage, useDevices } from "../devices/DevicesPage";
 import { HistoryPage } from "../history/HistoryPage";
 import { RulesPage } from "../rules/RulesPage";
 import { UsagePage, usePlans } from "../usage/UsagePage";
+import { ModelsPage } from "./ModelsPage";
 import { PAGES } from "./pages";
 import "./settings.css";
 
@@ -41,6 +43,8 @@ function pageOf(route: SettingsRoute) {
       return <PasswordsPage item={route.item} />;
     case "rules":
       return <RulesPage />;
+    case "models":
+      return <ModelsPage item={route.item} />;
     case "usage":
       return <UsagePage />;
     case "history":
@@ -135,6 +139,7 @@ function SettingsList({ current }: { current: SettingsRoute["name"] | null }) {
         {row("rules", Object.keys(state.rules).length || null)}
       </Group>
       <Group>
+        {row("models", modelWord(state.models))}
         {row("usage", out ? <span className="bad">Signed out</span> : week === null ? null : `${week}% this week`)}
         {row("history")}
       </Group>

@@ -3,6 +3,7 @@ import { brandOf } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
 import { pageStatus } from "@chitti/core/livePages.logic";
+import { modelWord } from "@chitti/core/modelSettings.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
 import { lastRun } from "@chitti/core/routineView.logic";
 import { describeTrigger } from "@chitti/core/schedule.logic";
@@ -10,7 +11,19 @@ import { watchStopReason } from "@chitti/core/signals.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
-import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck, X } from "lucide-react";
+import {
+  AudioLines,
+  Bell,
+  Cpu,
+  LayoutPanelTop,
+  Monitor,
+  Phone,
+  Plug,
+  Plus,
+  Search,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { navigate } from "../../lib/router";
 import { useChitti, useNow } from "../../lib/store";
@@ -293,6 +306,13 @@ function Body({
           part="voice"
           onOpen={() => open({ name: "voice" })}
         />
+        <OpenRow
+          icon={Cpu}
+          title="Model"
+          value={modelWord(bot.models)}
+          part="model"
+          onOpen={() => open({ name: "model" })}
+        />
       </Group>
       <Group help="On, its routines make a sound when they finish too. It always tells you when it needs you or finishes what you asked.">
         <SwitchRow
@@ -307,9 +327,6 @@ function Body({
         <ActRow title="Start over" onAct={() => setAsking("over")} />
         <ActRow title={`Delete ${name}`} danger onAct={() => setAsking("delete")} />
       </Group>
-      <button type="button" className="modelrow" data-part="model" onClick={() => open({ name: "model" })}>
-        Model <span>{Object.values(bot.models ?? {}).some(Boolean) ? "Your choice" : "Automatic"}</span>
-      </button>
       {asking ? (
         <Alert
           art={<Avatar bot={bot} face={asking === "over" ? "resting" : "error"} size={76} />}

@@ -3,6 +3,7 @@ import { brandOf } from "@chitti/core/botAccess.logic";
 import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
 import { pageStatus } from "@chitti/core/livePages.logic";
+import { modelWord } from "@chitti/core/modelSettings.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
 import { lastRun } from "@chitti/core/routineView.logic";
 import { describeTrigger } from "@chitti/core/schedule.logic";
@@ -10,9 +11,20 @@ import { watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
 import { router, useLocalSearchParams } from "expo-router";
-import { AudioLines, Bell, LayoutPanelTop, Monitor, Phone, Plug, Plus, Search, ShieldCheck } from "lucide-react-native";
+import {
+  AudioLines,
+  Bell,
+  Cpu,
+  LayoutPanelTop,
+  Monitor,
+  Phone,
+  Plug,
+  Plus,
+  Search,
+  ShieldCheck,
+} from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { BotEdit } from "../../../features/bots/BotEdit";
 import { useUses } from "../../../features/bots/CanUse";
 import { opener } from "../../../features/bots/places";
@@ -213,6 +225,7 @@ function Body({ s }: { s: BotState }) {
           value={voiceWord(voiceSettingsOf(bot).voice)}
           onOpen={() => open("voice")}
         />
+        <OpenRow icon={Cpu} title="Model" value={modelWord(bot.models)} onOpen={() => open("model")} />
       </Group>
       <Group help="On, its routines make a sound when they finish too. It always tells you when it needs you or finishes what you asked.">
         <SwitchRow
@@ -227,15 +240,6 @@ function Body({ s }: { s: BotState }) {
         <ActRow title="Start over" onAct={() => setAsking("over")} />
         <ActRow title={`Delete ${name}`} danger onAct={() => setAsking("delete")} />
       </Group>
-      <Pressable
-        onPress={() => open("model")}
-        accessibilityRole="button"
-        style={{ alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 20 }}
-      >
-        <T v="meta" color={c.ink3}>
-          {`Model  ${Object.values(bot.models ?? {}).some(Boolean) ? "Your choice" : "Automatic"}`}
-        </T>
-      </Pressable>
       {asking ? (
         <Alert
           art={<Avatar bot={bot} face={asking === "over" ? "resting" : "error"} size={76} />}

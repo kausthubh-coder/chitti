@@ -295,6 +295,8 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         notificationsOff: !event.on,
         ...(event.on && state.notificationsOff ? { notificationsOnAt: event.at } : {}),
       };
+    case "models.set":
+      return { ...next, models: event.models };
     case "plugin.set":
       return { ...next, plugins: { ...state.plugins, [event.plugin]: event.on } };
     case "handoff.asked": {

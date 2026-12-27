@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { nameOf } from "@chitti/core/bots.logic";
 import { andList } from "@chitti/core/chat.logic";
+import { modelsFor } from "@chitti/core/modelSettings.logic";
 import { routineOf, routineThread, startedByHim } from "@chitti/core/origin.logic";
 import {
   type Bot,
@@ -327,18 +328,17 @@ export function createRunner(deps: RunnerDeps) {
   const crew = (botId?: string, now = Date.now()) => {
     const available = subscriptions();
     const current = Object.fromEntries(available.map(({ id }) => [id, accessOf(id)]));
-    const preferred = botId ? log.state().bots[botId]?.bot.models?.manager : undefined;
+    const preferred = botId ? modelsFor(log.state(), botId).manager : undefined;
     return selectCrew(available, current, now, preferred ?? deps.manager);
   };
   const usageOf = ({ logins }: Pick<Crew, "logins">) => ({
     claude: logins.claude && accessOf(logins.claude.id).limits,
     codex: logins.codex && accessOf(logins.codex.id).limits,
   });
-  const modelsOf = (botId: string) => log.state().bots[botId]?.bot.models;
   function codingModel(botId: string, requested?: "astra") {
     const ready = crew(botId);
     if (requested && ready.logins.codex) return requested;
-    return selectCoder(ready.workers, usageOf(ready), Date.now(), modelsOf(botId)?.engineering);
+    return selectCoder(ready.workers, usageOf(ready), Date.now(), modelsFor(log.state(), botId).engineering);
   }
   const managerComputer = (subscription: string, bot: Bot) =>
     harnesses[subscription]?.computerUse === true && bot.screenAccess?.mac !== false;
@@ -1437,6 +1437,7 @@ export function createRunner(deps: RunnerDeps) {
     if (closed) return;
     const stateAtStart = log.state();
     const currentBot = stateAtStart.bots[botId]?.bot ?? s.bot;
+    const { effort } = modelsFor(stateAtStart, botId);
     const standing = managerInstructions(currentBot, cwd, managerComputer(login, currentBot));
     const role = currentBot.job;
     const told = session ? sessions.told(sessionKey(login, session)) : null;
@@ -1485,7 +1486,7 @@ export function createRunner(deps: RunnerDeps) {
           (retrying
             ? `\nThe previous attempt may have started this request. ${NOT_HIM} Check search and the current state before continuing. Do not repeat actions that already succeeded.`
             : ""),
-        effort: source?.kind === "user" && source.spoken ? callEffort(s.bot.models?.effort) : s.bot.models?.effort,
+        effort: source?.kind === "user" && source.spoken ? callEffort(effort) : effort,
         model: harness === "codex" ? "astra" : "opus",
         images,
         ...(answerId ? { answerId } : {}),
@@ -1891,7 +1892,8 @@ export function createRunner(deps: RunnerDeps) {
     const selected = crew(botId);
     if (kept && !selected.logins[WORKER_HARNESS[kept]])
       return `${workerLabel(named!)} is unavailable. Give the full remaining brief without a helper name.`;
-    const kind = kept ?? selectHelper(selected.workers, usageOf(selected), Date.now(), modelsOf(botId)?.helpers);
+    const kind =
+      kept ?? selectHelper(selected.workers, usageOf(selected), Date.now(), modelsFor(log.state(), botId).helpers);
     if (!kind) return unavailable(selected.retryAt);
     const busyNames = [...(b0?.workers.keys() ?? [])];
     const reserved = new Set(b0?.workerClaims.keys());

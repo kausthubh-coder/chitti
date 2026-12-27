@@ -36,6 +36,7 @@ const examples: Examples = {
   "plugin.set": [{ type: "plugin.set", plugin: "cto", on: true }, "approval"],
   "plugin.give": [{ type: "plugin.give", plugin: "cto", botId: "other" }, "refused"],
   "notifications.set": [{ type: "notifications.set", on: false }, "refused"],
+  "models.set": [{ type: "models.set", models: { manager: "astra" } }, "refused"],
   "bot.pin": [{ type: "bot.pin", botId: "other", pinned: true }, "refused"],
   "bot.create": [{ type: "bot.create", id: "next", job: "", apps: [] }, "approval"],
   "bot.update": [{ type: "bot.update", botId: "other", patch: { paused: true } }, "approval"],

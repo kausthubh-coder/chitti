@@ -26,6 +26,7 @@ const policies: {
   "plugin.set": approval,
   "plugin.give": () => ({ refuse: "Only Kausthubh can give a bot a plugin that is off." }),
   "notifications.set": () => ({ refuse: "Only Kausthubh can turn notifications on or off." }),
+  "models.set": () => ({ refuse: "Only Kausthubh can change model settings." }),
   "bot.pin": () => ({ refuse: "Only Kausthubh can pin a chat." }),
   "bot.create": ({ firstRequest, greet, handoffFrom, screenAccess }) =>
     screenAccess

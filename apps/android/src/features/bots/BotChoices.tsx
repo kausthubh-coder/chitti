@@ -1,8 +1,9 @@
-import { modelOptions } from "@chitti/core/modelSettings.logic";
-import type { Bot } from "@chitti/core/protocol";
+import { lastAnswer, modelOptions } from "@chitti/core/modelSettings.logic";
+import type { Bot, Command, ModelSettings } from "@chitti/core/protocol";
 import { VOICE_CHOICES, voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
+import { useChitti } from "../../lib/store";
 import { useSave } from "../../lib/useSave";
-import { ActRow, Group, PickRow, Problem } from "../../ui/rows";
+import { ActRow, Group, Lead, PickRow, Problem } from "../../ui/rows";
 
 export function VoiceChoice({ bot }: { bot: Bot }) {
   const { off, problem, save } = useSave();
@@ -28,31 +29,53 @@ export function VoiceChoice({ bot }: { bot: Bot }) {
 }
 
 export function ModelChoice({ bot }: { bot: Bot }) {
-  const { off, problem, save } = useSave();
-  const { choices, custom } = modelOptions(bot);
+  const { state } = useChitti();
+  const last = lastAnswer(state, bot.id);
   return (
     <>
-      <Group help="Automatic picks by what's available and how much of your plans is left. A change starts with its next message.">
-        {choices.map((choice) => (
-          <PickRow
-            key={choice.key}
-            title={choice.label}
-            name={choice.label}
-            options={choice.options}
-            picked={choice.value}
-            disabled={off}
-            onPick={(value) => save({ type: "bot.update", botId: bot.id, patch: { models: choice.change(value) } })}
-          />
-        ))}
-      </Group>
+      {last ? <Lead>{last}</Lead> : null}
+      <ModelRows
+        models={bot.models}
+        everyBot={state.models}
+        command={(models) => ({ type: "bot.update", botId: bot.id, patch: { models } })}
+      />
+    </>
+  );
+}
+
+function ModelRows({
+  models,
+  everyBot,
+  command,
+}: {
+  models?: ModelSettings;
+  everyBot?: ModelSettings;
+  command: (models: ModelSettings) => Command;
+}) {
+  const { off, problem, save } = useSave();
+  const { groups, custom } = modelOptions(models, everyBot);
+  return (
+    <>
+      {groups.map(({ label, help, choices }) => (
+        <Group key={help} label={label} help={help}>
+          {choices.map((choice) => (
+            <PickRow
+              key={choice.key}
+              title={choice.label}
+              sub={choice.sub}
+              name={choice.label}
+              options={choice.options}
+              picked={choice.value}
+              disabled={off}
+              onPick={(value) => save(command(choice.change(value)))}
+            />
+          ))}
+        </Group>
+      ))}
       <Problem>{problem}</Problem>
       {custom ? (
         <Group>
-          <ActRow
-            title="Back to automatic"
-            disabled={off}
-            onAct={() => save({ type: "bot.update", botId: bot.id, patch: { models: {} } })}
-          />
+          <ActRow title="Back to automatic" disabled={off} onAct={() => save(command({}))} />
         </Group>
       ) : null}
     </>

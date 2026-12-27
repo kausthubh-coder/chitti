@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { botName } from "@chitti/core/bots.logic";
 import { isTalk, needsHim } from "@chitti/core/chat.logic";
 import { mcpApp } from "@chitti/core/mcp.logic";
+import { MANAGER_NAMES } from "@chitti/core/modelSettings.logic";
 import { startedByHim } from "@chitti/core/origin.logic";
 import { ctoAvailability } from "@chitti/core/plugins.logic";
 import {
@@ -133,8 +134,6 @@ import { watchT3Usage } from "./usage/t3.ts";
 import { usageView } from "./usage/usageView.ts";
 import { createHearing, type Hear } from "./voiceNotes/hearing.ts";
 import { type Speak, voiceNoteTool } from "./voiceNotes/voiceNotes.ts";
-
-const MODEL_NAMES: Record<string, string> = { claude: "Opus", codex: "Astra" };
 
 export type AppOptions = {
   home: string;
@@ -515,7 +514,10 @@ export function createChitti(options: AppOptions) {
     stopJob: (botId, stop) =>
       dispatch(newId(), "workId" in stop ? { type: "work.stop", botId, ...stop } : { type: "turn.stop", botId }),
     privateTurn: (botId) => runner.privateTurn(botId),
-    modelOf: (botId) => MODEL_NAMES[runner.managerHarness(botId) ?? ""] ?? null,
+    modelOf: (botId) => {
+      const harness = runner.managerHarness(botId);
+      return harness && MANAGER_NAMES[harness];
+    },
     report: options.report,
     ringMs: options.callRingMs,
     awayMs: options.callAwayMs,

@@ -213,7 +213,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <h2 id="s1"><span class="n">1</span>Words</h2>
 <dl class="gl">
 <dt>Bot</dt><dd>A named helper (school, inbox, errands). It has its own chat, folder, memory, Chrome and rules.</dd>
-<dt>Manager</dt><dd>One manager writes the bot’s replies. Claude Opus 5.5 is the default. Set <code>CHITTI_MANAGER=astra</code> to prefer GPT-6.3 Astra with high reasoning effort. If no login of that provider can run, the other provider manages. Astra has a separate session from Sol and rebuilds context from chat history after a restart.</dd>
+<dt>Manager</dt><dd>One manager writes the bot’s replies. Claude Opus 5.5 is the default. Set <code>CHITTI_MANAGER=astra</code> to prefer GPT-6.3 Astra with high reasoning effort when nothing is chosen under Model or Models. If no login of that provider can run, the other provider manages. Astra has a separate session from Sol and rebuilds context from chat history after a restart.</dd>
 <dt>Worker</dt><dd>One assignment from the manager. Each worker has a name such as <code>sol</code>, <code>astra-2</code> or <code>opus</code>. The name lets the manager steer or stop just that assignment.</dd>
 <dt>Turn</dt><dd>The whole time a bot is busy: from your message until the manager and every worker are done.</dd>
 <dt>Event log</dt><dd>The <code>events</code> table in <code>~/.chitti/events.sqlite</code>. Chitti appends to it and never edits it.</dd>
@@ -329,7 +329,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <!-- 4 -->
 <h2 id="s4"><span class="n">4</span>Manager and workers</h2>
 <p class="what">Each bot has one conversation for voice and chat. Its manager does the work itself with the same Chrome, Mac controls, accounts, scripts and files a worker has. It hands independent parts to parallel workers and reports one result. Coding work in his projects goes to T3 Code threads.</p>
-<p>Under Model in a bot's profile, choose a manager, reasoning effort, a model for helpers and one for coding threads, or reset to server defaults. Both apps send <code>bot.update</code>. The shared schema validates each option. Bots cannot change these settings. The runner picks up changes on the next turn and restores missed conversation when switching sessions. Running workers keep their original assignments.</p>
+<p>Under Model in a bot's profile, choose who answers you, how long it thinks, a model for helpers and one for coding, or go back to Automatic. Both apps send <code>bot.update</code>. Settings → Models on the web sets the same choices for every bot with <code>models.set</code>. <code>modelsFor</code> reads each one from the bot first, then from the choice for every bot; with neither, Automatic picks. The shared schema validates each option. Bots cannot change these settings. The runner picks up changes on the next turn and restores missed conversation when switching sessions. Running workers keep their original assignments.</p>
 
 <h3 id="s4-1"><span class="n">4.1</span>Workers</h3>
 <ul class="rules">

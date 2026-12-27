@@ -654,6 +654,8 @@ export function decide(
       return [{ type: "plugin.set", plugin: command.plugin, on: command.on }];
     case "notifications.set":
       return [{ type: "notifications.set", on: command.on }];
+    case "models.set":
+      return [command];
     case "plugin.give": {
       const target = bot(command.botId).bot;
       if (botCanUsePlugin(state, target, command.plugin)) return [];
