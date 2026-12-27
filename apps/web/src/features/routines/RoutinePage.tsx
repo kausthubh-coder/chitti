@@ -1,6 +1,15 @@
 import type { Routine, RoutineRun, Schedule, Trigger, WebhookProvider } from "@chitti/core/protocol";
 import { RoutineRuns, WebhookDetails } from "@chitti/core/protocol";
-import { dayAndTime, nextLine, runResult, scheduleOf, toggleDay } from "@chitti/core/routineView.logic";
+import {
+  dayAndTime,
+  everyOptions,
+  hasEnded,
+  nextLine,
+  runResult,
+  scheduleOf,
+  toggleDay,
+  weekFrom,
+} from "@chitti/core/routineView.logic";
 import { describeTrigger } from "@chitti/core/schedule.logic";
 import { isWatch, watchProblem, watchStopReason } from "@chitti/core/signals.logic";
 import { Bell, Calendar, ChevronDown, type LucideIcon, Mail, Pause, Play, Zap } from "lucide-react";
@@ -22,6 +31,7 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
   const update = (patch: { title?: string; prompt?: string; schedule?: Trigger; enabled?: boolean }) =>
     save({ type: "routine.update", routineId: routine.id, patch });
   const timed = scheduleOf(routine);
+  const ended = hasEnded(routine);
   const stopped = routine.enabled
     ? watchStopReason(state, routine.botId, state.bots[routine.botId]?.bot.apps ?? [], routine.schedule)
     : null;
@@ -53,16 +63,18 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
       {routine.schedule.kind === "webhook" ? <Webhook routine={routine} /> : null}
       <Problem>{problem}</Problem>
       <LastRuns routine={routine} />
-      <div className={`kbigrow${timed ? " two" : ""}`}>
-        <button
-          type="button"
-          className="kbig quiet"
-          disabled={off}
-          onClick={() => update({ enabled: !routine.enabled })}
-        >
-          {routine.enabled ? <Pause className="i" aria-hidden /> : <Play className="i" aria-hidden />}
-          {routine.enabled ? "Pause" : "Turn on"}
-        </button>
+      <div className={`kbigrow${timed && !ended ? " two" : ""}`}>
+        {ended ? null : (
+          <button
+            type="button"
+            className="kbig quiet"
+            disabled={off}
+            onClick={() => update({ enabled: !routine.enabled })}
+          >
+            {routine.enabled ? <Pause className="i" aria-hidden /> : <Play className="i" aria-hidden />}
+            {routine.enabled ? "Pause" : "Turn on"}
+          </button>
+        )}
         {timed ? (
           <button
             type="button"
@@ -112,7 +124,11 @@ function When({
   return (
     <Group
       label="When"
-      help={open ? `${routine.enabled ? `${nextLine(routine, now)}. ` : ""}Changes save as you make them.` : undefined}
+      help={
+        open
+          ? `${routine.enabled ? `${nextLine(routine, now).replace(/\.$/, "")}. ` : ""}Changes save as you make them.`
+          : undefined
+      }
     >
       <button
         type="button"
@@ -144,7 +160,7 @@ function When({
                 </button>
               ))}
             </fieldset>
-          ) : (
+          ) : schedule.kind === "monthly" ? (
             <PickRow
               title="Day of the month"
               name="Day of the month"
@@ -153,28 +169,92 @@ function When({
               disabled={off}
               onPick={(day) => onSave({ ...schedule, day: Number(day) })}
             />
-          )}
-          <label className="gr">
-            <span className="rt">
-              <b>Time</b>
-            </span>
-            <input
-              key={schedule.time}
-              className="timein"
+          ) : schedule.kind === "every" ? (
+            <>
+              <PickRow
+                title="How often"
+                name="How often"
+                options={everyOptions(schedule.minutes)}
+                picked={`${schedule.minutes}`}
+                disabled={off}
+                onPick={(minutes) => onSave({ ...schedule, minutes: Number(minutes) })}
+              />
+              <PickRow
+                title="Ends"
+                name="Ends"
+                options={[
+                  { value: "never", label: "Never" },
+                  { value: "date", label: "On a date" },
+                ]}
+                picked={schedule.until ? "date" : "never"}
+                disabled={off}
+                onPick={(ends) => onSave({ ...schedule, until: ends === "date" ? weekFrom(Date.now()) : undefined })}
+              />
+            </>
+          ) : null}
+          {schedule.kind === "weekly" || schedule.kind === "monthly" ? (
+            <TimeRow
+              title="Time"
               type="time"
-              defaultValue={schedule.time}
-              disabled={off}
-              required
-              onBlur={(event) => {
-                const time = event.target.value;
-                if (time && time !== schedule.time) onSave({ ...schedule, time });
-              }}
-              onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+              value={schedule.time}
+              off={off}
+              onSave={(time) => onSave({ ...schedule, time })}
             />
-          </label>
+          ) : schedule.kind === "once" ? (
+            <TimeRow
+              title="Runs on"
+              type="datetime-local"
+              value={schedule.at}
+              off={off}
+              onSave={(at) => onSave({ ...schedule, at })}
+            />
+          ) : schedule.until ? (
+            <TimeRow
+              title="Until"
+              type="datetime-local"
+              value={schedule.until}
+              off={off}
+              onSave={(until) => onSave({ ...schedule, until })}
+            />
+          ) : null}
         </>
       ) : null}
     </Group>
+  );
+}
+
+function TimeRow({
+  title,
+  type,
+  value,
+  off,
+  onSave,
+}: {
+  title: string;
+  type: "time" | "datetime-local";
+  value: string;
+  off: boolean;
+  onSave: (value: string) => void;
+}) {
+  return (
+    <label className="gr">
+      <span className="rt">
+        <b>{title}</b>
+      </span>
+      <input
+        key={value}
+        className="timein"
+        type={type}
+        defaultValue={value}
+        disabled={off}
+        required
+        onBlur={(event) => {
+          const next = event.target.value;
+          if (next && next !== value) onSave(next);
+        }}
+        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      />
+    </label>
   );
 }
 

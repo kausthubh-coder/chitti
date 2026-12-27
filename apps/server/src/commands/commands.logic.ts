@@ -31,6 +31,7 @@ import {
 } from "@chitti/core/protocol";
 import { ownWords } from "@chitti/core/questions.logic";
 import { canUndo, replacedBy, sameScope, winsOver } from "@chitti/core/rules.logic";
+import { scheduleProblem } from "@chitti/core/schedule.logic";
 import { grantScripts, screenAccessOf } from "@chitti/core/screenAccess.logic";
 import { alwaysOffer } from "@chitti/core/settled.logic";
 import { isWatch, watchNeeds } from "@chitti/core/signals.logic";
@@ -593,7 +594,8 @@ export function decide(
     case "routine.add": {
       if (command.webhook) throw new Rejected("Set up a webhook using Routines or manage_chitti.");
       const refused = watchRefusal(bot(command.botId).bot.apps, command.schedule);
-      if (refused) throw new Rejected(refused);
+      const problem = refused ?? scheduleProblem(command.schedule, now);
+      if (problem) throw new Rejected(problem);
       return [
         {
           type: "routine.added",
@@ -616,7 +618,10 @@ export function decide(
       const refused = command.patch.schedule
         ? watchRefusal(state.bots[routine.botId]?.bot.apps ?? [], command.patch.schedule)
         : null;
-      if (refused) throw new Rejected(refused);
+      const { schedule = routine.schedule, enabled = routine.enabled } = command.patch;
+      const starts = JSON.stringify(schedule) !== JSON.stringify(routine.schedule) || (enabled && !routine.enabled);
+      const problem = refused ?? (starts ? scheduleProblem(schedule, now, routine.schedule) : null);
+      if (problem) throw new Rejected(problem);
       return [{ type: "routine.updated", routineId: command.routineId, patch: command.patch }];
     }
     case "routine.remove": {

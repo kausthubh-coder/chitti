@@ -1573,7 +1573,33 @@ const Monthly = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   day: z.number().int().min(1).max(28),
 });
-export const Schedule = z.discriminatedUnion("kind", [Weekly, Monthly]);
+const LocalTime = z
+  .string()
+  .regex(
+    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/,
+    "Use local time like 2027-01-14T15:00",
+  )
+  .refine(
+    (at) => Number(at.slice(8, 10)) <= new Date(Number(at.slice(0, 4)), Number(at.slice(5, 7)), 0).getDate(),
+    "That day isn't in the calendar",
+  );
+const Once = z.object({
+  kind: z.literal("once"),
+  at: LocalTime.describe("When it runs, one time only: his local date and time, e.g. 2027-01-14T15:00"),
+});
+export const EVERY_MIN_MINUTES = 15;
+export const EVERY_MAX_MINUTES = 720;
+const Every = z.object({
+  kind: z.literal("every"),
+  minutes: z
+    .number()
+    .int()
+    .min(EVERY_MIN_MINUTES)
+    .max(EVERY_MAX_MINUTES)
+    .describe("Minutes between runs, e.g. 60 for every hour. Each run uses his plan, so pick the longest that works"),
+  until: LocalTime.optional().describe("No runs after this local date and time, e.g. 2027-01-14T15:00"),
+});
+export const Schedule = z.discriminatedUnion("kind", [Weekly, Monthly, Once, Every]);
 export type Schedule = z.infer<typeof Schedule>;
 
 const WatchWords = z
@@ -1601,7 +1627,15 @@ export const Watch = z.discriminatedUnion("kind", [GmailWatch, NotificationWatch
 export type Watch = z.infer<typeof Watch>;
 
 const WebhookOnly = z.object({ kind: z.literal("webhook") });
-export const Trigger = z.discriminatedUnion("kind", [Weekly, Monthly, GmailWatch, NotificationWatch, WebhookOnly]);
+export const Trigger = z.discriminatedUnion("kind", [
+  Weekly,
+  Monthly,
+  Once,
+  Every,
+  GmailWatch,
+  NotificationWatch,
+  WebhookOnly,
+]);
 export type Trigger = z.infer<typeof Trigger>;
 
 export const GitHubSignal = z.object({
@@ -1677,6 +1711,8 @@ export type PendingSignal = z.infer<typeof PendingSignal>;
 const RoutineUpcoming = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("scheduled"), at: z.number() }),
   z.object({ kind: z.literal("watching") }),
+  z.object({ kind: z.literal("finished") }),
+  z.object({ kind: z.literal("missed") }),
 ]);
 
 export const Routine = z.object({
@@ -2120,6 +2156,7 @@ export const EventBody = z.discriminatedUnion("type", [
     routineId: z.string(),
     source: z.enum(["schedule", "manual"]).optional(),
   }),
+  z.object({ type: z.literal("routine.skipped"), routineId: z.string() }),
   z.object({
     type: z.literal("routine.webhook.provisioning"),
     approvalId: z.string(),

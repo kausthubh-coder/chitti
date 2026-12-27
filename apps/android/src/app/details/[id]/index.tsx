@@ -4,8 +4,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
 import { pageStatus } from "@chitti/core/livePages.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
-import { lastRun } from "@chitti/core/routineView.logic";
-import { describeTrigger } from "@chitti/core/schedule.logic";
+import { lastRun, whenLine } from "@chitti/core/routineView.logic";
 import { watchStopReason } from "@chitti/core/signals.logic";
 import { summarize } from "@chitti/core/state.logic";
 import { voiceSettingsOf, voiceWord } from "@chitti/core/voice.logic";
@@ -159,7 +158,7 @@ function Body({ s }: { s: BotState }) {
           routines.map((routine) => {
             const stopped = routine.enabled ? watchStopReason(state, bot.id, bot.apps, routine.schedule) : null;
             const last = lastRun(state, routine, now);
-            const when = `${routine.enabled ? "" : "Paused · "}${describeTrigger(routine.schedule)}`;
+            const when = whenLine(state, routine);
             return (
               <OpenRow
                 key={routine.id}

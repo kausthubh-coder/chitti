@@ -115,6 +115,7 @@ export function applyEvent(state: AppState, event: ChittiEvent): AppState {
         },
       };
     case "webhook.received":
+    case "routine.skipped":
     case "routine.run.causes":
     case "routine.run.step":
       return next;

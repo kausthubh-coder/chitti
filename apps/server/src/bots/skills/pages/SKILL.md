@@ -53,7 +53,7 @@ With `data`, a script on the page reads `window.data` and builds the rows. Set t
 
 ## Keep it current
 
-`refresh` takes a `schedule` and `how`: where the facts come from and what to check. Chitti makes a routine from it, which he can change or turn off. "Every morning" is `{"kind":"weekly","time":"08:00","days":[0,1,2,3,4,5,6]}`.
+`refresh` takes a `schedule` and `how`: where the facts come from and what to check. Chitti makes a routine from it, which he can change or turn off. "Every morning" is `{"kind":"weekly","time":"08:00","days":[0,1,2,3,4,5,6]}`. "Every two hours until Friday evening" is `{"kind":"every","minutes":120,"until":"2027-01-15T18:00"}`.
 
 When the routine runs, update the JSON file and call `save_page` again with the same paths, even when nothing changed. If you can't get the facts, don't save. The page keeps the last good version and says it couldn't update. Never save old facts as new ones.
 

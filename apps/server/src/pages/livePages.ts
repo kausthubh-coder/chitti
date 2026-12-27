@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileType } from "@chitti/core/files.logic";
 import { pageStatus, pageTime } from "@chitti/core/livePages.logic";
 import { type EventBody, type FileLink, type LivePage, type LivePageState, Schedule } from "@chitti/core/protocol";
+import { scheduleProblem } from "@chitti/core/schedule.logic";
 import { z } from "zod";
 import { botFolder } from "../bots/folders.ts";
 import type { EventLog } from "../events/eventLog.ts";
@@ -184,6 +185,10 @@ export function createLivePages({ log, home, newId }: { log: EventLog; home: str
           const title = `Update ${input.title}`.slice(0, 80);
           const prompt = refreshPrompt({ title: input.title, file: html, data: data || undefined }, input.refresh.how);
           const { schedule } = input.refresh;
+          const before = kept ? log.state().routines[kept]?.schedule : undefined;
+          const problem =
+            JSON.stringify(schedule) === JSON.stringify(before) ? null : scheduleProblem(schedule, now, before);
+          if (problem) throw new Error(problem);
           routineId = kept ?? newId();
           events.push(
             kept

@@ -1,7 +1,17 @@
 import type { Routine, RoutineRun, Schedule, Trigger, WebhookProvider } from "@chitti/core/protocol";
 import { RoutineRuns, WebhookDetails } from "@chitti/core/protocol";
-import { dayAndTime, nextLine, runResult, scheduleOf, toggleDay } from "@chitti/core/routineView.logic";
-import { describeTrigger } from "@chitti/core/schedule.logic";
+import {
+  dayAndTime,
+  dayOptions,
+  everyOptions,
+  hasEnded,
+  nextLine,
+  runResult,
+  scheduleOf,
+  toggleDay,
+  weekFrom,
+} from "@chitti/core/routineView.logic";
+import { describeTrigger, fromLocalTime } from "@chitti/core/schedule.logic";
 import { isWatch, watchProblem, watchStopReason } from "@chitti/core/signals.logic";
 import { Bell, Calendar, type LucideIcon, Mail, Pause, Play, Zap } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -36,6 +46,7 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
   const update = (patch: { title?: string; prompt?: string; schedule?: Trigger; enabled?: boolean }) =>
     save({ type: "routine.update", routineId: routine.id, patch });
   const timed = scheduleOf(routine);
+  const ended = hasEnded(routine);
   const stopped = routine.enabled
     ? watchStopReason(state, routine.botId, state.bots[routine.botId]?.bot.apps ?? [], routine.schedule)
     : null;
@@ -68,15 +79,17 @@ export function RoutinePage({ routine, onGone }: { routine: Routine; onGone: () 
       {deleting ? null : <Problem>{problem}</Problem>}
       <LastRuns routine={routine} />
       <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Big
-            look="quiet"
-            icon={routine.enabled ? Pause : Play}
-            title={routine.enabled ? "Pause" : "Turn on"}
-            disabled={off}
-            onPress={() => update({ enabled: !routine.enabled })}
-          />
-        </View>
+        {ended ? null : (
+          <View style={{ flex: 1 }}>
+            <Big
+              look="quiet"
+              icon={routine.enabled ? Pause : Play}
+              title={routine.enabled ? "Pause" : "Turn on"}
+              disabled={off}
+              onPress={() => update({ enabled: !routine.enabled })}
+            />
+          </View>
+        )}
         {timed ? (
           <View style={{ flex: 1 }}>
             <Big title="Run now" disabled={off} onPress={() => save({ type: "routine.run", routineId: routine.id })} />
@@ -117,7 +130,6 @@ function When({
   const { c } = useTheme();
   const now = useNow(60_000);
   const [open, setOpen] = useState(false);
-  const [hour = "08", minute = "00"] = schedule.time.split(":");
   return (
     <Group label="When" help={open ? "Changes save as you make them." : undefined}>
       <ActRow
@@ -162,7 +174,7 @@ function When({
                 );
               })}
             </View>
-          ) : (
+          ) : schedule.kind === "monthly" ? (
             <PickRow
               title="Day of the month"
               name="Day of the month"
@@ -171,26 +183,93 @@ function When({
               disabled={off}
               onPick={(day) => onSave({ ...schedule, day: Number(day) })}
             />
-          )}
-          <PickRow
-            title="Hour"
-            name="Hour"
-            options={HOURS}
-            picked={hour}
-            disabled={off}
-            onPick={(value) => onSave({ ...schedule, time: `${value}:${minute}` })}
-          />
-          <PickRow
-            title="Minutes"
-            name="Minutes"
-            options={minutesFor(minute)}
-            picked={minute}
-            disabled={off}
-            onPick={(value) => onSave({ ...schedule, time: `${hour}:${value}` })}
-          />
+          ) : schedule.kind === "every" ? (
+            <>
+              <PickRow
+                title="How often"
+                name="How often"
+                options={everyOptions(schedule.minutes)}
+                picked={`${schedule.minutes}`}
+                disabled={off}
+                onPick={(minutes) => onSave({ ...schedule, minutes: Number(minutes) })}
+              />
+              <PickRow
+                title="Ends"
+                name="Ends"
+                options={[
+                  { value: "never", label: "Never" },
+                  { value: "date", label: "On a date" },
+                ]}
+                picked={schedule.until ? "date" : "never"}
+                disabled={off}
+                onPick={(ends) => onSave({ ...schedule, until: ends === "date" ? weekFrom(Date.now()) : undefined })}
+              />
+            </>
+          ) : null}
+          {schedule.kind === "weekly" || schedule.kind === "monthly" ? (
+            <TimeRows time={schedule.time} off={off} onSave={(time) => onSave({ ...schedule, time })} />
+          ) : schedule.kind === "once" ? (
+            <DayRows key={schedule.at} at={schedule.at} off={off} onSave={(at) => onSave({ ...schedule, at })} />
+          ) : schedule.until ? (
+            <DayRows
+              key={schedule.until}
+              at={schedule.until}
+              off={off}
+              onSave={(until) => onSave({ ...schedule, until })}
+            />
+          ) : null}
         </>
       ) : null}
     </Group>
+  );
+}
+
+function TimeRows({ time, off, onSave }: { time: string; off: boolean; onSave: (time: string) => void }) {
+  const [hour = "08", minute = "00"] = time.split(":");
+  return (
+    <>
+      <PickRow
+        title="Hour"
+        name="Hour"
+        options={HOURS}
+        picked={hour}
+        disabled={off}
+        onPick={(value) => onSave(`${value}:${minute}`)}
+      />
+      <PickRow
+        title="Minutes"
+        name="Minutes"
+        options={minutesFor(minute)}
+        picked={minute}
+        disabled={off}
+        onPick={(value) => onSave(`${hour}:${value}`)}
+      />
+    </>
+  );
+}
+
+function DayRows({ at, off, onSave }: { at: string; off: boolean; onSave: (at: string) => void }) {
+  const [draft, setDraft] = useState(at);
+  const [day = "", time = ""] = draft.split("T");
+  const pick = (next: string) => {
+    setDraft(next);
+    if (fromLocalTime(next) > Date.now()) onSave(next);
+  };
+  return (
+    <>
+      <PickRow
+        title="Day"
+        name="Day"
+        options={dayOptions(Date.now(), day)}
+        picked={day}
+        disabled={off}
+        onPick={(value) => pick(`${value}T${time}`)}
+      />
+      <TimeRows time={time} off={off} onSave={(value) => pick(`${day}T${value}`)} />
+      {draft !== at && fromLocalTime(draft) <= Date.now() ? (
+        <Row title="That time has passed" sub="Pick a later one to save it." />
+      ) : null}
+    </>
   );
 }
 

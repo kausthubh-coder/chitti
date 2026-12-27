@@ -4,8 +4,7 @@ import { botName } from "@chitti/core/bots.logic";
 import { activity } from "@chitti/core/chat.logic";
 import { pageStatus } from "@chitti/core/livePages.logic";
 import { type BotState, JOB_MAX } from "@chitti/core/protocol";
-import { lastRun } from "@chitti/core/routineView.logic";
-import { describeTrigger } from "@chitti/core/schedule.logic";
+import { lastRun, whenLine } from "@chitti/core/routineView.logic";
 import { watchStopReason } from "@chitti/core/signals.logic";
 import { skillTitle } from "@chitti/core/skillMenu.logic";
 import { summarize } from "@chitti/core/state.logic";
@@ -237,7 +236,7 @@ function Body({
                 title={routine.title}
                 sub={
                   <>
-                    <span>{`${routine.enabled ? "" : "Paused · "}${describeTrigger(routine.schedule)}`}</span>
+                    <span>{whenLine(state, routine)}</span>
                     {last && !last.failed && !stopped ? <span>{last.text}</span> : null}
                   </>
                 }

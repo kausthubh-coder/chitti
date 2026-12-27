@@ -180,6 +180,25 @@ test("a refresh is a routine: it saves a new version, and a failed one keeps the
   expect(t.pages()[0]!.routineId).toBeUndefined();
 });
 
+test("a page can refresh every few hours until a day, and an end that has passed is refused", async () => {
+  const t = start();
+  t.write("pages/jobs.html", "<p>one</p>");
+  const save = (until: string) =>
+    t.save({
+      title: "Jobs",
+      html: "pages/jobs.html",
+      refresh: { schedule: { kind: "every", minutes: 120, until }, how: "Read the email." },
+    });
+  const refused = await save("2020-01-01T09:00");
+  expect(refused.failed).toBe(true);
+  expect(refused.said).toContain("It would end before it runs. Pick a later end.");
+  expect(t.pages()).toEqual([]);
+  expect((await save("2099-01-01T09:00")).failed).toBe(false);
+  expect(Object.values(t.app.log.state().routines)).toMatchObject([
+    { title: "Update Jobs", schedule: { kind: "every", minutes: 120, until: "2099-01-01T09:00" } },
+  ]);
+});
+
 test("removing a page or its bot removes the refresh and the stored copy", async () => {
   const t = start();
   t.write("pages/jobs.html", "<p>one</p>");

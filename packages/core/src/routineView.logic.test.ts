@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import type { Routine, RoutineRun } from "./protocol.ts";
-import { lastRun, nextLine, runResult, toggleDay } from "./routineView.logic.ts";
+import {
+  dayOptions,
+  everyOptions,
+  hasEnded,
+  lastRun,
+  nextLine,
+  runResult,
+  toggleDay,
+  weekFrom,
+  whenLine,
+} from "./routineView.logic.ts";
 import { emptyState } from "./state.logic.ts";
 
 const now = new Date(2026, 11, 21, 12, 0).getTime();
@@ -64,4 +74,65 @@ test("the last day of a routine can't be taken off", () => {
   const sundays = { kind: "weekly" as const, time: "20:00", days: [0] };
   expect(toggleDay(sundays, 0)).toEqual(sundays);
   expect(toggleDay(sundays, 3)).toEqual({ ...sundays, days: [0, 3] });
+});
+
+test("a one-time routine says when it runs, that it ran, and that its time passed", () => {
+  const at = new Date(2026, 11, 21, 15, 0).getTime();
+  const once: Routine = {
+    ...routine,
+    schedule: { kind: "once", at: "2026-12-21T15:00" },
+    upcoming: { kind: "scheduled", at },
+  };
+  const state = emptyState();
+  expect(nextLine(once, now)).toBe("Next: Today, 3:00 PM");
+  expect(whenLine(state, once)).toBe("Once, on Dec 21, 2026 at 3:00 PM");
+  expect(nextLine(once, at)).toBe("Due now. It starts as soon as the bot is free.");
+  const finished: Routine = { ...once, upcoming: { kind: "finished" } };
+  expect(hasEnded(once)).toBe(false);
+  expect(hasEnded(finished)).toBe(true);
+  expect(whenLine(state, finished)).toBe("Finished · Once, on Dec 21, 2026 at 3:00 PM");
+  expect(nextLine(finished, at)).toBe("It has run. Pick a later time to run it again.");
+  const active = { run1: { routineId: "r1", botId: "school", title: "Check Moodle" } };
+  expect(whenLine({ ...state, activeRoutineRuns: active }, finished)).toStartWith("Running now · ");
+  const missed: Routine = { ...once, upcoming: { kind: "missed" } };
+  expect(whenLine(state, missed)).toStartWith("Didn't run · ");
+  expect(nextLine(missed, at)).toBe("Its time passed while it was paused. Pick a later one.");
+  expect(whenLine(state, { ...once, enabled: false })).toStartWith("Paused · ");
+});
+
+test("a repeating routine shows its next run from the server and says when it has ended", () => {
+  const every: Routine = {
+    ...routine,
+    schedule: { kind: "every", minutes: 60 },
+    upcoming: { kind: "scheduled", at: now + 420_000 },
+  };
+  expect(nextLine(every, now)).toBe("Next: Today, 12:07 PM");
+  expect(nextLine({ ...every, upcoming: null }, now)).toBe("It waits until you resume the bot.");
+  expect(nextLine({ ...every, upcoming: { kind: "finished" } }, now)).toBe(
+    "It has ended. Pick a later end to start it again.",
+  );
+});
+
+test("the choices keep a value picked elsewhere", () => {
+  expect(everyOptions(60).map(({ label }) => label)).toEqual([
+    "Every 15 minutes",
+    "Every 30 minutes",
+    "Every hour",
+    "Every 2 hours",
+    "Every 3 hours",
+    "Every 4 hours",
+    "Every 6 hours",
+    "Every 8 hours",
+    "Every 12 hours",
+  ]);
+  expect(everyOptions(45).map(({ value }) => value)).toContain("45");
+  const days = dayOptions(now, "2026-12-01");
+  expect(days.slice(0, 4)).toEqual([
+    { value: "2026-12-01", label: "Tue, Dec 1" },
+    { value: "2026-12-21", label: "Today" },
+    { value: "2026-12-22", label: "Tomorrow" },
+    { value: "2026-12-23", label: "Wed, Dec 23" },
+  ]);
+  expect(days).toHaveLength(91);
+  expect(weekFrom(now)).toBe("2026-12-28T12:00");
 });
