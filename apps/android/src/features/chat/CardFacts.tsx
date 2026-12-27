@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { feel } from "../../lib/haptics";
 import { useChitti } from "../../lib/store";
-import { useTheme } from "../../lib/theme";
+import { FONTS, useTheme } from "../../lib/theme";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { T } from "../../ui/kit";
 import { Markdown } from "../../ui/Markdown";
@@ -57,7 +57,11 @@ function Value({ value, right }: { value: string; right: boolean }) {
     <T
       onPress={link ? () => Linking.openURL(link.href) : undefined}
       role={link ? "link" : undefined}
-      style={[TEXT, right && { flex: 1, textAlign: "right" }, link && { textDecorationLine: "underline" }]}
+      style={[
+        TEXT,
+        right && { flex: 1, textAlign: "right", fontFamily: FONTS.medium },
+        link && { textDecorationLine: "underline" },
+      ]}
     >
       {link ? link.text : value}
     </T>
@@ -70,7 +74,7 @@ function Facts({ facts, left = false }: { facts: readonly Fact[]; left?: boolean
     <View style={{ gap: 6 }}>
       {facts.map(({ label, value, long }, i) => (
         <View key={`${label}-${i}`} style={long ? { gap: 1 } : { flexDirection: "row", gap: left ? 18 : 16 }}>
-          <T color={c.ink3} style={[TEXT, left && { minWidth: 54 }]}>
+          <T color={c.ink2} style={[TEXT, left && { minWidth: 54 }]}>
             {label}
           </T>
           {long && !shortLink(value) ? (

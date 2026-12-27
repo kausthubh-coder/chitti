@@ -653,7 +653,127 @@ export const PlacesView = z.object({
 });
 export type PlacesView = z.infer<typeof PlacesView>;
 
+export const CUSTOM_ICONS = [
+  "alert",
+  "bed",
+  "bell",
+  "bike",
+  "book",
+  "briefcase",
+  "bus",
+  "calendar",
+  "car",
+  "card",
+  "chart",
+  "check",
+  "clock",
+  "cloud",
+  "code",
+  "coffee",
+  "dumbbell",
+  "file",
+  "fire",
+  "flag",
+  "food",
+  "gift",
+  "graduation",
+  "heart",
+  "home",
+  "idea",
+  "mail",
+  "message",
+  "music",
+  "package",
+  "people",
+  "person",
+  "phone",
+  "pin",
+  "plane",
+  "rain",
+  "shopping",
+  "snow",
+  "star",
+  "storm",
+  "sun",
+  "target",
+  "ticket",
+  "train",
+  "trophy",
+  "truck",
+  "wallet",
+  "wind",
+  "x",
+] as const;
+export type CustomIcon = (typeof CUSTOM_ICONS)[number];
+
+export const CustomTone = z.enum(["plain", "quiet", "good", "warn", "bad"]);
+export type CustomTone = z.infer<typeof CustomTone>;
+
+export const CustomPart = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("text"),
+    text: z.string().trim().min(1).max(240).describe("Plain words, no Markdown"),
+    size: z
+      .enum(["big", "title", "body", "small"])
+      .default("body")
+      .describe("big: the one number or word he came for. title: the name of a thing. small: a detail"),
+    tone: CustomTone.default("plain").describe("quiet for labels; good, warn and bad only when the words mean it"),
+  }),
+  z.strictObject({
+    type: z.literal("badge"),
+    text: z.string().trim().min(1).max(20).describe("A status in one to three words"),
+    tone: CustomTone.default("quiet"),
+  }),
+  z.strictObject({ type: z.literal("icon"), name: z.enum(CUSTOM_ICONS), tone: CustomTone.default("plain") }),
+  z.strictObject({
+    type: z.literal("picture"),
+    url: CardUrl,
+    alt: z.string().trim().min(1).max(200),
+    shape: z.enum(["wide", "square", "round"]).default("square").describe("wide fills its column; round for a person"),
+  }),
+  z.strictObject({
+    type: z.literal("meter"),
+    label: z.string().trim().min(1).max(40).describe("What it measures, shown above the bar"),
+    text: z.string().trim().min(1).max(24).describe("The value in words, e.g. '$320 of $500'"),
+    share: z.number().min(0).max(1).describe("How full the bar is, from 0 to 1"),
+    tone: CustomTone.default("plain"),
+  }),
+  z.strictObject({
+    type: z.literal("trend"),
+    label: z.string().trim().min(1).max(60).describe("What the line shows and over what time"),
+    values: z.array(z.number()).min(3).max(60).describe("Oldest first"),
+    tone: CustomTone.default("plain"),
+  }),
+]);
+export type CustomPart = z.infer<typeof CustomPart>;
+
+export const CustomRow = z.strictObject({
+  columns: z
+    .array(
+      z.strictObject({
+        parts: z.array(CustomPart).min(1).max(4).describe("Stacked top to bottom"),
+        align: z.enum(["start", "center", "end"]).default("start"),
+      }),
+    )
+    .min(1)
+    .max(5)
+    .describe("Side by side. Center every column for equal widths; end pushes a price or status to the right edge"),
+  style: z
+    .enum(["plain", "divided", "panel"])
+    .default("plain")
+    .describe("divided puts a line above, for list items. panel sets one row on a soft background"),
+  url: CardUrl.optional().describe("Where a tap on this row goes"),
+});
+export type CustomRow = z.infer<typeof CustomRow>;
+
+export const CustomBlock = z.strictObject({
+  type: z.literal("custom"),
+  rows: z.array(CustomRow).min(1).max(10),
+});
+export type CustomBlock = z.infer<typeof CustomBlock>;
+
 export const CardBlock = z.discriminatedUnion("type", [
+  CustomBlock,
   PlacesBlock,
   BookingBlock,
   FlightBlock,

@@ -103,7 +103,7 @@ What he asked for is his yes: do it, and never put it on a card as a choice. `co
 
 ## Result and form cards
 
-Read `show_card.md` in this skill's folder before your first `show_card` in a chat: its blocks, limits and two full examples. One pick is `ask_question`, with any text he has to read in `body`, and a sentence or two is a message. A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`.
+Read `show_card.md` in this skill's folder before your first `show_card` in a chat: its blocks, limits, full examples and how to design your own card with `custom`. One pick is `ask_question`, with any text he has to read in `body`, and a sentence or two is a message. A card answer says what he wants; paying, booking, submitting or sending still needs `confirm_action`.
 
 ## Blocked on him
 

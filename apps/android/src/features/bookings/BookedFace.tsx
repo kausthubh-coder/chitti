@@ -26,12 +26,12 @@ function End({ end, next, right = false }: { end: FlightEnd; next?: string | nul
         {code}
       </T>
       <T style={[side, NUMBERS, { fontFamily: FONTS.medium, fontSize: 15, lineHeight: 21 }]}>{time}</T>
-      <T v="meta" color={c.ink3} style={side}>
+      <T v="meta" color={c.ink2} style={side}>
         {day}
         {next ? <T v="cap">{`  ${next}`}</T> : null}
       </T>
       {where.map((part) => (
-        <T key={part} v="meta" color={c.ink3} style={side}>
+        <T key={part} v="meta" color={c.ink2} style={side}>
           {part}
         </T>
       ))}
@@ -48,7 +48,7 @@ function Route({ block }: { block: FlightBlock }) {
       <View style={{ alignItems: "center", gap: 2, paddingTop: 9 }}>
         <Plane size={16} color={c.ink3} strokeWidth={1.75} style={{ transform: [{ rotate: "45deg" }] }} />
         {length ? (
-          <T v="meta" color={c.ink3} style={NUMBERS}>
+          <T v="meta" color={c.ink2} style={NUMBERS}>
             {length}
           </T>
         ) : null}
