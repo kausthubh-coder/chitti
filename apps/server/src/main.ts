@@ -55,7 +55,7 @@ const openHarness = ({ id, harness, folder }: Subscription) => {
   if (folder) loginFolders.add(folder);
   if (harness === "claude") return new ClaudeHarness(report, botsCodex.cuaRepl, folder, denyRead);
   const home = folder ? prepareCodexHome(join(config.home, "logins", id), homedir(), folder, denyRead) : botsCodex;
-  return new CodexHarness(report, undefined, home);
+  return new CodexHarness(report, undefined, home, denyRead);
 };
 const harnesses: Record<string, Harness> = {};
 const elevenLabsSecret = keychainSecret(config.elevenLabsItem, "Chitti ElevenLabs key");

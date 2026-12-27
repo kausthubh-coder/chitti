@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UNCONFIRMED_TURN } from "../../bots/crew.logic.ts";
 import type { HarnessEvent, TurnRequest } from "../harness.ts";
+import { CODEX_ERRORS } from "./codexFailure.logic.ts";
 import { CodexHarness } from "./codexHarness.ts";
 import { CodexRpc } from "./codexRpc.ts";
 
@@ -29,7 +30,8 @@ function fixture(script: string, screen = false) {
       const start = () => respond({turn: {id: "turn"}});
       const finish = (error) => notify("turn/completed", {turn: {id: "turn", status: error ? "failed" : "completed", error}});
       ${script}
-      if (method === "thread/start") respond({thread: {id:"fresh"}});
+      if (method === "thread/start" || method === "thread/resume")
+        respond({thread: {id:"fresh"}, activePermissionProfile: {id: params.permissions, extends: null}});
       else if (method === "skills/list") respond({data: []});
       else if (method === "model/list") respond({data: [{model: "gpt-6.2-sol"}, {model: "gpt-6.3-astra"}]});
       else if (method === "turn/start") { start(); finish(); }
@@ -107,7 +109,7 @@ test("a resumed Codex session drops old tools, including native control, when it
   const app = fixture(
     `
     if(method==="thread/start"||method==="thread/resume")
-      capture([params.sandbox, Object.keys(params.config).filter(key=>key.startsWith("mcp_servers.")).sort()]);
+      capture([params.config["permissions." + params.permissions].filesystem, Object.keys(params.config).filter(key=>key.startsWith("mcp_servers.")).sort()]);
   `,
     true,
   );
@@ -117,15 +119,16 @@ test("a resumed Codex session drops old tools, including native control, when it
   for (const options of [{ computer: true }, { computer: true, browser }, { browser }, { browser }, {}]) {
     expect((await app.run({ session, ...options })).status).toBe("completed");
   }
+  const files = { ":root": "read", [app.root]: "write", [join(app.root, "shell_snapshots")]: "read" };
   const gateway = "mcp_servers.chitti";
   const mac = "mcp_servers.cua_repl";
   const chrome = "mcp_servers.chitti_chrome";
   expect(app.responses()).toEqual([
-    ["workspace-write", [gateway]],
-    ["workspace-write", [gateway, mac]],
-    ["workspace-write", [gateway, chrome, mac]],
-    ["workspace-write", [gateway, chrome]],
-    ["workspace-write", [gateway]],
+    [files, [gateway]],
+    [files, [gateway, mac]],
+    [files, [gateway, chrome, mac]],
+    [files, [gateway, chrome]],
+    [files, [gateway]],
   ]);
 });
 
@@ -147,6 +150,48 @@ test("an unconfirmed Codex card never claims a receipt", async () => {
   const result = await app.run({ answerId: "card:answer" });
   expect(result.error).toBe(UNCONFIRMED_TURN);
   expect(app.events.filter((event) => event.type === "accepted")).toEqual([]);
+});
+
+test("a Codex that doesn't confirm the script limits never gets the work, on a new or a saved session", async () => {
+  for (const reply of [
+    "{thread: {id: 'fresh'}}",
+    "{thread: {id: 'fresh'}, activePermissionProfile: {id: ':workspace'}}",
+  ]) {
+    const app = fixture(`
+      if (method === "thread/start" || method === "thread/resume") {
+        respond(${reply});
+        continue;
+      }
+    `);
+    for (const session of [null, "saved"])
+      expect(await app.run({ session })).toEqual({
+        session: session ?? "",
+        status: "failed",
+        error: CODEX_ERRORS.sandbox,
+        failure: "failed",
+      });
+    expect(app.calls().map(([method]) => method)).not.toContain("turn/start");
+    expect(app.events).toEqual([]);
+  }
+});
+
+test("a session left without its script limits is opened again, not reused", async () => {
+  const app = fixture(`
+    if (method === "thread/resume" && !attempts++) {
+      respond({thread: {id: "fresh"}});
+      continue;
+    }
+  `);
+  const { session } = await app.run();
+  const scripts = { internet: false, folders: ["/Users/k/dev/career-ops"] };
+  expect((await app.run({ session, scripts })).error).toBe(CODEX_ERRORS.sandbox);
+  expect((await app.run({ session })).status).toBe("completed");
+  expect(
+    app
+      .calls()
+      .map(([method]) => method)
+      .filter((method) => /^(thread|turn)\//.test(method)),
+  ).toEqual(["thread/start", "turn/start", "thread/unsubscribe", "thread/resume", "thread/resume", "turn/start"]);
 });
 
 test("a failed Codex resume on expired sign-in never opens a replacement thread or sends work", async () => {

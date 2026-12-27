@@ -36,7 +36,11 @@ for await (const chunk of process.stdin) {
     } else if (m.method === "model/list") {
       const data = ["gpt-6.1-sol", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-luna"].map((model) => ({ model }));
       send({ id: m.id, result: { data } });
-    } else if (m.method === "thread/start") send({ id: m.id, result: { thread: { id: "thread-1" } } });
+    } else if (m.method === "thread/start" || m.method === "thread/resume") {
+      const id = m.params.permissions;
+      const known = id && m.params.config["permissions." + id];
+      send({ id: m.id, result: { thread: { id: "thread-1" }, activePermissionProfile: known ? { id, extends: null } : null } });
+    }
     else send({ id: m.id, result: {} });
   }
 }
@@ -187,7 +191,12 @@ test("Codex scripts write in his allowed folders too, stay offline, and a change
   const root = mkdtempSync(join(tmpdir(), "chitti-codex-scripts-"));
   dirs.push(root);
   install(root, "test");
-  const harness = new CodexHarness(() => {}, [join(root, "bin", "codex"), "app-server"]);
+  const harness = new CodexHarness(
+    () => {},
+    [join(root, "bin", "codex"), "app-server"],
+    null,
+    () => ["/Users/k/.ssh"],
+  );
   harnesses.push(harness);
   const run = (session: string | null, scripts?: { internet: boolean; folders: string[] }) =>
     harness.run(
@@ -219,27 +228,39 @@ test("Codex scripts write in his allowed folders too, stay offline, and a change
     "turn/start",
     "turn/start",
   ]);
-  expect(calls.filter((c) => c.method === "turn/start").map((c) => c.params.sandboxPolicy)).toEqual([
-    {
-      type: "workspaceWrite",
-      writableRoots: [root],
-      networkAccess: false,
-      excludeSlashTmp: true,
-      excludeTmpdirEnvVar: true,
-    },
-    {
-      type: "workspaceWrite",
-      writableRoots: [root, "/Users/k/dev/career-ops"],
-      networkAccess: false,
-      excludeSlashTmp: true,
-      excludeTmpdirEnvVar: true,
-    },
-    {
-      type: "workspaceWrite",
-      writableRoots: [root, "/Users/k/dev/career-ops"],
-      networkAccess: false,
-      excludeSlashTmp: true,
-      excludeTmpdirEnvVar: true,
-    },
+  const rules = calls
+    .filter((c) => c.method === "thread/start" || c.method === "thread/resume")
+    .map(({ params }) => params.config[`permissions.${params.permissions}`]);
+  const own = { ":root": "read", [root]: "write", "/Users/k/.ssh": "deny" };
+  expect(rules).toEqual([
+    { filesystem: own, network: { enabled: false } },
+    { filesystem: { ...own, "/Users/k/dev/career-ops": "write" }, network: { enabled: false } },
   ]);
+  expect(calls.filter((c) => "sandbox" in (c.params ?? {}) || "sandboxPolicy" in (c.params ?? {}))).toEqual([]);
+});
+
+test("a login added while Chitti runs is off limits on the next Codex turn", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chitti-codex-denials-"));
+  dirs.push(root);
+  install(root, "test");
+  const denied = ["/Users/k/.ssh"];
+  const harness = new CodexHarness(
+    () => {},
+    [join(root, "bin", "codex"), "app-server"],
+    null,
+    () => denied,
+  );
+  harnesses.push(harness);
+  const { session } = await turn(harness, null);
+  denied.push("/Users/k/.claude-2/.credentials.json");
+  await turn(harness, session);
+  const resumed = readFileSync(join(root, "Caskroom", "codex", "test", "bin", "requests.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find((c) => c.method === "thread/resume");
+  expect(resumed.params.config[`permissions.${resumed.params.permissions}`].filesystem).toMatchObject({
+    "/Users/k/.ssh": "deny",
+    "/Users/k/.claude-2/.credentials.json": "deny",
+  });
 });

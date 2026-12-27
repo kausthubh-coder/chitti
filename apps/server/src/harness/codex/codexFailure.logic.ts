@@ -9,6 +9,7 @@ export const CODEX_ERRORS = {
   outage: "Codex service unavailable.",
   session: "Codex thread not found.",
   rejected: "Codex rejected the request.",
+  sandbox: "This Codex can't keep scripts out of saved passwords and keys, so it didn't start. Update Codex.",
   uncertain: UNCONFIRMED_TURN,
 } as const;
 
@@ -21,6 +22,7 @@ const TURN_FAILURES: Record<Failure, TurnFailure> = {
   outage: "outage",
   session: "session",
   rejected: "failed",
+  sandbox: "failed",
   uncertain: "unconfirmed",
 };
 

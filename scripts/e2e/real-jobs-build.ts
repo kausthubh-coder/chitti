@@ -27,7 +27,7 @@ export function openHarnesses(home: string, profile: string, report: (line: stri
     sideCalls.count++;
     return quick(request);
   };
-  return { codex: new CodexHarness(report, undefined, codexHome), claude };
+  return { codex: new CodexHarness(report, undefined, codexHome, denyRead), claude };
 }
 
 export const madeUpVault = (login: FakeLogin, card: FakeCard) =>

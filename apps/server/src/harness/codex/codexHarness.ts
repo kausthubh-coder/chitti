@@ -20,6 +20,7 @@ import { COMPUTER_USE_SERVER } from "./codexHome.logic.ts";
 import type { CodexHome } from "./codexHome.ts";
 import { newestModel } from "./codexModels.logic.ts";
 import { CodexRpc, type Notification, type ServerRequest } from "./codexRpc.ts";
+import { scriptProfile } from "./codexSandbox.logic.ts";
 
 export const CODEX_EFFORT = "xhigh";
 
@@ -27,6 +28,8 @@ type RateWindow = { usedPercent: number; windowDurationMins: number | null; rese
 type RateSnapshot = { primary: RateWindow | null; secondary: RateWindow | null; rateLimitReachedType: string | null };
 
 export type SkillsList = { data: { cwd: string; skills: { name: string; scope: string; enabled: boolean }[] }[] };
+
+type OpenedThread = { thread: { id: string }; activePermissionProfile?: { id: string } | null };
 
 type ActiveTurn = {
   turnId: string | null;
@@ -44,6 +47,10 @@ type CodexTurn = {
   error?: Parameters<typeof codexTurnFailure>[0];
   items?: { type: string }[];
 };
+
+function requireProfile(opened: OpenedThread, profile: string) {
+  if (opened.activePermissionProfile?.id !== profile) throw new CodexRejection("sandbox");
+}
 
 function finishTurn(turn: ActiveTurn, result: CodexTurn) {
   if (result.items?.some((item) => item.type !== "userMessage")) turn.worked = true;
@@ -114,6 +121,7 @@ export class CodexHarness implements Harness {
     private readonly log: (line: string) => void = () => {},
     command = ["codex", "app-server"],
     private readonly home: CodexHome | null = null,
+    private readonly denyRead: () => readonly string[] = () => [],
   ) {
     const { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM } = process.env;
     const env = { PATH, USER, LOGNAME, SHELL, LANG, TMPDIR, LC_ALL, TERM, CODEX_HOME: home?.dir, HOME: home?.home };
@@ -188,8 +196,14 @@ export class CodexHarness implements Harness {
     const runtime = { ...cuaRepl, tool_timeout_sec: TOOL_WAIT_MS / 1000 };
     const browser = pinned && { ...runtime, ...withScreenLease(pinned, request.tools, "browser") };
     const computer = request.computer && cuaRepl ? computerServer(cuaRepl) : null;
-    const sandbox = "workspace-write";
+    const profile = scriptProfile({
+      cwd: request.cwd,
+      scripts: request.scripts,
+      denyRead: this.denyRead(),
+      codexHome: this.home?.dir,
+    });
     const config = {
+      [`permissions.${profile.id}`]: profile.rules,
       "features.apps": false,
       "features.shell_tool": true,
       "features.multi_agent": false,
@@ -217,30 +231,31 @@ export class CodexHarness implements Harness {
       request.cwd,
       model,
       config.model_reasoning_effort,
-      sandbox,
+      profile.id,
       !!computer,
       pinned ? request.browser!.socket : null,
       request.tools.url,
       Bun.hash(request.tools.token).toString(),
-      request.scripts?.folders ?? [],
     ]);
     const refreshing = threadId && this.loaded.has(threadId) && this.loaded.get(threadId) !== binding;
     if (threadId && refreshing) {
       if (this.active.has(threadId)) throw new Error("The worker is still busy.");
       await this.rpc.request("thread/unsubscribe", { threadId });
+      this.loaded.delete(threadId);
     }
     if (threadId && (refreshing || !this.loaded.has(threadId))) {
       try {
-        await this.rpc.request("thread/resume", {
+        const resumed = await this.rpc.request<OpenedThread>("thread/resume", {
           threadId,
           excludeTurns: true,
           cwd: request.cwd,
-          sandbox,
+          permissions: profile.id,
           approvalPolicy: "never",
           model,
           developerInstructions: request.instructions,
           config,
         });
+        requireProfile(resumed, profile.id);
         this.loaded.set(threadId, binding);
       } catch (error) {
         if (refreshing || !(error instanceof CodexRejection) || error.reason !== "session" || family === "astra")
@@ -249,14 +264,15 @@ export class CodexHarness implements Harness {
       }
     }
     if (!threadId) {
-      const opened = await this.rpc.request<{ thread: { id: string } }>("thread/start", {
+      const opened = await this.rpc.request<OpenedThread>("thread/start", {
         model,
         cwd: request.cwd,
         approvalPolicy: "never",
-        sandbox,
+        permissions: profile.id,
         developerInstructions: request.instructions,
         config,
       });
+      requireProfile(opened, profile.id);
       threadId = opened.thread.id;
       this.loaded.set(threadId, binding);
       started(threadId);
@@ -276,20 +292,13 @@ export class CodexHarness implements Harness {
       return { session, status: "failed", error: message, failure };
     }
     if (request.signal.aborted) return { session, status: "interrupted", error: null };
-    return this.takeTurn(session, request, emit, {
-      type: "workspaceWrite",
-      writableRoots: [request.cwd, ...(request.scripts?.folders ?? [])],
-      networkAccess: false,
-      excludeSlashTmp: true,
-      excludeTmpdirEnvVar: true,
-    });
+    return this.takeTurn(session, request, emit);
   }
 
   private async takeTurn(
     session: string,
     request: TurnInput,
     emit: (event: HarnessEvent) => void,
-    sandboxPolicy: Record<string, unknown>,
   ): Promise<TurnResult> {
     if (this.active.has(session))
       return { session, status: "failed", error: "The worker is still busy.", failure: "failed" };
@@ -332,7 +341,6 @@ export class CodexHarness implements Harness {
     try {
       const started = await this.rpc.request<{ turn: CodexTurn }>("turn/start", {
         threadId: session,
-        sandboxPolicy,
         input: codexInput(answerInput(request), request.images),
         ...(request.model === "astra" ? { effort: request.effort ?? "high" } : {}),
       });
