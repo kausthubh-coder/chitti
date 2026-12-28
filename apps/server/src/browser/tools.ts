@@ -1,12 +1,41 @@
 import { z } from "zod";
+import { keyOf } from "./keys.logic.ts";
 
-const KEYS = /^(Shift\+)?(Enter|Space|Tab|Escape|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right))$/;
 const ref = z.string().regex(/^e[1-9]\d{0,14}$/, "A ref looks like e12.");
-
-const Action = z.strictObject({
-  type: z.enum(["click", "fill", "press", "select", "check", "scroll", "hover", "upload", "wait", "back", "dialog"]),
+const point = z.number().int().min(0).max(10_000);
+const place = {
   ref: ref.optional(),
   name: z.string().min(1).max(300).optional(),
+  x: point.optional(),
+  y: point.optional(),
+};
+
+const Action = z.strictObject({
+  type: z.enum([
+    "click",
+    "double_click",
+    "right_click",
+    "drag",
+    "fill",
+    "type",
+    "press",
+    "select",
+    "select_text",
+    "check",
+    "scroll",
+    "hover",
+    "upload",
+    "wait",
+    "back",
+    "dialog",
+  ]),
+  ...place,
+  near: z.string().min(1).max(300).optional(),
+  to: z.strictObject(place).optional(),
+  hold: z
+    .array(z.enum(["Control", "Shift", "Alt", "Meta"]))
+    .max(4)
+    .optional(),
   text: z.string().max(32_768).optional(),
   key: z.string().max(40).optional(),
   checked: z.boolean().optional(),
@@ -17,33 +46,47 @@ const Action = z.strictObject({
 });
 export type Action = z.infer<typeof Action>;
 
+const pointed = new Set<Action["type"]>(["click", "double_click", "right_click", "drag", "hover"]);
+export type Place = {
+  ref?: string | undefined;
+  name?: string | undefined;
+  x?: number | undefined;
+  y?: number | undefined;
+};
+const placed = (at: Place | undefined) => !!at && (!!at.ref || !!at.name || (at.x !== undefined && at.y !== undefined));
+
 const missing: Record<Action["type"], (action: Action) => string | false> = {
   click: () => false,
+  double_click: () => false,
+  right_click: () => false,
+  drag: (action) => !placed(action.to) && "to, with a ref, a name, or x and y",
   hover: () => false,
   check: () => false,
   scroll: () => false,
   back: () => false,
   fill: (action) => action.text === undefined && "text",
+  type: (action) => !action.text && "text",
   select: (action) => !action.text && "text",
+  select_text: (action) => !action.text && "text",
   upload: (action) => !action.files && "files",
   wait: (action) => !action.text && "text",
   dialog: (action) => action.accept === undefined && "accept",
-  press: (action) => !KEYS.test(action.key ?? "") && "a key such as Enter, Tab, Escape or ArrowDown",
+  press: (action) => !keyOf(action.key ?? "") && "a key such as Enter, ArrowDown, a or Control+K",
 };
-const targetless = new Set<Action["type"]>(["press", "scroll", "wait", "back", "dialog"]);
+const targetless = new Set<Action["type"]>(["press", "fill", "type", "scroll", "wait", "back", "dialog"]);
 
 const actions = z
   .array(
     Action.superRefine((action, context) => {
-      const field =
-        !action.ref && !action.name && !targetless.has(action.type) ? "ref or name" : missing[action.type](action);
+      const found = !!action.ref || !!action.name || (pointed.has(action.type) && placed(action));
+      const field = !found && !targetless.has(action.type) ? "ref or name" : missing[action.type](action);
       if (field) context.addIssue({ code: "custom", message: `${action.type} needs ${field}` });
     }),
   )
   .min(1)
   .max(20);
 
-const tab = { tabId: z.string().max(100).optional() };
+const tab = { tabId: z.string().max(100).describe("A tab like t2. Leave it out for the current tab.").optional() };
 const text = z.string().min(1).max(32_768);
 
 const definitions = {
@@ -54,8 +97,9 @@ const definitions = {
   },
   browser_act: {
     description: `Do up to 20 actions in order and get back what changed. Send every step you already know in one call.
-Target with ref, or with name (the visible label) for something an earlier step in the batch reveals, such as a menu option or a dialog button.
-click · fill: replace the text · select: pick option text, in site-made dropdowns too · check: checked false clears it · press: key, on ref or the focused field · hover · scroll: one screen or deltaY, or give text to scroll until it appears · upload: files, as paths · wait: for text · back · dialog: accept, and text for a prompt.
+Target with ref, or with name (any visible text) for something without a ref or that an earlier step reveals, such as a menu option. When several share a name, near gives text beside the right one: name "Delete", near "Invoice 4". That also works on a page that keeps redrawing.
+On a picture, map or canvas, take a browser_screenshot and give x and y in its pixels.
+click, double_click, right_click: hold keeps keys down, such as Control · drag: move a card or a slider handle, to says where · fill: replace the text of a field, or of the focused one · type: add text at the cursor, also in canvas editors · select_text: highlight words in the element, to format or replace them · select: pick option text, in site-made dropdowns too · check: checked false clears it · press: key or combination such as Control+K, on ref or the focused field · hover · scroll: one screen or deltaY, or give text to scroll until it appears · upload: files, as paths · wait: for text · back · dialog: accept, and text for a prompt.
 Waiting is built in. The batch stops at a new page, a new tab (which becomes current), a dialog or a failure, and says what finished. Don't repeat an action that may have worked. Files the page downloads land in your folder's downloads/, and the reply says where.`,
     input: z.strictObject({ actions, ...tab }),
   },

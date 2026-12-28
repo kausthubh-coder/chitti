@@ -342,6 +342,97 @@ test("the Delete key edits text and never acts on a row", async () => {
   expect(await app.page.title()).toBe("");
 });
 
+test("clicks twice, with the right button, with a key held, and on a point of a picture", async () => {
+  await using app = await setup(`<table><tr><td>Desk</td><td>40</td></tr><tr><td>Shelf</td><td>45</td></tr></table>
+    <p>notes.txt</p><div onclick="log('row', event.ctrlKey || event.metaKey)">Invoice 2</div>
+    <canvas width=300 height=100 aria-label="Map"></canvas><ol></ol><script>
+    const log=(...words)=>document.querySelector("ol").append(Object.assign(document.createElement("li"),{textContent:words.join(" ")}));
+    document.querySelectorAll("td").forEach(c=>c.ondblclick=()=>log("double",c.textContent));
+    document.querySelector("p").oncontextmenu=()=>log("menu");
+    document.querySelector("canvas").onclick=e=>log("at",e.offsetX,e.offsetY)</script>`);
+  expect(app.opened).toMatch(/e\d+ canvas "Map"/);
+  const box = (await app.page.locator("canvas").boundingBox())!;
+  const reply = await app.act(
+    { type: "double_click", name: "45" },
+    { type: "right_click", name: "notes.txt" },
+    { type: "click", name: "Invoice 2", hold: ["Control"] },
+    { type: "click", x: Math.round(box.x) + 120, y: Math.round(box.y) + 30 },
+  );
+  expect(reply).not.toContain("stopped");
+  expect(await app.page.locator("li").allTextContents()).toEqual(["double 45", "menu", "row true", "at 120 30"]);
+  expect(await app.act({ type: "click", x: 5000, y: 10 })).toContain("outside the screen");
+  const row = app.opened.match(/(e\d+) row "Shelf/)![1]!;
+  expect(await app.act({ type: "double_click", ref: row })).toContain("That is a whole row");
+});
+
+test("changes a cell that opens for editing on a double click", async () => {
+  await using app =
+    await setup(`<table><tr><td>Desk</td><td>45</td></tr><tr><td>Shelf</td><td>45</td></tr></table><script>
+    document.querySelectorAll("td").forEach(c=>c.ondblclick=()=>{const i=document.createElement("input");i.value=c.textContent;
+      c.replaceChildren(i);i.focus();i.onkeydown=e=>{if(e.key==="Enter")c.textContent=i.value}})</script>`);
+  await app.act(
+    { type: "double_click", name: "45", near: "Shelf" },
+    { type: "fill", text: "48" },
+    { type: "press", key: "Enter" },
+  );
+  expect(await app.page.locator("td").allTextContents()).toEqual(["Desk", "45", "Shelf", "48"]);
+});
+
+test("drags a card to a list by name and a handle to a point", async () => {
+  await using app = await setup(`<div draggable=true id=card>Write tests</div>
+    <section aria-label="Done" style="height:80px"><h2>Done</h2></section>
+    <div id=knob style="position:absolute;left:20px;top:300px;width:20px;height:20px;background:red"></div><script>
+    const done=document.querySelector("section");done.ondragover=e=>e.preventDefault();done.ondrop=()=>done.append(card);
+    let on=false;knob.onmousedown=()=>on=true;onmousemove=e=>{if(on)knob.style.left=e.clientX-10+"px"};onmouseup=()=>on=false</script>`);
+  expect(app.opened).toMatch(/clickable "Write tests" draggable/);
+  await app.act({ type: "drag", name: "Write tests", to: { name: "Done" } });
+  expect(await app.page.locator("section").innerText()).toContain("Write tests");
+  await app.act({ type: "drag", x: 30, y: 310, to: { x: 230, y: 310 } });
+  expect(await app.page.locator("#knob").evaluate((el) => (el as HTMLElement).style.left)).toBe("220px");
+});
+
+test("near picks the right one of several, also while the page keeps redrawing", async () => {
+  await using app = await setup(`<section></section><p>Nothing yet</p><script>
+    const draw=()=>{document.querySelector("section").innerHTML=["Birch","Cedar","Cedar North"].map(r=>
+      "<article><h3>"+r+"</h3><button data-r='"+r+"'>13:00</button><button data-r='"+r+"'>14:00</button></article>").join("");
+      document.querySelectorAll("button").forEach(b=>b.onclick=()=>document.querySelector("p").textContent=b.dataset.r+" "+b.textContent)};
+    draw();setInterval(draw,150)</script>`);
+  expect(await app.act({ type: "click", name: "14:00" })).toContain("Add near with text beside the right one");
+  expect(await app.act({ type: "click", name: "14:00", near: "Birch" })).toContain("Birch 14:00");
+  expect(await app.act({ type: "click", name: "13:00", near: "Cedar North" })).toContain("Cedar North 13:00");
+  expect(await app.act({ type: "click", name: "14:00", near: "Cedar" })).toContain(
+    'None is the only one beside "Cedar"',
+  );
+}, 30_000);
+
+test("types into a drawn editor, uses shortcuts, and marks text to change it", async () => {
+  await using app = await setup(`<canvas tabindex=0 width=300 height=80 aria-label="Page"></canvas>
+    <div contenteditable role=textbox aria-label="Note">Call Priya about the urgent invoice</div>
+    <button onmousedown="event.preventDefault()" onclick="document.execCommand('bold')">Bold</button><script>
+    let typed="";document.querySelector("canvas").onkeydown=e=>{typed+=e.key;document.title=typed};
+    addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="k"){e.preventDefault();document.title="palette"}})</script>`);
+  await app.act({ type: "click", name: "Page" }, { type: "type", text: "Hi you" });
+  expect(await app.page.title()).toBe("Hi you");
+  await app.act({ type: "press", key: "Ctrl+K" });
+  expect(await app.page.title()).toBe("palette");
+  const lost = await app.act({ type: "press", name: "Note", key: "Control+F" }, { type: "type", text: "urgent" });
+  expect(lost).toContain("1 later action not run. The page has no such shortcut");
+  await app.act({ type: "select_text", name: "Note", text: "urgent" }, { type: "click", name: "Bold" });
+  expect(await app.page.locator("b").allTextContents()).toEqual(["urgent"]);
+  await app.act({ type: "press", name: "Note", key: "End" }, { type: "type", text: "!" });
+  expect(await app.page.locator("[role=textbox]").innerText()).toMatch(/urgent invoice!$/);
+});
+
+test("never reads his clipboard, and typing needs somewhere to type", async () => {
+  await using app = await setup(`<input aria-label="Name"><div role=option tabindex=0>Invoice 4</div>
+    <script>addEventListener("keydown",e=>{if(e.target.localName!=="input")document.title+=e.key})</script>`);
+  expect(await app.act({ type: "press", name: "Name", key: "Control+V" })).toContain("There is no clipboard here");
+  expect(await app.act({ type: "type", text: "e#" })).toContain("Nothing that takes text has the cursor");
+  expect(await app.act({ type: "press", name: "Invoice 4", key: "e" })).toContain("only work in a text field");
+  expect(await app.act({ type: "type", ref: ref(app.opened, "Invoice 4"), text: "e" })).toContain("does not take text");
+  expect(await app.page.title()).toBe("");
+});
+
 test("takes a picture, opens an address without https, and says what is wrong with a bad call", async () => {
   await using app = await setup("<h1>Hello</h1>");
   const { content } = await app.call("browser_screenshot");

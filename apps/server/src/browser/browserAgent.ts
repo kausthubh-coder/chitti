@@ -358,7 +358,7 @@ export class BrowserAgent {
           outcomes.push(failure);
           break;
         }
-        if (action.type === "fill" || action.type === "press") calm = 160;
+        if (["fill", "type", "press"].includes(action.type)) calm = 160;
         else if (!["wait", "scroll", "hover"].includes(action.type)) calm = 90;
         if (page.isClosed() || (await newTab())) {
           if (rest) outcomes.push("Batch stopped." + rest);

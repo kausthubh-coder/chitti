@@ -16,6 +16,7 @@ description: How bots get work done, and when the bot runs helpers in parallel. 
 
 `chitti_chrome` drives this bot's own Chrome. `browser_open` shows a page as short lines with refs like `e12`. `browser_act` takes up to 20 actions in one call and returns what changed, so send every step you already know together. `browser_read` gives an article or table as text, `browser_find` looks for words, and `browser_run` repeats steps over many pages or rows. Take a `browser_screenshot` only when the text doesn't tell you enough. Other workers share this Chrome, so stay on your own tabs. Tabs stay open between turns: `browser_tabs` lists them, and `tabId` picks one. Close the ones you're done with.
 
+- On a map, picture or drawn page, take a `browser_screenshot` and give `x` and `y` in its pixels. `browser_act` also drags, double-clicks, right-clicks, types and presses shortcuts.
 - Upload with `browser_act` `upload` and the file's path. Downloads land in your folder's `downloads/`, and the reply says where.
 - A page dialog (alert, confirm, prompt, "Leave site?") holds up its tab. Answer it with a `dialog` action, or with `page_dialog` when Chrome doesn't answer. A confirm that pays, sends, posts, submits or deletes is the final click of that action.
 - Kausthubh or another bot may have the screen. A call waits its turn. If he used your Chrome meanwhile, the call says so and does not run: look again and carry on from what he left.

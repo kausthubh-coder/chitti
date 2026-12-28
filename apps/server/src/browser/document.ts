@@ -5,7 +5,8 @@ import { indexDocument } from "./pageIndex.ts";
 class BrowserError extends Error {}
 export const browserError = (message: string) => new BrowserError(message);
 export const isBrowserError = (error: unknown) => error instanceof BrowserError;
-export const stale = "Stale ref: that element is gone or changed. Use the current refs.";
+export const stale =
+  "Stale ref: that element is gone or changed. Use the current refs, or its name with near if the page keeps redrawing.";
 
 const maxFrames = 32;
 type Index = JSHandle<ReturnType<typeof indexDocument>>;
