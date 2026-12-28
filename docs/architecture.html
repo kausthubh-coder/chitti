@@ -951,7 +951,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <ol class="steps">
 <li>Every 30 minutes Chitti lists account statuses from Composio (<code>watchAccounts</code> in <code>connections/health.ts</code>).</li>
 <li>Every health change, from a bot call, the watcher, Check or a finished sign-in, goes through <code>recordHealth</code> and lands in the event log as <code>account.health</code>.</li>
-<li>When an account needs sign-in, Chitti saves its health and posts one card in the same transaction. The card names the bots that use the account and opens sign-in from Reconnect (<code>/api/connections/reconnect/&lt;app&gt;/&lt;account&gt;</code>). The phone hears about it like any other card.</li>
+<li>When an account needs sign-in, Chitti saves its health and posts one card in the same transaction. The card names the bots that use the account and opens sign-in from Reconnect (<code>/api/connections/reconnect/&lt;app&gt;/&lt;account&gt;</code>). The phone hears about it like any other card. A bot that asks for the same sign-in with <code>connect_app</code> keeps the open card in its chat.</li>
 <li>Not now dismisses the card for the rest of the outage. A successful sign-in or account removal closes it in the same transaction as the account update. Bots read the latest health from <code>account_tools</code>.</li>
 </ol>
 <div class="wrap"><table>
@@ -959,7 +959,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <tbody>
 <tr><td>Add an app</td><td>Searches Composio's public list of apps, which Chitti keeps on disk and refreshes weekly, then opens Composio's sign-in page. A second account of an app gets the alias <code>main-2</code>. The name you give it is saved apart from the alias, as <code>account.named</code>.</td></tr>
 <tr><td>Add a custom MCP</td><td>Saves the server, connects and lists its tools. If it doesn't connect, it stays in the list with the reason and Try again.</td></tr>
-<tr><td>Reconnect</td><td>Polls for the replacement under the same name and removes the old account after the replacement is active.</td></tr>
+<tr><td>Reconnect</td><td>Polls for the replacement under the same name and removes the old account after the replacement is active. If Composio no longer lists the account, Reconnect signs in under the old name and the bots keep their access. Pressing it again while a sign-in waits opens the same page.</td></tr>
 <tr><td>Check</td><td>Reads the latest status from Composio and records it.</td></tr>
 <tr><td>Remove</td><td>Removes the connected account in Composio and clears its bot grants.</td></tr>
 </tbody></table></div>

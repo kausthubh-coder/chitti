@@ -1,13 +1,11 @@
-import { appName } from "@chitti/core/brands";
 import { mcpNameFrom, splitCommand } from "@chitti/core/mcp.logic";
 import { AccountLabel, type AppState, type ConnectCard, McpLink, McpName } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
-import { cardPosted } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
 import type { AppDirectory } from "./appDirectory.ts";
-import { reconnectCard } from "./health.logic.ts";
+import { reconnectPosts } from "./health.ts";
 
 const SHOWN =
   "The card is in the chat, so don't repeat it. Kausthubh finishes there; you can't. When it's connected you get a message with its address: carry on with what he asked then. Continue independent work. If only waiting, reply exactly [quiet].";
@@ -56,10 +54,10 @@ export function connectAppTool(deps: { log: EventLog; cards: Cards; directory: A
       if (reconnect) {
         const [key = "", account = ""] = reconnect.split("/");
         const record = state.accountHealth[`${key}/${account}`];
-        const notice = record && reconnectCard(state, key, account, appName(key), record.problem, botId);
-        if (!notice) return "Choose an account from account_tools, such as gmail/school.";
+        const posts = record && reconnectPosts(state, newId, key, account, record.problem, botId);
+        if (!posts) return "Choose an account from account_tools, such as gmail/school.";
         if (record.health === "working") return `${reconnect} is working. Try it.`;
-        log.append(cardPosted(state, notice.botId, newId(), notice.card, { kind: "none" }));
+        if (posts.length) log.append(...posts);
         return SHOWN;
       }
       if (app) {

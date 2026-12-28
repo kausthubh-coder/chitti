@@ -21,9 +21,9 @@ export function recordHealth(
   let reconnectNotified = record.health !== "working" && state.reconnectNotices?.[`${app}/${account}`] === true;
   if (record.health === "working") events.push(...reconnectCloses(state, app, account));
   if (record.health === "signin" && !reconnectNotified) {
-    const notice = reconnectCard(state, app, account, appName(app), record.problem, botId);
-    if (notice) {
-      events.push(cardPosted(state, notice.botId, newId(), notice.card, { kind: "none" }));
+    const posts = reconnectPosts(state, newId, app, account, record.problem, botId);
+    if (posts) {
+      events.push(...posts);
       reconnectNotified = true;
     }
   }
@@ -37,6 +37,20 @@ export function recordHealth(
     },
     ...events,
   );
+}
+
+export function reconnectPosts(
+  state: AppState,
+  newId: () => string,
+  app: string,
+  account: string,
+  problem: string | null,
+  botId?: string,
+): EventBody[] | null {
+  const notice = reconnectCard(state, app, account, appName(app), problem, botId);
+  if (!notice) return null;
+  if (openReconnectCards(state, app, account).some((open) => open.botId === notice.botId)) return [];
+  return [cardPosted(state, notice.botId, newId(), notice.card, { kind: "none" })];
 }
 
 export function reconnectCloses(state: AppState, app: string, account: string): EventBody[] {

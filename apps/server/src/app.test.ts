@@ -3486,6 +3486,82 @@ test("an expired sign-in gets one reconnect card and an active replacement close
   }
 });
 
+test("a bot that asks for a reconnect he already has a card for adds no second card", async () => {
+  const { port, chitti } = connectionsApp(
+    () => new Response(null, { status: 404 }),
+    [{ id: "gmail_old", integration: "gmail", alias: "school", status: "expired" }],
+  );
+  await dispatchOverHttp(port, { type: "bot.create", id: "inbox", job: "", apps: ["gmail/school"] });
+  const statuses = () => Object.values(chitti.log.state().cards).map(({ status }) => status);
+  const record = (health: "signin" | "failing") =>
+    recordHealth(chitti.log, () => crypto.randomUUID(), "gmail", "school", { health, problem: null, at: 1 });
+  const ask = () =>
+    managerRpc(chitti, "inbox", { reconnect: "gmail/school", why: "To read mail" }, "manager", "connect_app");
+  record("signin");
+  expect(await ask()).toMatchObject({ text: expect.stringContaining("The card is in the chat"), error: false });
+  expect(statuses()).toEqual(["open"]);
+
+  const [card] = Object.values(chitti.log.state().cards);
+  const dismiss = { type: "card.answer", botId: "inbox", itemId: card!.id, answer: { type: "dismissed" } };
+  expect(await dispatchOverHttp(port, dismiss)).toMatchObject({ ok: true });
+  await ask();
+  expect(statuses()).toEqual(["answered", "open"]);
+});
+
+test("a reconnect card a bot asked for is the only one when the account then needs sign-in", async () => {
+  const { port, chitti } = connectionsApp(() => new Response(null, { status: 404 }), []);
+  await dispatchOverHttp(port, { type: "bot.create", id: "inbox", job: "", apps: ["gmail/school"] });
+  const record = (health: "signin" | "failing") =>
+    recordHealth(chitti.log, () => crypto.randomUUID(), "gmail", "school", { health, problem: null, at: 1 });
+  record("failing");
+  await managerRpc(chitti, "inbox", { reconnect: "gmail/school", why: "To read mail" }, "manager", "connect_app");
+  record("signin");
+  expect(Object.values(chitti.log.state().cards).map(({ status }) => status)).toEqual(["open"]);
+});
+
+test("Reconnect signs in again to an account Composio no longer lists, under its old name", async () => {
+  const listed: ComposioAccount[] = [{ id: "gmail_jobs", integration: "gmail", alias: "jobs", status: "active" }];
+  const changes: ManageAction[] = [];
+  const { port, chitti, request } = connectionsApp((rpc) => {
+    const action = (rpc.params.arguments.toolkits as ManageAction[])[0]!;
+    changes.push(action);
+    listed.push({ id: "gmail_new", integration: "gmail", alias: action.alias!, status: "initiated" });
+    return composioResponse(
+      rpc,
+      providerResult({
+        results: { gmail: { account_id: "gmail_new", redirect_url: "https://connect.example.test/link" } },
+      }),
+    );
+  }, listed);
+  await dispatchOverHttp(port, { type: "bot.create", id: "outreach", job: "", apps: ["gmail/school"] });
+  await dispatchOverHttp(port, { type: "bot.create", id: "jarvis", job: "", apps: ["gmail"] });
+  const press = async () => {
+    const page = await fetch(`http://127.0.0.1:${port}/api/connections/reconnect/gmail/school`, { redirect: "manual" });
+    return { status: page.status, to: page.headers.get("location") };
+  };
+  expect(await (await request("/accounts", "POST", { app: "gmail", reconnect: "school" })).json()).toEqual({
+    error: "Chitti couldn't find one account to reconnect. Check Settings.",
+  });
+  recordHealth(chitti.log, () => crypto.randomUUID(), "gmail", "school", { health: "signin", problem: null, at: 1 });
+
+  const signInPage = { status: 303, to: "https://connect.example.test/link" };
+  expect(await press()).toEqual(signInPage);
+  expect(await press()).toEqual(signInPage);
+  expect(changes).toEqual([{ name: "gmail", action: "add", alias: "school" }]);
+
+  listed[1]!.status = "active";
+  const c = await client(port);
+  try {
+    await c.until((state) => state.accountHealth["gmail/school"]?.health === "working");
+    const { bots, cards } = chitti.log.state();
+    expect(Object.values(cards).map(({ status }) => status)).toEqual(["withdrawn"]);
+    expect([bots.outreach?.bot.apps, bots.jarvis?.bot.apps]).toEqual([["gmail/school"], ["gmail"]]);
+    expect(changes).toHaveLength(1);
+  } finally {
+    c.close();
+  }
+});
+
 test("a dismissed reconnect card stays dismissed after a failed health check and restart", async () => {
   const { chitti, home, close } = bootWith({
     codex: new FakeHarness("codex", 5),
