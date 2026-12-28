@@ -8,9 +8,10 @@ import {
   counts,
   type Found,
   judge,
-  type Mail,
+  Mail,
   MailPage,
   type NoCode,
+  needsGmailsCheck,
   type Starts,
   type Why,
 } from "./emailedCode.logic.ts";
@@ -64,9 +65,38 @@ export function emailedCode(deps: {
     return canUse(log.state().bots[botId]?.bot.apps ?? [], "gmail", account) && says === "does" && !judge.length;
   }
 
+  const stillAllowed =
+    (mailbox: Connection, { botId, origin }: Search) =>
+    (account: Connection) => {
+      if (account.id !== mailbox.id || !mayRead(botId, mailbox.name, origin)) throw new Error("No access");
+    };
+
+  async function openedMail(mailbox: Connection, search: Search, messageId: string): Promise<Mail | null> {
+    const result = await accounts!.call(
+      `gmail/${mailbox.name}/GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`,
+      { user_id: "me", message_id: messageId, format: "metadata" },
+      search.signal,
+      stillAllowed(mailbox, search),
+    );
+    return (!result.isError && Mail.safeParse(result.structuredResult).data) || null;
+  }
+
+  function withGmailsCheck(mailbox: Connection, search: Search, mails: Mail[], opened: Map<string, Mail>) {
+    return Promise.all(
+      mails.map(async (mail) => {
+        if (!mail.messageId || !needsGmailsCheck(mail, search.page)) return mail;
+        const key = `${mailbox.id}/${mail.messageId}`;
+        const whole = opened.get(key) ?? (await openedMail(mailbox, search, mail.messageId).catch(() => null));
+        if (!whole?.payload?.headers) return mail;
+        opened.set(key, whole);
+        return { ...mail, payload: { ...mail.payload, headers: whole.payload.headers } };
+      }),
+    );
+  }
+
   async function mailsIn(
     mailbox: Connection,
-    { botId, origin, signal }: Search,
+    search: Search,
     query: string,
   ): Promise<{ mails: Mail[]; all: boolean } | null> {
     const mails: Mail[] = [];
@@ -82,10 +112,8 @@ export function emailedCode(deps: {
           query: `${query} -in:sent -in:drafts -in:chats`,
           ...(pageToken ? { page_token: pageToken } : {}),
         },
-        signal,
-        (account) => {
-          if (account.id !== mailbox.id || !mayRead(botId, mailbox.name, origin)) throw new Error("No access");
-        },
+        search.signal,
+        stillAllowed(mailbox, search),
       );
       if (result.isError || result.providerError) return null;
       const read = MailPage.safeParse(result.structuredResult).data;
@@ -148,6 +176,7 @@ export function emailedCode(deps: {
     if (connected.length && !named.length) return none("other_mailbox");
     const looked = new Set<string>();
     const earlier = new Map<string, Mail[]>();
+    const opened = new Map<string, Mail>();
     let unsure: string | null = null;
     while (!signal.aborted) {
       const longWait = Date.now() > long;
@@ -166,7 +195,7 @@ export function emailedCode(deps: {
         if (!recent || !before) break;
         if (!mayRead(botId, mailbox.name, origin)) return none("no_mailbox");
         earlier.set(mailbox.id, before);
-        mails.push(...recent, ...before);
+        mails.push(...(await withGmailsCheck(mailbox, search, [...recent, ...before], opened)));
       }
       const found: Found | NoCode = missed ? { why: "unreadable", from: [] } : judge(mails, page, starts);
       if ("code" in found && (found.sure || found.code === unsure)) return { code: found.code };
