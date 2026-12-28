@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { jsonWithoutKeys } from "../logins/serviceKeys.logic.ts";
 import type { ScreenEvent } from "../screen/screenTools.ts";
 import type { ScreenOutcome } from "../usage/ledger.ts";
-import { outcomeOf, type Reply } from "./screenOutcome.logic.ts";
+import { outcomeOf, type Reply, whyNoBrowser } from "./screenOutcome.logic.ts";
 
 const [command, ...args] = process.argv.slice(2);
 const {
@@ -11,6 +11,7 @@ const {
   CHITTI_SCREEN_TOKEN: token,
   CHITTI_SCREEN_AGENT: agent,
   CHITTI_SCREEN_SURFACE: surface,
+  CHITTI_SCREEN_CHECK_LIMIT_MS: checkLimitMs = "30000",
   ...env
 } = process.env;
 if (!command || !url || !token || !agent || !surface)
@@ -32,7 +33,7 @@ type Call = {
   id: Message["id"];
   prompts: AbortController;
   running: boolean;
-  finish: (outcome: ScreenOutcome, reply?: () => void) => void;
+  finish: (outcome: ScreenOutcome, reply?: () => void, why?: string) => void;
 };
 
 const session = createHash("sha256")
@@ -58,7 +59,7 @@ const screenCalls = new Set<Message["id"]>();
 const cancelled = new Set<Message["id"]>();
 let current: Call | null = null;
 let browserSeen = surface !== "browser";
-let checking: Promise<boolean> | null = null;
+let checking: Promise<string | null> | null = null;
 let handingBack = Promise.resolve();
 let holdingTabs = false;
 let reattach = false;
@@ -80,8 +81,8 @@ const eachTab = (code: string) => `for (const { id } of await agent.browsers.lis
 }`;
 const ATTACH_TABS = eachTab("await tab.dev.logs({}).catch(() => {});");
 const KEEP_TABS_OPEN = eachTab("await tab.markHandoff();");
-const NO_BROWSER =
-  "Your Chrome is open, but the browser runtime can't see it, so nothing ran. Chitti logged the failure. Try once more, then report it and stop.";
+const noBrowser = (why: string) =>
+  `Your Chrome is open, but the browser runtime can't see it, so nothing ran (${why}). Chitti logged the failure. Try once more, then report it and stop.`;
 let seen: number | undefined;
 
 async function eachLine(stream: ReadableStream<Uint8Array>, handle: (line: string) => void) {
@@ -148,14 +149,21 @@ function withSession(params: Record<string, unknown> = {}) {
 const ask = (name: string, args: object) =>
   new Promise<Reply>((resolve) => {
     const id = `chitti-${randomUUID()}`;
-    heard.set(id, resolve);
+    const limit = setTimeout(() => {
+      toRuntime({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id } });
+      resolve({ error: { message: `no answer in ${Number(checkLimitMs) / 1000} seconds` } });
+    }, Number(checkLimitMs));
+    heard.set(id, (reply) => {
+      clearTimeout(limit);
+      resolve(reply);
+    });
     toRuntime({ jsonrpc: "2.0", id, method: "tools/call", params: withSession({ name, arguments: args }) });
   });
 
-async function seesBrowser() {
+async function checkBrowser() {
   const reply = await ask("js", { code: LIST_BROWSERS });
   await ask("js_reset", {});
-  return reply.result?.content?.some((part) => part.text?.trim().endsWith("true")) === true;
+  return whyNoBrowser(reply);
 }
 
 async function letGoOfTabs() {
@@ -202,9 +210,11 @@ async function act(message: Message) {
     id: message.id,
     prompts: new AbortController(),
     running: false,
-    finish(outcome, reply) {
+    finish(outcome, reply, why) {
       if (current !== call) return;
-      void guard({ done: { tool, outcome, ms: Date.now() - startedAt } }, AbortSignal.timeout(5000)).catch(() => {});
+      void guard({ done: { tool, outcome, ms: Date.now() - startedAt, why } }, AbortSignal.timeout(5000)).catch(
+        () => {},
+      );
       current = null;
       stopRuntime(call);
       reply?.();
@@ -214,16 +224,18 @@ async function act(message: Message) {
   };
   const start = async (dialogShown: boolean) => {
     held = true;
+    let why: string | null = null;
     if (!browserSeen) {
-      checking ??= seesBrowser().finally(() => {
+      checking ??= checkBrowser().finally(() => {
         checking = null;
       });
-      browserSeen = await checking;
+      why = await checking;
+      browserSeen = why === null;
     }
     await handingBack;
     if (current !== call || !held) return;
     resting.abort();
-    if (!browserSeen) return call.finish("no-browser", () => answer(call.id, NO_BROWSER, true));
+    if (why !== null) return call.finish("no-browser", () => answer(call.id, noBrowser(why), true), why);
     call.running = true;
     holdingTabs = surface === "browser";
     if (reattach && !dialogShown) {
@@ -290,7 +302,9 @@ await eachLine(Bun.stdin.stream(), (line) => {
   else if (message.method === "notifications/cancelled" && screenCalls.has(id)) {
     if (current?.id === id) current?.finish("cancelled");
     else cancelled.add(id);
-  } else if (message.method === "initialize")
+  } else if (message.method === "server/discover")
+    toBot({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+  else if (message.method === "initialize")
     toRuntime({ ...message, params: { ...message.params, capabilities: { elicitation: {} } } });
   else toRuntime(message);
 });

@@ -374,7 +374,7 @@ export function createChitti(options: AppOptions) {
     (call) => {
       ledger.addScreenCall(call);
       if (call.outcome === "no-browser")
-        options.report?.(`${call.botId}: Chrome is running but the browser runtime lists no browser`);
+        options.report?.(`${call.botId}: Chrome is running but the browser runtime can't see it: ${call.why}`);
     },
     dialogs,
     stoppedJobs?.connect,

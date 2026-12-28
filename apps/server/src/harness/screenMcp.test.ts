@@ -9,7 +9,7 @@ type Guarded = {
   params: {
     surface: string;
     since?: number;
-    done?: { tool: string; outcome: string };
+    done?: { tool: string; outcome: string; why?: string };
     resting?: true;
   };
 };
@@ -19,7 +19,9 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
 });
 
-function startRuntime(options: { browsers?: string; checkMs?: number; agent?: string } = {}) {
+function startRuntime(
+  options: { browsers?: string; check?: string; checkMs?: number; checkLimitMs?: number; agent?: string } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "chitti-runtime-"));
   const temp = join(root, "tmp");
   mkdirSync(temp);
@@ -46,6 +48,8 @@ function startRuntime(options: { browsers?: string; checkMs?: number; agent?: st
         FAKE_RUNTIME_LOG: log,
         FAKE_BROWSERS: options.browsers ?? "1",
         FAKE_CHECK_MS: String(options.checkMs ?? 0),
+        ...(options.check ? { FAKE_CHECK: options.check } : {}),
+        ...(options.checkLimitMs ? { CHITTI_SCREEN_CHECK_LIMIT_MS: String(options.checkLimitMs) } : {}),
         BROWSER_USE_BACKEND_PATHS: "/tmp/chitti-browsers-1/school.sock",
         CODEX_HOME: join(root, "screen"),
       },
@@ -71,8 +75,11 @@ function startRuntime(options: { browsers?: string; checkMs?: number; agent?: st
       const lines = buffer.split("\n");
       buffer = lines.pop()!;
       for (const line of lines) {
-        const { id, result } = JSON.parse(line);
-        replies.set(id, { text: result.content[0].text, isError: result.isError === true });
+        const { id, result, error } = JSON.parse(line);
+        replies.set(id, {
+          text: result?.content[0].text ?? error.message,
+          isError: !result || result.isError === true,
+        });
       }
     }
   })();
@@ -195,6 +202,34 @@ test("DeadBrowser: when the runtime can't see the bot's Chrome, the call says so
   expect(reply.text).toContain("the browser runtime can't see it");
   expect(ran(bot.heard())).not.toContain("click");
   expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
+});
+
+test("SaysWhyNoBrowser: when the browser check fails, the bot and the log get the runtime's own reason", async () => {
+  const bot = startRuntime({ check: "The browser access host is unavailable" });
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  expect((await bot.reply(1)).text).toContain("The browser access host is unavailable");
+  await bot.outcomes(1);
+  expect(bot.asked.flatMap(({ done }) => (done ? [done.why] : []))).toEqual(["The browser access host is unavailable"]);
+});
+
+test("NeverWaitsForever: a browser check that gets no answer ends the call instead of holding the bot", async () => {
+  const bot = startRuntime({ check: "silent", checkLimitMs: 150 });
+  bot.call(1, "click");
+  await bot.screen(0, { type: "held", seq: 5 });
+  const reply = await bot.reply(1);
+  expect(reply.isError).toBe(true);
+  expect(reply.text).toContain("no answer");
+  expect(ran(bot.heard())).not.toContain("click");
+  expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
+});
+
+test("OneHandshake: a client that asks for the newer protocol is sent to the handshake Chitti's own calls use", async () => {
+  const bot = startRuntime();
+  bot.runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "server/discover", params: {} })}\n`);
+  bot.runtime.stdin.flush();
+  expect(await bot.reply(7)).toEqual({ text: "Method not found", isError: true });
+  expect(bot.heard().some(({ method }) => method === "server/discover")).toBe(false);
 });
 
 test("LetsGoOfTheTabs: the runtime keeps its tabs between calls, and gives them up when told to or when he takes over", async () => {
