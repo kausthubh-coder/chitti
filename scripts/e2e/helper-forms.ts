@@ -151,8 +151,8 @@ try {
     opened,
     kept: FORMS.map((form) => JSON.stringify(saved[form]?.values) === JSON.stringify(expected(form))),
     transcripts: text.length,
-    browserCalls: count(/"name":"mcp__chitti_chrome__js"/g),
-    notActive: count(/turn [0-9a-f-]{36} is not active/g),
+    browserCalls: count(/"name":"mcp__chitti_chrome__browser_\w+"/g),
+    lostTabs: count(/You have no tab open yet|That tab is closed/g),
     tabsLeft: left,
     tabsAfterChromeCloses: leftLater,
     cards: chitti.log
@@ -172,7 +172,7 @@ try {
   assert.deepEqual(result.kept, [true, true, true, true]);
   assert.deepEqual(Object.values(opened), [1, 1, 1, 1], "A form was opened again.");
   assert(result.browserCalls > 0 && result.transcripts >= 4, "The transcripts are missing.");
-  assert.equal(result.notActive, 0);
+  assert.equal(result.lostTabs, 0);
   assert.deepEqual(
     leftLater.filter((path) => FORMS.includes(path.slice(1))),
     [],

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { noBrowser } from "../browser/noBrowser.logic.ts";
 import { withScreenLease } from "./browserUse.logic.ts";
 
 type Guarded = {
@@ -10,7 +11,6 @@ type Guarded = {
     surface: string;
     since?: number;
     done?: { tool: string; outcome: string; why?: string };
-    resting?: true;
   };
 };
 
@@ -19,9 +19,7 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
 });
 
-function startRuntime(
-  options: { browsers?: string; check?: string; checkMs?: number; checkLimitMs?: number; agent?: string } = {},
-) {
+function startRuntime() {
   const root = mkdtempSync(join(tmpdir(), "chitti-runtime-"));
   const temp = join(root, "tmp");
   mkdirSync(temp);
@@ -29,15 +27,13 @@ function startRuntime(
   writeFileSync(log, "");
   const asked: Guarded["params"][] = [];
   const screens: ReadableStreamDefaultController<string>[] = [];
-  const rests: ReadableStreamDefaultController<string>[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const { params } = (await request.json()) as Guarded;
       asked.push(params);
       if (params.done) return Response.json({ ok: true });
-      const calls = params.resting ? rests : screens;
-      return new Response(new ReadableStream<string>({ start: (stream) => void calls.push(stream) }));
+      return new Response(new ReadableStream<string>({ start: (stream) => void screens.push(stream) }));
     },
   });
   const { command, args, env } = withScreenLease(
@@ -46,15 +42,10 @@ function startRuntime(
       args: [join(import.meta.dir, "screenMcp.fixture.ts")],
       env: {
         FAKE_RUNTIME_LOG: log,
-        FAKE_BROWSERS: options.browsers ?? "1",
-        FAKE_CHECK_MS: String(options.checkMs ?? 0),
-        ...(options.check ? { FAKE_CHECK: options.check } : {}),
-        ...(options.checkLimitMs ? { CHITTI_SCREEN_CHECK_LIMIT_MS: String(options.checkLimitMs) } : {}),
-        BROWSER_USE_BACKEND_PATHS: "/tmp/chitti-browsers-1/school.sock",
         CODEX_HOME: join(root, "screen"),
       },
     },
-    { url: String(server.url), token: crypto.randomUUID(), agent: options.agent ?? "manager" },
+    { url: String(server.url), token: crypto.randomUUID(), agent: "manager" },
     "browser",
   );
   const runtime = Bun.spawn([command, ...args], {
@@ -102,15 +93,14 @@ function startRuntime(
     root,
     heard,
     until,
-    call(id: number, code: string) {
+    call(id: number, code: string, _meta?: object) {
       runtime.stdin.write(
-        `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "js", arguments: { code } } })}\n`,
+        `${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "js", arguments: { code }, _meta } })}\n`,
       );
       runtime.stdin.flush();
     },
     screen: async (turn: number, event: object) =>
       (await until(() => screens[turn])).enqueue(`${JSON.stringify(event)}\n`),
-    letGo: async (rest: number) => (await until(() => rests[rest])).enqueue(`${JSON.stringify({ type: "let-go" })}\n`),
     reply: (id: number) => until(() => replies.get(id)),
     replied: (id: number) => replies.has(id),
     outcomes: async (count: number) => {
@@ -144,6 +134,15 @@ test("WaitsForTheScreen: a call runs only once the bot holds the screen, and its
   expect(await bot.outcomes(1)).toEqual(["js ok"]);
 });
 
+test("CodexTurn: a browser call runs with the turn details Codex adds to it", async () => {
+  const bot = startRuntime();
+  const meta = { "x-codex-turn-metadata": { session_id: "s", turn_id: "t" } };
+  bot.call(1, "click", meta);
+  await bot.screen(0, { type: "held", seq: 5 });
+  expect(await bot.reply(1)).toEqual({ text: "ran click", isError: false });
+  expect(bot.heard().at(-1).params).toEqual({ name: "js", arguments: { code: "click" }, _meta: meta });
+});
+
 test("HidesKeys: a key a page or a script gives back never reaches the bot", async () => {
   const bot = startRuntime();
   bot.call(1, `read ${"AIza"}SyTestOnly-never-real_0123456789abc`);
@@ -168,20 +167,15 @@ test("TakenMidCall: Take over stops the running call, and the bot hears what hap
   expect((await bot.reply(2)).text).toBe("ran look");
 });
 
-test("TakenBeforeItStarts: a call still waiting on the browser check never starts once he takes over", async () => {
-  const bot = startRuntime({ checkMs: 300 });
+test("TakenBeforeItStarts: a call still waiting for the screen never starts once he takes over", async () => {
+  const bot = startRuntime();
   bot.call(1, "click");
-  await bot.screen(0, { type: "held", seq: 5 });
-  await bot.until(() => ran(bot.heard()).some((code) => code?.includes("listBrowsers")));
-  await bot.screen(0, { type: "taken", seq: 6 });
-  await Bun.sleep(600);
-  expect(ran(bot.heard())).not.toContain("click");
   await bot.screen(0, { type: "note", seq: 9, text: "Kausthubh gave it back." });
   expect(await bot.reply(1)).toEqual({ text: "Kausthubh gave it back.", isError: false });
   bot.call(2, "look");
   await bot.screen(1, { type: "held", seq: 10 });
   expect((await bot.reply(2)).text).toBe("ran look");
-  expect(ran(bot.heard())).not.toContain("click");
+  expect(ran(bot.heard())).toEqual(["look"]);
 });
 
 test("Refused: a refused call never reaches the runtime", async () => {
@@ -193,35 +187,13 @@ test("Refused: a refused call never reaches the runtime", async () => {
   expect(await bot.outcomes(1)).toEqual(["js refused"]);
 });
 
-test("DeadBrowser: when the runtime can't see the bot's Chrome, the call says so and nothing runs", async () => {
-  const bot = startRuntime({ browsers: "0" });
-  bot.call(1, "click");
+test("SaysWhyNoBrowser: when the browser server can't reach the bot's Chrome, the bot and the log hear why", async () => {
+  const bot = startRuntime();
+  bot.call(1, "no-browser");
   await bot.screen(0, { type: "held", seq: 5 });
-  const reply = await bot.reply(1);
-  expect(reply.isError).toBe(true);
-  expect(reply.text).toContain("the browser runtime can't see it");
-  expect(ran(bot.heard())).not.toContain("click");
+  expect(await bot.reply(1)).toEqual({ text: noBrowser("no answer in 10 seconds"), isError: true });
   expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
-});
-
-test("SaysWhyNoBrowser: when the browser check fails, the bot and the log get the runtime's own reason", async () => {
-  const bot = startRuntime({ check: "The browser access host is unavailable" });
-  bot.call(1, "click");
-  await bot.screen(0, { type: "held", seq: 5 });
-  expect((await bot.reply(1)).text).toContain("The browser access host is unavailable");
-  await bot.outcomes(1);
-  expect(bot.asked.flatMap(({ done }) => (done ? [done.why] : []))).toEqual(["The browser access host is unavailable"]);
-});
-
-test("NeverWaitsForever: a browser check that gets no answer ends the call instead of holding the bot", async () => {
-  const bot = startRuntime({ check: "silent", checkLimitMs: 150 });
-  bot.call(1, "click");
-  await bot.screen(0, { type: "held", seq: 5 });
-  const reply = await bot.reply(1);
-  expect(reply.isError).toBe(true);
-  expect(reply.text).toContain("no answer");
-  expect(ran(bot.heard())).not.toContain("click");
-  expect(await bot.outcomes(1)).toEqual(["js no-browser"]);
+  expect(bot.asked.flatMap(({ done }) => (done ? [done.why] : []))).toEqual(["no answer in 10 seconds"]);
 });
 
 test("OneHandshake: a client that asks for the newer protocol is sent to the handshake Chitti's own calls use", async () => {
@@ -232,28 +204,6 @@ test("OneHandshake: a client that asks for the newer protocol is sent to the han
   expect(bot.heard().some(({ method }) => method === "server/discover")).toBe(false);
 });
 
-test("LetsGoOfTheTabs: the runtime keeps its tabs between calls, and gives them up when told to or when he takes over", async () => {
-  const bot = startRuntime();
-  const ended = () =>
-    bot.heard().flatMap(({ params }) => (params?.name === "turn_ended" ? [params.arguments.turn_id as string] : []));
-  bot.call(1, "read");
-  await bot.screen(0, { type: "held", seq: 5 });
-  await bot.reply(1);
-  bot.call(2, "click");
-  await bot.screen(1, { type: "held", seq: 6 });
-  await bot.reply(2);
-  expect(ended()).toEqual([]);
-  await bot.letGo(1);
-  await bot.until(() => ended().length === 1);
-  bot.call(3, "hang");
-  await bot.screen(2, { type: "held", seq: 7 });
-  await bot.until(() => ran(bot.heard()).includes("hang"));
-  await bot.screen(2, { type: "taken", seq: 8 });
-  await bot.until(() => ended().length === 2);
-  expect(bot.replied(3)).toBe(false);
-  expect(new Set(ended()).size).toBe(2);
-});
-
 test("the runtime hears that prompts get answered, whatever the bot's own client says", async () => {
   const bot = startRuntime();
   const params = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "claude-code" } };
@@ -261,18 +211,4 @@ test("the runtime hears that prompts get answered, whatever the bot's own client
   bot.runtime.stdin.flush();
   const hello = await bot.until(() => bot.heard().find(({ method }) => method === "initialize"));
   expect(hello.params).toEqual({ ...params, capabilities: { elicitation: {} } });
-});
-
-test("OwnBrowserSession: each helper has its own browser session, and keeps it when its process starts again", async () => {
-  const sessionOf = async (agent: string) => {
-    const bot = startRuntime({ agent });
-    bot.call(1, "look");
-    await bot.screen(0, { type: "held", seq: 5 });
-    await bot.reply(1);
-    const call = bot.heard().find(({ params }) => params?.arguments?.code === "look");
-    return JSON.parse(call.params._meta["x-codex-turn-metadata"]).session_id as string;
-  };
-  const [manager, ada, rowan, adaAgain] = await Promise.all(["manager", "ada", "rowan", "ada"].map(sessionOf));
-  expect(new Set([manager, ada, rowan]).size).toBe(3);
-  expect(adaAgain).toBe(ada!);
 });

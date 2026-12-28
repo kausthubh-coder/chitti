@@ -104,14 +104,11 @@ export async function userContent(text: string, images: string[]): Promise<UserC
   return [...blocks, { type: "text", text }];
 }
 
-function afterCompaction({ openWork, browser }: TurnRequest) {
+function afterCompaction({ openWork }: TurnRequest) {
   const lines = openWork?.() ?? [];
-  const notes = [
-    ...(lines.length ? [`Still open right now, from Chitti's records:\n${lines.join("\n")}`] : []),
-    ...(browser ? ["`await cua.rewriteDocumentation()` in chitti_chrome prints its API again."] : []),
-  ];
-  if (!notes.length) return {};
-  return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: notes.join("\n\n") } };
+  if (!lines.length) return {};
+  const additionalContext = `Still open right now, from Chitti's records:\n${lines.join("\n")}`;
+  return { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext } };
 }
 
 async function beforeCall(
@@ -291,8 +288,8 @@ export class ClaudeHarness implements Harness {
     let idle = false;
 
     const computer = request.computer && this.cuaRepl ? computerServer(this.cuaRepl) : null;
-    const pinned = request.browser && this.cuaRepl ? browserServer(this.cuaRepl, request.browser.socket) : null;
-    const leased = pinned && withScreenLease(pinned, request.tools, "browser");
+    const leased =
+      request.browser && withScreenLease(browserServer(request.browser.profile, request.cwd), request.tools, "browser");
     const browser = this.browserScripts.take(
       request.session,
       leased && { ...leased, cwd: request.cwd, env: { ...claudeEnvironment(this.folder), ...leased.env } },
@@ -311,7 +308,7 @@ export class ClaudeHarness implements Harness {
           includePartialMessages: true,
           permissionMode: "acceptEdits",
           allowedTools: [],
-          disallowedTools: [BROWSER_TOOL_SERVER, COMPUTER_USE_SERVER].map((server) => `mcp__${server}__turn_ended`),
+          disallowedTools: [`mcp__${COMPUTER_USE_SERVER}__turn_ended`],
           canUseTool: async (name, input, context) => {
             const registered = [CHITTI_TOOL_SERVER, browser && BROWSER_TOOL_SERVER, computer && COMPUTER_USE_SERVER];
             if (

@@ -189,8 +189,8 @@ export function createToolGateway(
     origin: RunOrigin,
   ): Promise<Response> {
     if (!Array.isArray(body) && body.method === "screen/guard" && caller.role !== "thread" && screenGuard) {
-      const { done, prompt, resting } = (body.params ?? {}) as GuardRequest;
-      const isCall = done === undefined && prompt === undefined && !resting;
+      const { done, prompt } = (body.params ?? {}) as GuardRequest;
+      const isCall = done === undefined && prompt === undefined;
       const refused = isCall ? await refusal(caller.botId, caller.worker) : null;
       if (refused) return new Response(`${JSON.stringify({ type: "refused", text: refused })}\n`);
       return screenGuard(caller.botId, body.params ?? {}, signal, origin);

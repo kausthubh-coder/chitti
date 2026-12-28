@@ -67,7 +67,6 @@ export function screenPrompts(log: EventLog, approvals: Approvals, hostName: str
       const ask = (request: Parameters<Approvals["ask"]>[1]) => allow(botId, surface, origin, signal, request);
       if (meta.connector_id === "browser-use") {
         if (surface !== "browser" || !access.browser) return false;
-        if (meta.tool_name !== "download_browser_files") return true;
         if (access.downloads !== "ask") return access.downloads === "allow";
         const site = new URL(meta.origin).origin;
         return ask({

@@ -106,7 +106,7 @@ export function claudeCli(jobs: Record<string, Step[]>) {
           waits = true;
           break;
         }
-        const { name, tool = "mcp__chitti_chrome__js", input = {} } = step;
+        const { name, tool = "mcp__chitti_chrome__browser_act", input = {} } = step;
         const call = `call-${++calls}`;
         const result = (content: string, is_error = false) => {
           session.results.push(content);

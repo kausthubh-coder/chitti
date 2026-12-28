@@ -90,7 +90,7 @@ export type RunnerDeps = {
   leases: Leases;
   harnesses: Readonly<Record<string, Harness>>;
   tools: (botId: string, role: ToolRole, worker?: string) => ToolServer;
-  browser?: (botId: string) => Promise<{ socket: string } | null>;
+  browser?: (botId: string) => Promise<{ profile: string } | null>;
   browserHost?: (botId: string) => Promise<string | null>;
   tabs?: (botId: string) => Promise<Tab[]>;
   home: string;

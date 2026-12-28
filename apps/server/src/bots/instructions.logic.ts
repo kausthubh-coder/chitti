@@ -51,7 +51,7 @@ const CARDS = [
 ];
 
 const BROWSE =
-  "chitti_chrome drives your own Chrome, and its first result explains the API. Tabs stay open between turns. What you type in email, phone, password and code fields reads back as <redacted>; the page has the real value. If a call hangs, a page dialog is probably open: page_dialog reads and answers it.";
+  "chitti_chrome drives your own Chrome with its browser_ tools: browser_open a page, then browser_act with several actions in one call. Tabs stay open between turns. Password, code and card fields read back as filled, never their value. If Chrome doesn't answer, a page dialog is probably open: page_dialog reads and answers it.";
 
 export function screenInstructions(bot: Bot) {
   const scripts = scriptGrantOf(screenAccessOf(bot));

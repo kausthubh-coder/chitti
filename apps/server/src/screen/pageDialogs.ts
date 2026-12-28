@@ -13,7 +13,6 @@ type Watch = {
   cdp: Cdp;
   pages: Map<string, string>;
   open: Map<string, Open>;
-  loading: Set<string>;
   opened: Map<string, Opened>;
 };
 
@@ -32,10 +31,9 @@ export function createPageDialogs() {
       cdp: new Cdp((await chrome.version()).webSocketDebuggerUrl),
       pages: new Map(),
       open: new Map(),
-      loading: new Set(),
       opened: new Map(),
     };
-    const { cdp, pages, open, loading, opened } = watch;
+    const { cdp, pages, open, opened } = watch;
     const askedByScript = new Set<string>();
     const openingByScript = new Set<string>();
     cdp.on("Target.attachedToTarget", (event) => {
@@ -59,7 +57,6 @@ export function createPageDialogs() {
     cdp.on("Target.detachedFromTarget", ({ sessionId }) => {
       opened.delete(pages.get(String(sessionId)) ?? "");
       pages.delete(String(sessionId));
-      loading.delete(String(sessionId));
       askedByScript.delete(String(sessionId));
       openingByScript.delete(String(sessionId));
       if (open.delete(String(sessionId))) changed(botId);
@@ -71,20 +68,14 @@ export function createPageDialogs() {
       if (frameId !== pages.get(sessionId) || navigationType === "sameDocument") return;
       if (askedByScript.delete(sessionId)) openingByScript.add(sessionId);
       else openingByScript.delete(sessionId);
-      loading.add(sessionId);
-      changed(botId);
     });
     cdp.on("Page.frameNavigated", ({ frame }, sessionId = "") => {
       const { id, url } = frame as { id: string; url: string };
       if (id !== pages.get(sessionId)) return;
-      loading.delete(sessionId);
       const site = siteOf(hostOf(url) ?? "");
       const before = opened.get(id);
       const byScript = openingByScript.delete(sessionId) && before?.site === site;
       opened.set(id, { at: Date.now(), site, scriptPageAt: byScript ? before.at : null });
-    });
-    cdp.on("Page.frameStoppedLoading", ({ frameId }, sessionId = "") => {
-      if (frameId === pages.get(sessionId)) loading.delete(sessionId);
     });
     cdp.on("Page.javascriptDialogOpening", (event, sessionId = "") => {
       const { type, message, defaultPrompt } = event as {
@@ -138,7 +129,6 @@ export function createPageDialogs() {
     },
     open,
     scriptPageAt: (botId: string, targetId: string) => settled.get(botId)?.opened.get(targetId)?.scriptPageAt ?? null,
-    loading: (botId: string) => (settled.get(botId)?.loading.size ?? 0) > 0,
     async answer(botId: string, id: string, accept: boolean, text?: string) {
       const watch = settled.get(botId);
       const dialog = [...(watch?.open.values() ?? [])].find((entry) => entry.id === id);

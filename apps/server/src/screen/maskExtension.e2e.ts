@@ -101,7 +101,7 @@ async function look(chrome: Chrome, path: string, shot?: string) {
     }
     return {
       secretHidden: await hidden("secret"),
-      markedForCodex: /one-time-code/.test(found.secret!.attributes.join(" ")),
+      markedForBots: /one-time-code/.test(found.secret!.attributes.join(" ")),
       plainHidden: await hidden("plain"),
       value: result.value,
     };
@@ -135,7 +135,7 @@ try {
   const chrome = await browsers.chromeFor("school");
   check(chrome.pid === before.pid, "Chitti adopts the Chrome that was already running");
   const kept = await look(chrome, "/light?open", shots && join(shots, "mask-open-tab.png"));
-  check(kept.secretHidden && kept.markedForCodex, "a card field in a tab that was already open is hidden");
+  check(kept.secretHidden && kept.markedForBots, "a card field in a tab that was already open is hidden");
   check(kept.value === "4000 0000 0000 0002", "that tab keeps the form he had half filled");
   check((await look(chrome, "/open?open")).secretHidden, "a web component in a tab that was already open is hidden");
   for (let restart = 1; restart <= 3; restart++) {
@@ -162,7 +162,7 @@ try {
     await chrome.open(`${base}${path}`);
     await Bun.sleep(900);
     const seen = await look(chrome, path, shots && join(shots, `mask${path.replace("/", "-")}.png`));
-    check(seen.secretHidden && seen.markedForCodex, `${path}: the secret field is hidden`);
+    check(seen.secretHidden && seen.markedForBots, `${path}: the secret field is hidden`);
     check(!seen.plainHidden, `${path}: the city next to it stays readable`);
   }
 } finally {

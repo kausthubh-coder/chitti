@@ -1,6 +1,6 @@
 {
   const SECRET_FIELD = /one-time-code|cc-(number|csc|exp)|card[-_ ]?(number|num|no)\b|\bcv[cv]2?\b|security[-_ ]?code/i;
-  const HIDDEN_BY_CODEX = "one-time-code";
+  const HIDDEN_FROM_BOTS = "one-time-code";
   const NAMED_BY = ["autocomplete", "name", "id", "placeholder", "aria-label"];
   const KEY = /AIza[\w-]{6,}|(?<![a-z])sk_[\da-f]{12,}/;
   const WHOLE_KEY = /AIza[\w-]{35}|(?<![a-z])sk_[\da-f]{48}/;
@@ -85,8 +85,8 @@
     if (key) keep(field, key);
     if (!key && !SECRET_FIELD.test(NAMED_BY.map((name) => field.getAttribute(name) ?? "").join(" "))) return;
     const autocomplete = field.getAttribute("autocomplete") ?? "";
-    if (!autocomplete.toLowerCase().includes(HIDDEN_BY_CODEX))
-      field.setAttribute("autocomplete", `${autocomplete} ${HIDDEN_BY_CODEX}`.trim());
+    if (!autocomplete.toLowerCase().includes(HIDDEN_FROM_BOTS))
+      field.setAttribute("autocomplete", `${autocomplete} ${HIDDEN_FROM_BOTS}`.trim());
     if (field.style.getPropertyPriority("-webkit-text-security") !== "important")
       field.style.setProperty("-webkit-text-security", "disc", "important");
   }

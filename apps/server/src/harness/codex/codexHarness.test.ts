@@ -158,7 +158,7 @@ test("an idle worker picks up Chrome in the same session without replaying the a
         text,
         images: [],
         tools: { url: "http://127.0.0.1:1/mcp", token: "t", agent: "manager" },
-        browser: { socket: "/tmp/worker.sock" },
+        browser: { profile: "/tmp/browsers/worker" },
         signal: new AbortController().signal,
       },
       () => {},
@@ -179,7 +179,11 @@ test("an idle worker picks up Chrome in the same session without replaying the a
   ]);
   expect(calls.find((c) => c.method === "thread/resume").params).toMatchObject({
     threadId: first.session,
-    config: { "mcp_servers.chitti_chrome": { env: { BROWSER_USE_BACKEND_PATHS: "/tmp/worker.sock" } } },
+    config: {
+      "mcp_servers.chitti_chrome": {
+        env: { CHITTI_BROWSER_PROFILE: "/tmp/browsers/worker", CHITTI_BROWSER_FOLDER: root },
+      },
+    },
   });
 });
 

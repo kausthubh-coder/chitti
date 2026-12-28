@@ -3,20 +3,16 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createChitti } from "../app.ts";
-import { browserServer, withScreenLease } from "../harness/browserUse.logic.ts";
-import { prepareCodexHome } from "../harness/codex/codexHome.ts";
+import { browserLaunch, browserTool } from "../harness/browserTool.fixture.ts";
 import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { startCloudConsole } from "../maps/cloudConsoleFixture.ts";
-import { browserUseFolder } from "../screen/browserUse.ts";
 import { KEY_HIDDEN } from "./serviceKeys.logic.ts";
 
 const out = resolve(".agents/reports/save-key/runtime");
 await mkdir(out, { recursive: true });
 const home = await mkdtemp(join(tmpdir(), "chitti-keys-"));
-const codexHome = prepareCodexHome(join(home, "codex"));
-assert(codexHome.cuaRepl, "ChatGPT's computer use plugin is installed on this Mac");
 const cloud = startCloudConsole({ accounts: ["rowan@example.test"] });
 Object.assign(cloud.state, { terms: true, project: "Chitti Maps", billing: true, apis: ["places-new"] });
 let kept: string | null = null;
@@ -46,50 +42,14 @@ const server = startHttp({
   whoIs: trustLocal,
 });
 assert(app.dispatch(crypto.randomUUID(), { type: "bot.create", id: "probe", job: "", apps: [] }).ok);
-const endpoint = { ...app.gateway.endpoint("probe", "manager"), url: `http://127.0.0.1:${server.port}/mcp` };
-const pinned = browserServer(codexHome.cuaRepl, join(browserUseFolder(home), "probe.sock"));
-assert(pinned);
-const { command, args, env } = withScreenLease(pinned, endpoint, "browser");
-const runtime = Bun.spawn([command, ...args], {
-  stdin: "pipe",
-  stdout: "pipe",
-  stderr: "inherit",
-  env: { ...process.env, ...env },
-});
-type Part = { type: string; text?: string; data?: string };
-type Reply = { id?: number; method?: string; result?: { content?: Part[]; isError?: boolean } };
-const replies = new Map<number, (reply: Reply) => void>();
-let heard = "";
-void (async () => {
-  let buffer = "";
-  for await (const chunk of runtime.stdout.pipeThrough(new TextDecoderStream())) {
-    buffer += chunk;
-    const lines = buffer.split("\n");
-    buffer = lines.pop()!;
-    for (const line of lines) {
-      heard += line;
-      const reply = JSON.parse(line) as Reply;
-      if (reply.id && !reply.method) replies.get(reply.id)?.(reply);
-    }
-  }
-})();
-let id = 0;
-function send(method: string, params: object) {
-  const mine = ++id;
-  runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: mine, method, params })}\n`);
-  runtime.stdin.flush();
-  return Promise.race([
-    new Promise<Reply>((done) => replies.set(mine, done)),
-    Bun.sleep(30_000).then(() => {
-      throw new Error(`${method} did not answer`);
-    }),
-  ]);
-}
-async function js(code: string) {
-  const { result } = await send("tools/call", { name: "js", arguments: { code } });
-  const text = result?.content?.map((part) => part.text ?? "").join("\n") ?? "";
-  assert(!result?.isError, text);
-  return { text, pictures: result?.content?.filter((part) => part.type === "image") ?? [] };
+const launched = browserLaunch(app, home, server.port!);
+const { endpoint } = launched;
+const browser = browserTool(launched);
+let answers = "";
+async function use(name: string, input: object = {}) {
+  const { text, picture, failed } = await browser.call(name, input);
+  assert(!failed, `${name}: ${text}`);
+  return { text, picture };
 }
 async function saveKey(input: object) {
   const response = await fetch(endpoint.url, {
@@ -98,7 +58,7 @@ async function saveKey(input: object) {
     body: JSON.stringify({ id: 1, method: "tools/call", params: { name: "save_key", arguments: input } }),
   });
   const text = await response.text();
-  heard += text;
+  answers += text;
   return JSON.parse(text).result.content[0].text as string;
 }
 const ok = (label: string) => console.log(`ok ${label}`);
@@ -136,45 +96,43 @@ const pages = Bun.serve({
 });
 
 try {
-  await send("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: { elicitation: {} },
-    clientInfo: { name: "chitti-e2e", version: "1" },
-  });
-  runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  await browser.start();
   assert(app.dispatch(crypto.randomUUID(), { type: "chat.send", botId: "probe", text: "hold" }).ok);
-  await js(`var tab = await cua.createBrowserTab("1", "about:blank");`);
+  const tab = /^(t\d+) /.exec((await use("browser_open", { url: "about:blank" })).text)?.[1];
   const look = async (address: string, shot?: string) => {
-    await js(`await tab.goto(${JSON.stringify(address)}); await new Promise((r) => setTimeout(r, 900));`);
-    const { pictures } = await js("await tab.getScreenshot();");
-    const [picture] = pictures;
-    assert(picture?.data, "a screenshot came back");
-    if (shot) await writeFile(join(out, `${shot}.png`), Buffer.from(picture.data, "base64"));
-    return picture.data;
+    await use("browser_open", { url: address, tabId: tab });
+    await Bun.sleep(900);
+    const { picture } = await use("browser_screenshot");
+    assert(picture, "a screenshot came back");
+    if (shot) await writeFile(join(out, `${shot}.jpg`), Buffer.from(picture, "base64"));
+    return picture;
   };
   for (const [name, key] of Object.entries(pageKeys)) {
     const address = `${pages.url}${encodeURIComponent(name)}`;
     const picture = await look(address, name.replaceAll(" ", "-"));
     const read = [
-      await js("await tab.getAXState({ disableDiffing: true });"),
-      await js(
-        `nodeRepl.write(await tab.playwright.evaluate(() => document.documentElement.outerHTML + document.body.innerText + (document.querySelector("#k").value ?? "")))`,
-      ),
+      await use("browser_snapshot", { mode: "full" }),
+      await use("browser_read"),
+      await use("browser_run", { code: `return nodes("").map((node) => node.name + node.states.join())` }),
     ];
     for (const { text } of read) assert(!text.includes(key.slice(0, 14)), `${name}: ${text.slice(0, 400)}`);
     assert((await look(`${address}/twin`)) === picture, `${name}: the picture depends on the key`);
-    ok(`${name}: hidden from the page tree, scripts and screenshots`);
+    ok(`${name}: hidden from snapshots, reading, scripts and screenshots`);
   }
 
-  await js(`await tab.goto("${cloud.url}credentials"); await new Promise((r) => setTimeout(r, 500));`);
+  await use("browser_open", { url: `${cloud.url}credentials`, tabId: tab });
   const steps = await saveKey({ service: "google-maps" });
   assert.match(steps, /^No key shows on 127\.0\.0\.1 yet\. Steps:/);
-  await js(`await tab.playwright.getByRole("button", { name: "Create API key" }).click({});
-    await tab.playwright.getByRole("button", { name: "Create", exact: true }).click({});
-    await new Promise((r) => setTimeout(r, 700));`);
-  await js("await tab.getAXStateAndScreenshot();").then(async ({ pictures }) =>
-    writeFile(join(out, "key-created.png"), Buffer.from(pictures[0]!.data!, "base64")),
-  );
+  const createKey = () =>
+    use("browser_act", {
+      actions: [
+        { type: "click", name: "Create API key" },
+        { type: "click", name: "Create" },
+        { type: "wait", text: "Your API key" },
+      ],
+    });
+  await createKey();
+  await writeFile(join(out, "key-created.jpg"), Buffer.from((await use("browser_screenshot")).picture!, "base64"));
   const [first] = cloud.secrets;
   const listed = await saveKey({ service: "google-maps" });
   const ref = /^(\w+) "Your API key/m.exec(listed)?.[1];
@@ -183,23 +141,25 @@ try {
   assert.equal(kept, first);
   ok("save_key reads the key from the dialog's field, tests it and keeps it");
 
-  const answer = await js(
-    `var answers = await cua.createBrowserTab("1", "${cloud.url}state"); nodeRepl.write(await answers.playwright.locator("body").innerText({}));`,
-  );
+  const answer = await use("browser_open", { url: `${cloud.url}state` });
   assert(answer.text.includes(KEY_HIDDEN), answer.text);
   ok("a site's own answer, opened as a page, has the key hidden");
 
-  await js(`await tab.playwright.getByRole("button", { name: "Close" }).click({});
-    await tab.playwright.getByRole("button", { name: "Show key" }).click({});`);
+  await use("browser_act", {
+    tabId: tab,
+    actions: [
+      { type: "click", name: "Close" },
+      { type: "click", name: "Show key" },
+    ],
+  });
   const again = await saveKey({ service: "google-maps" });
   const shownRef = /^(\w+) "[^"]*key hidden by Chitti/m.exec(again)?.[1];
   assert(shownRef, again);
   assert.match(await saveKey({ service: "google-maps", key: shownRef }), /^saved\. /);
   ok("and from the row Show key opens; the same key again needs no card");
 
-  await js(`await tab.playwright.getByRole("button", { name: "Create API key" }).click({});
-    await tab.playwright.getByRole("button", { name: "Create", exact: true }).click({});
-    await new Promise((r) => setTimeout(r, 700));`);
+  await use("browser_run", { code: `use("${tab}")` });
+  await createKey();
   const second = /^(\w+) "Your API key/m.exec(await saveKey({ service: "google-maps" }))![1]!;
   const replacing = saveKey({ service: "google-maps", key: second });
   const card = await (async () => {
@@ -227,10 +187,10 @@ try {
   ok("a second key asks him first, and No keeps the old one");
 
   for (const key of [...Object.values(pageKeys), ...cloud.secrets])
-    assert(!heard.includes(key.slice(0, 14)), "a key reached the bot");
+    assert(!(browser.heard() + answers).includes(key.slice(0, 14)), "a key reached the bot");
   ok("nothing the bot heard in this run has any of the made-up keys");
 } finally {
-  runtime.kill();
+  browser.runtime.kill();
   pages.stop(true);
   cloud.stop();
   await server.stop(true);
