@@ -8,7 +8,7 @@ import { FakeHarness } from "../harness/fakeHarness.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
 import { afterConcurrentTest, concurrentTest as test } from "../testFixtures.ts";
-import type { RestEvent, ScreenEvent } from "./screenTools.ts";
+import type { ScreenEvent } from "./screenTools.ts";
 
 type Surface = "browser" | "computer";
 type Card = ReturnType<ReturnType<typeof createChitti>["log"]["state"]>["cards"][string];
@@ -68,22 +68,17 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
       signal,
     });
 
-  function call(botId: string, surface: Surface, options: { since?: number; worker?: string; resting?: true } = {}) {
+  function call(botId: string, surface: Surface, options: { since?: number; worker?: string } = {}) {
     const controller = new AbortController();
-    const events: (ScreenEvent | RestEvent)[] = [];
+    const events: ScreenEvent[] = [];
     const ended = (async () => {
-      const response = await guard(
-        botId,
-        { surface, since: options.since, resting: options.resting },
-        controller.signal,
-        options.worker,
-      );
+      const response = await guard(botId, { surface, since: options.since }, controller.signal, options.worker);
       let buffer = "";
       for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
         buffer += chunk;
         const lines = buffer.split("\n");
         buffer = lines.pop()!;
-        for (const line of lines) if (line) events.push(JSON.parse(line) as ScreenEvent | RestEvent);
+        for (const line of lines) if (line) events.push(JSON.parse(line) as ScreenEvent);
       }
     })().catch(() => {});
     const types = () => events.map(({ type }) => type);
@@ -91,7 +86,7 @@ function boot({ home = mkdtempSync(join(tmpdir(), "chitti-screen-tools-")), turn
       events,
       types,
       ended,
-      heard: async (type: (ScreenEvent | RestEvent)["type"]) => {
+      heard: async (type: ScreenEvent["type"]) => {
         await until(() => types().includes(type));
         return events.find((event) => event.type === type)!;
       },
@@ -318,21 +313,20 @@ test("OneQuestionPerApp: an app asks once per turn, and a no stays a no until th
   expect(cards()).toHaveLength(3);
 });
 
-test("a run a mail started opens a site before its turn shows in the chat, and still asks nothing it can't show", async () => {
+test("a run a mail started downloads before its turn shows in the chat, and still asks nothing it can't show", async () => {
   const { log, prompt, cards, access, startTurn } = boot();
   const site = "https://school.example";
-  const visit = { ...downloadPrompt(site), tool_name: "access_browser_origin" };
-  expect(await prompt("school", "browser", visit)).toBe(true);
+  expect(await prompt("school", "browser", downloadPrompt(site))).toBe(true);
   access("school", { downloads: "ask" });
   expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
   expect(await prompt("school", "computer", appPrompt("Notes"))).toBe(false);
   expect(cards()).toEqual([]);
   access("school", { browser: false });
-  expect(await prompt("school", "browser", visit)).toBe(false);
+  expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
   access("school", { browser: true });
   startTurn("school", "stopped");
   log.append({ type: "turn.stopped", botId: "school", turnId: "stopped" });
-  expect(await prompt("school", "browser", visit)).toBe(false);
+  expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
 });
 
 test("DownloadsPerSite: a yes covers one site for one turn, and switching downloads off closes a waiting question", async () => {
@@ -340,10 +334,7 @@ test("DownloadsPerSite: a yes covers one site for one turn, and switching downlo
   const site = "https://school.example";
   startTurn("school", "forms");
   access("school", { downloads: "ask" });
-  const visit = { ...downloadPrompt(site), tool_name: "access_browser_origin" };
-  expect(await prompt("school", "browser", visit)).toBe(true);
-  expect(await prompt("school", "browser", { ...visit, tool_name: "upload_browser_files" })).toBe(true);
-  expect(await prompt("school", "browser", { ...visit, sensitive_data: "browsing_history" })).toBe(false);
+  expect(await prompt("school", "browser", { ...downloadPrompt(site), tool_name: "browser_history" })).toBe(false);
   expect(await prompt("school", "browser", downloadPrompt("https://school.example@other.example"))).toBe(false);
   expect(cards()).toEqual([]);
   const download = prompt("school", "browser", downloadPrompt(site));
@@ -366,61 +357,4 @@ test("DownloadsPerSite: a yes covers one site for one turn, and switching downlo
   expect(await prompt("school", "browser", downloadPrompt(site))).toBe(false);
   access("school", { downloads: "allow" });
   expect(await prompt("school", "browser", downloadPrompt(site))).toBe(true);
-});
-
-test("KeepsTabsWhileWorking: a resting bot keeps its tabs until he, Chitti or the end of its work needs them", async () => {
-  const { app, call, waitingCall, startTurn, endTurn, send } = boot();
-  const resting = () => waitingCall("school", "browser", { resting: true });
-  startTurn("school");
-
-  const beside = await resting();
-  const other = call("school", "browser", { worker: "ana" });
-  await other.heard("held");
-  expect(beside.types()).toEqual([]);
-  await other.finish();
-  await until(() => !app.log.state().leases[browserResource("school")]);
-  expect(beside.types()).toEqual([]);
-  await beside.finish();
-
-  const taken = await resting();
-  send({ type: "screen.take", botId: "school", itemId: null, screen: "tab" });
-  await taken.heard("let-go");
-  await taken.finish();
-  send({ type: "screen.give", botId: "school", heldMs: 1000, cancel: false });
-
-  const typedFor = await resting();
-  const permit = await app.leases.waitForScreen(browserResource("school"), "school", new AbortController().signal);
-  await typedFor.heard("let-go");
-  permit.close();
-  const next = await waitingCall("school", "browser");
-  await typedFor.finish();
-  await next.heard("held");
-  await next.finish();
-
-  const finished = await resting();
-  endTurn("school");
-  await finished.heard("let-go");
-  await finished.finish();
-});
-
-test("OwnTabs: a finished helper lets go of its tabs while the manager and another helper keep theirs", async () => {
-  const { app, call, waitingCall, startTurn, endTurn } = boot();
-  startTurn("school");
-  for (const worker of ["ana", "rowan"])
-    app.log.append({ type: "work.started", botId: "school", workId: worker, worker, task: "Fill the form" });
-  const manager = await waitingCall("school", "browser", { resting: true });
-  const ana = await waitingCall("school", "browser", { resting: true, worker: "ana" });
-  const driving = call("school", "browser", { worker: "rowan" });
-  await driving.heard("held");
-  app.log.append({ type: "work.ended", botId: "school", workId: "ana", status: "completed" });
-  await ana.heard("let-go");
-  await ana.finish();
-  await driving.finish();
-  const rowan = await waitingCall("school", "browser", { resting: true, worker: "rowan" });
-  expect(manager.types()).toEqual([]);
-  endTurn("school");
-  await manager.heard("let-go");
-  expect(rowan.types()).toEqual([]);
-  await manager.finish();
-  await rowan.finish();
 });

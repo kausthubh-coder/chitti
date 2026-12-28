@@ -17,7 +17,7 @@ export type TurnRequest = {
   tools: ToolServer;
   openWork?: () => string[];
   computer?: boolean;
-  browser: { socket: string } | null;
+  browser: { profile: string } | null;
   scripts?: ScriptGrant;
   calls?: CallGate;
   signal: AbortSignal;

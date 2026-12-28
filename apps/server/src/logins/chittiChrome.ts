@@ -7,6 +7,7 @@ import { Cdp } from "./cdp.ts";
 export const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 const ATTACH_TRIES = 4;
+const FOCUSED_TAB_WAIT_MS = 150;
 
 export type Target = { id: string; type: string; url: string; title: string; webSocketDebuggerUrl: string };
 
@@ -112,7 +113,6 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
         "--no-default-browser-check",
         "--window-size=1280,800",
         "--disable-blink-features=AutomationControlled",
-        "--silent-debugger-extension-api",
         ...(opts.headless ? ["--headless=new"] : []),
         "about:blank",
       ],
@@ -193,26 +193,36 @@ export function chittiChrome(opts: { profileDir: string; binary?: string; headle
       const done = new AbortController();
       const signal = AbortSignal.any([done.signal, AbortSignal.timeout(1500)]);
       try {
-        return await Promise.any(
-          pages.map(async (page) => {
-            const cdp = new Cdp(page.webSocketDebuggerUrl, signal);
-            try {
-              const result = await cdp.send<{ result: { value: boolean } }>(
-                "Runtime.evaluate",
-                {
-                  expression: "document.visibilityState === 'visible'",
-                  returnByValue: true,
-                },
-                undefined,
-                signal,
-              );
-              if (!result.result.value) throw new Error("Hidden tab");
-              return page;
-            } finally {
-              cdp.close();
-            }
+        const looks = pages.map(async (page) => {
+          const cdp = new Cdp(page.webSocketDebuggerUrl, signal);
+          try {
+            const { result } = await cdp.send<{ result: { value: { shown: boolean; focused: boolean } } }>(
+              "Runtime.evaluate",
+              {
+                expression: "({ shown: document.visibilityState === 'visible', focused: document.hasFocus() })",
+                returnByValue: true,
+              },
+              undefined,
+              signal,
+            );
+            if (!result.value.shown) throw new Error("Hidden tab");
+            return { page, focused: result.value.focused };
+          } finally {
+            cdp.close();
+          }
+        });
+        const shown = await Promise.any(looks).catch(() => null);
+        if (!shown || shown.focused) return shown?.page ?? null;
+        const focused = looks.map((look) =>
+          look.then((other) => {
+            if (!other.focused) throw new Error("Not focused");
+            return other.page;
           }),
-        ).catch(() => null);
+        );
+        return await Promise.race([
+          Promise.any(focused).catch(() => shown.page),
+          Bun.sleep(FOCUSED_TAB_WAIT_MS).then(() => shown.page),
+        ]);
       } finally {
         done.abort();
       }

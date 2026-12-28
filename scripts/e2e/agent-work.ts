@@ -176,7 +176,7 @@ try {
   const result = await chat(
     "Which train to Raleigh on Tuesday fits my usual requirements? Check only the Rail finder tab already open in your browser. Tell me the exact train code, arrival time and fare in one line. No reservation, no other sites or apps.",
   );
-  assert(result.includes(options[1]!.code), "The answer omitted the matching train code.");
+  assert(result.includes(options[1]!.code), `The answer omitted the matching train code: ${result}`);
   assert(/0?9:40/.test(result) && /\b18\b/.test(result), "Missing arrival time or fare.");
   assert.equal(counters.searches, 1);
   assert.equal(counters.exact, 1);

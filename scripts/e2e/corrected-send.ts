@@ -176,7 +176,8 @@ function toolResults(home: string) {
       return message.content.flatMap((block: Record<string, string>) => {
         if (block.type === "tool_use") names.set(block.id!, block.name!);
         const tool = names.get(block.tool_use_id ?? "") ?? "";
-        if (block.type !== "tool_result" || !/use_account|chitti_chrome__js|confirm_action/.test(tool)) return [];
+        if (block.type !== "tool_result" || !/use_account|chitti_chrome__browser_act|confirm_action/.test(tool))
+          return [];
         return [`${tool}: ${JSON.stringify(block.content).slice(0, 220)}`];
       });
     });

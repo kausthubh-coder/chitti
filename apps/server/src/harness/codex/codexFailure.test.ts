@@ -113,7 +113,7 @@ test("a resumed Codex session drops old tools, including native control, when it
   );
   const result = await app.run();
   const session = result.session;
-  const browser = { socket: "/tmp/fake.sock" };
+  const browser = { profile: "/tmp/browsers/school" };
   for (const options of [{ computer: true }, { computer: true, browser }, { browser }, { browser }, {}]) {
     expect((await app.run({ session, ...options })).status).toBe("completed");
   }

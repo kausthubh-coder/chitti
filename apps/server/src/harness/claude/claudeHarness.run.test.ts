@@ -59,8 +59,8 @@ mock.module("@anthropic-ai/claude-agent-sdk", () => ({
             parent_tool_use_id: null,
             message: {
               content: [
-                { type: "tool_use", id: "navigation", name: "mcp__chitti_chrome__js" },
-                { type: "tool_use", id: "refused", name: "mcp__chitti_chrome__js" },
+                { type: "tool_use", id: "navigation", name: "mcp__chitti_chrome__browser_act" },
+                { type: "tool_use", id: "refused", name: "mcp__chitti_chrome__browser_act" },
               ],
             },
           };
@@ -711,10 +711,15 @@ test("Claude can use only registered Chitti servers and refuses additional provi
   };
   try {
     const job = request(null, new AbortController().signal);
-    await harness.run({ ...job, computer: true, browser: { socket: "/tmp/chitti-test.sock" } }, () => {});
+    await harness.run({ ...job, computer: true, browser: { profile: "/tmp/browsers/school" } }, () => {});
     const permission = jobs[0]!.canUseTool!;
     const context = { signal: job.signal, toolUseID: "job", requestId: "request" };
-    for (const name of ["mcp__chitti__chat_history", "mcp__chitti_chrome__js", "mcp__cua_repl__js", "WebSearch"])
+    for (const name of [
+      "mcp__chitti__chat_history",
+      "mcp__chitti_chrome__browser_act",
+      "mcp__cua_repl__js",
+      "WebSearch",
+    ])
       expect(await permission(name, { value: "data" }, context)).toEqual({
         behavior: "allow",
         updatedInput: { value: "data" },

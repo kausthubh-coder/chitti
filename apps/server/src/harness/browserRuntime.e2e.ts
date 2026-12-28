@@ -1,19 +1,17 @@
 import { strict as assert } from "node:assert";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ScreenAccess } from "@chitti/core/protocol";
 import { createChitti } from "../app.ts";
 import { startHttp } from "../http/server.ts";
 import { trustLocal } from "../http/whoIs.ts";
-import { browserUseFolder } from "../screen/browserUse.ts";
-import { browserServer, withScreenLease } from "./browserUse.logic.ts";
+import { BROWSER_IDLE_MS } from "../screen/browsers.logic.ts";
+import { browserLaunch, browserTool, type Reply } from "./browserTool.fixture.ts";
 import { BrowserScripts } from "./claude/browserScripts.ts";
-import { prepareCodexHome } from "./codex/codexHome.ts";
 import { FakeHarness } from "./fakeHarness.ts";
 
-const home = await mkdtemp(join(tmpdir(), "chitti-browser-runtime-"));
-const codexHome = prepareCodexHome(join(home, "codex"));
-assert(codexHome.cuaRepl, "ChatGPT's computer use plugin is installed on this Mac");
+const home = await realpath(await mkdtemp(join(tmpdir(), "chitti-browser-runtime-")));
 const app = createChitti({
   home,
   toolsBaseUrl: "http://127.0.0.1:0",
@@ -31,44 +29,9 @@ const server = startHttp({
   whoIs: trustLocal,
 });
 assert(app.dispatch(crypto.randomUUID(), { type: "bot.create", id: "probe", job: "", apps: [] }).ok);
-
-const endpoint = { ...app.gateway.endpoint("probe", "worker"), url: `http://127.0.0.1:${server.port}/mcp` };
-const pinned = browserServer(codexHome.cuaRepl, join(browserUseFolder(home), "probe.sock"));
-assert(pinned);
-const { command, args, env } = withScreenLease(pinned, endpoint, "browser");
-const runtime = Bun.spawn([command, ...args], {
-  stdin: "pipe",
-  stdout: "pipe",
-  stderr: "inherit",
-  env: { ...process.env, ...env },
-});
-type Reply = { id?: number; method?: string; result?: { content?: { text?: string }[]; isError?: boolean } };
-const replies = new Map<number, (reply: Reply) => void>();
-void (async () => {
-  let buffer = "";
-  const decoder = new TextDecoder();
-  for await (const chunk of runtime.stdout) {
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop()!;
-    for (const line of lines) {
-      const reply = JSON.parse(line) as Reply;
-      if (reply.id && !reply.method) replies.get(reply.id)?.(reply);
-    }
-  }
-})();
-let id = 0;
-function send(method: string, params: object) {
-  const mine = ++id;
-  runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: mine, method, params })}\n`);
-  runtime.stdin.flush();
-  return Promise.race([
-    new Promise<Reply>((resolve) => replies.set(mine, resolve)),
-    Bun.sleep(60_000).then(() => {
-      throw new Error(`${method} did not answer`);
-    }),
-  ]);
-}
+const launched = browserLaunch(app, home, server.port!);
+const { endpoint, launch } = launched;
+const { runtime, send, start, call } = browserTool(launched);
 
 const site = Bun.serve({
   port: 0,
@@ -82,15 +45,13 @@ const site = Bun.serve({
     return new Response(
       `<title>Page</title><a href="${pathname}/next">Next</a><form method="post"><input name="note"></form>
         <button onclick="if (confirm('Leave?')) location.href += '/agreed'">Agree</button>
-        <a href="/statement.csv" download>Statement</a>`,
+        <a href="/statement.csv">Statement</a>`,
       { headers: { "content-type": "text/html" } },
     );
   },
 });
 const LINK = 'document.querySelector("a").click()';
 const FORM = "document.forms[0].submit()";
-const REDIRECT = 'setTimeout(() => (location.href += "/redirected"), 300)';
-const POPUP = 'void window.open(location.href + "/popup")';
 
 async function waitFor(what: string, check: () => Promise<boolean>) {
   const deadline = Date.now() + 5000;
@@ -111,65 +72,73 @@ async function loads(path: string, action: string, end: string) {
   return Date.now() - startedAt;
 }
 
+async function ok(name: string, input: object = {}) {
+  const { text, failed } = await call(name, input);
+  assert(!failed, `${name}: ${text}`);
+  return text;
+}
+const act = (...actions: object[]) => ok("browser_act", { actions });
+const refOf = (text: string, name: string) => {
+  const ref = new RegExp(`(e\\d+) \\w+ "${name}"`).exec(text)?.[1];
+  assert(ref, `${name} is in ${text}`);
+  return ref;
+};
+const downloads = (access: ScreenAccess["downloads"]) =>
+  assert(
+    app.dispatch(crypto.randomUUID(), {
+      type: "bot.update",
+      botId: "probe",
+      patch: { screenAccess: { browser: true, mac: true, downloads: access } },
+    }).ok,
+  );
+
 try {
-  await send("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: { elicitation: {} },
-    clientInfo: { name: "chitti-e2e", version: "1" },
-  });
-  runtime.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-  const js = async (code: string) => {
-    const { result } = await send("tools/call", { name: "js", arguments: { code } });
-    const text = result?.content?.map((part) => part.text).join("\n") ?? "";
-    assert(!result?.isError, text);
-    return text;
-  };
-  assert.match(await js('nodeRepl.write("browsers: " + (await cua.listBrowsers()).length)'), /browsers: 1/);
-  console.log("ok the runtime Chitti starts for a bot lists that bot's Chrome");
+  await start();
+  const { result } = await send("tools/list", {});
+  assert.deepEqual(
+    result?.tools?.map((tool) => (tool as { name: string }).name),
+    ["open", "act", "snapshot", "read", "find", "run", "screenshot", "tabs"].map((name) => `browser_${name}`),
+  );
+  assert.match(await ok("browser_tabs"), /t1 .*about:blank/);
+  console.log("ok the browser server Chitti starts for a bot opens that bot's Chrome and lists its tab");
 
   assert(app.dispatch(crypto.randomUUID(), { type: "chat.send", botId: "probe", text: "hold" }).ok);
   const chrome = await app.browsers.chromeFor("probe");
-  for (const page of ["alone", "his"]) await chrome.open(`${site.url}${page}`);
+  await chrome.open(`${site.url}his`);
   await waitFor("his page", async () => (await chrome.pages()).some((page) => page.url.endsWith("/his")));
-  const untouched = [await loads("/alone", LINK, "/alone/next"), await loads("/alone/next", FORM, "/next/posted")];
-  await js(`var mine = await cua.createBrowserTab("1"); await mine.goto("${site.url}mine");
-    var tabs = await cua.listTabs({ browser: "1", emit: false });
-    var his = await cua.getTab(tabs.find((tab) => tab.url.endsWith("/his")).id, { browser: "1" });`);
-  const opened = [
-    await loads("/his", LINK, "/his/next"),
-    await loads("/his/next", FORM, "/his/next/posted"),
-    await loads("/mine", LINK, "/mine/next"),
-    await loads("/mine/next", REDIRECT, "/mine/next/redirected"),
-    await loads("/mine/next/redirected", POPUP, "/redirected/popup"),
-  ];
-  assert(Math.max(...opened) < Math.max(...untouched) + 2000, `${opened} ms against ${untouched} ms`);
-  assert.match(
-    await js('nodeRepl.write((await his.url()) + " " + (await mine.url()))'),
-    /his\/next\/posted .*mine\/next\/redirected/,
-  );
-  console.log(
-    `ok pages open between the bot's calls in ${opened.join(", ")} ms (${untouched.join(", ")} ms in a tab the bot never used), and its next call sees them`,
-  );
+  const mine = await ok("browser_open", { url: `${site.url}mine` });
+  assert.match(mine, /button "Agree"/);
+  await loads("/his", LINK, "/his/next");
+  await loads("/his/next", FORM, "/his/next/posted");
+  await loads("/mine", LINK, "/mine/next");
+  assert.match(await ok("browser_tabs"), /his\/next\/posted[\s\S]*current "Page" [^\n]*mine\/next/);
+  console.log("ok pages open between the bot's calls, in its own tab and in his, and its next call sees them");
 
-  const button = /(\d+) button Agree/.exec(await js("await mine.getAXState({ disableDiffing: true });"))?.[1];
-  await Bun.sleep(1000);
-  await js(`await mine.setValue(${button} - 1, "Rowan"); nodeRepl.write("typed")`);
-  await js(`await mine.click(${button} - 1)`);
-  assert.match(
-    await js('nodeRepl.write(await mine.playwright.evaluate(() => document.querySelector("[name=note]").value))'),
-    /Rowan/,
-  );
-  console.log("ok element numbers from one call still work in the next ones");
+  const seen = await ok("browser_snapshot");
+  const note = refOf(seen, "note");
+  await act({ type: "fill", ref: note, text: "Rowan" });
+  assert.match(await ok("browser_snapshot"), new RegExp(`${note} textbox "note" (focused )?= "Rowan"`));
+  console.log("ok refs from one call still work in the next ones");
 
-  const saved = await js(`var download = mine.playwright.waitForEvent("download", { timeoutMs: 8000 });
-    await mine.playwright.getByRole("link", { name: "Statement" }).click({});
-    await download;
-    nodeRepl.write("saved");`);
-  assert.match(saved, /saved/);
-  console.log("ok a call can start by waiting for a download");
+  const saved = await act({ type: "click", name: "Statement" });
+  assert(saved.includes(`Downloaded "statement.csv" to ${join(home, "downloads", "statement.csv")}`), saved);
+  assert.equal(await readFile(join(home, "downloads", "statement.csv"), "utf8"), "month,total");
+  downloads("deny");
+  assert.match(await act({ type: "click", name: "Statement" }), /was not allowed/);
+  downloads("ask");
+  const asking = act({ type: "click", name: "Statement" });
+  const openApproval = () =>
+    Object.values(app.log.state().cards).find(({ status, card }) => status === "open" && card.type === "approval");
+  await waitFor("his download card", async () => !!openApproval());
+  const card = openApproval()!;
+  assert(card.card.type === "approval");
+  assert.equal(card.card.title, `Let probe download from ${new URL(site.url).host} this turn?`);
+  const answer = { type: "card.answer", botId: "probe", itemId: card.id, answer: { type: "approve" } } as const;
+  assert(app.dispatch(crypto.randomUUID(), answer).ok);
+  assert.match(await asking, /Downloaded "statement.csv" to .*statement \(2\)\.csv/);
+  console.log("ok a download lands in the bot's folder, asks him when it should, and is refused when it must be");
 
-  const agree = `await mine.playwright.getByRole("button", { name: "Agree" }).click({})`;
-  await send("tools/call", { name: "js", arguments: { code: agree } });
+  assert.match(await act({ type: "click", name: "Agree" }), /dialog confirm "Leave\?"/);
   const answered = await fetch(endpoint.url, {
     method: "POST",
     headers: {
@@ -185,38 +154,39 @@ try {
     }),
   });
   assert.match(await answered.text(), /Accepted the confirm/);
-  await waitFor("/agreed", async () => (await chrome.pages()).some((page) => page.url.endsWith("/redirected/agreed")));
-  assert.match(await js('nodeRepl.write(await mine.playwright.locator("a").first().innerText({}))'), /Next/);
-  console.log("ok a page moves on when its dialog is answered between calls, and the bot can read it");
+  await waitFor("/agreed", async () => (await chrome.pages()).some((page) => page.url.endsWith("/next/agreed")));
+  assert.match(await ok("browser_snapshot"), /next\/agreed[\s\S]*link "Next"/);
+  console.log("ok a page moves on when page_dialog answers it between calls, and the bot can read it");
 
-  await send("tools/call", { name: "js_reset", arguments: {} });
-  await loads("/his/next/posted", LINK, "/his/next/posted/next");
-  assert.match(await js('nodeRepl.write("hello")'), /getAXState/);
-  console.log("ok a reset lets go of the tabs too, and the next call still explains the API");
+  const front = async () => URL.parse((await chrome.activePage(await chrome.pages()))?.url ?? "")?.pathname;
+  await ok("browser_open", { url: `${site.url}front` });
+  assert.equal(await front(), "/front");
+  await ok("browser_run", { code: `use("t2"); return tabs()` });
+  assert.equal(await front(), "/his/next/posted");
+  await ok("browser_run", { code: `use("t3"); return tabs()` });
+  assert.equal(await front(), "/mine/next/agreed");
+  console.log("ok the live view follows the tab the bot works in");
 
-  const cut = send("tools/call", {
-    name: "js",
-    arguments: {
-      code: `var tabs = await cua.listTabs({ browser: "1", emit: false });
-        for (const tab of tabs) if (tab.url.includes("/his")) await cua.getTab(tab.id, { browser: "1" });
-        await new Promise((resolve) => setTimeout(resolve, 40_000));`,
-    },
+  const cut = call("browser_act", {
+    actions: [
+      { type: "wait", text: "Never here" },
+      { type: "click", name: "Next" },
+    ],
   });
-  await Bun.sleep(3000);
+  await Bun.sleep(1500);
   const take = { type: "screen.take", botId: "probe", itemId: null, screen: "tab" } as const;
   assert(app.dispatch(crypto.randomUUID(), take).ok);
-  await loads("/his/next/posted/next", LINK, "/posted/next/next");
+  await loads("/his/next/posted", LINK, "/posted/next");
   const { epoch } = app.log.state().leases["browser:probe"]!;
-  assert(
-    app.dispatch(crypto.randomUUID(), { type: "screen.give", botId: "probe", heldMs: 1000, cancel: false, epoch }).ok,
-  );
-  assert.match((await cut).result?.content?.[0]?.text ?? "", /gave it back/);
-  assert.match(await js(`nodeRepl.write(JSON.stringify(await cua.listTabs({ browser: "1", emit: false })))`), /mine/);
-  console.log("ok links open while he has the screen after cutting a call, and the bot's own tab is still there");
+  const give = { type: "screen.give", botId: "probe", heldMs: 1000, cancel: false, epoch } as const;
+  assert(app.dispatch(crypto.randomUUID(), give).ok);
+  assert.match((await cut).text, /gave it back/);
+  assert.match(await ok("browser_snapshot"), /mine\/next\/agreed/);
+  console.log("ok when he takes the screen in the middle of a call the bot does nothing more, and keeps its tab after");
 
   const scripts = new BrowserScripts();
-  const turn = async (codes: string[]) => {
-    const script = scripts.take("claude-session", { command, args, cwd: home, env: { ...process.env, ...env } })!;
+  const turn = async (name: string, input: object) => {
+    const script = scripts.take("claude-session", launch)!;
     const heard = new Map<number, (reply: Reply) => void>();
     const transport: Parameters<typeof script.connect>[0] = {
       start: async () => {},
@@ -234,24 +204,23 @@ try {
       clientInfo: { name: "chitti-e2e", version: "1" },
     });
     transport.onmessage?.({ method: "notifications/initialized" });
-    const texts: string[] = [];
-    for (const [index, code] of codes.entries()) {
-      const { result } = await ask(index + 1, "tools/call", { name: "js", arguments: { code } });
-      texts.push(result?.content?.map((part) => part.text).join("\n") ?? "");
-    }
+    const { result } = await ask(1, "tools/call", { name, arguments: input });
     scripts.keep("claude-session", script);
-    return texts;
+    return result?.content?.map((part) => part.text).join("\n") ?? "";
   };
-  const [first] = await turn([`let kept = await cua.createBrowserTab("1", "${site.url}kept");`]);
-  assert.match(first!, /interface PlaywrightAPI/);
-  const [after, again] = await turn(["await kept.getAXState();", "await cua.rewriteDocumentation();"]);
-  assert.match(after!, /button Agree/);
-  assert(after!.length < 2000, "the second turn does not explain the API again");
-  assert.match(again!, /interface PlaywrightAPI/);
+  const kept = refOf(await turn("browser_open", { url: `${site.url}kept` }), "note");
+  const later = await turn("browser_act", { actions: [{ type: "fill", ref: kept, text: "Later" }] });
+  assert.match(later, /textbox "note" (focused )?= "Later"/);
+  console.log("ok a Claude turn's tab and refs still work in its next turn");
+
+  assert(app.dispatch(crypto.randomUUID(), { type: "turn.stop", botId: "probe" }).ok);
+  await waitFor("the bot to stop", async () => !app.runner.isRunning("probe"));
+  await app.browsers.sweep(Date.now() + BROWSER_IDLE_MS + 1000);
+  assert.equal((await chrome.pages()).length, 0);
+  assert.match((await call("browser_snapshot")).text, /You have no tab open yet|No open tab/);
+  assert.match(await ok("browser_open", { url: `${site.url}again` }), /button "Agree"/);
   scripts.close();
-  console.log(
-    `ok a Claude turn's tab variable works in the next turn, and the API is explained once: ${first!.length} characters, then ${after!.length}`,
-  );
+  console.log("ok after Chrome closes for being idle, the bot's next call opens it again");
 } finally {
   runtime.kill();
   site.stop(true);

@@ -1,0 +1,370 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type BrowserContext, chromium, type Page } from "playwright-core";
+import { BrowserAgent } from "./browserAgent.ts";
+import { chromeTabs } from "./chromeTabs.ts";
+import { createDownloads } from "./downloads.ts";
+import type { Action, ToolName } from "./tools.ts";
+
+let folder: string;
+let context: BrowserContext;
+let nextSite = 0;
+const sites = new Map<string, Record<string, string>>();
+const server = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch(request) {
+    const { pathname, host } = new URL(request.url);
+    const [, site = "", ...rest] = pathname.split("/");
+    if (rest[0] === "stock.csv")
+      return new Response("part,stock", { headers: { "content-disposition": "attachment; filename=stock.csv" } });
+    const html = sites.get(site)?.[`/${rest.join("/")}`]?.replaceAll("OTHER", host.replace("127.0.0.1", "localhost"));
+    return new Response(`<!doctype html>${html ?? "Missing"}`, {
+      status: html === undefined ? 404 : 200,
+      headers: { "content-type": "text/html" },
+    });
+  },
+});
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "chitti-browser-agent-"));
+  context = await chromium.launchPersistentContext(join(folder, "profile"), {
+    channel: "chrome",
+    headless: true,
+    args: ["--remote-debugging-port=0"],
+  });
+  context.on("dialog", () => {});
+}, 60_000);
+afterAll(async () => {
+  await context?.close();
+  await server.stop(true);
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}, 60_000);
+
+type Reply = { content: { type: string; text?: string; data?: string }[]; isError?: boolean };
+
+async function setup(body: string | Record<string, string>, { settleMs = 2500, allow = true } = {}) {
+  const name = `s${++nextSite}`;
+  sites.set(name, typeof body === "string" ? { "/": body } : body);
+  const asked: string[] = [];
+  const chrome = chromeTabs(join(folder, "profile"));
+  const downloads = createDownloads(chrome, folder, async (origin) => {
+    asked.push(origin);
+    return allow;
+  });
+  const agent = new BrowserAgent(chrome, downloads, folder, settleMs);
+  const call = async (tool: ToolName, args: object = {}, signal?: AbortSignal) => {
+    const reply = (await agent.call(tool, args, signal)) as Reply;
+    return { ...reply, text: reply.content.map(({ text }) => text ?? "").join("\n") };
+  };
+  const url = `${server.url}${name}/`;
+  const opened = (await call("browser_open", { url })).text;
+  const page = context.pages().findLast((candidate) => candidate.url() === url)!;
+  return {
+    asked,
+    call,
+    chrome,
+    opened,
+    page,
+    url,
+    act: async (...actions: Action[]) => (await call("browser_act", { actions })).text,
+    snapshot: async (options: object = {}) => (await call("browser_snapshot", options)).text,
+    run: async (code: string) => (await call("browser_run", { code })).text,
+    async [Symbol.asyncDispose]() {
+      await chrome.disconnect();
+      await Promise.all(
+        context
+          .pages()
+          .slice(1)
+          .map((open) => open.close().catch(() => {})),
+      );
+    },
+  };
+}
+
+function ref(snapshot: string, name: string) {
+  const id = snapshot.match(new RegExp(`(e\\d+) \\w+ "${name}"`))?.[1];
+  if (!id) throw new Error(`Missing ${name} in ${snapshot}`);
+  return id;
+}
+const value = (page: Page, selector: string) => page.locator(selector).inputValue();
+
+test("keeps refs for unchanged elements and rejects ones that were replaced", async () => {
+  await using app = await setup(`<h1>Preferences</h1><input aria-label="Name"><button>Replace</button>
+    <button onclick="this.remove()">Archive</button>
+    <script>document.querySelector("button").onclick=()=>{
+      const b=document.querySelectorAll("button")[1]; b.replaceWith(b.cloneNode(true))
+    }</script>`);
+  const archive = ref(app.opened, "Archive");
+  const name = ref(app.opened, "Name");
+  const result = await app.act(
+    { type: "fill", ref: name, text: "Sam Rivera" },
+    { type: "click", ref: ref(app.opened, "Replace") },
+    { type: "click", ref: archive },
+    { type: "fill", ref: name, text: "Wrong" },
+  );
+  expect(result).toContain(`stopped at click ${archive}. 1 later action not run. Stale ref`);
+  expect(await value(app.page, "input")).toBe("Sam Rivera");
+  const second = await app.snapshot();
+  expect(ref(second, "Name")).toBe(name);
+  expect(ref(second, "Archive")).not.toBe(archive);
+});
+
+test("works inside shadow roots and frames, shows ordinary values and hides secret ones", async () => {
+  await using app = await setup({
+    "/": `<input type=password aria-label="Password" value="hunter2"><input aria-label="Verification code" autocomplete="one-time-code" value="991122">
+      <input aria-label="Laptop model" value="Air 13"><input name="cardNumber" value="4111">
+      <iframe src="same"></iframe><iframe src="http://OTHER/s${nextSite + 1}/away"></iframe>
+      <div id=host></div><script>host.attachShadow({mode:"open"}).innerHTML='<button onclick="this.textContent=123">Show</button>'</script>`,
+    "/same": '<input aria-label="Same">',
+    "/away": '<input aria-label="Other">',
+  });
+  const snap = await app.snapshot({ mode: "full" });
+  for (const secret of ["hunter2", "991122", "4111"]) expect(snap).not.toContain(secret);
+  expect(snap.match(/filled/g)).toHaveLength(3);
+  expect(snap).toContain('textbox "Laptop model" = "Air 13"');
+  const reply = await app.act(
+    { type: "fill", ref: ref(snap, "Same"), text: "A" },
+    { type: "fill", ref: ref(snap, "Other"), text: "B" },
+    { type: "fill", ref: ref(snap, "Password"), text: "typed-by-bot" },
+    { type: "click", ref: ref(snap, "Show") },
+  );
+  expect(reply).toContain('button "123"');
+  expect(reply).toContain('textbox "Other" = "B"');
+  expect(reply).not.toContain("typed-by-bot");
+  expect(await value(app.page, "[type=password]")).toBe("typed-by-bot");
+  expect(await app.page.frame({ url: /same/ })?.locator("input").inputValue()).toBe("A");
+  expect(await app.page.frame({ url: /away/ })?.locator("input").inputValue()).toBe("B");
+});
+
+test("one batch opens a site-made dropdown, waits for its options and picks one by name", async () => {
+  await using app = await setup(`<div id=box style="cursor:pointer">Delivery window</div><p id=said>Not set</p>
+    <button disabled id=go onclick="said.textContent='Booked '+box.textContent">Book</button>
+    <script>box.addEventListener("click",()=>setTimeout(()=>{
+      const list=document.body.appendChild(document.createElement("div"));
+      for(const t of ["Morning","Evening","Evening express"]){const o=list.appendChild(document.createElement("div"));
+        o.textContent=t;o.style.cursor="pointer";o.onclick=()=>{box.textContent=t;list.remove();setTimeout(()=>go.disabled=false,200)}}
+    },300))</script>`);
+  expect(
+    await app.act({ type: "select", name: "Delivery window", text: "evening" }, { type: "click", name: "Book" }),
+  ).toContain('"Booked Evening"');
+});
+
+test("a menu that closes when its page loses focus stays open between calls, in a tab behind another", async () => {
+  await using app = await setup(`<button onclick="menu.hidden=false">Menu</button><div id=menu hidden>
+    <button onclick="document.title='Picked'">Rename</button></div>
+    <script>addEventListener("blur",()=>menu.hidden=true);document.addEventListener("visibilitychange",()=>menu.hidden=true)</script>`);
+  await context.newPage();
+  await app.act({ type: "click", name: "Menu" });
+  await app.act({ type: "click", name: "Rename" });
+  expect(await app.page.title()).toBe("Picked");
+});
+
+test("says what covers a target, then carries on once it is closed", async () => {
+  await using app = await setup(`<button onclick="this.textContent='Started'">Start</button>
+    <div role=dialog aria-label="Cookie choices" style="position:fixed;inset:0;background:#fff">
+    <button onclick="this.parentNode.remove()">Reject</button></div>`);
+  expect(await app.act({ type: "click", name: "Start" })).toMatch(
+    /Covered by dialog "Cookie choices"\. Close or answer that first, with e\d+ button "Reject"\./,
+  );
+  expect(await app.act({ type: "click", name: "Reject" }, { type: "click", name: "Start" })).toContain('"Started"');
+});
+
+test("says when a reply is the whole page, and never when something is missing", async () => {
+  const whole = "All text and controls on this page:";
+  await using app = await setup({
+    "/": `<h1>Billing</h1><p>One switch.</p><a href="#save">Jump</a><button id=save>Save</button><a href="long">Archive</a>`,
+    "/long": `<h1>Archive</h1>${"<p>A long line about the garden shed.</p>".repeat(200)}<button>Next</button>`,
+  });
+  expect(app.opened).toContain(`${whole}\n<page`);
+  expect(await app.snapshot({ mode: "interactive" })).not.toContain(whole);
+  expect(await app.snapshot({ within: ref(app.opened, "Save") })).not.toContain(whole);
+  const jump = await app.act({ type: "click", name: "Jump" });
+  expect(jump).toContain("#save");
+  expect(jump).toContain("Nothing visible changed.");
+  expect(await app.act({ type: "click", name: "Archive" })).not.toContain(whole);
+  expect(await app.snapshot({ mode: "full" })).not.toContain(whole);
+});
+
+test("follows a new tab, answers a dialog, uploads a file by path and saves a download", async () => {
+  await using app = await setup({
+    "/": `<a href="receipt" target=_blank>Receipt</a><button onclick="if(confirm('Archive?'))this.textContent='Archived'">Archive</button>
+      <label style="cursor:pointer">Attach CV<input type=file hidden onchange="this.files[0].text().then(t=>out.textContent=t)"></label><p id=out></p>
+      <a href="stock.csv">Export</a>`,
+    "/receipt": "<title>Receipt 7</title><button>Mark reviewed</button>",
+  });
+  await writeFile(join(folder, "cv.txt"), "Portfolio");
+  expect(await app.act({ type: "click", name: "Archive" })).toContain('dialog confirm "Archive?"');
+  expect(await app.act({ type: "dialog", accept: true })).toContain('button "Archived"');
+  expect(await app.act({ type: "upload", name: "Attach CV", files: ["cv.txt"] })).toContain('"Portfolio"');
+  expect(await app.act({ type: "upload", name: "Attach CV", files: ["gone.txt"] })).toContain("There is no file at");
+  const saved = join(folder, "downloads", "stock.csv");
+  expect(await app.act({ type: "click", name: "Export" })).toContain(`Downloaded "stock.csv" to ${saved}`);
+  expect(await readFile(saved, "utf8")).toBe("part,stock");
+  expect((await app.call("browser_open", { url: `${app.url}stock.csv` })).text).toContain("stock (2).csv");
+  expect(app.asked).toEqual([server.url.origin, server.url.origin]);
+  const opened = await app.act({ type: "click", name: "Receipt" });
+  expect(opened).toMatch(/opened t\d+, now current/);
+  expect(opened).toContain('button "Mark reviewed"');
+});
+
+test("a download he doesn't allow leaves nothing behind", async () => {
+  await using app = await setup({ "/": '<a href="stock.csv">Export</a>' }, { allow: false });
+  const saved = async () =>
+    (await readdir(join(folder, "downloads")).catch(() => [])).filter((name) => name !== ".arriving");
+  const before = await saved();
+  expect(await app.act({ type: "click", name: "Export" })).toContain('Download of "stock.csv" was not allowed');
+  await Bun.sleep(200);
+  expect(await saved()).toEqual(before);
+  expect(await readdir(join(folder, "downloads", ".arriving"))).toEqual([]);
+});
+
+test("a dialog answered elsewhere no longer blocks the tab", async () => {
+  await using app = await setup(`<button onclick="alert('Saved');this.textContent='Done'">Save</button>`);
+  const seen = Promise.withResolvers<void>();
+  app.page.once("dialog", (dialog) => void dialog.accept().then(seen.resolve));
+  await app.act({ type: "click", name: "Save" });
+  await seen.promise;
+  await Bun.sleep(100);
+  expect(await app.snapshot()).toContain('button "Done"');
+});
+
+test("two workers share one Chrome and keep to their own tabs", async () => {
+  const form = '<input aria-label="Name"><button onclick="this.textContent=\'Saved\'">Save</button>';
+  await using one = await setup(form);
+  await using two = await setup(form);
+  const fill = (app: typeof one, text: string) =>
+    app.act({ type: "fill", name: "Name", text }, { type: "click", name: "Save" });
+  await Promise.all([fill(one, "Ada"), fill(two, "Rowan")]);
+  expect(await value(one.page, "input")).toBe("Ada");
+  expect(await value(two.page, "input")).toBe("Rowan");
+  const chrome = chromeTabs(join(folder, "profile"));
+  const newcomer = new BrowserAgent(
+    chrome,
+    createDownloads(chrome, folder, async () => true),
+    folder,
+  );
+  const lost = (await newcomer.call("browser_snapshot")) as Reply;
+  await chrome.disconnect();
+  expect(lost.isError).toBe(true);
+  expect(lost.content[0]!.text).toContain("You have no tab open yet.");
+  expect(lost.content[0]!.text).toContain(one.url);
+});
+
+test("only the tab the bot went back to has focus, so the live view follows it", async () => {
+  await using app = await setup("<button>First</button>");
+  const first = app.opened.split(" ", 1)[0]!;
+  await app.call("browser_open", { url: `${app.url}?second` });
+  const second = context.pages().at(-1)!;
+  const focus = (page: Page) => page.evaluate(() => document.hasFocus());
+  expect([await focus(app.page), await focus(second)]).toEqual([false, true]);
+  await app.call("browser_snapshot", { tabId: first });
+  expect([await focus(app.page), await focus(second)]).toEqual([true, false]);
+});
+
+test("a stopped call does nothing more, and the next one still finds the tab", async () => {
+  await using app = await setup(`<button onclick="n.textContent=+n.textContent+1">Add</button><p id=n>0</p>`);
+  const stop = new AbortController();
+  const cut = app.call(
+    "browser_act",
+    {
+      actions: [
+        { type: "wait", text: "Never" },
+        { type: "click", name: "Add" },
+      ],
+    },
+    stop.signal,
+  );
+  await Bun.sleep(300);
+  stop.abort();
+  const startedAt = Date.now();
+  expect((await cut).isError).toBe(true);
+  expect(Date.now() - startedAt).toBeLessThan(2000);
+  expect(await app.page.locator("#n").innerText()).toBe("0");
+  expect(await app.act({ type: "click", name: "Add" })).toContain('"1"');
+});
+
+test("scrolls until a late item loads and reads tables and links in page order", async () => {
+  await using app = await setup(`<main><p>See the <a href="guide?page=2&keywords=design">guide</a> first.</p>
+    <table><tr><th>Part</th><th>Stock</th></tr><tr><td>Box</td><td>4</td></tr></table>
+    <div id=list style="height:200px;overflow:auto"></div></main>
+    <script>let n=0;const more=()=>{for(let i=0;i<10;i++)list.insertAdjacentHTML("beforeend","<button style='display:block;height:40px'>Item "+ ++n+"</button>")};
+    more();list.onscroll=()=>{if(n<50&&list.scrollTop+220>=list.scrollHeight)setTimeout(more,150)}</script>`);
+  expect(await app.act({ type: "scroll", text: "Item 37" })).toContain('button "Item 37"');
+  const { text } = await app.call("browser_read");
+  expect(text).toContain(`See the [guide](${app.url}guide?page=2&keywords=design) first.`);
+  expect(text).toContain("| Box | 4 |");
+  expect(await app.act({ type: "scroll", text: "Item 99" })).toContain("Reached the end without finding that text");
+});
+
+test("reports an unsettled page instead of waiting for it", async () => {
+  await using app = await setup(
+    `<button onclick="setInterval(()=>n.textContent=Math.random(),20)">Go</button><p id=n>0</p>`,
+    { settleMs: 600 },
+  );
+  expect(await app.act({ type: "click", name: "Go" })).toMatch(/not settled after \d+ ms: the page keeps changing/);
+});
+
+test("scripts can walk pages but stay inside their limits", async () => {
+  await using app = await setup(`<table><tbody id=rows></tbody></table><button id=next>Next</button>
+    <script>let p=0;const draw=()=>{rows.innerHTML="<tr><td>Row "+ ++p+"</td><td>"+p*2+"</td></tr>";next.disabled=p===3};next.onclick=draw;draw()</script>`);
+  expect(
+    await app.run(`let sum=0;for(;;){sum+=nodes("","row").reduce((t,r)=>t+Number(r.name.split(" | ")[1]),0);
+      const next=nodes("Next","button")[0];if(next.states.includes("disabled"))break;await click(next.ref)}return sum`),
+  ).toContain("12");
+  for (const [code, reason] of [
+    ["while(true){}", "computed for more than 250 ms"],
+    ["return new ArrayBuffer(64*1024*1024)", "Script failed"],
+    ["return fetch('https://example.test')", "'fetch' is not defined"],
+    ["return process.env", "'process' is not defined"],
+    ["return document.title", "'document' is not defined"],
+    ["return require('fs')", "'require' is not defined"],
+  ] as const) {
+    const reply = await app.call("browser_run", { code });
+    expect(reply).toMatchObject({ isError: true });
+    expect(reply.text).toContain(reason);
+  }
+});
+
+test("the Delete key edits text and never acts on a row", async () => {
+  await using app = await setup(
+    `<input aria-label="Name" value="Sam"><div role=option tabindex=0 aria-label="Invoice 4">Invoice 4</div>
+     <script>addEventListener("keydown",e=>{if(/^(Delete|Backspace)$/.test(e.key)&&e.target.localName!=="input")document.title="gone"})</script>`,
+  );
+  const only = "only work in a text field";
+  expect(await app.act({ type: "press", key: "Delete" })).toContain(only);
+  expect(await app.act({ type: "press", name: "Invoice 4", key: "Delete" })).toContain(only);
+  expect(await app.act({ type: "press", name: "Name", key: "End" })).toContain("ok press");
+  expect(await app.act({ type: "press", key: "Backspace" })).toContain("ok press");
+  expect(await value(app.page, "input")).toBe("Sa");
+  expect(await app.page.title()).toBe("");
+});
+
+test("takes a picture, opens an address without https, and says what is wrong with a bad call", async () => {
+  await using app = await setup("<h1>Hello</h1>");
+  const { content } = await app.call("browser_screenshot");
+  expect(content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+  expect(Buffer.from(content[0]!.data!, "base64").subarray(0, 2).toString("hex")).toBe("ffd8");
+  expect((await app.call("browser_open", { url: "file:///etc/hosts" })).text).toBe("Only web addresses open here.");
+  expect((await app.call("browser_act", { actions: [{ type: "fill", ref: "e1" }] })).text).toBe(
+    "Not run. actions.0: fill needs text",
+  );
+  expect((await app.call("browser_open", { url: "http://127.0.0.1:1/" })).text).toContain(
+    "The page did not open: ERR_",
+  );
+});
+
+test("says when Chrome isn't there", async () => {
+  const chrome = chromeTabs(join(folder, "nowhere"));
+  const agent = new BrowserAgent(
+    chrome,
+    createDownloads(chrome, folder, async () => true),
+    folder,
+  );
+  expect(await agent.call("browser_tabs")).toEqual({
+    content: [{ type: "text", text: expect.stringMatching(/^Your Chrome is open, but Chitti can't connect to it/) }],
+    isError: true,
+  });
+});

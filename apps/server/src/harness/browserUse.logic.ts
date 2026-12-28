@@ -25,8 +25,7 @@ export const ComputerPrompt = z.object({
 export const BrowserPrompt = z.object({
   connector_id: z.literal("browser-use"),
   codex_approval_kind: z.literal("mcp_tool_call"),
-  tool_name: z.enum(["access_browser_origin", "upload_browser_files", "download_browser_files"]),
-  sensitive_data: z.never().optional(),
+  tool_name: z.literal("download_browser_files"),
   origin: z
     .string()
     .max(2048)
@@ -61,17 +60,11 @@ export function computerServer(cuaRepl: Record<string, unknown>): StdioServer | 
   };
 }
 
-export function browserServer(cuaRepl: Record<string, unknown>, socket: string): StdioServer | null {
-  const server = computerServer(cuaRepl);
-  if (!server) return null;
+export function browserServer(profile: string, folder: string): StdioServer {
   return {
-    ...server,
-    env: {
-      ...server.env,
-      CUA_REPL_ENABLED_SURFACES: "browser",
-      BROWSER_USE_AVAILABLE_BACKENDS: "chrome",
-      BROWSER_USE_BACKEND_PATHS: socket,
-    },
+    command: process.execPath,
+    args: [join(import.meta.dir, "..", "browser", "browserMcp.ts")],
+    env: { CHITTI_BROWSER_PROFILE: profile, CHITTI_BROWSER_FOLDER: folder },
   };
 }
 

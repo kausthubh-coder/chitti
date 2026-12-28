@@ -184,9 +184,13 @@ export class CodexHarness implements Harness {
     const family = request.model === "astra" ? "astra" : "sol";
     const model = await this.model(family);
     const cuaRepl = this.home?.cuaRepl;
-    const pinned = request.browser && cuaRepl ? browserServer(cuaRepl, request.browser.socket) : null;
     const runtime = { ...cuaRepl, tool_timeout_sec: TOOL_WAIT_MS / 1000 };
-    const browser = pinned && { ...runtime, ...withScreenLease(pinned, request.tools, "browser") };
+    const browser = request.browser && {
+      ...withScreenLease(browserServer(request.browser.profile, request.cwd), request.tools, "browser"),
+      default_tools_approval_mode: "approve",
+      omit_tools_from: ["code_mode", "deferred"],
+      tool_timeout_sec: TOOL_WAIT_MS / 1000,
+    };
     const computer = request.computer && cuaRepl ? computerServer(cuaRepl) : null;
     const sandbox = "workspace-write";
     const config = {
@@ -219,7 +223,7 @@ export class CodexHarness implements Harness {
       config.model_reasoning_effort,
       sandbox,
       !!computer,
-      pinned ? request.browser!.socket : null,
+      request.browser?.profile ?? null,
       request.tools.url,
       Bun.hash(request.tools.token).toString(),
       request.scripts?.folders ?? [],

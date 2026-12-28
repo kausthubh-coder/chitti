@@ -108,10 +108,8 @@ import { webhookRoutines } from "./routines/webhookRoutines.ts";
 import { queueRoutine, routineCommandEvents } from "./scheduler/requests.logic.ts";
 import { openRoutineScheduleView } from "./scheduler/scheduler.ts";
 import { CONTROL_GRACE_MS, createBrowserStreams } from "./screen/browserStream.ts";
-import { needsBrowserTile } from "./screen/browsers.logic.ts";
+import { browserProfile, needsBrowserTile } from "./screen/browsers.logic.ts";
 import { createBrowsers } from "./screen/browsers.ts";
-import { createBrowserUse } from "./screen/browserUse.ts";
-import { chatgptExtension } from "./screen/chatgptExtension.ts";
 import { createMacViewers } from "./screen/macViewers.ts";
 import { createPageDialogs, pageDialogTool } from "./screen/pageDialogs.ts";
 import { snapshot } from "./screen/screen.ts";
@@ -305,12 +303,7 @@ export function createChitti(options: AppOptions) {
     (botId) => Boolean(log.state().bots[botId]),
     () => viewsChanged("signIns"),
   );
-  const extension = options.browse ? chatgptExtension({ home: options.home, report: options.report }) : null;
-  extension?.prefetch().catch((error) => options.report?.(String(error)));
-  const browserUse = extension
-    ? createBrowserUse({ home: options.home, chromeFor: browsers.chromeFor, extension })
-    : null;
-  const connectChrome = options.connectChrome ?? browserUse?.socketFor;
+  const connectChrome = options.connectChrome ?? (options.browse ? browsers.chromeFor : undefined);
   const stoppedJobs = connectChrome
     ? createStoppedJobs({
         log,
@@ -374,9 +367,8 @@ export function createChitti(options: AppOptions) {
     (call) => {
       ledger.addScreenCall(call);
       if (call.outcome === "no-browser")
-        options.report?.(`${call.botId}: Chrome is running but the browser runtime can't see it: ${call.why}`);
+        options.report?.(`${call.botId}: Chrome is running but Chitti can't connect to it: ${call.why}`);
     },
-    dialogs,
     stoppedJobs?.connect,
     (botId) => runner.claim(botId, toolRun.getStore()?.worker, DESKTOP),
   );
@@ -403,7 +395,7 @@ export function createChitti(options: AppOptions) {
     leases,
     harnesses: options.harnesses,
     tools: (botId, role, worker) => gateway.endpoint(botId, role, worker),
-    browser: browserUse ? async (botId) => ({ socket: browserUse.socketPath(botId) }) : undefined,
+    browser: options.browse ? async (botId) => ({ profile: browserProfile(options.home, botId) }) : undefined,
     home: options.home,
     sharedSkills: options.sharedSkills ?? null,
     newId,
@@ -1195,7 +1187,6 @@ export function createChitti(options: AppOptions) {
       screenTools.close();
       stoppedJobs?.close();
       prompts.close();
-      await browserUse?.close();
       siteSessions.close();
       browserStreams.close();
       macViewers.close();
