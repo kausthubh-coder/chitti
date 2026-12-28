@@ -189,6 +189,8 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     unreadable: false,
     perPage: Number.POSITIVE_INFINITY,
     addresses: {} as Record<string, string>,
+    verdicts: {} as Record<string, string>,
+    opened: [] as string[],
     onRead: () => {},
   };
   const reports: string[] = [];
@@ -205,6 +207,15 @@ function setup(logins: FakeLogin[] = [], token: string | null = "ops_test-token"
     call: async (path: string, args: object, _signal: AbortSignal, before: (account: object) => void) => {
       const name = path.split("/")[1]!;
       before({ id: `gmail_${name}`, name });
+      if (path.endsWith("/GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID")) {
+        const id = (args as { message_id: string }).message_id;
+        mail.opened.push(id);
+        const message = mail.inbox[name]!.find((each) => (each as { messageId: string }).messageId === id);
+        if (!message || !mail.verdicts[id]) return { text: "null", isError: true };
+        const headers = [{ name: "Authentication-Results", value: mail.verdicts[id] }];
+        const structuredResult = { ...message, payload: { mimeType: "text/plain", headers } };
+        return { text: JSON.stringify(structuredResult), isError: false, structuredResult };
+      }
       mail.reads.push(path);
       mail.args = args;
       if (mail.unreadable) return { text: "null", isError: false, structuredResult: undefined };
@@ -1373,6 +1384,37 @@ const passed = (domain: string) => ({
   payload: {
     headers: [{ name: "Authentication-Results", value: `mx.google.com; dkim=pass; dmarc=pass header.from=${domain}` }],
   },
+});
+
+const GMAIL_SAYS = (dmarc: string) => `mx.google.com; dkim=pass; dmarc=${dmarc}`;
+
+test("OpensTheMail: when the list leaves out Gmail's check, Chitti opens the mail that holds a code to read it", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }, null]);
+  const outside = {
+    messageId: "m-code",
+    sender: "Codes <codes@mailer-nine.example>",
+    messageText: "Your code for account.cengage.com is 482913.",
+  };
+  f.mailTo("school", "", outside);
+  f.mailTo("school", "", { messageId: "m-lunch", subject: "Lunch", messageText: "See you at noon." });
+  f.mail.verdicts["m-code"] = GMAIL_SAYS("pass");
+  expect(await f.fill()).toBe(MAILED);
+  expect(f.typed).toEqual([{ code: "482913" }]);
+  expect(f.mail.opened).toEqual(["m-code"]);
+});
+
+test("OpensTheMail: a code that says it's from the site but fails Gmail's check is never typed", async () => {
+  const f = setup();
+  f.giveMail("school");
+  f.setSteps([{ fields: ["code"] }]);
+  f.mailTo("school", "482913", { messageId: "m-forged" });
+  f.mail.verdicts["m-forged"] = GMAIL_SAYS("fail");
+  const waiting = f.fill();
+  f.answer("school", (await f.waitCard()).id, { type: "dismissed" });
+  await waiting;
+  expect(f.typed).toEqual([]);
 });
 
 test("an unknown sender whose mail names only this page is used once a second look still shows one code", async () => {

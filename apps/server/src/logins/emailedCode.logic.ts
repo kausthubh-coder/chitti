@@ -12,7 +12,8 @@ const Part: z.ZodType<Part> = z.lazy(() =>
 );
 const Headers = z.object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).nullish() });
 
-const Mail = z.object({
+export const Mail = z.object({
+  messageId: z.string().nullish(),
   messageTimestamp: z.union([z.number(), z.string()]),
   sender: z.string().nullish(),
   subject: z.string().nullish(),
@@ -169,6 +170,11 @@ function readMail(mail: Mail, page: CodePage): Read {
   }
   return { ...read, codes: [], doubtful };
 }
+
+export const needsGmailsCheck = (mail: Mail, page: CodePage) => {
+  const { codes, doubtful } = readMail(mail, page);
+  return !mail.payload?.headers?.length && (codes.length > 0 || doubtful);
+};
 
 const codesOf = (reads: readonly Read[]) => [...new Set(reads.flatMap(({ codes }) => codes))];
 const none = (why: Why, reads: readonly Read[] = []): NoCode => ({
