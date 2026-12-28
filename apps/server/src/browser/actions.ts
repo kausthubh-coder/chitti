@@ -1,11 +1,12 @@
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ElementHandle, FileChooser, Page } from "playwright-core";
+import type { ElementHandle, FileChooser, Frame, Page } from "playwright-core";
 import { clip } from "./clip.logic.ts";
 import { browserError, isBrowserError, type Line, type References, stale, type View } from "./document.ts";
 import { inside } from "./format.logic.ts";
+import { keyOf, onMac, opensChromesOwn, usesClipboard, writesText } from "./keys.logic.ts";
 import { still } from "./settle.ts";
-import type { Action } from "./tools.ts";
+import type { Action, Place } from "./tools.ts";
 
 export interface ActContext {
   page: Page;
@@ -24,6 +25,7 @@ const words = (text: string) => ` ${plain(text.replace(/[^\p{L}\p{N}$€£%.-]+/
 
 const fitting: Partial<Record<Action["type"], Array<string>>> = {
   fill: ["textbox", "searchbox", "combobox", "spinbutton"],
+  type: ["textbox", "searchbox", "combobox", "spinbutton", "canvas"],
   check: ["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio", "option"],
   upload: ["file", "button", "clickable"],
 };
@@ -46,19 +48,109 @@ function named(view: View, name: string, type: Action["type"]) {
   };
 }
 
-async function locate(context: ActContext, name: string, type: Action["type"]) {
+interface Found {
+  element: ElementHandle<Element>;
+  line?: Line;
+}
+
+async function saying(page: Page, name: string): Promise<Found[]> {
+  const found = page
+    .frames()
+    .slice(0, 32)
+    .map((frame) =>
+      frame
+        .getByText(name, { exact: true })
+        .filter({ visible: true })
+        .elementHandles()
+        .catch(() => []),
+    );
+  return (await Promise.all(found)).flat().map((element) => ({ element: element as ElementHandle<Element> }));
+}
+
+async function beside(found: Found[], near: string) {
+  const byFrame = new Map<Frame, Found[]>();
+  for (const one of found) {
+    const frame = await one.element.ownerFrame();
+    if (frame) byFrame.set(frame, [...(byFrame.get(frame) ?? []), one]);
+  }
+  const close: Found[] = [];
+  for (const [frame, group] of byFrame) {
+    const picked = await frame
+      .evaluate(
+        ({ elements, wanted }) => {
+          const textOf = (root: Node) => {
+            const words: string[] = [];
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) words.push(walker.currentNode.textContent ?? "");
+            return ` ${words
+              .join(" ")
+              .replace(/[^\p{L}\p{N}$€£%.-]+/gu, " ")
+              .trim()
+              .toLowerCase()} `;
+          };
+          return elements.flatMap((element, index) => {
+            let scope: Node | null = element;
+            while (scope && !textOf(scope).includes(wanted))
+              scope = scope.parentNode ?? (scope instanceof ShadowRoot ? scope.host : null);
+            return scope && !elements.some((other) => other !== element && scope!.contains(other)) ? [index] : [];
+          });
+        },
+        { elements: group.map(({ element }) => element), wanted: words(near) },
+      )
+      .catch(() => []);
+    close.push(...picked.map((index) => group[index]!));
+  }
+  return close;
+}
+
+async function innermost(found: Found[]) {
+  if (found.length < 2) return found;
+  const holdsAnother = await Promise.all(
+    found.map((outer) =>
+      outer.element
+        .evaluate(
+          (el, others) => others.some((other) => other !== el && el.contains(other)),
+          found.map(({ element }) => element),
+        )
+        .catch(() => false),
+    ),
+  );
+  return found.filter((_, index) => !holdsAnother[index]);
+}
+
+async function locate(context: ActContext, name: string, type: Action["type"], near?: string): Promise<Found> {
   const started = performance.now();
   for (;;) {
     const { exact, lines } = named(await context.capture(), name, type);
     if (await context.navigated()) throw browserError(leftPage);
     const waited = performance.now() - started;
-    if (lines.length > 1 && (exact || waited > 400))
+    const sure = exact || waited > 400;
+    const loose = !fitting[type] && !exact && lines.every((line) => line.role === "row");
+    const spoken = loose && sure ? await saying(context.page, name) : [];
+    const all: Found[] = spoken.length
+      ? spoken
+      : await Promise.all(lines.map(async (line) => ({ line, element: await context.refs.resolve(line.ref) }))).catch(
+          () => [],
+        );
+    const matches = await innermost(all);
+    const wanted = near && sure ? await beside(matches, near) : matches;
+    const only = sure && wanted.length === 1 ? wanted[0]! : undefined;
+    for (const match of all) if (match !== only) void match.element.dispose().catch(() => {});
+    if (only) return only;
+    if (sure && matches.length > 1 && (!near || waited > appearTimeout)) {
+      const refs = lines.slice(0, 6).map(describe).join("; ");
       throw browserError(
-        `${lines.length} elements match that name. Use a ref: ${lines.slice(0, 6).map(describe).join("; ")}`,
+        `${matches.length} elements match that name. ` +
+          (near
+            ? `None is the only one beside ${JSON.stringify(near)}. `
+            : "Add near with text beside the right one. ") +
+          (refs && !spoken.length ? `Or use a ref: ${refs}` : "Or use x and y from a browser_screenshot."),
       );
-    if (lines[0] && (exact || waited > 400)) return lines[0];
+    }
     if (waited > appearTimeout)
-      throw browserError(`Nothing named ${JSON.stringify(name)} appeared. Check the current page.`);
+      throw browserError(
+        `Nothing named ${JSON.stringify(name)}${near ? ` beside ${JSON.stringify(near)}` : ""} appeared. Check the current page.`,
+      );
     await still(context.page, 200);
     context.checkStopped();
   }
@@ -101,14 +193,208 @@ export interface Outcome {
   around?: string;
 }
 
-const erases = (key: string) => /Backspace|Delete/.test(key);
-const onlyInText = "Delete and Backspace only work in a text field. Use the page's own button.";
+const onlyInText = "Letters, Delete and Backspace only work in a text field or canvas. Use the page's own button.";
+const noClipboard = "There is no clipboard here. Use fill, type or upload.";
 const takesText = (el: Element) =>
   el instanceof HTMLInputElement
     ? !/^(?:checkbox|radio|button|submit|reset|image|file|range|color)$/.test(el.type)
-    : el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+    : el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLCanvasElement ||
+      (el instanceof HTMLElement && el.isContentEditable);
+
+function putCursorAtEnd(el: Element) {
+  if (!(el instanceof HTMLElement) || el === (el.getRootNode() as Document | ShadowRoot).activeElement) return;
+  el.focus();
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.selectionStart !== null))
+    el.setSelectionRange(el.value.length, el.value.length);
+  else if (el.isContentEditable) {
+    getSelection()?.selectAllChildren(el);
+    getSelection()?.collapseToEnd();
+  }
+}
+
+async function cursorIn(page: Page) {
+  let frame: Frame | undefined = page.mainFrame();
+  while (frame) {
+    const handle = await frame.evaluateHandle(() => {
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+      return active;
+    });
+    const active = handle.asElement() as ElementHandle<Element> | null;
+    if (!active) return "nothing";
+    const inner: Frame | null = await active.contentFrame();
+    if (!inner) {
+      if (await active.evaluate(takesText)) return "text";
+      return (await active.evaluate((el) => {
+        const drawn = Array.from(document.querySelectorAll("canvas"), (canvas) => canvas.getBoundingClientRect());
+        return el === document.body && drawn.some((box) => box.width * box.height > (innerWidth * innerHeight) / 4);
+      }))
+        ? "canvas app"
+        : "nothing";
+    }
+    frame = inner;
+  }
+  return "nothing";
+}
+
+type Point = { x: number; y: number };
+
+async function onScreen(page: Page, { x, y }: Point): Promise<Point> {
+  const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  if (x >= size.width || y >= size.height || x < 0 || y < 0)
+    throw browserError(`That point is outside the screen, which is ${size.width} by ${size.height}. Scroll first.`);
+  return { x, y };
+}
+
+async function middle(page: Page, element: ElementHandle<Element>) {
+  const box = await element.boundingBox();
+  if (!box) throw browserError("It is not visible. Open the menu or section that holds it.");
+  return onScreen(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+}
+
+const pointOf = (at: Place) => (at.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : undefined);
+const held = (action: Action) =>
+  (action.hold ?? []).map((key) => (key === "Control" ? ("ControlOrMeta" as const) : key));
+
+async function holding(page: Page, keys: string[], work: () => Promise<void>) {
+  const down: string[] = [];
+  try {
+    for (const key of keys) {
+      await page.keyboard.down(key);
+      down.push(key);
+    }
+    await work();
+  } finally {
+    for (const key of down.reverse()) await page.keyboard.up(key).catch(() => {});
+  }
+}
+
+const buttons = { double_click: { clickCount: 2 }, right_click: { button: "right" } } as const;
+const pressing = (type: Action["type"]) => (type === "double_click" || type === "right_click" ? buttons[type] : {});
+
+async function withoutChromeMenu(page: Page) {
+  const stop = () => addEventListener("contextmenu", (event) => event.preventDefault(), { once: true });
+  await Promise.all(page.frames().map((frame) => frame.evaluate(stop).catch(() => {})));
+}
+
+async function touchPoint(context: ActContext, action: Action) {
+  const { page } = context;
+  const at = await onScreen(page, pointOf(action)!);
+  if (action.type === "drag") return drag(context, at, action);
+  if (action.type === "right_click") await withoutChromeMenu(page);
+  await holding(page, held(action), () =>
+    action.type === "hover" ? page.mouse.move(at.x, at.y) : page.mouse.click(at.x, at.y, pressing(action.type)),
+  );
+}
+
+async function drag(context: ActContext, from: Point, action: Action) {
+  const { page, refs } = context;
+  const to = action.to!;
+  const given = pointOf(to);
+  const element = given
+    ? undefined
+    : to.ref
+      ? await refs.resolve(to.ref)
+      : (await locate(context, to.name!, "drag")).element;
+  const end = given ? await onScreen(page, given) : await middle(page, element!);
+  await element?.dispose();
+  await holding(page, held(action), async () => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(end.x, end.y, { steps: 15 });
+      await page.mouse.move(end.x, end.y);
+    } finally {
+      await page.mouse.up();
+    }
+  });
+}
+
+async function selectText(element: ElementHandle<Element>, text: string): Promise<Outcome> {
+  const count = await element.evaluate((el, wanted) => {
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const at = el.value.indexOf(wanted);
+      if (at < 0) return 0;
+      el.focus();
+      el.setSelectionRange(at, at + wanted.length);
+      return el.value.split(wanted).length - 1;
+    }
+    const nodes: { node: Node; from: number }[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let all = "";
+    while (walker.nextNode()) {
+      nodes.push({ node: walker.currentNode, from: all.length });
+      all += walker.currentNode.textContent ?? "";
+    }
+    const at = all.indexOf(wanted);
+    if (at < 0) return 0;
+    const place = (offset: number, end: boolean) => {
+      const { node, from } = nodes.findLast((one) => (end ? one.from < offset : one.from <= offset))!;
+      return [node, offset - from] as const;
+    };
+    if (el instanceof HTMLElement) el.focus();
+    const range = document.createRange();
+    range.setStart(...place(at, false));
+    range.setEnd(...place(at + wanted.length, true));
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return all.split(wanted).length - 1;
+  }, text);
+  if (!count) throw browserError("That text is not in this element. Copy it exactly, including capitals.");
+  return count > 1 ? { note: `the first of ${count} places with that text` } : {};
+}
+
+const notHere =
+  "The page has no such shortcut, and Chrome's own don't work here. Use browser_find to look for text and select_text to highlight it.";
+async function press(page: Page, key: string, send: () => Promise<void>) {
+  if (!opensChromesOwn(key)) return send();
+  const marks = await Promise.all(
+    page.frames().map((frame) =>
+      frame
+        .evaluateHandle(() => {
+          const seen = { unused: false };
+          addEventListener("keydown", (event) => setTimeout(() => (seen.unused = !event.defaultPrevented)), {
+            once: true,
+            capture: true,
+          });
+          return seen;
+        })
+        .catch(() => null),
+    ),
+  );
+  await send();
+  const unused = await Promise.all(
+    marks.map((mark) =>
+      mark
+        ?.evaluate(async (seen) => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return seen.unused;
+        })
+        .catch(() => false),
+    ),
+  );
+  if (unused.some(Boolean)) throw browserError(notHere);
+}
+
+const isWholeRow = (el: Element) => el instanceof HTMLTableRowElement && el.cells.length > 1;
+const onlyOneCell =
+  "That is a whole row. Give the text of one cell as name, and near with text from its row if others say the same.";
+const redrawn = new Error("The page redrew that element first");
 
 export async function perform(context: ActContext, action: Action): Promise<Outcome> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await attempt(context, action);
+    } catch (error) {
+      if (error !== redrawn) throw error;
+      if (action.ref || tries === 4) throw browserError(stale);
+    }
+  }
+}
+
+async function attempt(context: ActContext, action: Action): Promise<Outcome> {
   const { page, refs } = context;
   context.checkStopped();
 
@@ -130,41 +416,76 @@ export async function perform(context: ActContext, action: Action): Promise<Outc
     }
     case "scroll":
       return scroll(context, action);
+    case "fill": {
+      if (action.ref || action.name) break;
+      const focused = (await context.capture()).lines.find((line) => line.states.includes("focused"));
+      if (!focused) throw browserError("No field has the cursor. Give a ref or name.");
+      action = { ...action, ref: focused.ref };
+      break;
+    }
+    case "type":
+      if (action.ref || action.name) break;
+      if ((await cursorIn(page)) === "nothing")
+        throw browserError("Nothing that takes text has the cursor. Click it first, or give a ref.");
+      await page.keyboard.type(action.text!);
+      return {};
     case "press": {
+      const asked = keyOf(action.key!)!;
+      const key = process.platform === "darwin" ? onMac(asked) : asked;
+      action = { ...action, key };
+      if (usesClipboard(key)) throw browserError(noClipboard);
       if (action.ref || action.name) break;
       const focused = (await context.capture()).lines.find((line) => line.states.includes("focused"));
       if (focused) {
         action = { ...action, ref: focused.ref };
         break;
       }
-      if (/Enter|Space/.test(action.key!)) throw browserError("Nothing has focus. Give a ref.");
-      if (erases(action.key!)) throw browserError(onlyInText);
-      await page.keyboard.press(action.key!);
+      const cursor = await cursorIn(page);
+      if (/(^|\+)(Enter|Space)$/.test(key) && cursor === "nothing")
+        throw browserError("Nothing has focus. Give a ref.");
+      if (writesText(key) && cursor !== "text" && (cursor === "nothing" || /Backspace|Delete/.test(key)))
+        throw browserError(onlyInText);
+      await press(page, key, () => page.keyboard.press(key));
       return {};
     }
   }
+  if (!action.ref && !action.name) {
+    await touchPoint(context, action);
+    return {};
+  }
 
-  let found: Line | undefined;
-  if (!action.ref) found = await locate(context, action.name!, action.type);
-  const ref = action.ref ?? found!.ref;
-  const element = await refs.resolve(ref);
-  const outcome: Outcome = found
-    ? {
-        ref,
-        ...(plain(found.name) !== plain(action.name!) && { note: describe(found) }),
-      }
+  const { element, line }: Found = action.ref
+    ? { element: await refs.resolve(action.ref) }
+    : await locate(context, action.name!, action.type, action.near);
+  const outcome: Outcome = line
+    ? { ref: line.ref, ...(plain(line.name) !== plain(action.name!) && { note: describe(line) }) }
     : {};
   try {
     switch (action.type) {
       case "click":
-        await element.click({ timeout: clickTimeout });
+      case "double_click":
+      case "right_click":
+        if (action.type === "double_click" && (await element.evaluate(isWholeRow))) throw browserError(onlyOneCell);
+        if (action.type === "right_click") await withoutChromeMenu(page);
+        await element.click({ timeout: clickTimeout, modifiers: held(action), ...pressing(action.type) });
         return outcome;
+      case "drag":
+        await element.hover({ timeout: clickTimeout });
+        await drag(context, await middle(page, element), action);
+        return outcome;
+      case "type":
+        if (!(await element.evaluate(takesText))) throw browserError("This does not take text.");
+        await element.evaluate(putCursorAtEnd);
+        await page.keyboard.type(action.text!);
+        return outcome;
+      case "select_text":
+        return { ...outcome, ...(await selectText(element, action.text!)) };
       case "hover":
         await element.hover({ timeout: clickTimeout });
         return outcome;
       case "press":
-        if (erases(action.key!) && !(await element.evaluate(takesText))) throw browserError(onlyInText);
-        await element.press(action.key!, { timeout: clickTimeout });
+        if (writesText(action.key!) && !(await element.evaluate(takesText))) throw browserError(onlyInText);
+        await press(page, action.key!, () => element.press(action.key!, { timeout: clickTimeout }));
         return outcome;
       case "check":
         await check(context, element, action.checked ?? true);
@@ -182,7 +503,7 @@ export async function perform(context: ActContext, action: Action): Promise<Outc
     }
   } catch (error) {
     if (isBrowserError(error)) throw error;
-    if (!(await element.evaluate((el) => el.isConnected).catch(() => false))) throw browserError(stale);
+    if (!(await element.evaluate((el) => el.isConnected).catch(() => false))) throw redrawn;
     const reason = await obstacle(context, element);
     if (reason) throw browserError(reason);
     throw error;
@@ -272,13 +593,12 @@ async function select(context: ActContext, element: ElementHandle<Element>, text
   else if (!(await element.evaluate((el) => el.matches("[aria-expanded=true]"))))
     await element.click({ timeout: clickTimeout });
   const option = await locate(context, text, "click");
-  const target = await context.refs.resolve(option.ref);
   try {
-    await target.click({ timeout: clickTimeout });
+    await option.element.click({ timeout: clickTimeout });
   } finally {
-    await target.dispose();
+    await option.element.dispose();
   }
-  return plain(option.name) === plain(text) ? {} : { note: describe(option) };
+  return !option.line || plain(option.line.name) === plain(text) ? {} : { note: describe(option.line) };
 }
 
 async function upload({ page, folder }: ActContext, element: ElementHandle<Element>, names: string[]) {

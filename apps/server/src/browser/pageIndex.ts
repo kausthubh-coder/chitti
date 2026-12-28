@@ -17,6 +17,7 @@ export function indexDocument() {
     header: "banner",
     iframe: "frame",
     img: "img",
+    canvas: "canvas",
     main: "main",
     nav: "navigation",
     option: "option",
@@ -43,7 +44,7 @@ export function indexDocument() {
   };
   const landmarks = "article,aside,main,nav,section,[role=article],[role=region],[role=dialog]";
   const controls = new Set(
-    "button checkbox clickable combobox file link listbox menuitem menuitemcheckbox menuitemradio option radio searchbox slider spinbutton switch tab textbox treeitem gridcell".split(
+    "button canvas checkbox clickable combobox file link listbox menuitem menuitemcheckbox menuitemradio option radio searchbox slider spinbutton switch tab textbox treeitem gridcell".split(
       " ",
     ),
   );
@@ -66,7 +67,7 @@ export function indexDocument() {
       const known = tagRoles[el.localName];
       if (known) return known;
     }
-    if (el.hasAttribute("onclick")) return "clickable";
+    if (el.hasAttribute("onclick") || el.matches("[draggable=true]")) return "clickable";
     if (el instanceof HTMLElement && el.hasAttribute("tabindex") && el.tabIndex >= 0) return "clickable";
     return el.localName !== "label" &&
       !el.closest("label") &&
@@ -179,6 +180,7 @@ export function indexDocument() {
     else if (el.matches("input:checked,[aria-checked=true]")) states.push("checked");
     if (el.matches("option:checked,[aria-selected=true]")) states.push("selected");
     if (el.matches("[aria-pressed=true]")) states.push("pressed");
+    if (el.matches("[draggable=true]")) states.push("draggable");
     if (el.matches("[aria-current]:not([aria-current=false])")) states.push("current");
     if (el.matches("[aria-expanded=true]")) states.push("expanded");
     else if (el.matches("[aria-expanded=false]")) states.push("collapsed");
@@ -318,6 +320,7 @@ export function indexDocument() {
       )
         role = "scrollable";
       if (role === "img" && !nameOf(el, role)) return;
+      if (role === "canvas" && (el.clientWidth < 32 || el.clientHeight < 32)) return;
       if (role) {
         flush(depth);
         if (block) joined = false;
