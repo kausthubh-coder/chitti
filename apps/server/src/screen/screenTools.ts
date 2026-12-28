@@ -25,7 +25,12 @@ export type GuardRequest = {
   resting?: unknown;
 };
 
-const Done = z.object({ tool: z.string().max(60), outcome: ScreenOutcome, ms: z.number().int().nonnegative() });
+const Done = z.object({
+  tool: z.string().max(60),
+  outcome: ScreenOutcome,
+  ms: z.number().int().nonnegative(),
+  why: z.string().max(200).optional(),
+});
 
 const HEARTBEAT_MS = 20_000;
 
@@ -33,7 +38,7 @@ export function createScreenTools(
   log: EventLog,
   leases: Leases,
   prompts: ScreenPrompts,
-  record: (call: ScreenCall) => void,
+  record: (call: ScreenCall & { why?: string }) => void,
   dialogs: PageDialogs,
   connectBrowser?: (botId: string) => Promise<unknown>,
   claimMac?: (botId: string) => string | null,

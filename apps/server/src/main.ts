@@ -37,7 +37,9 @@ import { connectLabMcp } from "./seed/labMcp.ts";
 import { labThreads } from "./seed/labThreads.ts";
 
 const config = loadConfig();
-const report = (line: string) => line && console.error(`[chitti] ${line}`);
+const SAYS_WHEN = /^\d{4}-\d\d-\d\dT/;
+const report = (line: string) =>
+  line && console.error(`[chitti] ${SAYS_WHEN.test(line) ? "" : `${new Date().toISOString()} `}${line}`);
 const loginFolders = new Set<string>();
 const denyRead = () =>
   scriptReadDenials({
