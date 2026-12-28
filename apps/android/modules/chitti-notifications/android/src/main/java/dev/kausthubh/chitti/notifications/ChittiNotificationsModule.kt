@@ -18,6 +18,8 @@ import java.io.IOException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 
 class ChittiNotificationsModule : Module() {
   private val onCallState: (ChittiCalls.State) -> Unit = { state -> sendEvent("onCallState", state.toMap()) }
@@ -39,6 +41,9 @@ class ChittiNotificationsModule : Module() {
   }
 
   override fun definition() = ModuleDefinition {
+    val networkQueue = appContext.backgroundCoroutineScope
+    val voiceQueue = appContext.backgroundCoroutineScope + Dispatchers.IO.limitedParallelism(1)
+
     Name("ChittiNotifications")
 
     Events("onCallState", "onVoiceLevel", "onUpdateProgress", "onUpdateStatus", "onDeviceRemoved", "onScreenPipChanged")
@@ -241,7 +246,7 @@ class ChittiNotificationsModule : Module() {
         promise,
         android.Manifest.permission.RECORD_AUDIO,
       )
-    }
+    }.runOnQueue(voiceQueue)
 
     AsyncFunction("voiceTakeStart") {
       voiceTake?.close(keepSound = true)
@@ -249,23 +254,23 @@ class ChittiNotificationsModule : Module() {
       voiceTake = take
       take.record()
       keepScreenOn(true)
-    }
+    }.runOnQueue(voiceQueue)
 
     AsyncFunction("voiceTakePause") {
       keepScreenOn(false)
       requireNotNull(voiceTake).pause()
-    }
+    }.runOnQueue(voiceQueue)
 
     AsyncFunction("voiceTakeResume") {
       requireNotNull(voiceTake).record()
       keepScreenOn(true)
-    }
+    }.runOnQueue(voiceQueue)
 
     AsyncFunction("voiceTakeClose") { keepSound: Boolean ->
       keepScreenOn(false)
       voiceTake?.close(keepSound)
       voiceTake = null
-    }
+    }.runOnQueue(voiceQueue)
 
     AsyncFunction("voiceCopy") { uri: String ->
       "file://${VoiceCopy.write(File(requireNotNull(Uri.parse(uri).path))).path}"
@@ -290,7 +295,7 @@ class ChittiNotificationsModule : Module() {
     AsyncFunction("enrolDevice") { server: String, code: String, name: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "unavailable"
       ChittiDevice.enrol(context, server, code, name)
-    }
+    }.runOnQueue(networkQueue)
 
     Function("devicePairing") { server: String ->
       appContext.reactContext?.let { ChittiDevice.pairing(it, server) }
@@ -299,18 +304,18 @@ class ChittiNotificationsModule : Module() {
     AsyncFunction("pollDevicePairing") { server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "unavailable"
       ChittiDevice.pollPairing(context, server)
-    }
+    }.runOnQueue(networkQueue)
 
     AsyncFunction("cancelDevicePairing") { server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction null
       ChittiDevice.cancelPairing(context, server)
       null
-    }
+    }.runOnQueue(networkQueue)
 
     AsyncFunction("deviceSession") { enrollmentServer: String, rejected: String?, server: String ->
       val context = appContext.reactContext ?: return@AsyncFunction null
       ChittiDevice.session(context, enrollmentServer, rejected, server)
-    }
+    }.runOnQueue(networkQueue)
 
     Function("showNotices") { notices: String ->
       appContext.reactContext?.let { ChittiNotifications.showLater(it, notices) }
@@ -437,7 +442,7 @@ class ChittiNotificationsModule : Module() {
     AsyncFunction("downloadUpdate") { url: String, sha256: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "no-context"
       ChittiUpdater.download(context, url, sha256)
-    }
+    }.runOnQueue(networkQueue)
 
     AsyncFunction("installUpdate") { sha256: String ->
       val context = appContext.reactContext ?: return@AsyncFunction "no-context"
