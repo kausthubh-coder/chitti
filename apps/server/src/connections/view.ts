@@ -39,6 +39,8 @@ type PendingSignIn = {
   card?: string;
   oldId?: string;
   newId?: string;
+  reconnect?: boolean;
+  url?: string;
   expiresAt: number;
 };
 const SIGN_IN_MS = 10 * 60_000;
@@ -155,13 +157,14 @@ export function monitorAccountSignIns(chitti: ConnectionServices) {
                 await chitti.accounts!.renameAccount(attempt.integration, replacement.id, attempt.name);
               const app = appKeyOf(attempt.integration);
               const others = listed.filter((entry) => !belongsToSignIn(entry, attempt)).map(({ name }) => name);
-              if (!attempt.oldId) accountAdded(chitti.log, app, attempt.name, others, attempt.card);
+              if (!attempt.oldId && !attempt.reconnect)
+                accountAdded(chitti.log, app, attempt.name, others, attempt.card);
               recordHealth(chitti.log, newId, app, attempt.name, { health: "working", at: now, problem: null });
             } else if (attempt.removed && replacement) {
               await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
             } else if (now < attempt.expiresAt) {
               remaining.push(attempt);
-            } else if (replacement && (attempt.oldId || replacement.name !== attempt.name)) {
+            } else if (replacement && (attempt.oldId || attempt.reconnect || replacement.name !== attempt.name)) {
               await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
             }
           } catch {
@@ -311,12 +314,16 @@ export async function addAccount(chitti: ConnectionServices, request: AddAccount
       const listed = await accounts.connections([toolkit]);
       const waiting = pendingSignIns(chitti);
       const pending = reconnect ? waiting : waiting.filter((entry) => !card || entry.card !== card);
-      if (reconnect && pending.some((entry) => entry.integration === toolkit && entry.name === reconnect))
-        return { error: "A sign-in for this account is already waiting." };
+      const started = reconnect && pending.find((entry) => entry.integration === toolkit && entry.name === reconnect);
+      if (started)
+        return started.url && !started.removed && Date.now() < started.expiresAt
+          ? { url: started.url, account: started.name }
+          : { error: "A sign-in for this account is already waiting." };
       const taken = [...listed, ...waiting.filter((entry) => entry.integration === toolkit)].map(({ name }) => name);
       const name = reconnect ?? freeAccountName(taken);
       const existing = listed.filter((entry) => entry.name === name);
-      if (reconnect && existing.length !== 1)
+      const known = reconnect && log.state().accountHealth[`${key}/${reconnect}`];
+      if (reconnect && (existing.length > 1 || (!existing.length && !known)))
         return { error: "Chitti couldn't find one account to reconnect. Check Settings." };
       let pendingAlias: string | undefined;
       const result = await accounts.addAccount(toolkit, name).catch((error: unknown) => {
@@ -333,6 +340,8 @@ export async function addAccount(chitti: ConnectionServices, request: AddAccount
           previousIds: listed.map(({ id }) => id),
           oldId: existing[0]?.id,
           newId: result.id,
+          reconnect: Boolean(reconnect),
+          url: result.url,
           card,
           expiresAt: Date.now() + SIGN_IN_MS,
         },
