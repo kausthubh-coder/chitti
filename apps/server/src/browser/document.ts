@@ -9,6 +9,8 @@ export const stale =
   "Stale ref: that element is gone or changed. Use the current refs, or its name with near if the page keeps redrawing.";
 
 const maxFrames = 32;
+const hasLoaded = (frame: Frame) => !frame.parentFrame() || frame.url() !== "";
+export const loadedFrames = (page: Page) => page.frames().filter(hasLoaded).slice(0, maxFrames);
 type Index = JSHandle<ReturnType<typeof indexDocument>>;
 type Row = ReturnType<ReturnType<typeof indexDocument>["scan"]>["rows"][number];
 export type Line = Omit<Row, "id" | "value" | "options"> & { ref: string };
@@ -82,7 +84,7 @@ export class References {
 
   async markdown(page: Page) {
     const parts: string[] = [];
-    for (const frame of page.frames().slice(0, maxFrames)) {
+    for (const frame of loadedFrames(page)) {
       const text = await this.index(frame)
         .then((doc) => doc.index.evaluate((d) => d.markdown()))
         .catch(() => "");
@@ -106,7 +108,7 @@ export class References {
       const data = await index.evaluate((d) => d.scan());
       limited ||= data.limited;
       const children = new Map<number, Frame>();
-      for (const child of frame.childFrames().slice(0, maxFrames)) {
+      for (const child of frame.childFrames().filter(hasLoaded).slice(0, maxFrames)) {
         const host = await child.frameElement().catch(() => null);
         if (!host) continue;
         try {

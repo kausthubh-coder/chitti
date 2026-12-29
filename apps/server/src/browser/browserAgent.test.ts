@@ -286,6 +286,82 @@ test("a stopped call does nothing more, and the next one still finds the tab", a
   expect(await app.act({ type: "click", name: "Add" })).toContain('"1"');
 });
 
+test("reads and clicks on a page whose embed only loads when scrolled into view", async () => {
+  await using app = await setup({
+    "/": `<p>Software Engineer</p><button onclick="this.textContent='Applied'">Apply</button>
+      <div style="height:9000px"></div><iframe loading=lazy title="Map" src="http://OTHER/s${nextSite + 1}/map"></iframe>`,
+    "/map": "<p>Seoul office</p>",
+  });
+  expect(app.opened).toMatch(/^t\d+ settled/);
+  expect((await app.call("browser_read")).text).toContain("Software Engineer");
+  expect(await app.act({ type: "click", name: "Apply" })).toMatch(/ settled \d+ ms[\s\S]*button "Applied"/);
+  expect(await app.act({ type: "click", name: "Applied" }, { type: "press", key: "Control+F" })).toContain(
+    "no such shortcut",
+  );
+  expect(await app.run('return read().includes("Software Engineer")')).toContain("true");
+  expect(await app.act({ type: "scroll", deltaY: 9000 })).toContain("ok scroll");
+  await app.page.frameLocator("iframe").getByText("Seoul office").waitFor();
+  expect((await app.call("browser_read")).text).toContain("Seoul office");
+});
+
+function stuckChrome() {
+  const chrome = chromeTabs(join(folder, "profile"));
+  let answer: Promise<void> | undefined;
+  return {
+    chrome: {
+      ...chrome,
+      async list() {
+        await answer;
+        return chrome.list();
+      },
+    },
+    stick() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      answer = promise;
+      return () => {
+        answer = undefined;
+        resolve();
+      };
+    },
+  };
+}
+
+test("a call Chrome never answers ends when stopped or out of time, and does nothing once Chrome is back", async () => {
+  await using app = await setup(`<button onclick="n.textContent=+n.textContent+1">Add</button><p id=n>0</p>`);
+  const { chrome, stick } = stuckChrome();
+  const downloads = createDownloads(chrome, folder, async () => true);
+  const agent = new BrowserAgent(chrome, downloads, folder, 600, 1500);
+  const call = async (name: ToolName, args: object, signal?: AbortSignal) =>
+    ((await agent.call(name, args, signal)) as Reply).content[0]!.text;
+  const tabId = /^(t\d+) .*$/m.exec(
+    (await call("browser_tabs", {}))!.split("\n").find((line) => line.includes(app.url))!,
+  )![1]!;
+  const add = { tabId, actions: [{ type: "click", name: "Add" }] };
+
+  for (const [name, args] of [
+    ["browser_act", add],
+    ["browser_run", { tabId, code: 'try { click("Add") } catch {} click("Add")' }],
+  ] as const) {
+    let free = stick();
+    const stop = new AbortController();
+    const stopped = call(name, args, stop.signal);
+    await Bun.sleep(200);
+    stop.abort();
+    expect(await stopped).toBe("Stopped.");
+    free();
+
+    free = stick();
+    expect(await call(name, args)).toContain("Chrome did not answer in time, so this call was stopped.");
+    free();
+  }
+
+  expect(await call("browser_tabs", {})).toContain(app.url);
+  await Bun.sleep(500);
+  expect(await app.page.locator("#n").innerText()).toBe("0");
+  expect(await call("browser_act", add)).toContain('"1"');
+  await chrome.disconnect();
+});
+
 test("scrolls until a late item loads and reads tables and links in page order", async () => {
   await using app = await setup(`<main><p>See the <a href="guide?page=2&keywords=design">guide</a> first.</p>
     <table><tr><th>Part</th><th>Stock</th></tr><tr><td>Box</td><td>4</td></tr></table>
