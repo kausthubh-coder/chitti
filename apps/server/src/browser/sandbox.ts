@@ -27,12 +27,13 @@ const resultLimit = 6000;
 export interface ScriptCall {
   value: unknown;
   final?: boolean;
+  waitedMs?: number;
   error?: string;
 }
 
 export async function runScript(script: string, call: (method: string, args: unknown) => Promise<ScriptCall>) {
   const vm = await newAsyncContext();
-  const expires = performance.now() + totalMs;
+  let expires = performance.now() + totalMs;
   let deadline = performance.now() + computeMs;
   let count = 0;
   let stopped = "";
@@ -56,7 +57,8 @@ export async function runScript(script: string, call: (method: string, args: unk
         const json = vm.getString(data);
         if (json.length > 65536) throw browserError("Too much input for one call.");
         const { method, args } = JSON.parse(json) as { method: string; args: unknown };
-        const { value, error, final } = await call(method, args);
+        const { value, error, final, waitedMs = 0 } = await call(method, args);
+        expires += waitedMs;
         if (final) stopped = error ?? "Script stopped.";
         return reply(error ? { error } : { value });
       } catch (error) {
