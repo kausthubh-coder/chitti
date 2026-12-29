@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Dialog, FileChooser, Page } from "playwright-core";
 import { z } from "zod";
 import { type ActContext, leftPage, perform } from "./actions.ts";
@@ -25,9 +26,17 @@ const REPLY_BYTES = 4000;
 const LOAD_MS = 15_000;
 const POPUP_MS = 5000;
 const LEAVE_MS = 500;
+const CALL_MS = 180_000;
+const WIND_DOWN_MS = 1000;
+const OUT_OF_TIME =
+  "Chrome did not answer in time, so this call was stopped. Part of it may have happened. Look before trying again.";
 const Use = z.object({ tab: z.string() });
 const Nodes = z.object({ text: z.string(), role: z.string().optional() });
 
+type Reply = {
+  content: ({ type: "text"; text: string } | { type: "image"; mimeType: "image/jpeg"; data: string })[];
+  isError?: boolean;
+};
 type LiveTab = OpenTab & { dialogs: Map<Page, Dialog> };
 
 class LivePage {
@@ -121,13 +130,14 @@ export class BrowserAgent {
   private nextTab = 0;
   private nextRef = 0;
   private queue: Promise<unknown> = Promise.resolve();
-  private signal: AbortSignal | undefined;
+  private running = new AsyncLocalStorage<AbortSignal>();
 
   constructor(
     private chrome: ChromeTabs,
     private downloads: Downloads,
     private folder: string,
     private settleMs = 2500,
+    private callMs = CALL_MS,
   ) {}
 
   private async sync() {
@@ -170,7 +180,7 @@ export class BrowserAgent {
     return { tab, live };
   }
   private checkStopped() {
-    if (this.signal?.aborted) throw browserError(STOPPED);
+    if (this.running.getStore()?.aborted) throw browserError(STOPPED);
   }
   private async wake(tab: Tab) {
     const open = await this.chrome.tab(tab.tabId);
@@ -506,25 +516,42 @@ export class BrowserAgent {
     return next;
   }
 
-  private async answer(name: ToolName, args: unknown, signal?: AbortSignal) {
-    this.signal = signal;
-    const stop = () => void this.chrome.disconnect();
-    if (signal?.aborted) return { content: [{ type: "text" as const, text: STOPPED }], isError: true };
+  private async answer(name: ToolName, args: unknown, signal?: AbortSignal): Promise<Reply> {
+    const failed = (text: string): Reply => ({ content: [{ type: "text", text }], isError: true });
+    if (signal?.aborted) return failed(STOPPED);
+    const running = new AbortController();
+    const ended = Promise.withResolvers<Reply>();
+    const end = (why: string) => {
+      running.abort();
+      void this.chrome.disconnect();
+      ended.resolve(failed(why));
+    };
+    const stop = () => end(STOPPED);
+    const outOfTime = setTimeout(() => end(OUT_OF_TIME), this.callMs);
     signal?.addEventListener("abort", stop, { once: true });
+    const work = this.running.run(running.signal, async (): Promise<Reply> => {
+      try {
+        await this.downloads.watch(
+          (tabId) => ![...this.tabs.values()].some((tab) => tab.tabId === tabId && !tab.live),
+          () => this.focused?.page.url() ?? "",
+        );
+        const reply = await this.dispatch(name, args);
+        clearTimeout(outOfTime);
+        if (running.signal.aborted) return reply;
+        const notes = await this.downloads.collect(signal);
+        return notes.length
+          ? { ...reply, content: [...reply.content, { type: "text", text: notes.join("\n") }] }
+          : reply;
+      } catch (error) {
+        return failed(explain(error));
+      }
+    });
     try {
-      await this.downloads.watch(
-        (tabId) => ![...this.tabs.values()].some((tab) => tab.tabId === tabId && !tab.live),
-        () => this.focused?.page.url() ?? "",
-      );
-      const reply = await this.dispatch(name, args);
-      if (signal?.aborted) return reply;
-      const notes = await this.downloads.collect(signal);
-      return notes.length
-        ? { ...reply, content: [...reply.content, { type: "text" as const, text: notes.join("\n") }] }
-        : reply;
-    } catch (error) {
-      return { content: [{ type: "text" as const, text: explain(error) }], isError: true };
+      const reply = await Promise.race([work, ended.promise]);
+      if (running.signal.aborted) await Promise.race([work, Bun.sleep(WIND_DOWN_MS)]);
+      return running.signal.aborted ? await ended.promise : reply;
     } finally {
+      clearTimeout(outOfTime);
       signal?.removeEventListener("abort", stop);
     }
   }

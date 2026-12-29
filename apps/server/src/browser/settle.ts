@@ -1,4 +1,5 @@
 import type { Page, Request } from "playwright-core";
+import { loadedFrames } from "./document.ts";
 
 function quiet({ budget, calm }: { budget: number; calm: number }) {
   return new Promise<boolean>((resolve) => {
@@ -68,7 +69,7 @@ export function observe(page: Page, budget: number) {
             continue;
           }
           const left = Math.max(1, Math.min(domBudget, budget - (performance.now() - started)));
-          const [main, ...frames] = page.frames().slice(0, 32);
+          const [main, ...frames] = loadedFrames(page);
           const still = await Promise.all([
             main!.evaluate(quiet, { budget: left, calm }).catch(() => undefined),
             ...frames.map((frame) => frame.evaluate(quiet, { budget: left, calm }).catch(() => true)),

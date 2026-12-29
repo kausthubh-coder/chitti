@@ -2,7 +2,15 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ElementHandle, FileChooser, Frame, Page } from "playwright-core";
 import { clip } from "./clip.logic.ts";
-import { browserError, isBrowserError, type Line, type References, stale, type View } from "./document.ts";
+import {
+  browserError,
+  isBrowserError,
+  type Line,
+  loadedFrames,
+  type References,
+  stale,
+  type View,
+} from "./document.ts";
 import { inside } from "./format.logic.ts";
 import { keyOf, onMac, opensChromesOwn, usesClipboard, writesText } from "./keys.logic.ts";
 import { still } from "./settle.ts";
@@ -54,16 +62,13 @@ interface Found {
 }
 
 async function saying(page: Page, name: string): Promise<Found[]> {
-  const found = page
-    .frames()
-    .slice(0, 32)
-    .map((frame) =>
-      frame
-        .getByText(name, { exact: true })
-        .filter({ visible: true })
-        .elementHandles()
-        .catch(() => []),
-    );
+  const found = loadedFrames(page).map((frame) =>
+    frame
+      .getByText(name, { exact: true })
+      .filter({ visible: true })
+      .elementHandles()
+      .catch(() => []),
+  );
   return (await Promise.all(found)).flat().map((element) => ({ element: element as ElementHandle<Element> }));
 }
 
@@ -351,7 +356,7 @@ const notHere =
 async function press(page: Page, key: string, send: () => Promise<void>) {
   if (!opensChromesOwn(key)) return send();
   const marks = await Promise.all(
-    page.frames().map((frame) =>
+    loadedFrames(page).map((frame) =>
       frame
         .evaluateHandle(() => {
           const seen = { unused: false };
