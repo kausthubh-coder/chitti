@@ -45,7 +45,10 @@ afterAll(async () => {
 
 type Reply = { content: { type: string; text?: string; data?: string }[]; isError?: boolean };
 
-async function setup(body: string | Record<string, string>, { settleMs = 2500, allow = true } = {}) {
+async function setup(
+  body: string | Record<string, string>,
+  { allow = true, ...limits }: { allow?: boolean; settleMs?: number; checkMs?: number } = {},
+) {
   const name = `s${++nextSite}`;
   sites.set(name, typeof body === "string" ? { "/": body } : body);
   const asked: string[] = [];
@@ -54,7 +57,7 @@ async function setup(body: string | Record<string, string>, { settleMs = 2500, a
     asked.push(origin);
     return allow;
   });
-  const agent = new BrowserAgent(chrome, downloads, folder, settleMs);
+  const agent = new BrowserAgent(chrome, downloads, folder, limits);
   const call = async (tool: ToolName, args: object = {}, signal?: AbortSignal) => {
     const reply = (await agent.call(tool, args, signal)) as Reply;
     return { ...reply, text: reply.content.map(({ text }) => text ?? "").join("\n") };
@@ -330,7 +333,7 @@ test("a call Chrome never answers ends when stopped or out of time, and does not
   await using app = await setup(`<button onclick="n.textContent=+n.textContent+1">Add</button><p id=n>0</p>`);
   const { chrome, stick } = stuckChrome();
   const downloads = createDownloads(chrome, folder, async () => true);
-  const agent = new BrowserAgent(chrome, downloads, folder, 600, 1500);
+  const agent = new BrowserAgent(chrome, downloads, folder, { settleMs: 600, silentMs: 1500 });
   const call = async (name: ToolName, args: object, signal?: AbortSignal) =>
     ((await agent.call(name, args, signal)) as Reply).content[0]!.text;
   const tabId = /^(t\d+) .*$/m.exec(
@@ -351,7 +354,7 @@ test("a call Chrome never answers ends when stopped or out of time, and does not
     free();
 
     free = stick();
-    expect(await call(name, args)).toContain("Chrome did not answer in time, so this call was stopped.");
+    expect(await call(name, args)).toContain("Chrome did not answer for 2 s");
     free();
   }
 
@@ -360,6 +363,35 @@ test("a call Chrome never answers ends when stopped or out of time, and does not
   expect(await app.page.locator("#n").innerText()).toBe("0");
   expect(await call("browser_act", add)).toContain('"1"');
   await chrome.disconnect();
+});
+
+const checkPage = (then = "") =>
+  `<title>Just a moment...</title><p>This page is displayed while the website verifies you are not a bot.</p>${then && `<script>setTimeout(()=>location.replace("${then}"),1200)</script>`}`;
+
+test("waits out a bot check that passes by itself, on opening, after a click and in a script", async () => {
+  await using app = await setup({
+    "/": checkPage("shop"),
+    "/shop": `<h1>Shop</h1><a href="again">Offers</a>`,
+    "/again": checkPage("offers"),
+    "/offers": "<h1>Offers today</h1>",
+  });
+  expect(app.opened).toMatch(/after a bot check passed by itself in \d s/);
+  expect(app.opened).toContain('heading "Shop"');
+  const clicked = await app.act({ type: "click", name: "Offers" });
+  expect(clicked).toContain('heading "Offers today"');
+  expect(clicked).not.toContain("not a bot");
+  expect(await app.run(`open("${app.url}"); return read()`)).toContain("# Shop");
+});
+
+test("hands back a bot check that stays, with the choice, and doesn't wait for that site again", async () => {
+  await using app = await setup({ "/": checkPage() }, { checkMs: 1500 });
+  expect(app.opened).toContain("still shows a bot check after 2 s");
+  expect(app.opened).toContain("need_you");
+  const started = performance.now();
+  const reply = await app.run(`open("${app.url}"); open("${app.url}"); return "read nothing"`);
+  expect(performance.now() - started).toBeLessThan(1500);
+  expect(reply.match(/still shows a bot check/g)).toHaveLength(1);
+  expect(reply).toContain("read nothing");
 });
 
 test("scrolls until a late item loads and reads tables and links in page order", async () => {

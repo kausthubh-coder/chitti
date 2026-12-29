@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Dialog, FileChooser, Page } from "playwright-core";
 import { z } from "zod";
 import { type ActContext, leftPage, perform } from "./actions.ts";
+import { checkStays, showsBotCheck } from "./botCheck.ts";
 import type { ChromeTabs, OpenTab } from "./chromeTabs.ts";
 import { clip } from "./clip.logic.ts";
 import { browserError, isBrowserError, References, type View } from "./document.ts";
@@ -26,10 +27,12 @@ const REPLY_BYTES = 4000;
 const LOAD_MS = 15_000;
 const POPUP_MS = 5000;
 const LEAVE_MS = 500;
-const CALL_MS = 180_000;
 const WIND_DOWN_MS = 1000;
-const OUT_OF_TIME =
-  "Chrome did not answer in time, so this call was stopped. Part of it may have happened. Look before trying again.";
+const CHECK_AGAIN_MS = 5 * 60_000;
+const LIMITS = { settleMs: 2500, silentMs: 60_000, checkMs: 20_000 };
+const seconds = (ms: number) => Math.round(ms / 1000);
+const wentSilent = (tab: string, ms: number) =>
+  `Chrome did not answer for ${seconds(ms)} s${tab && ` in ${tab}`}, so this call was stopped. Part of it may have happened, so look before you repeat a step. What next is up to you: look again, open the page in a new tab, find the same thing elsewhere, or leave it out and say so.`;
 const Use = z.object({ tab: z.string() });
 const Nodes = z.object({ text: z.string(), role: z.string().optional() });
 
@@ -37,6 +40,7 @@ type Reply = {
   content: ({ type: "text"; text: string } | { type: "image"; mimeType: "image/jpeg"; data: string })[];
   isError?: boolean;
 };
+type Running = { signal: AbortSignal; answered: () => void };
 type LiveTab = OpenTab & { dialogs: Map<Page, Dialog> };
 
 class LivePage {
@@ -82,7 +86,7 @@ class LivePage {
     const chromeInFront = this.page.evaluate(() => document.hasFocus()).catch(() => false);
     return Promise.race([chromeInFront, Bun.sleep(LEAVE_MS).then(() => false)]);
   }
-  async race<T>(work: Promise<T>): Promise<T> {
+  race = async <T>(work: Promise<T>): Promise<T> => {
     work.catch(() => {});
     if (this.dialog) throw browserError(dialogOpened);
     if (this.interrupted) this.opened = Promise.withResolvers<void>();
@@ -93,7 +97,7 @@ class LivePage {
         throw browserError(dialogOpened);
       }),
     ]);
-  }
+  };
   async answer(accept: boolean, text?: string) {
     const { dialog } = this;
     if (!dialog) throw browserError("No dialog is open.");
@@ -130,15 +134,20 @@ export class BrowserAgent {
   private nextTab = 0;
   private nextRef = 0;
   private queue: Promise<unknown> = Promise.resolve();
-  private running = new AsyncLocalStorage<AbortSignal>();
+  private running = new AsyncLocalStorage<Running>();
+  private limits: typeof LIMITS;
+  private skipCheckUntil = new Map<string, number>();
+  private checksLeft = new Set<string>();
+  private waitedMs = 0;
 
   constructor(
     private chrome: ChromeTabs,
     private downloads: Downloads,
     private folder: string,
-    private settleMs = 2500,
-    private callMs = CALL_MS,
-  ) {}
+    limits: Partial<typeof LIMITS> = {},
+  ) {
+    this.limits = { ...LIMITS, ...limits };
+  }
 
   private async sync() {
     this.checkStopped();
@@ -180,7 +189,9 @@ export class BrowserAgent {
     return { tab, live };
   }
   private checkStopped() {
-    if (this.running.getStore()?.aborted) throw browserError(STOPPED);
+    const running = this.running.getStore();
+    if (running?.signal.aborted) throw browserError(STOPPED);
+    running?.answered();
   }
   private async wake(tab: Tab) {
     const open = await this.chrome.tab(tab.tabId);
@@ -224,11 +235,11 @@ export class BrowserAgent {
       tab = known.tab;
       const { live } = known;
       if (live.dialog) await live.answer(false);
-      const watch = observe(live.page, this.settleMs);
+      const watch = observe(live.page, this.limits.settleMs);
       live.acting = true;
       try {
         await live.race(live.page.goto(target, { waitUntil: "domcontentloaded", timeout: LOAD_MS }));
-        calm = (await live.race(watch.settle())).text;
+        calm = (await live.race(watch.settle())).text + (await this.waitOutCheck(live));
       } catch (error) {
         if (!live.dialog) throw error;
         calm = dialogOpened;
@@ -249,7 +260,7 @@ export class BrowserAgent {
   }
 
   private async arrive(live: LivePage) {
-    const watch = observe(live.page, this.settleMs);
+    const watch = observe(live.page, this.limits.settleMs);
     try {
       await live.race(live.page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {}));
       await live.race(live.page.waitForLoadState("load", { timeout: 1200 }).catch(() => {}));
@@ -258,13 +269,37 @@ export class BrowserAgent {
         if ((await live.capture()).lines.some((line) => line.operable || line.role === "text")) break;
         settled = await live.race(watch.settle(500));
       }
-      return settled.text;
+      return settled.text + (await this.waitOutCheck(live));
     } catch (error) {
       if (live.dialog) return dialogOpened;
       throw error;
     } finally {
       watch.dispose();
     }
+  }
+
+  private async waitOutCheck({ page, race }: LivePage) {
+    const checking = (between: boolean) => race(showsBotCheck(page)).catch(() => between);
+    if (!(await checking(false))) return "";
+    const { host } = new URL(page.url());
+    const started = performance.now();
+    if (Date.now() >= (this.skipCheckUntil.get(host) ?? 0)) {
+      while (performance.now() - started < this.limits.checkMs && !page.isClosed()) {
+        await race(Bun.sleep(500));
+        this.checkStopped();
+        if (await checking(true)) continue;
+        await race(page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {}));
+        const watch = observe(page, this.limits.settleMs);
+        await race(watch.settle()).finally(watch.dispose);
+        this.waitedMs += performance.now() - started;
+        return `, after a bot check passed by itself in ${seconds(performance.now() - started)} s`;
+      }
+      this.waitedMs += performance.now() - started;
+      this.skipCheckUntil.set(host, Date.now() + CHECK_AGAIN_MS);
+    }
+    const stays = checkStays(host, seconds(performance.now() - started));
+    this.checksLeft.add(stays);
+    return `. ${stays}`;
   }
 
   private async heading(tab: Tab, live: LivePage) {
@@ -306,7 +341,7 @@ export class BrowserAgent {
     let popup: Tab | undefined;
     let calm = 90;
     let focus: string | undefined;
-    const watch = observe(page, this.settleMs);
+    const watch = observe(page, this.limits.settleMs);
     live.acting = true;
     let document = live.dialog ? undefined : await page.evaluateHandle(() => window.document);
     const navigated = async () =>
@@ -391,6 +426,10 @@ export class BrowserAgent {
         if (live.dialog) lines.push(...live.dialogLine());
         else if (!page.isClosed()) {
           moved ||= await navigated();
+          if (moved) {
+            const check = await this.waitOutCheck(live);
+            if (check) outcomes.push(`${tab.id}${check}`);
+          }
           await newTab();
           if (!popup || !moved) {
             const after = await live.capture();
@@ -450,6 +489,7 @@ export class BrowserAgent {
   async run(script: string, id?: string) {
     let selected = id ?? this.active;
     const done: string[] = [];
+    this.checksLeft.clear();
     const bare = (text: string) => text.replace(/<\/?page [0-9a-f]{8}>\n?/g, "").trimEnd();
     const call = async (method: string, args: unknown): Promise<ScriptCall> => {
       switch (method) {
@@ -497,10 +537,13 @@ export class BrowserAgent {
       }
     };
     try {
-      const output = await runScript(script, (method, args) =>
-        call(method, args).catch((error: unknown) => ({ value: null, error: explain(error) })),
-      );
-      return output ? marked([output]) : await this.snapshot({}, selected);
+      const output = await runScript(script, async (method, args) => {
+        const before = this.waitedMs;
+        const reply = await call(method, args).catch((error: unknown) => ({ value: null, error: explain(error) }));
+        return { ...reply, waitedMs: this.waitedMs - before };
+      });
+      const checks = [...this.checksLeft].map((line) => `${line}\n`).join("");
+      return checks + (output ? marked([output]) : await this.snapshot({}, selected));
     } catch (error) {
       if (!isBrowserError(error)) throw error;
       const [head, ...rest] = error.message.split(". ");
@@ -527,16 +570,27 @@ export class BrowserAgent {
       ended.resolve(failed(why));
     };
     const stop = () => end(STOPPED);
-    const outOfTime = setTimeout(() => end(OUT_OF_TIME), this.callMs);
+    const { silentMs } = this.limits;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    let working = true;
+    const answered = () => {
+      clearTimeout(silence);
+      if (working) silence = setTimeout(() => end(wentSilent(this.active ?? "", silentMs)), silentMs);
+    };
+    const finished = () => {
+      working = false;
+      clearTimeout(silence);
+    };
+    answered();
     signal?.addEventListener("abort", stop, { once: true });
-    const work = this.running.run(running.signal, async (): Promise<Reply> => {
+    const work = this.running.run({ signal: running.signal, answered }, async (): Promise<Reply> => {
       try {
         await this.downloads.watch(
           (tabId) => ![...this.tabs.values()].some((tab) => tab.tabId === tabId && !tab.live),
           () => this.focused?.page.url() ?? "",
         );
         const reply = await this.dispatch(name, args);
-        clearTimeout(outOfTime);
+        finished();
         if (running.signal.aborted) return reply;
         const notes = await this.downloads.collect(signal);
         return notes.length
@@ -551,7 +605,7 @@ export class BrowserAgent {
       if (running.signal.aborted) await Promise.race([work, Bun.sleep(WIND_DOWN_MS)]);
       return running.signal.aborted ? await ended.promise : reply;
     } finally {
-      clearTimeout(outOfTime);
+      finished();
       signal?.removeEventListener("abort", stop);
     }
   }

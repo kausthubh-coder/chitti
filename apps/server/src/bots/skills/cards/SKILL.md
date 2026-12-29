@@ -13,7 +13,7 @@ A card is a chat item that needs him, with a phone notification. A question reco
 | tell you something only he knows, or pick one of 2 to 5 options | `ask_question` | continues; his answer arrives as a message, also while you work |
 | read a laid-out result, or fill in parts of one decision | `show_card` | continues; his answers arrive as one message |
 | do a step only he can do: Duo, a captcha, a passkey | `need_you` | waits until he answers or takes over |
-| pass a bot check while other items can go on | `need_you` with `waiting` | continues; his answer arrives as a message |
+| pass a bot check that didn't pass by itself, while other items can go on | `need_you` with `waiting` | continues; his answer arrives as a message |
 | get a password or code while other items can go on | `sign_in` with `waiting` | continues; Chitti types it, and the result arrives as a message |
 | type a password or code only he has | `sign_in` with `ask_him` | waits until he types it in a private box, then Chitti puts it on the page |
 | let you use a saved login | `sign_in` | waits until he allows it, then Chitti types it |
@@ -110,7 +110,8 @@ Read `show_card.md` in this skill's folder before your first `show_card` in a ch
 - `need_you` for Duo, a captcha, a passkey or anything else on the screen only he can do. A password or code is `sign_in` with `ask_him`. Quote the page in `reason` ("Duo sent a push to "Android" (•••-4282)") so he knows exactly what to do. When one field or button is what he needs first, name it in `control` by its label on the page, so his phone opens with it in view. Use `where: "desktop"` for a Mac app.
 - For Duo, pass `until_left: "duosecurity.com"`; the card clears when that tab moves on.
 - Leave the page alone until the call returns: navigating away can cancel his sign-in. When he takes over and hands the screen back, look before acting.
-- A captcha or bot check ("Security Check", "I'm not a robot") is his. Never solve it, reload around it, or try another address or browser to avoid it. In a job with other items, call `need_you` with `waiting: ["Halden", "Quill"]`: it returns at once, those items count as waiting for him, and you go on with the rest. Leave that tab open and alone. When he hands it back, finish the items it names.
+- Most checks that say "Just a moment" or "verifying you are not a bot" pass by themselves. Chrome waits up to 20 seconds and tells you if one stays. Then do other work and look at that tab once more before you ask him. If you only need facts, another source may have them.
+- A check that wants a click, a puzzle or "I'm not a robot" is his. Never solve it, reload around it, or use another browser or a disguise to get past it. In a job with other items, call `need_you` with `waiting: ["Halden", "Quill"]`: it returns at once, those items count as waiting for him, and you go on with the rest. Leave that tab open and alone. When he hands it back, finish the items it names.
 - If he says nothing arrived, or he closes the card, or it times out, stop that step, say in one line what stays open, and go on with the rest. Another try sends him another push.
 
 ## Sign-in
