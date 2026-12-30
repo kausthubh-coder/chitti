@@ -213,26 +213,65 @@ test("follows a new tab, answers a dialog, uploads a file by path and saves a do
   expect(opened).toContain('button "Mark reviewed"');
 });
 
-test("a click that opens a file picker closes it, so the page stops waiting and upload can open it again", async () => {
-  await using app = await setup(`<button onclick="pick()">Add video</button><p id=state>Ready</p>
-    <script>
-      const input = document.createElement("input");
-      input.type = "file";
-      input.oncancel = () => (state.textContent = "Ready");
-      input.onchange = () => input.files[0].text().then((text) => (state.textContent = "Attached " + text));
-      function pick() {
-        state.textContent = "Loading";
-        input.click();
-      }
-    </script>`);
-  await writeFile(join(folder, "clip.txt"), "walkthrough");
-  await app.act({ type: "click", name: "Add video" });
-  await app.page.waitForTimeout(300);
+const pickerPage = `<button onclick="pick()">Add video</button><button onclick="later()">Add later</button>
+  <button>Plain</button><p id=state>Ready</p><p id=seen></p>
+  <script>
+    const input = document.createElement("input");
+    input.type = "file";
+    input.oncancel = () => {
+      seen.textContent += " cancel";
+      state.textContent = "Ready";
+    };
+    input.onchange = () => {
+      seen.textContent += " change";
+      input.files[0].text().then((text) => (state.textContent = "Attached " + text));
+    };
+    function pick() {
+      state.textContent = "Loading";
+      input.click();
+    }
+    function later() {
+      state.textContent = "Loading";
+      setTimeout(() => input.click(), 400);
+    }
+  </script>`;
+const closedPicker = "That opened a file picker, and Chitti closed it. To attach a file, use upload with the same ref.";
+
+test("a click that opens a file picker closes it, so the page stops waiting and says so", async () => {
+  await using app = await setup(pickerPage);
+  expect(await app.act({ type: "click", name: "Add video" })).toContain(closedPicker);
   expect(await app.page.textContent("#state")).toBe("Ready");
-  expect(await app.act({ type: "upload", name: "Add video", files: ["clip.txt"] })).toContain("Attached walkthrough");
-  await writeFile(join(folder, "take2.txt"), "second take");
-  expect(await app.act({ type: "upload", name: "Add video", files: ["take2.txt"] })).toContain("Attached second take");
+  await app.act({ type: "click", name: "Add later" });
+  await app.page.waitForFunction(() => document.querySelector("#state")?.textContent === "Ready");
+  expect(await app.act({ type: "click", name: "Plain" })).toContain(closedPicker);
+  expect(await app.act({ type: "click", name: "Plain" })).not.toContain(closedPicker);
 });
+
+test("upload fills the picker its click opens, without a cancel first, again and again", async () => {
+  await using app = await setup(pickerPage);
+  await writeFile(join(folder, "clip.txt"), "walkthrough");
+  await writeFile(join(folder, "take2.txt"), "second take");
+  await app.act({ type: "click", name: "Add video" });
+  await app.page.evaluate(() => {
+    document.querySelector("#seen")!.textContent = "";
+  });
+  const first = await app.act({ type: "upload", name: "Add video", files: ["clip.txt"] });
+  expect(first).toContain("Attached walkthrough");
+  expect(first).not.toContain(closedPicker);
+  expect(await app.page.textContent("#seen")).toBe(" change");
+  expect(await app.act({ type: "upload", name: "Add later", files: ["take2.txt"] })).toContain("Attached second take");
+  expect(await app.page.textContent("#seen")).toBe(" change change");
+});
+
+test("upload on a control that opens no picker says so and leaves pickers closing", async () => {
+  await using app = await setup(pickerPage);
+  await writeFile(join(folder, "clip.txt"), "walkthrough");
+  expect(await app.act({ type: "upload", name: "Plain", files: ["clip.txt"] })).toContain(
+    "That did not open a file picker.",
+  );
+  expect(await app.act({ type: "click", name: "Add video" })).toContain(closedPicker);
+  expect(await app.page.textContent("#state")).toBe("Ready");
+}, 15_000);
 
 test("a download he doesn't allow leaves nothing behind", async () => {
   await using app = await setup({ "/": '<a href="stock.csv">Export</a>' }, { allow: false });

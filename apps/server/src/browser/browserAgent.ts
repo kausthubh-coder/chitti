@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Dialog, FileChooser, Page } from "playwright-core";
+import type { Dialog, Page } from "playwright-core";
 import { z } from "zod";
 import { type ActContext, leftPage, perform } from "./actions.ts";
 import { checkStays, showsBotCheck } from "./botCheck.ts";
@@ -18,6 +18,7 @@ import {
   visible,
   wholePage,
 } from "./format.logic.ts";
+import { Pickers } from "./pickers.ts";
 import { runScript, type ScriptCall } from "./sandbox.ts";
 import { observe } from "./settle.ts";
 import { type Action, parse, type ToolName } from "./tools.ts";
@@ -47,7 +48,8 @@ class LivePage {
   page: Page;
   refs: References;
   view: View | undefined;
-  picker: FileChooser | undefined;
+  pickers: Pickers;
+  pickersReported = 0;
   acting = false;
   private interrupted = false;
   private opened = Promise.withResolvers<void>();
@@ -59,8 +61,7 @@ class LivePage {
     this.page = tab.page;
     this.refs = new References(allocate);
     this.page.on("dialog", this.onDialog);
-    this.page.on("filechooser", this.onPicker);
-    void tab.session.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true }).catch(() => {});
+    this.pickers = new Pickers(tab.session);
   }
   get dialog() {
     const dialog = this.tab.dialogs.get(this.page);
@@ -72,9 +73,6 @@ class LivePage {
       this.interrupted = true;
       this.opened.resolve();
     }
-  };
-  private onPicker = (picker: FileChooser) => {
-    this.picker = picker;
   };
 
   async focus(on: boolean) {
@@ -110,18 +108,23 @@ class LivePage {
     this.view = await this.race(this.refs.capture(this.page));
     return this.view;
   }
+  reportPicker() {
+    const fresh = this.pickers.closedCount > this.pickersReported;
+    this.pickersReported = this.pickers.closedCount;
+    return fresh;
+  }
   dialogLine() {
     const { dialog } = this;
     return dialog ? [`dialog ${dialog.type()} ${JSON.stringify(clip(dialog.message(), 400, ""))}`] : [];
   }
   dispose() {
     this.page.off("dialog", this.onDialog);
-    this.page.off("filechooser", this.onPicker);
-    void this.tab.session.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+    this.pickers.dispose();
     this.refs.dispose();
   }
 }
 const dialogOpened = "A dialog opened.";
+const pickerClosed = "That opened a file picker, and Chitti closed it. To attach a file, use upload with the same ref.";
 
 interface Tab {
   id: string;
@@ -352,6 +355,7 @@ export class BrowserAgent {
       navigated,
       page,
       refs,
+      pickers: live.pickers,
       folder: this.folder,
       capture: () => live.capture(),
       checkStopped: () => this.checkStopped(),
@@ -379,13 +383,11 @@ export class BrowserAgent {
             outcomes.push("ok " + label);
           } else {
             if (live.dialog) throw browserError("Answer the dialog first.");
-            live.picker = undefined;
             const done = await live.race(perform(context, action));
             outcomes.push("ok " + label + (done.ref && !action.ref ? " " + done.ref : ""));
             if (done.note) facts.push(`${label} used ${done.note}`);
             focus = done.around;
-            if (live.picker && action.type !== "upload")
-              outcomes.push("That opens a file picker. Use upload with the same ref.");
+            if (live.reportPicker()) outcomes.push(pickerClosed);
           }
         } catch (error) {
           if (live.dialog && (!isBrowserError(error) || error.message === dialogOpened)) {
@@ -424,6 +426,7 @@ export class BrowserAgent {
       if (live.dialog) lines.push(...live.dialogLine());
       else if (!page.isClosed()) {
         const settled = await live.race(watch.settle(calm)).catch(() => undefined);
+        if (live.reportPicker()) outcomes.push(pickerClosed);
         if (settled) outcomes.push(`${tab.id} ${settled.text}`);
         if (live.dialog) lines.push(...live.dialogLine());
         else if (!page.isClosed()) {

@@ -80,7 +80,7 @@ He decides what goes ahead without a card by telling you: "you can submit job ap
 
 ### Files
 
-To attach a file on a website, click the button or field that opens the file picker and hand the file chooser the file's full path (workers skill, Chrome). The file is in your folder: your own output under `files/`, or the path of a file he sent in chat. Check the file name on the page afterward. Never ask him to download and reattach your work. The upload itself needs no card; the final Submit, Send or Post does, with `file` on the card.
+To attach a file on a website, call `browser_act` `upload` on the button or field that opens the file picker, with the file's full path (workers skill, Chrome). Don't click it first: a plain click's picker is closed straight away. The file is in your folder: your own output under `files/`, or the path of a file he sent in chat. Check the file name on the page afterward. Never ask him to download and reattach your work. The upload itself needs no card; the final Submit, Send or Post does, with `file` on the card.
 
 On a call, a spoken yes settles a send or other small reversible approval. Payments, submissions and sign-ins stay on the card; tell him it's on his screen.
 

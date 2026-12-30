@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ElementHandle, FileChooser, Frame, Page } from "playwright-core";
+import type { ElementHandle, Frame, Page } from "playwright-core";
 import { clip } from "./clip.logic.ts";
 import {
   browserError,
@@ -13,12 +13,14 @@ import {
 } from "./document.ts";
 import { inside } from "./format.logic.ts";
 import { keyOf, onMac, opensChromesOwn, usesClipboard, writesText } from "./keys.logic.ts";
+import type { Pickers } from "./pickers.ts";
 import { still } from "./settle.ts";
 import type { Action, Place } from "./tools.ts";
 
 export interface ActContext {
   page: Page;
   refs: References;
+  pickers: Pickers;
   folder: string;
   capture(): Promise<View>;
   checkStopped(): void;
@@ -606,7 +608,7 @@ async function select(context: ActContext, element: ElementHandle<Element>, text
   return !option.line || plain(option.line.name) === plain(text) ? {} : { note: describe(option.line) };
 }
 
-async function upload({ page, folder }: ActContext, element: ElementHandle<Element>, names: string[]) {
+async function upload({ pickers, folder }: ActContext, element: ElementHandle<Element>, names: string[]) {
   const files = names.map((name) => resolve(folder, name));
   for (const file of files)
     if (!(await stat(file).catch(() => null))?.isFile()) throw browserError(`There is no file at ${file}.`);
@@ -623,15 +625,7 @@ async function upload({ page, folder }: ActContext, element: ElementHandle<Eleme
     await input.dispose();
     return;
   }
-  let chooser: FileChooser | undefined;
-  const opened = page
-    .waitForEvent("filechooser", { timeout: clickTimeout + 1500 })
-    .then((value) => (chooser = value))
-    .catch(() => undefined);
-  await element.click({ timeout: clickTimeout });
-  await opened;
-  if (!chooser) throw browserError("That did not open a file picker.");
-  await chooser.setFiles(files);
+  await pickers.fill(() => element.click({ timeout: clickTimeout }), files);
 }
 
 function scrollBy({ el, x, y }: { el: Element | null; x: number; y: number }) {
