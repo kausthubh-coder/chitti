@@ -60,6 +60,7 @@ class LivePage {
     this.refs = new References(allocate);
     this.page.on("dialog", this.onDialog);
     this.page.on("filechooser", this.onPicker);
+    void tab.session.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true }).catch(() => {});
   }
   get dialog() {
     const dialog = this.tab.dialogs.get(this.page);
@@ -116,6 +117,7 @@ class LivePage {
   dispose() {
     this.page.off("dialog", this.onDialog);
     this.page.off("filechooser", this.onPicker);
+    void this.tab.session.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
     this.refs.dispose();
   }
 }

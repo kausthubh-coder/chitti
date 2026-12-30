@@ -213,6 +213,27 @@ test("follows a new tab, answers a dialog, uploads a file by path and saves a do
   expect(opened).toContain('button "Mark reviewed"');
 });
 
+test("a click that opens a file picker closes it, so the page stops waiting and upload can open it again", async () => {
+  await using app = await setup(`<button onclick="pick()">Add video</button><p id=state>Ready</p>
+    <script>
+      const input = document.createElement("input");
+      input.type = "file";
+      input.oncancel = () => (state.textContent = "Ready");
+      input.onchange = () => input.files[0].text().then((text) => (state.textContent = "Attached " + text));
+      function pick() {
+        state.textContent = "Loading";
+        input.click();
+      }
+    </script>`);
+  await writeFile(join(folder, "clip.txt"), "walkthrough");
+  await app.act({ type: "click", name: "Add video" });
+  await app.page.waitForTimeout(300);
+  expect(await app.page.textContent("#state")).toBe("Ready");
+  expect(await app.act({ type: "upload", name: "Add video", files: ["clip.txt"] })).toContain("Attached walkthrough");
+  await writeFile(join(folder, "take2.txt"), "second take");
+  expect(await app.act({ type: "upload", name: "Add video", files: ["take2.txt"] })).toContain("Attached second take");
+});
+
 test("a download he doesn't allow leaves nothing behind", async () => {
   await using app = await setup({ "/": '<a href="stock.csv">Export</a>' }, { allow: false });
   const saved = async () =>
