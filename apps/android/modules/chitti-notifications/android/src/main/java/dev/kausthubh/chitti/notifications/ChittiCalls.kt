@@ -43,6 +43,7 @@ object ChittiCalls {
     val error: String?,
     val noVoice: Boolean = false,
     val assistant: Boolean = false,
+    val besideWork: Boolean = false,
     val held: Boolean = false,
     val sound: String? = null,
     val liveSince: Long? = null,
@@ -53,9 +54,16 @@ object ChittiCalls {
     val activity: String? = null,
     val heard: String? = null,
     val saying: String? = null,
+    val asked: String? = null,
+    val answer: String? = null,
     val running: String? = null,
     val notice: String? = null,
   ) {
+    fun caption(you: Boolean, text: String?): State = when {
+      you -> copy(heard = text, asked = text ?: asked, answer = if (text == null || text == asked) answer else null)
+      else -> copy(saying = text, answer = text ?: answer)
+    }
+
     fun toMap(): Map<String, Any?> =
       mapOf(
         "phase" to phase,
@@ -88,6 +96,7 @@ object ChittiCalls {
   @Volatile internal var notification: ((State) -> Unit)? = null
 
   @Volatile internal var levelListener: ((VoiceMeter.Sample) -> Unit)? = null
+  @Volatile internal var workLevel: ((VoiceMeter.Sample) -> Unit)? = null
   @Volatile private var meter = VoiceMeter()
 
   private val setup = Executors.newSingleThreadExecutor()
@@ -129,10 +138,14 @@ object ChittiCalls {
 
   private fun measure(level: Double, input: Boolean) {
     val current = state
-    if (levelListener == null || !ChittiNotifications.appInForeground() || current.phase != "live" || (input && current.muted)) return
+    val sheet = levelListener.takeIf { ChittiNotifications.appInForeground() }
+    val work = workLevel
+    if ((sheet == null && work == null) || current.phase != "live" || (input && current.muted)) return
     val now = SystemClock.elapsedRealtime()
     val sample = if (input) meter.update(now, you = level) else meter.update(now, bot = level)
-    if (sample != null && current === state) levelListener?.invoke(sample)
+    if (sample == null || current !== state) return
+    sheet?.invoke(sample)
+    work?.invoke(sample)
   }
 
   private fun set(next: State) {
@@ -159,8 +172,9 @@ object ChittiCalls {
   }
 
   @Synchronized
-  internal fun keepTalking(context: Context, mine: Int): Boolean {
+  internal fun keepTalking(context: Context, mine: Int, besideWork: Boolean = false): Boolean {
     if (!lifetime.keepTalking(mine)) return false
+    set(state.copy(besideWork = besideWork))
     startService(context.applicationContext, mine)
     return lifetime.active
   }
@@ -321,6 +335,7 @@ object ChittiCalls {
   internal fun serviceStarted(context: Context, mine: Int) {
     if (!lifetime.awaitingService(mine)) return
     val app = context.applicationContext
+    if (state.besideWork) return telecomReady(app, mine)
     val bot = state.botId!!
     telecom = ChittiTelecom(app, mine).also { call ->
       call.begin(if (state.assistant) "Assistant · $bot" else bot, state.callId != null && !state.assistant) { telecomReady(app, mine) }
@@ -338,7 +353,7 @@ object ChittiCalls {
         openLink(context, mine, state.botId!!, state.callId, null)
       }
       CallLifetime.Attach.KEEP_LINK -> {
-        leaveSheetSound(context)
+        if (!state.besideWork) leaveSheetSound(context)
         set(state.copy(ongoing = true))
       }
     }
@@ -594,7 +609,7 @@ object ChittiCalls {
       fun text(key: String) = event.optString(key).takeIf { it.isNotBlank() }
       when (event.optString("type")) {
         "state" -> update(mine) { it.copy(voice = event.getString("state"), activity = text("activity")) }
-        "caption" -> update(mine) { if (event.getString("role") == "you") it.copy(heard = text("text")) else it.copy(saying = text("text")) }
+        "caption" -> update(mine) { it.caption(event.getString("role") == "you", text("text")) }
         "flush" -> flushing = true
         "running" -> update(mine) { it.copy(running = event.getJSONObject("running").toString()) }
         "switched" -> {

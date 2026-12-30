@@ -30,6 +30,7 @@ class ChittiAssistantActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     open = this
+    PhoneUse.sheetShown(true)
     super.onCreate(null)
     Log.i(ChittiCalls.TIMING, "sheet created")
     feedback = AssistantFeedback(this)
@@ -115,7 +116,10 @@ class ChittiAssistantActivity : ReactActivity() {
   override fun onDestroy() {
     tts?.shutdown()
     feedback.release()
-    if (open === this) open = null
+    if (open === this) {
+      open = null
+      PhoneUse.sheetShown(false)
+    }
     super.onDestroy()
   }
 

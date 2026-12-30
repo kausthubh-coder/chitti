@@ -516,6 +516,7 @@ export function createChitti(options: AppOptions) {
   });
   const phone = createPhone({
     permissions,
+    leases,
     log,
     cards,
     newId,

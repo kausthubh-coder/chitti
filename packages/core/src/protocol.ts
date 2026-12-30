@@ -3002,6 +3002,7 @@ export type Lease = { holder: string; since: number; epoch: number };
 export const HUMAN = "you";
 export const DESKTOP = "desktop";
 export const APPS = "apps";
+export const PHONE = "phone";
 
 export const BrowserInput = z
   .discriminatedUnion("type", [

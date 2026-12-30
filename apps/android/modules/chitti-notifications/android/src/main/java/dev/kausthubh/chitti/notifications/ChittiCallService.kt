@@ -131,6 +131,7 @@ class ChittiCallService : Service() {
   private fun promote(state: ChittiCalls.State) {
     ChittiRing.channels(this)
     val type = when {
+      state.besideWork -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
       Build.VERSION.SDK_INT >= 30 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
       Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
       else -> 0

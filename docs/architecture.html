@@ -1097,7 +1097,7 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 
 <!-- 13 -->
 <h2 id="s13"><span class="n">13</span>Phone plugins</h2>
-<p class="what">Bots can use your Android phone through nine plugins: alarms and timers, calendar, contacts, texts, location, other apps' notifications, Do Not Disturb, battery, and open on phone.</p>
+<p class="what">Bots can use your Android phone through ten plugins: apps and screen, alarms and timers, calendar, contacts, texts, location, other apps' notifications, Do Not Disturb, battery, and open on phone.</p>
 <ol class="steps">
 <li>A bot calls a phone tool, such as <code>phone_alarms</code>.</li>
 <li>IF the bot doesn't have that plugin, THEN you get a phone-access card (No, Once, Always).</li>
@@ -1109,8 +1109,10 @@ dl.gl dd{margin:2px 0 0;color:var(--ink2)}
 <li>No phone data goes through Google's push service.</li>
 <li>A text that mentions a code, password, PIN or sign-in reaches the bot as <code>[hidden]</code>.</li>
 <li>The phone is the newest Android device that has the plugin switched on.</li>
+<li><code>phone_apps</code> uses the apps on the screen. The first step closes the assistant sheet, keeps its voice on and leaves the sheet's face and voice bar on top of the app (<code>PhoneUseBar.kt</code>), naming each step, with Stop. The server sends the bot's colors with each request (<code>lookOf</code>). The bot holds the <code>phone</code> lease until its turn ends, and until then the phone waits on <code>/api/phone/requests?wait=1</code> for the next step. A 204 means the bot is done. While it works on a request it asks <code>/api/phone/requests?working=&lt;id&gt;</code>, which answers 204 as soon as you stop the bot anywhere, and the phone halts before its next step. The rules are in <code>docs/statecharts/phone/PhoneApps.tla</code>.</li>
+<li>It never reads or touches Chitti itself, the notification shade, or bank, password and sign-in code apps (<code>PRIVATE_APPS</code> in <code>assist.logic.ts</code>).</li>
 </ul>
-<p class="change"><b>Change it:</b> <code>packages/core/src/phone.logic.ts</code>, <code>phone/phone.ts</code>, <code>phone/phoneTools.ts</code>, <code>PhoneActions.kt</code>.</p>
+<p class="change"><b>Change it:</b> <code>packages/core/src/phone.logic.ts</code>, <code>phone/phone.ts</code>, <code>phone/phoneTools.ts</code>, <code>PhoneActions.kt</code>. Apps and screen: <code>phone/phoneApps.logic.ts</code>, <code>PhoneUse.kt</code>, <code>PhoneScreen.kt</code>, <code>PhoneUseBar.kt</code>, <code>PhoneUseLook.kt</code>.</p>
 
 <h3 id="s13-1"><span class="n">13.1</span>Signals: email, notifications and webhooks wake a bot</h3>
 <p class="what">A routine can wake a bot for a new Gmail message, a phone notification or a signed webhook. The bot writes to him if it matters. Failed runs also send a phone alert.</p>

@@ -136,6 +136,7 @@ export default function Layout() {
     }),
     [choice],
   );
+  useEffect(() => ChittiNotifications?.chooseLook(choice), [choice]);
   useEffect(() => {
     if (loaded || fontError) SplashScreen.hideAsync().catch(() => {});
   }, [loaded, fontError]);

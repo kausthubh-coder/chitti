@@ -22,8 +22,9 @@ class PhoneDenied(val reason: String, message: String) : Exception(message)
 
 object ChittiPhone {
   private const val PREFS = "chitti-phone"
-  val PLUGINS = listOf("alarms", "calendar", "contacts", "messages", "location", "notifications", "focus", "device", "open")
+  val PLUGINS = listOfNotNull("apps".takeIf { Build.VERSION.SDK_INT >= 30 }, "alarms", "calendar", "contacts", "messages", "location", "notifications", "focus", "device", "open")
   private val NAMES = mapOf(
+    "apps" to "Apps and screen",
     "alarms" to "Alarms and timers",
     "calendar" to "Calendar",
     "contacts" to "Contacts",
@@ -34,6 +35,7 @@ object ChittiPhone {
     "device" to "Battery and status",
     "open" to "Open on phone",
   )
+  private val OVER = JSONArray()
   private val worker = Executors.newSingleThreadExecutor()
   private val queued = AtomicBoolean(false)
 
@@ -72,6 +74,8 @@ object ChittiPhone {
     if (id == "location" && Build.VERSION.SDK_INT >= 29 && !granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
       return "background"
     val special = when (id) {
+      "apps" -> Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        .split(':').any { ComponentName.unflattenFromString(it) == ComponentName(context, ChittiControlService::class.java) }
       "alarms" -> Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
       "notifications" -> NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
       "focus" -> context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
@@ -93,6 +97,7 @@ object ChittiPhone {
   fun settingsIntent(context: Context, id: String): Intent {
     val app = Uri.parse("package:${context.packageName}")
     val intent = when {
+      id == "apps" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
       id == "notifications" && Build.VERSION.SDK_INT >= 30 ->
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
           .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, ChittiNotificationListener::class.java).flattenToString())
@@ -117,14 +122,43 @@ object ChittiPhone {
   @Synchronized
   fun pullNow(context: Context) {
     val device = deviceId(context) ?: return
-    repeat(4) {
-      val requests = fetch(context, "/api/phone/requests?device=${URLEncoder.encode(device, "UTF-8")}") ?: return
-      if (requests.length() == 0) return
-      for (i in 0 until requests.length()) {
-        val result = run(context, requests.getJSONObject(i))
-        send(context, "/api/phone/results", result)
+    val path = "/api/phone/requests?device=${URLEncoder.encode(device, "UTF-8")}"
+    var inUse = false
+    var rounds = 0
+    var misses = 0
+    try {
+      while (inUse || rounds++ < 4) {
+        val requests = fetch(context, if (inUse) "$path&wait=1" else path)
+        if (requests == null && inUse && misses++ < 5) {
+          Thread.sleep(1_000)
+          continue
+        }
+        if (requests == null || requests === OVER || (requests.length() == 0 && !inUse)) return
+        misses = 0
+        for (request in requests.objects()) {
+          if (request.optString("plugin") == "apps") {
+            inUse = true
+            stopWhenCalledOff(context, path, request.getString("id"))
+          }
+          val result = run(context, request)
+          PhoneUse.request = null
+          send(context, "/api/phone/results", result)
+        }
       }
+    } finally {
+      if (inUse) PhoneUse.finished(context)
     }
+  }
+
+  private fun stopWhenCalledOff(context: Context, path: String, id: String) {
+    PhoneUse.request = id
+    Thread {
+      while (PhoneUse.request == id) {
+        val answer = fetch(context, "$path&working=${URLEncoder.encode(id, "UTF-8")}")
+        if (answer === OVER) return@Thread PhoneUse.callOff(id)
+        if (answer == null) Thread.sleep(1_000)
+      }
+    }.start()
   }
 
   private fun run(context: Context, request: JSONObject): JSONObject {
@@ -152,10 +186,14 @@ object ChittiPhone {
   }
 
   private fun fetch(context: Context, path: String): JSONArray? = try {
-    val connection = ChittiDevice.connect(context, path, readTimeout = 15_000)
-    val text = if (connection.responseCode in 200..299) connection.inputStream.bufferedReader().readText() else null
+    val connection = ChittiDevice.connect(context, path, readTimeout = 30_000)
+    val requests = when (connection.responseCode) {
+      204 -> OVER
+      in 200..299 -> JSONArray(connection.inputStream.bufferedReader().readText())
+      else -> null
+    }
     connection.disconnect()
-    text?.let { JSONArray(it) }
+    requests
   } catch (_: Exception) {
     null
   }

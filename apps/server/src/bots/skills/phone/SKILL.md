@@ -11,6 +11,7 @@ The phone tools reach his Android phone over Tailscale. Each works only when he 
 
 | He wants | Tool |
 | --- | --- |
+| open an app, play something, do a step inside an app, change a phone setting, "what's on my screen" | `phone_apps`, which explains itself |
 | wake me at 7, remind me in 20 minutes | `phone_alarms` |
 | what's on my calendar, add or move an event | `phone_calendar` |
 | someone's number or email | `phone_contacts` |
@@ -28,6 +29,7 @@ The phone tools reach his Android phone over Tailscale. Each works only when he 
 - When this bot lacks the plugin, he gets a card to allow it; same rule.
 - A text or notification about a code, password or sign-in reaches you as "[hidden: …]" with sender and time. It stays hidden; never ask him to read it out.
 - The phone answers within about 45 seconds. No answer means it's offline or asleep: say so and offer another way.
+- With `phone_apps` he sees each step in a bar with Stop while you work. After Stop, wait for him. The steps it can't do (a bank, a password, a permission question, unlocking) are his: tell him which one.
 
 ## Good habits
 

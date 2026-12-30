@@ -1,6 +1,6 @@
 import type { AssistContext } from "./protocol.ts";
 
-const privatePackages = [
+export const PRIVATE_APPS = [
   "com.onepassword",
   "com.agilebits.onepassword",
   "com.x8bit.bitwarden",
@@ -39,7 +39,7 @@ const privatePackages = [
   "com.venmo",
   "dev.kausthubh.chitti",
 ].map((name) => name.toLowerCase());
-const privateAppSegment = /(?:^|\.)(?:banking|bank|authenticator|passwordmanager)(?:\.|$)/;
+export const PRIVATE_APP_NAME = /(?:^|\.)(?:banking|bank|authenticator|passwordmanager)(?:\.|$)/;
 const codeLabel = "(?:one[- ]time(?: (?:code|password))?|security code|verification(?: code)?|otp|passcode|pin|code)";
 const codesAfterLabel = new RegExp(`(\\b${codeLabel}\\b[:#=\\s-]*(?:is\\s+)?)\\d{4,8}\\b`, "gi");
 const codesBeforeLabel = new RegExp(
@@ -108,7 +108,7 @@ export function stripAssistContext(context: AssistContext | null): AssistContext
   if (!context) return null;
   const app = context.package.toLowerCase();
   if (!/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(app) || stripSecrets(app) !== app) return null;
-  if (privatePackages.some((name) => app === name || app.startsWith(`${name}.`)) || privateAppSegment.test(app))
+  if (PRIVATE_APPS.some((name) => app === name || app.startsWith(`${name}.`)) || PRIVATE_APP_NAME.test(app))
     return null;
   const text = cleanText(context.text, maxText);
   const url = assistUrl(context.url);

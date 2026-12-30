@@ -12,6 +12,7 @@ import {
   OpenInput,
 } from "./phone.logic.ts";
 import type { Phone } from "./phone.ts";
+import { APPS_DESCRIPTION, AppsInput } from "./phoneApps.logic.ts";
 
 const why = z
   .string()
@@ -24,6 +25,7 @@ const why = z
   );
 
 const PHONE_TOOLS = [
+  { name: "phone_apps", plugin: "apps", input: AppsInput, description: APPS_DESCRIPTION },
   {
     name: "phone_alarms",
     plugin: "alarms",
@@ -91,6 +93,7 @@ export function phoneTools(phone: () => Phone) {
       name: t.name,
       description: `${t.description} Include why even on lookups and reads. Works only for what he turned on in Chitti on his phone; if a card asks him first, his answer comes later as a message.`,
       input: (t.input as z.ZodObject).extend({ why }),
+      loaded: (botId) => t.plugin === "apps" && phone().ready(botId, t.plugin),
       async run({ why: reason, ...input }: { why?: string; action: string }, ctx) {
         return phone().call(ctx, t.plugin, input, reason ?? null);
       },

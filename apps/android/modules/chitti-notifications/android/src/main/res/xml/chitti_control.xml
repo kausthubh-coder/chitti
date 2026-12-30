@@ -1,0 +1,9 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewScrolled|typeViewTextChanged"
+  android:accessibilityFeedbackType="feedbackGeneric"
+  android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
+  android:canPerformGestures="true"
+  android:canRetrieveWindowContent="true"
+  android:canTakeScreenshot="true"
+  android:description="@string/chitti_control_about"
+  android:notificationTimeout="50" />

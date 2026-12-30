@@ -21,6 +21,7 @@ export const CHITTI_TOOL_SERVER = "chitti";
 export const BROWSER_TOOL_SERVER = "chitti_chrome";
 
 const PHONE_STEPS: Record<string, string> = {
+  phone_apps: "Used your phone",
   phone_alarms: "Used your phone's alarms",
   phone_calendar: "Used your phone's calendar",
   phone_contacts: "Looked in your contacts",
