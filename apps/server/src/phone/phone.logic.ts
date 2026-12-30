@@ -1,6 +1,7 @@
 import { looksSecret, SECRET_HIDDEN } from "@chitti/core/phone.logic";
 import type { PhoneExit } from "@chitti/core/protocol";
 import { z } from "zod";
+import { appsReply, type Step, screenReply, stepsProblem, stepWords } from "./phoneApps.logic.ts";
 
 export type PhoneArgs = Record<string, unknown>;
 
@@ -147,6 +148,16 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
   const a = input as Record<string, unknown> & { action: string };
   const s = (k: string) => (typeof a[k] === "string" ? (a[k] as string).trim() : undefined);
   switch (`${plugin}.${a.action}`) {
+    case "apps.act": {
+      const steps = a.steps as Step[] | undefined;
+      const problem = stepsProblem(steps);
+      if (problem) throw new PhoneArgsError(problem);
+      return { steps };
+    }
+    case "apps.look":
+      return a.picture === true ? { picture: true } : {};
+    case "apps.list":
+      return s("query") ? { query: s("query") } : {};
     case "alarms.set": {
       const label = s("label") ?? (typeof a.in_minutes === "number" ? `${a.in_minutes} minute timer` : "Alarm");
       if (typeof a.in_minutes === "number") return { inMinutes: a.in_minutes, label };
@@ -241,6 +252,14 @@ export function phoneArgs(plugin: string, input: PhoneArgs, now: number): PhoneA
 export function describe(plugin: string, action: string, args: PhoneArgs): string {
   const s = (k: string) => String(args[k] ?? "");
   switch (`${plugin}.${action}`) {
+    case "apps.act": {
+      const words = (args.steps as Step[]).map(stepWords);
+      return `use your phone to ${words.slice(0, 2).join(", then ")}${words.length > 2 ? ` and ${words.length - 2} more` : ""}`;
+    }
+    case "apps.look":
+      return "see what's on your phone's screen";
+    case "apps.list":
+      return "see which apps your phone has";
     case "alarms.list":
       return "see your alarms";
     case "alarms.set":
@@ -337,8 +356,21 @@ const FOCUS_WORDS: Record<z.infer<typeof Focus>["mode"], string> = {
   unknown: "Couldn't tell whether Do Not Disturb is on.",
 };
 
+export function phoneReply(
+  plugin: string,
+  action: string,
+  data: unknown,
+  now: number,
+  args: PhoneArgs = {},
+): { text: string; jpeg?: string } {
+  if (plugin === "apps" && action !== "list") return screenReply(data, args.steps as Step[] | undefined);
+  return { text: phoneText(plugin, action, data, now, args) };
+}
+
 export function phoneText(plugin: string, action: string, data: unknown, now: number, args: PhoneArgs = {}): string {
   switch (`${plugin}.${action}`) {
+    case "apps.list":
+      return appsReply(data);
     case "alarms.list": {
       const alarms = z.array(Alarm).parse(data);
       if (!alarms.length) return "No alarms set by Chitti on his phone.";

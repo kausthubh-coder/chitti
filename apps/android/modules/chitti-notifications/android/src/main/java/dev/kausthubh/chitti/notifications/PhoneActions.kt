@@ -42,6 +42,8 @@ object PhoneActions {
 
   fun run(context: Context, plugin: String, action: String, args: JSONObject, botId: String): Any =
     when ("$plugin.$action") {
+      "apps.list" -> PhoneUse.apps(context, args.optString("query", ""))
+      "apps.look", "apps.act" -> PhoneUse.run(context, action, args, botId)
       "alarms.list" -> ChittiAlarms.list(context)
       "alarms.set" -> ChittiAlarms.set(context, args.getLong("at"), args.optString("label", "Alarm"), botId)
       "alarms.cancel" -> JSONObject().put("cancelled", ChittiAlarms.cancel(context, args.getString("id")))

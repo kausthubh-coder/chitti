@@ -14,6 +14,14 @@ export type PhonePlugin = {
 
 export const PHONE_PLUGINS: PhonePlugin[] = [
   {
+    id: "apps",
+    name: "Apps and screen",
+    about: "Open apps, tap, type and scroll for you while your phone is unlocked. A bar shows each step, with Stop.",
+    example: "Play my focus playlist on Spotify",
+    access: "special",
+    actions: { list: "read", look: "read", act: "edit" },
+  },
+  {
     id: "alarms",
     name: "Alarms and timers",
     about: "Set alarms and timers that ring on your phone, labeled with the bot that set them.",

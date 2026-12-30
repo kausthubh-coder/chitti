@@ -62,6 +62,10 @@ class ChittiNotificationsModule : Module() {
       } ?: false
     }
 
+    Function("chooseLook") { theme: String ->
+      appContext.reactContext?.let { PhoneUseLook.choose(it, theme) }
+    }
+
     Function("assistantStartsInText") {
       val context = appContext.reactContext ?: return@Function true
       val audio = context.getSystemService(android.media.AudioManager::class.java)

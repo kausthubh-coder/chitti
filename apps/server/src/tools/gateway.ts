@@ -21,7 +21,7 @@ export type ToolContext = {
   approval?: string;
 };
 
-type ToolResult = string | { text: string; jpeg: string };
+export type ToolResult = string | { text: string; jpeg: string };
 
 export type Tool<S extends z.ZodType = z.ZodType, R extends ToolResult = string> = {
   name: string;
@@ -29,7 +29,7 @@ export type Tool<S extends z.ZodType = z.ZodType, R extends ToolResult = string>
   input: S;
   managerOnly?: boolean;
   forThreads?: boolean;
-  loaded?: boolean;
+  loaded?: boolean | ((botId: string) => boolean);
   available?: (botId: string) => boolean;
   run(args: z.infer<S>, ctx: ToolContext): Promise<R>;
 };
@@ -61,6 +61,9 @@ export function createToolGateway(
   const offers = (t: Tool<z.ZodType, ToolResult>, botId: string, role: ToolRole) =>
     (role === "thread" ? t.forThreads === true : !t.forThreads && (role === "manager" || !t.managerOnly)) &&
     (t.available?.(botId) ?? true);
+
+  const isLoaded = ({ loaded }: Tool<z.ZodType, ToolResult>, botId: string) =>
+    typeof loaded === "function" ? loaded(botId) : loaded === true;
 
   function endpoint(botId: string, role: ToolRole = "manager", worker?: string) {
     if (role === "worker") {
@@ -113,7 +116,7 @@ export function createToolGateway(
             .map((t) => ({
               name: t.name,
               description: t.description,
-              ...(role === "thread" ? {} : { _meta: { "anthropic/alwaysLoad": t.loaded === true } }),
+              ...(role === "thread" ? {} : { _meta: { "anthropic/alwaysLoad": isLoaded(t, botId) } }),
               inputSchema: z.toJSONSchema(t.input, { target: "draft-7" }),
             })),
         };

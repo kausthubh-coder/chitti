@@ -37,6 +37,14 @@ internal class AssistantSpeech {
     return null
   }
 
+  fun keepBesideWork(activity: ChittiAssistantActivity): Int? {
+    val generation = owner ?: return null
+    if (!ChittiCallService.canNotify(activity) || !ChittiCalls.keepTalking(activity, generation, besideWork = true)) return null
+    owner = null
+    activity.keepScreenOn(false)
+    return generation
+  }
+
   fun sheetHidden(activity: ChittiAssistantActivity) {
     val generation = owner ?: return
     val screenOff = !activity.getSystemService(PowerManager::class.java).isInteractive

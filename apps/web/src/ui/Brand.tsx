@@ -17,6 +17,7 @@ import {
   MoonStar,
   Plug,
   ServerCog,
+  Smartphone,
   UserRound,
 } from "lucide-react";
 import { useState } from "react";
@@ -26,6 +27,7 @@ const ICONS: Record<string, LucideIcon> = {
   "plugin.t3": CodeXml,
   "plugin.cto": ServerCog,
   "plugin.health": Activity,
+  "phone.apps": Smartphone,
   "phone.alarms": AlarmClock,
   "phone.calendar": CalendarDays,
   "phone.contacts": UserRound,

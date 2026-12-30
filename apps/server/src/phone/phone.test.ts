@@ -9,6 +9,7 @@ import { hisAnswer, runsApprovedCalls } from "../cards/approvedCalls.fixture.ts"
 import { APPROVAL_SHOWN, createCards } from "../cards/cards.ts";
 import { closeCard } from "../cards/ledger.ts";
 import { openEventLog } from "../events/eventLog.ts";
+import { createLeases } from "../leases/leases.ts";
 import { ACCESS_ASKED, createPhone } from "./phone.ts";
 import { phoneTools } from "./phoneTools.ts";
 
@@ -35,6 +36,7 @@ function setup({
   const phone = createPhone({
     log,
     cards,
+    leases: createLeases(log),
     permissions: testPermissions(log),
     newId,
     tellBot: (_, text) => told.push(text),
@@ -241,6 +243,7 @@ test("after a restart, Always on an open card still saves the access and the bot
   const restarted = createPhone({
     log,
     cards,
+    leases: createLeases(log),
     permissions: testPermissions(log),
     newId: () => "after",
     tellBot: (_, text) => told.push(text),
@@ -373,6 +376,7 @@ test("a timer approved later still runs for its length from the moment it runs",
   const phone = createPhone({
     log,
     cards,
+    leases: createLeases(log),
     permissions: testPermissions(log),
     newId: () => `t-${Math.random()}`,
     tellBot: (_, t) => told.push(t),

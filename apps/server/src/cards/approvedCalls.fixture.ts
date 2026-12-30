@@ -1,6 +1,7 @@
 import type { CardState } from "@chitti/core/protocol";
+import type { z } from "zod";
 import type { EventLog } from "../events/eventLog.ts";
-import { createToolGateway, type Tool } from "../tools/gateway.ts";
+import { createToolGateway, type Tool, type ToolResult } from "../tools/gateway.ts";
 import { approvedCalls } from "./approvedCalls.ts";
 import { APPROVAL_SHOWN, type Cards } from "./cards.ts";
 
@@ -27,7 +28,7 @@ export async function hisAnswer(
   return { text: text ?? told, isError: kind === "Problem" };
 }
 
-export function runsApprovedCalls(log: EventLog, cards: Cards, tools: Tool[]) {
+export function runsApprovedCalls(log: EventLog, cards: Cards, tools: Tool<z.ZodType, ToolResult>[]) {
   const gateway = createToolGateway("http://127.0.0.1:1", tools);
   const threads: { threadId: string; text: string }[] = [];
   const approved = approvedCalls({

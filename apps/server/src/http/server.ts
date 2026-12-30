@@ -948,7 +948,14 @@ export function startHttp(opts: {
     if (url.pathname === PHONE_REQUESTS && req.method === "GET") {
       const device = url.searchParams.get("device");
       if (!device) return Response.json({ error: "which device?" }, { status: 400 });
-      return Response.json(chitti.phone.pull(device), { headers: NO_STORE });
+      const working = url.searchParams.get("working");
+      if (working)
+        return (await chitti.phone.stillWanted(working, req.signal))
+          ? Response.json([], { headers: NO_STORE })
+          : new Response(null, { status: 204 });
+      if (url.searchParams.get("wait") !== "1") return Response.json(chitti.phone.pull(device), { headers: NO_STORE });
+      const requests = await chitti.phone.next(device, req.signal);
+      return requests ? Response.json(requests, { headers: NO_STORE }) : new Response(null, { status: 204 });
     }
     if (url.pathname === "/api/phone/signals" && req.method === "POST") {
       const posted = PhoneSignals.safeParse(await req.json().catch(() => null));

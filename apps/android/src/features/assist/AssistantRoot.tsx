@@ -26,6 +26,7 @@ export function AssistantRoot() {
   const [result, setResult] = useState<AssistResult>();
   const [error, setError] = useState<string>();
 
+  useEffect(() => ChittiNotifications?.chooseLook(choice), [choice]);
   useEffect(() => {
     const native = ChittiNotifications;
     const request = native?.takeAssistRequest();

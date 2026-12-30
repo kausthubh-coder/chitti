@@ -1,0 +1,3 @@
+<resources>
+  <string name="chitti_control_about">Lets your bots open apps, tap, type and scroll when you ask them to. A bar at the top shows when a bot is using your phone, with a Stop button. Chitti never reads or touches your bank, password and sign-in code apps.</string>
+</resources>

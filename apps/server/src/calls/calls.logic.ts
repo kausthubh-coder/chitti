@@ -174,7 +174,12 @@ export function callMessage(
           "He hung up right after these words, before anyone answered him. They may have been for someone near him. If they aren't clearly a request for you, do nothing and don't write to him.",
         ]
       : []),
-    "Do it now with your tools, as in chat: T3 on both machines (t3_threads, t3_follow, t3_send), Chrome, his accounts. Skip the calls skill.",
+    ...(call.assistant
+      ? [
+          "He is holding his phone. When he wants something done on it or in one of its apps, do it there with phone_apps (find it with ToolSearch if you don't have it). He is watching the screen, so start right away and put every step you already know in the first call.",
+        ]
+      : []),
+    "Do it now with your tools, as in chat: T3 on both machines (t3_threads, t3_follow, t3_send), Chrome, his accounts. Skip the calls and phone skills.",
     "Your reply is read aloud: the answer first, one to three short spoken sentences, no lists, links or markdown. Go longer only when he asks.",
     "Speak as yourself doing the work. Never mention workers, helpers, a manager or tools, or say you can't do what your tools can.",
     ...(call.screen

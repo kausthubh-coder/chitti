@@ -14,6 +14,7 @@ import {
   type CardAnswer,
   CHAT_ORIGIN,
   type ChatItemOf,
+  PHONE,
   type PhoneRequest,
   type PhoneResult,
   type Rule,
@@ -26,11 +27,14 @@ import { type Cards, DEFERRED_APPROVAL_MS } from "../cards/cards.ts";
 import { actionDigest, bindingOf, claimApproval, EXPIRED } from "../cards/execution.ts";
 import { closeCard, postCard } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import type { Leases } from "../leases/leases.ts";
 import type { ToolContext } from "../tools/gateway.ts";
-import { describe, PhoneArgsError, phoneArgs, phoneText } from "./phone.logic.ts";
+import { describe, PhoneArgsError, phoneArgs, phoneReply } from "./phone.logic.ts";
+import { lookOf, privateAppsRule, type Step, stepWords } from "./phoneApps.logic.ts";
 
 export const PHONE_WAIT_MS = 45_000;
 export const ONCE_MS = 10 * 60_000;
+export const NEXT_WAIT_MS = 20_000;
 
 export const ACCESS_ASKED =
   "The phone access card is in chat. Chitti will ask separately for any required action approval and report the result. Do not repeat the request or the card details. Continue independent work.";
@@ -50,18 +54,20 @@ type Held = {
 export type PhoneDeps = {
   log: EventLog;
   cards: Cards;
+  leases: Leases;
   permissions: Permissions;
   newId: () => string;
   tellBot: (botId: string, text: string, origin?: RunOrigin) => void;
   grant: (botId: string, app: string) => void;
   waitMs?: number;
+  nextWaitMs?: number;
   now?: () => number;
 };
 
 export type Phone = ReturnType<typeof createPhone>;
 
 export function createPhone(deps: PhoneDeps) {
-  const { log, cards, permissions, newId } = deps;
+  const { log, cards, leases, permissions, newId } = deps;
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? PHONE_WAIT_MS;
   const queue = new Map<string, { request: PhoneRequest; deviceId: string; held: Held; approvalId?: string }>();
@@ -70,6 +76,8 @@ export function createPhone(deps: PhoneDeps) {
   const once = new Map<string, number>();
   const refusals = new Map<string, string>();
   const wakeListeners = new Set<() => void>();
+  const listening = new Map<string, () => void>();
+  const checking = new Map<string, () => void>();
   log.subscribe((event) => {
     if (event.type === "item.added" && event.item.kind === "card") {
       for (const id of event.item.supersedes ?? []) {
@@ -126,6 +134,7 @@ export function createPhone(deps: PhoneDeps) {
         ...(typeof h.args.to === "string" ? [["To", h.args.to] as [string, string]] : []),
         ...Object.entries(h.args).flatMap<[string, string]>(([key, value]) => {
           if (key === "to" || key === "text") return [];
+          if (key === "steps") return [["Steps", (value as Step[]).map(stepWords).join(", ")]];
           const formatted =
             typeof value === "number" && ["at", "start", "end", "from"].includes(key)
               ? new Date(value).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
@@ -146,6 +155,11 @@ export function createPhone(deps: PhoneDeps) {
     })!;
   }
 
+  function ready(botId: string, pluginId: string) {
+    const state = log.state();
+    return botMayUsePhone(state.bots[botId]?.bot.apps ?? [], pluginId) && !!phoneFor(state, pluginId);
+  }
+
   function permitted(botId: string, plugin: PhonePlugin, action: string) {
     const state = log.state();
     const allowed =
@@ -158,7 +172,7 @@ export function createPhone(deps: PhoneDeps) {
     outcome: "allowed" | "approved",
     signal?: AbortSignal,
     approvalId?: string,
-  ): Promise<{ text: string; done: boolean }> {
+  ): Promise<{ text: string; jpeg?: string; done: boolean }> {
     const stopped = (text: string) => ({ text, done: false });
     if (!permitted(h.botId, h.plugin, h.action)) {
       record(h.botId, h.plugin.id, h.action, "refused", h.origin);
@@ -179,6 +193,11 @@ export function createPhone(deps: PhoneDeps) {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       return stopped(`${h.plugin.name} is off on his phone now.`);
     }
+    if (h.plugin.id === "apps") {
+      const screen = leases.acquire(PHONE, h.botId);
+      if (!screen.ok)
+        return stopped(`${nameOf(log.state(), screen.heldBy)} is using his phone. Do other work and try again later.`);
+    }
     if (approvalId) {
       const { previous } = claimApproval(
         log,
@@ -198,7 +217,16 @@ export function createPhone(deps: PhoneDeps) {
       botId: h.botId,
       plugin: h.plugin.id,
       action: h.action,
-      args,
+      args:
+        h.plugin.id === "apps"
+          ? {
+              ...args,
+              hold: String(log.state().leases[PHONE]?.since),
+              botName: nameOf(log.state(), h.botId),
+              look: lookOf(log.state().bots[h.botId]?.bot.color ?? "blue"),
+              privateApps: privateAppsRule,
+            }
+          : args,
     };
     queue.set(request.id, { request, deviceId: device.id, held: h, approvalId });
     const result = await new Promise<PhoneResult | null>((resolve) => {
@@ -209,11 +237,14 @@ export function createPhone(deps: PhoneDeps) {
         signal?.removeEventListener("abort", onAbort);
         waiting.delete(request.id);
         queue.delete(request.id);
+        checking.get(request.id)?.();
         resolve(value);
       }
       waiting.set(request.id, finish);
       signal?.addEventListener("abort", onAbort, { once: true });
-      for (const listener of wakeListeners) listener();
+      const phoneListens = listening.get(device.id);
+      if (phoneListens) phoneListens();
+      else for (const listener of wakeListeners) listener();
     });
     const refusal = refusals.get(request.id);
     if (refusal) {
@@ -238,9 +269,9 @@ export function createPhone(deps: PhoneDeps) {
       return stopped(`His phone couldn't do it: ${result.error}`);
     }
     try {
-      const text = phoneText(h.plugin.id, h.action, result.data, now(), args);
+      const reply = phoneReply(h.plugin.id, h.action, result.data, now(), args);
       record(h.botId, h.plugin.id, h.action, outcome, h.origin);
-      return { text, done: true };
+      return { ...reply, done: true };
     } catch {
       record(h.botId, h.plugin.id, h.action, "failed", h.origin);
       return stopped(
@@ -254,7 +285,7 @@ export function createPhone(deps: PhoneDeps) {
     pluginId: string,
     input: Record<string, unknown> & { action: string },
     why: string | null,
-  ): Promise<string> {
+  ): Promise<string | { text: string; jpeg: string }> {
     const { botId, signal, origin, approval } = ctx;
     const plugin = phonePlugin(pluginId);
     if (!plugin) return `There's no phone plugin named ${pluginId}.`;
@@ -310,9 +341,9 @@ export function createPhone(deps: PhoneDeps) {
     if (ruling.says === "asks") return askToAct(h);
     const wentAhead = permissions.letThrough(botId, card, ruling);
     if (!wentAhead) return askToAct(h);
-    const { text, done } = await execute(h, "allowed", signal);
+    const { text, jpeg, done } = await execute(h, "allowed", signal);
     if (!done) permissions.didNotFinish(botId, ruling, wentAhead);
-    return text;
+    return jpeg ? { text, jpeg } : text;
   }
 
   function later(h: Held, intro: string, approvalId: string) {
@@ -419,27 +450,66 @@ export function createPhone(deps: PhoneDeps) {
     return true;
   }
 
+  function pull(deviceId: string): PhoneRequest[] {
+    const out: PhoneRequest[] = [];
+    for (const [id, q] of queue) {
+      if (q.deviceId !== deviceId) continue;
+      queue.delete(id);
+      if (q.approvalId && (bindingOf(log.state().cards[q.approvalId]?.card)?.expiresAt ?? 0) <= now()) {
+        refusals.set(id, EXPIRED);
+      } else if (!permitted(q.held.botId, q.held.plugin, q.held.action)) {
+        refusals.set(
+          id,
+          `Kausthubh's access or rules changed, so Chitti didn't ${describe(q.held.plugin.id, q.held.action, q.held.args)}.`,
+        );
+      }
+      if (refusals.has(id)) waiting.get(id)?.(null);
+      else out.push(q.request);
+    }
+    return out;
+  }
+
+  function untilTold(listeners: Map<string, () => void>, key: string, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(finish, deps.nextWaitMs ?? NEXT_WAIT_MS);
+      function finish() {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        if (listeners.get(key) === finish) listeners.delete(key);
+        resolve();
+      }
+      signal.addEventListener("abort", finish, { once: true });
+      listeners.set(key, finish);
+    });
+  }
+
+  async function stillWanted(requestId: string, signal: AbortSignal): Promise<boolean> {
+    if (waiting.has(requestId)) await untilTold(checking, requestId, signal);
+    return waiting.has(requestId);
+  }
+
+  async function next(deviceId: string, signal: AbortSignal): Promise<PhoneRequest[] | null> {
+    const ready = pull(deviceId);
+    if (ready.length) return ready;
+    const inUse = () => log.state().leases[PHONE] !== undefined;
+    if (!inUse()) return null;
+    const close = log.subscribe((event) => {
+      if (event.type === "lease.changed" && event.resource === PHONE && !event.holder) listening.get(deviceId)?.();
+    });
+    await untilTold(listening, deviceId, signal);
+    close();
+    if (signal.aborted) return [];
+    const requests = pull(deviceId);
+    return requests.length || inUse() ? requests : null;
+  }
+
   return {
     call,
+    ready,
     answered,
-    pull(deviceId: string): PhoneRequest[] {
-      const out: PhoneRequest[] = [];
-      for (const [id, q] of queue) {
-        if (q.deviceId !== deviceId) continue;
-        queue.delete(id);
-        if (q.approvalId && (bindingOf(log.state().cards[q.approvalId]?.card)?.expiresAt ?? 0) <= now()) {
-          refusals.set(id, EXPIRED);
-        } else if (!permitted(q.held.botId, q.held.plugin, q.held.action)) {
-          refusals.set(
-            id,
-            `Kausthubh's access or rules changed, so Chitti didn't ${describe(q.held.plugin.id, q.held.action, q.held.args)}.`,
-          );
-        }
-        if (refusals.has(id)) waiting.get(id)?.(null);
-        else out.push(q.request);
-      }
-      return out;
-    },
+    pull,
+    next,
+    stillWanted,
     complete(result: PhoneResult): boolean {
       const finish = waiting.get(result.id);
       if (!finish) return false;

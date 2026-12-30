@@ -92,6 +92,7 @@ handoff Inbox.tla Inbox.cfg
 reconnect Reconnect.tla Reconnect.cfg view.ts
 reconnect OutboundChat.tla OutboundChat.cfg
 pairing DevicePairing.tla DevicePairing.cfg
+phone PhoneApps.tla PhoneApps.cfg
 notice PhoneNotices.tla PhoneNotices.cfg view.ts
 notice AccountReconnect.tla AccountReconnect.cfg
 notice AccountReplacement.tla AccountReplacement.cfg
