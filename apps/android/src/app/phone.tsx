@@ -72,7 +72,7 @@ export default function Phone() {
             key={id}
             title={name}
             sub={about}
-            on={on.some((plugin) => plugin.id === id)}
+            on={plugins.some((plugin) => plugin.id === id && plugin.state === "on")}
             onChange={(next) => change(id, next)}
           />
         ))}

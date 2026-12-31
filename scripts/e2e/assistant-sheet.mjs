@@ -27,9 +27,9 @@ for (let open = 1; open <= Number(opens); open++) {
   await wait(4000);
   const log = adb("logcat", "-d", "-s", "ChittiVoice");
   const reached = ["sheet created", "voice armed", "mic open"].filter((step) => log.includes(step));
-  if (drive("snapshot", "-i").includes("Keep talking in the background")) reached.push("background button");
+  if (drive("snapshot", "-i").includes("Assistant options")) reached.push("options button");
   if (reached.length === 4) live++;
   console.log(`${open}: ${reached.join(", ") || "no sheet"}`);
 }
-console.log(`a new sheet with voice and its button in ${live} of ${opens} opens`);
+console.log(`a new sheet with voice and its options in ${live} of ${opens} opens`);
 process.exit(live === Number(opens) ? 0 : 1);

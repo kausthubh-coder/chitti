@@ -37,7 +37,7 @@ export const ONCE_MS = 10 * 60_000;
 export const NEXT_WAIT_MS = 20_000;
 
 export const ACCESS_ASKED =
-  "The phone access card is in chat. Chitti will ask separately for any required action approval and report the result. Do not repeat the request or the card details. Continue independent work.";
+  "The phone access card is in chat and in the phone's assistant. It is his OK for you, separate from the switch in Settings, so never send him to Settings for it. Chitti will ask separately for any required action approval and report the result. Do not repeat the request or the card details. Continue independent work.";
 
 type Held = {
   ctx: ToolContext;

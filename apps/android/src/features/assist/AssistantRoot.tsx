@@ -12,9 +12,10 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChittiNotifications } from "../../../modules/chitti-notifications";
-import { fetchChitti, getClient, needsDeviceLogin } from "../../lib/store";
+import { fetchChitti, getClient, getServer, needsDeviceLogin, useChitti } from "../../lib/store";
 import { type ThemeChoice, ThemeChoiceContext } from "../../lib/theme";
 import { CatchBroken } from "../../ui/Broken";
+import { registerThisPhone } from "../notifications/notifications";
 import { AssistantSheet } from "./AssistantSheet";
 import { prepareAssistContext } from "./assist.logic";
 import { lastAssistantBot } from "./lastBot";
@@ -25,7 +26,11 @@ export function AssistantRoot() {
   const [capture, setCapture] = useState<{ id: string; hasScreenshot: boolean }>();
   const [result, setResult] = useState<AssistResult>();
   const [error, setError] = useState<string>();
+  const { status } = useChitti();
 
+  useEffect(() => {
+    if (status === "online" && !needsDeviceLogin()) registerThisPhone(getClient(), getServer());
+  }, [status]);
   useEffect(() => ChittiNotifications?.chooseLook(choice), [choice]);
   useEffect(() => {
     const native = ChittiNotifications;
