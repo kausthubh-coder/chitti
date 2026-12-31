@@ -19,10 +19,12 @@ export function registerThisPhone(client: ChittiClient, server: string) {
   const id = notificationDeviceId(server);
   if (!id) return;
   const test = ChittiNotifications?.isTestDevice() === true;
-  const token = pushToken === undefined ? (client.getSnapshot().state.devices[id]?.pushToken ?? null) : pushToken;
+  const known = client.getSnapshot().state.devices[id];
+  if (pushToken === undefined && !known) return;
+  const token = pushToken === undefined ? known!.pushToken : pushToken;
   const device = { id, name, platform: "android" as const, pushToken: token, plugins, ...(test ? { test } : {}) };
   const key = JSON.stringify(device);
-  if (key === registered && client.getSnapshot().state.devices[device.id]) return;
+  if (key === registered && known) return;
   registered = key;
   client.send({ type: "device.register", device }).then((receipt) => {
     if (!receipt.ok || !device.pushToken) return;

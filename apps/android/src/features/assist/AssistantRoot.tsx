@@ -15,7 +15,7 @@ import { ChittiNotifications } from "../../../modules/chitti-notifications";
 import { fetchChitti, getClient, getServer, needsDeviceLogin, useChitti } from "../../lib/store";
 import { type ThemeChoice, ThemeChoiceContext } from "../../lib/theme";
 import { CatchBroken } from "../../ui/Broken";
-import { registerThisPhone } from "../notifications/notifications";
+import { notificationDeviceId, registerThisPhone } from "../notifications/notifications";
 import { AssistantSheet } from "./AssistantSheet";
 import { prepareAssistContext } from "./assist.logic";
 import { lastAssistantBot } from "./lastBot";
@@ -26,11 +26,13 @@ export function AssistantRoot() {
   const [capture, setCapture] = useState<{ id: string; hasScreenshot: boolean }>();
   const [result, setResult] = useState<AssistResult>();
   const [error, setError] = useState<string>();
-  const { status } = useChitti();
+  const { state, status } = useChitti();
+  const [phoneId] = useState(() => notificationDeviceId(getServer()));
+  const phoneKnown = !!phoneId && !!state.devices[phoneId];
 
   useEffect(() => {
-    if (status === "online" && !needsDeviceLogin()) registerThisPhone(getClient(), getServer());
-  }, [status]);
+    if (status === "online" && phoneKnown && !needsDeviceLogin()) registerThisPhone(getClient(), getServer());
+  }, [status, phoneKnown]);
   useEffect(() => ChittiNotifications?.chooseLook(choice), [choice]);
   useEffect(() => {
     const native = ChittiNotifications;
