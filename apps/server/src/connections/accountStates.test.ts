@@ -101,9 +101,8 @@ test("Dec 30: he reconnected his Gmail under a new name, and the bot asks for ac
   expect(tools).toContain("- gmail/jobs/GMAIL_FETCH_EMAILS");
   expect(tools).not.toContain("- gmail/main/");
 
-  const before = f.openCards();
   expect(await f.reconnect("kausthubh")).toContain('request_account_access with account="gmail/main"');
-  expect(f.openCards()).toEqual(before);
+  expect(f.openCards()).toEqual([]);
 });
 
 test("access and sign-in are two separate facts for each account", async () => {
@@ -180,4 +179,23 @@ test("the settings read says which accounts the bot may use", async () => {
     { name: "jobs", health: "working", youHaveAccess: true },
     { name: "main", health: "working", youHaveAccess: false, identity: null },
   ]);
+});
+
+test("connecting the same address under a new name closes the sign-in card for the old name", async () => {
+  const listed = [jobs, { ...old, status: "EXPIRED" }];
+  const f = setup(["gmail/jobs", "gmail/kausthubh"], listed);
+  await f.sweep();
+  expect(f.openCards()).toHaveLength(1);
+  listed.push(main);
+  await f.sweep();
+  expect(f.openCards()).toEqual([]);
+});
+
+test("another address going live leaves the sign-in card open", async () => {
+  const listed = [{ ...old, status: "EXPIRED" }];
+  const f = setup(["gmail/kausthubh"], listed);
+  await f.sweep();
+  listed.push(jobs);
+  await f.sweep();
+  expect(f.openCards()).toHaveLength(1);
 });

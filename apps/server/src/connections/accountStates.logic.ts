@@ -12,14 +12,21 @@ const mayUse = (apps: readonly string[], path: string) => {
 export const askForAccess = (path: string) =>
   `The manager can call request_account_access with account="${path}" and a short reason in why.`;
 
-export function sameAddress(state: View, apps: readonly string[], path: string): string | null {
-  const address = state.accountHealth[path]?.identity?.toLowerCase();
-  if (!address || !mayUse(apps, path)) return null;
+export function namesOf(state: View, path: string, identity: string | undefined): string[] {
+  const address = identity?.toLowerCase();
   const app = `${path.split("/")[0]}/`;
-  const twin = Object.entries(state.accountHealth).find(
-    ([other, { health, identity }]) =>
-      other !== path && other.startsWith(app) && health === "working" && identity?.toLowerCase() === address,
-  )?.[0];
+  if (!address) return [];
+  return Object.keys(state.accountHealth).filter(
+    (other) =>
+      other !== path && other.startsWith(app) && state.accountHealth[other]?.identity?.toLowerCase() === address,
+  );
+}
+
+export function sameAddress(state: View, apps: readonly string[], path: string): string | null {
+  if (!mayUse(apps, path)) return null;
+  const twin = namesOf(state, path, state.accountHealth[path]?.identity).find(
+    (other) => state.accountHealth[other]?.health === "working",
+  );
   if (!twin) return null;
   return `${twin} is the same address and is working. ${mayUse(apps, twin) ? "Use that one." : askForAccess(twin)} Don't ask him to sign in.`;
 }

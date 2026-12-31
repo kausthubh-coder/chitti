@@ -2,6 +2,7 @@ import { appKeyOf, appName } from "@chitti/core/brands";
 import type { AccountHealthRecord, AppState, EventBody } from "@chitti/core/protocol";
 import { cardPosted, decideClose } from "../cards/ledger.ts";
 import type { EventLog } from "../events/eventLog.ts";
+import { namesOf, sameAddress } from "./accountStates.logic.ts";
 import type { Accounts } from "./accounts.ts";
 import { usedToolkits } from "./apps.logic.ts";
 import { mergeHealth, openReconnectCards, reconnectCard } from "./health.logic.ts";
@@ -20,8 +21,11 @@ export function recordHealth(
   const events: EventBody[] = [];
   const identity = record.identity ?? state.accountHealth[`${app}/${account}`]?.identity;
   let reconnectNotified = record.health !== "working" && state.reconnectNotices?.[`${app}/${account}`] === true;
-  if (record.health === "working") events.push(...reconnectCloses(state, app, account));
-  if (record.health === "signin" && !reconnectNotified) {
+  if (record.health === "working")
+    for (const path of [`${app}/${account}`, ...namesOf(state, `${app}/${account}`, identity)])
+      events.push(...reconnectCloses(state, app, path.slice(app.length + 1)));
+  const toldWhere = botId && sameAddress(state, state.bots[botId]?.bot.apps ?? [], `${app}/${account}`);
+  if (record.health === "signin" && !reconnectNotified && !toldWhere) {
     const posts = reconnectPosts(state, newId, app, account, record.problem, botId);
     if (posts) {
       events.push(...posts);
