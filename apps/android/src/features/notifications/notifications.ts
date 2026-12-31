@@ -9,7 +9,7 @@ import { enrollmentServer } from "../../lib/server";
 
 const DEVICE_KEY = "chitti-device-id";
 
-let pushToken: string | null = null;
+let pushToken: string | null | undefined;
 let registered = "";
 
 export function registerThisPhone(client: ChittiClient, server: string) {
@@ -19,9 +19,10 @@ export function registerThisPhone(client: ChittiClient, server: string) {
   const id = notificationDeviceId(server);
   if (!id) return;
   const test = ChittiNotifications?.isTestDevice() === true;
+  const known = client.getSnapshot().state.devices[id];
   const device = { id, name, platform: "android" as const, pushToken, plugins, ...(test ? { test } : {}) };
   const key = JSON.stringify(device);
-  if (key === registered && client.getSnapshot().state.devices[device.id]) return;
+  if (key === registered && known) return;
   registered = key;
   client.send({ type: "device.register", device }).then((receipt) => {
     if (!receipt.ok || !device.pushToken) return;
@@ -54,6 +55,7 @@ export async function setupNotifications(client: ChittiClient, server: string, s
       .then((t) => String(t.data))
       .catch(() => null);
   }
+  pushToken ??= null;
   if (signal.aborted) return;
   registered = "";
   registerThisPhone(client, server);

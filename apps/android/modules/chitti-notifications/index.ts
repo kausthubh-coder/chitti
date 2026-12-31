@@ -43,7 +43,6 @@ type Native = {
   assistantCalendarUndo(id: string, title: string): Promise<boolean>;
   assistantCalendarOpen(id: string): Promise<boolean>;
   assistantHasMicrophone(): boolean;
-  assistantStartsInText(): boolean;
   chooseLook(theme: "light" | "dark" | "system"): void;
   assistantClose(botId: string | null): Promise<void>;
   assistantSay(text: string): Promise<boolean>;

@@ -55,6 +55,9 @@ internal object PhoneUse {
   private const val VOICE_ENDS_MS = 12_000L
   private const val CAPTIONS_MS = 150L
   private const val FINISHED_MS = 1_400L
+  private const val SERVICE_STARTS_MS = 3_000L
+  private const val TURNED_OFF = "Chitti is off in Android's Accessibility settings."
+  private const val NOT_STARTED = "Chitti is on in Android's Accessibility settings, but Android hasn't started it. He has to turn it off and on again there."
   private const val HE_IS_TALKING = "He opened the assistant and may be telling you something. Wait for his message."
   private const val HIDDEN = "Android hides this window from Chitti, like a permission question. He has to answer it himself."
   private const val CALLED_OFF = "This was called off."
@@ -81,8 +84,9 @@ internal object PhoneUse {
   )
 
   fun run(context: Context, action: String, args: JSONObject, bot: String): JSONObject {
-    val service = ChittiControlService.running
-      ?: throw PhoneDenied("permission", "Chitti is off in Android's Accessibility settings.")
+    val allowed = ChittiPhone.missing(context, "apps") == null
+    if (allowed) waitFor(SERVICE_STARTS_MS) { ChittiControlService.running != null }
+    val service = ChittiControlService.running ?: throw PhoneDenied("permission", if (allowed) NOT_STARTED else TURNED_OFF)
     if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
       !context.getSystemService(PowerManager::class.java).isInteractive
     ) throw PhoneDenied("failed", "it's locked. He has to unlock it first.")

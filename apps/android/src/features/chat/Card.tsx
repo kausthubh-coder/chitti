@@ -249,12 +249,12 @@ function BoxButtons({ asked, card }: { asked: CardState; card: BlockedCard & { b
 
 const hasBox = (card: BlockedCard): card is BlockedCard & { box: PrivateBox } => Boolean(card.box);
 
-function AccessButtons({ asked, choice }: { asked: CardState; choice?: string }) {
+function AccessButtons({ asked, choice, always }: { asked: CardState; choice?: string; always?: boolean }) {
   const { busy, error, answer } = useAnswer(asked);
   const { card } = asked;
   const expired = useExpired("execution" in card ? card.execution?.expiresAt : undefined);
   const login = card.type === "login-permission";
-  const decide = (decision: "once" | "no") =>
+  const decide = (decision: "once" | "no" | "always") =>
     answer(
       login
         ? { type: "login-permission", decision, ...(choice && decision === "once" ? { choice } : {}) }
@@ -271,6 +271,7 @@ function AccessButtons({ asked, choice }: { asked: CardState; choice?: string })
         onNo={() => decide("no")}
         onYes={() => decide("once")}
       />
+      {always && !busy && !expired ? <More onPress={() => decide("always")}>Always allow</More> : null}
     </>
   );
 }
@@ -287,7 +288,7 @@ function EmailAsk({ asked, card }: { asked: CardState; card: ApprovalCard }) {
   );
 }
 
-function CardButtons({ asked }: { asked: CardState }) {
+function CardButtons({ asked, always }: { asked: CardState; always?: boolean }) {
   const { card } = asked;
   switch (card.type) {
     case "approval":
@@ -295,7 +296,7 @@ function CardButtons({ asked }: { asked: CardState }) {
     case "blocked":
       return hasBox(card) ? <BoxButtons asked={asked} card={card} /> : <TurnButtons asked={asked} card={card} />;
     case "phone-access":
-      return <AccessButtons asked={asked} />;
+      return <AccessButtons asked={asked} always={always} />;
     case "login-permission":
       return card.choices ? <LoginPicker asked={asked} saved={Boolean(card.saved)} /> : <AccessButtons asked={asked} />;
     default:
@@ -476,6 +477,24 @@ function useApprovalTimings({ card, botId, id }: CardState) {
   return useVisibleTiming(approval, () => getClient().approvalShown(id));
 }
 
+export function CardFrame({ card: asked, wide, always }: { card: CardState; wide?: boolean; always?: boolean }) {
+  const { card } = asked;
+  useShown(asked.id);
+  return (
+    <Frame label={askTitle(card)} wide={wide}>
+      <WhoAsked asked={asked} />
+      {card.type === "approval" && card.about?.kind === "email" ? (
+        <EmailAsk asked={asked} card={card} />
+      ) : (
+        <>
+          <CardBody asked={asked} />
+          <CardButtons asked={asked} always={always} />
+        </>
+      )}
+    </Frame>
+  );
+}
+
 export function OpenCard({ card: asked, wide }: { card: CardState; wide?: boolean }) {
   const { card, id } = asked;
   useShown(id);
@@ -485,17 +504,7 @@ export function OpenCard({ card: asked, wide }: { card: CardState; wide?: boolea
       {card.type === "dynamic" ? (
         <DynamicForm asked={asked} card={card} wide={wide} />
       ) : (
-        <Frame label={askTitle(card)} wide={wide}>
-          <WhoAsked asked={asked} />
-          {card.type === "approval" && card.about?.kind === "email" ? (
-            <EmailAsk asked={asked} card={card} />
-          ) : (
-            <>
-              <CardBody asked={asked} />
-              <CardButtons asked={asked} />
-            </>
-          )}
-        </Frame>
+        <CardFrame card={asked} wide={wide} />
       )}
     </View>
   );

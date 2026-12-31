@@ -1,5 +1,49 @@
 import { assistUrl, stripAssistContext } from "@chitti/core/assist.logic";
-import type { AssistContext } from "@chitti/core/protocol";
+import { needsFingerprint } from "@chitti/core/chat.logic";
+import type { OpenAsk } from "@chitti/core/chatRows.logic";
+import type { AssistContext, CallLine, Card } from "@chitti/core/protocol";
+
+const ASK_LASTS_MS = 10 * 60_000;
+
+export type Said = Pick<CallLine, "role" | "text" | "at">;
+
+export function transcript(said: readonly Said[], heard: string | null, saying: string | null): Said[] {
+  const lines = [...said].sort((a, b) => a.at - b.at);
+  const last = lines.at(-1);
+  for (const [role, text] of [
+    ["you", heard],
+    ["bot", saying],
+  ] as const) {
+    if (!text) continue;
+    const same = last?.role === role && (last.text.startsWith(text) || text.startsWith(last.text));
+    if (!same) lines.push({ role, text, at: last?.at ?? 0 });
+    else if (text.length > last.text.length) lines[lines.indexOf(last)] = { ...last, text };
+  }
+  return lines;
+}
+
+export const newestAsk = (asks: readonly OpenAsk[], openedAt: number) =>
+  asks.findLast(({ cards }) => cards.some(({ postedAt = 0 }) => postedAt > openedAt - ASK_LASTS_MS));
+
+export function answersInSheet(card: Card): boolean {
+  switch (card.type) {
+    case "phone-access":
+    case "login-permission":
+      return true;
+    case "blocked":
+      return Boolean(card.box);
+    case "approval":
+      return !(
+        card.shot ||
+        card.ruleChange ||
+        card.written?.length ||
+        card.about?.kind === "email" ||
+        needsFingerprint(card)
+      );
+    default:
+      return false;
+  }
+}
 
 export function assistantTarget(
   ids: string[],

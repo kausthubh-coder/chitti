@@ -641,8 +641,10 @@ export function decide(
     }
     case "device.register": {
       const known = state.devices[command.device.id];
-      if (known && sameRegistration(known, command.device, now)) return [];
-      return [{ type: "device.registered", device: { ...command.device, at: now } }];
+      const { pushToken = known?.pushToken ?? null } = command.device;
+      const device = { ...command.device, pushToken };
+      if (known && sameRegistration(known, device, now)) return [];
+      return [{ type: "device.registered", device: { ...device, at: now } }];
     }
     case "device.remove":
       if (!state.devices[command.deviceId]) throw new Rejected("That device is gone.");

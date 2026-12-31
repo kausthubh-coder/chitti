@@ -28,6 +28,8 @@ On the emulator (real Kotlin side):
 
 5. Apps and screen: turn on the service with `adb shell settings put secure enabled_accessibility_services dev.kausthubh.chitti/dev.kausthubh.chitti.notifications.ChittiControlService`, then the plugin's switch in `chitti://phone`. Send a bot `phone: phone_apps {"action":"act","steps":[{"type":"open","app":"Settings"},{"type":"tap","name":"Network & internet"}]}`. The bot's face and a bar naming each step, with Stop, show at the bottom, Settings moves, and the bot's reply lists the screen. Repeat with `{"type":"open","app":"Chitti"}`: it has to be refused. Then send twelve steps, stop the bot with `turn.stop` through `/api/commands` while they run, and check that no `ChittiPhoneUse` step is logged a second later.
 
+6. Access from the assistant: with the plugin on and the bot not allowed yet, open the assistant and ask for an app. The card shows in the sheet with Not now, Allow and Always allow, and the app opens after Allow. Then turn the service off and on in Android's settings without opening Chitti, open the assistant, and check that `/api/state` lists `apps` in the phone's `plugins` again and still has its push token.
+
 ## Gotchas
 
 - Look at Apps and screen with `screencap`. `uiautomator dump` and `agent-device snapshot` may switch accessibility services off while they run (not tested here).

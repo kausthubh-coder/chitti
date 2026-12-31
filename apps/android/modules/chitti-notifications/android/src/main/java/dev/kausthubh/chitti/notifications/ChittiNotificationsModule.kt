@@ -66,20 +66,6 @@ class ChittiNotificationsModule : Module() {
       appContext.reactContext?.let { PhoneUseLook.choose(it, theme) }
     }
 
-    Function("assistantStartsInText") {
-      val context = appContext.reactContext ?: return@Function true
-      val audio = context.getSystemService(android.media.AudioManager::class.java)
-      val headphones = audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
-        it.type in setOf(
-          android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
-          android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-          android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
-          android.media.AudioDeviceInfo.TYPE_HEARING_AID,
-        )
-      }
-      audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL && !headphones
-    }
-
     AsyncFunction("assistantCalendarPermission") { promise: expo.modules.kotlin.Promise ->
       expo.modules.interfaces.permissions.Permissions.askForPermissionsWithPermissionsManager(
         appContext.permissions, promise,
