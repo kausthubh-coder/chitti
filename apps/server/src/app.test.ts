@@ -4193,6 +4193,8 @@ test("the same phone opening the app again keeps one device, and this Mac's Chit
     expect(
       await dispatchOverHttp(port, { type: "device.register", device: { ...pixel, pushToken: "p2" } }),
     ).toMatchObject({ ok: true });
+    const { pushToken: _, ...withoutToken } = pixel;
+    expect(await dispatchOverHttp(port, { type: "device.register", device: withoutToken })).toMatchObject({ ok: true });
     expect(
       await dispatchOverHttp(port, {
         type: "device.register",

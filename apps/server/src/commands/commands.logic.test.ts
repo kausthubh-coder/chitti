@@ -207,6 +207,28 @@ test("removing a stray phone takes it out of the devices, so phone requests go t
   );
 });
 
+test("a phone that leaves its push token out keeps the one the Mac has, and an empty one clears it", () => {
+  const phone = { id: "android-real-phone", name: "Pixel 9", platform: "android" as const, plugins: ["sms" as const] };
+  const registered: ChittiEvent = {
+    type: "device.registered",
+    device: { ...phone, pushToken: "t1", at: 1 },
+    seq: 1,
+    at: 1,
+  };
+  const state = applyEvent(emptyState(), registered);
+
+  expect(decide(state, { type: "device.register", device: phone }, 2, id)).toEqual([]);
+  expect(decide(state, { type: "device.register", device: { ...phone, plugins: ["sms", "apps"] } }, 2, id)).toEqual([
+    { type: "device.registered", device: { ...phone, plugins: ["sms", "apps"], pushToken: "t1", at: 2 } },
+  ]);
+  expect(decide(state, { type: "device.register", device: { ...phone, pushToken: null } }, 2, id)).toEqual([
+    { type: "device.registered", device: { ...phone, pushToken: null, at: 2 } },
+  ]);
+  expect(decide(emptyState(), { type: "device.register", device: phone }, 2, id)).toEqual([
+    { type: "device.registered", device: { ...phone, pushToken: null, at: 2 } },
+  ]);
+});
+
 test("Not now closes a reconnect card", () => {
   const state = {
     ...emptyState(),

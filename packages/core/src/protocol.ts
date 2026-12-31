@@ -2513,7 +2513,10 @@ export const Command = z.discriminatedUnion("type", [
     cancel: z.boolean().default(false),
     botId: z.string().nullable().optional(),
   }),
-  z.object({ type: z.literal("device.register"), device: Device.omit({ at: true }) }),
+  z.object({
+    type: z.literal("device.register"),
+    device: Device.omit({ at: true }).extend({ pushToken: Device.shape.pushToken.optional() }),
+  }),
   z.object({ type: z.literal("device.remove"), deviceId: z.string() }),
   z.object({ type: z.literal("device.approve"), requestId: z.uuid() }),
   z.object({ type: z.literal("device.deny"), requestId: z.uuid() }),
