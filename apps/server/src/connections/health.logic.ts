@@ -73,10 +73,13 @@ export function reconnectCard(
     .map(({ bot }) => bot)
     .filter((bot) => canUse(bot.apps, app, account))
     .sort((a, b) => botName(a).localeCompare(botName(b)));
-  const target = users.find((bot) => bot.id === preferredBot) ?? users[0];
+  const asked = preferredBot === undefined ? undefined : state.bots[preferredBot]?.bot;
+  const target = asked ?? users[0];
   if (!target) return null;
   const shown = accountLabel(state, app, account);
-  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(users.map(botName));
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(
+    [...new Set([...users, target])].map(botName),
+  );
   return {
     botId: target.id,
     card: {

@@ -1354,6 +1354,7 @@ export const AccountHealthRecord = z.object({
   health: AccountHealth,
   problem: z.string().max(200).nullable(),
   at: z.number(),
+  identity: z.string().optional(),
 });
 export type AccountHealthRecord = z.infer<typeof AccountHealthRecord>;
 

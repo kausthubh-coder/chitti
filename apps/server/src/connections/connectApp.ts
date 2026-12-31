@@ -1,14 +1,18 @@
+import { canUse } from "@chitti/core/access.logic";
 import { mcpNameFrom, splitCommand } from "@chitti/core/mcp.logic";
 import { AccountLabel, type AppState, type ConnectCard, McpLink, McpName } from "@chitti/core/protocol";
 import { z } from "zod";
 import type { Cards } from "../cards/cards.ts";
 import type { EventLog } from "../events/eventLog.ts";
 import { defineTool } from "../tools/gateway.ts";
+import { sameAddress } from "./accountStates.logic.ts";
 import type { AppDirectory } from "./appDirectory.ts";
 import { reconnectPosts } from "./health.ts";
 
 const SHOWN =
   "The card is in the chat, so don't repeat it. Kausthubh finishes there; you can't. When it's connected you get a message with its address: carry on with what he asked then. Continue independent work. If only waiting, reply exactly [quiet].";
+const SIGN_IN_SHOWN =
+  "The card is in the chat, so don't repeat it. Kausthubh signs in there; you can't. Chitti doesn't message you when he's done, so check account_tools before you use the account again. Continue independent work. If only waiting, reply exactly [quiet].";
 
 export function connectAppTool(deps: { log: EventLog; cards: Cards; directory: AppDirectory; newId: () => string }) {
   const { log, cards, directory, newId } = deps;
@@ -54,11 +58,17 @@ export function connectAppTool(deps: { log: EventLog; cards: Cards; directory: A
       if (reconnect) {
         const [key = "", account = ""] = reconnect.split("/");
         const record = state.accountHealth[`${key}/${account}`];
+        const grants = state.bots[botId]?.bot.apps ?? [];
+        if (record?.health === "working")
+          return canUse(grants, key, account)
+            ? `${reconnect} is working. Try it.`
+            : `${reconnect} is signed in and working. You don't have access to it. Call request_account_access with account="${reconnect}" and a short reason in why.`;
+        const twin = sameAddress(state, grants, reconnect);
+        if (twin) return `No card shown. ${twin}`;
         const posts = record && reconnectPosts(state, newId, key, account, record.problem, botId);
         if (!posts) return "Choose an account from account_tools, such as gmail/school.";
-        if (record.health === "working") return `${reconnect} is working. Try it.`;
         if (posts.length) log.append(...posts);
-        return SHOWN;
+        return SIGN_IN_SHOWN;
       }
       if (app) {
         const key = app.toLowerCase();
@@ -77,8 +87,15 @@ export function connectAppTool(deps: { log: EventLog; cards: Cards; directory: A
               : `There's no app called "${app}". Its website still works in Chrome, or he can give you its MCP link.`)
           );
         const existing = addressesOf(state, found.key);
+        const grants = state.bots[botId]?.bot.apps ?? [];
+        const needs = (path: string) => {
+          const { health } = state.accountHealth[path]!;
+          if (health === "signin") return "needs sign-in";
+          if (health === "failing") return "failing";
+          return canUse(grants, found.key, path.slice(found.key.length + 1)) ? "you can use it" : "access required";
+        };
         if (existing.length && !another)
-          return `Already connected: ${existing.join(", ")}. If you can't use it, call request_account_access. If he wants one more ${found.name} account, call this again with another set to true.`;
+          return `Already connected: ${existing.map((path) => `${path} (${needs(path)})`).join(", ")}. For access required, call request_account_access. For needs sign-in, call this again with reconnect. If he wants one more ${found.name} account, call this again with another set to true.`;
         return show(botId, {
           type: "connect",
           why,

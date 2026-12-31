@@ -76,11 +76,11 @@ export function requestAccountAccess(log: EventLog, cards: Cards, accounts: Acco
       const [entry] = matches;
       if (!entry || entry.id === alias || !entry.id || matches.length !== 1)
         return "Choose one existing, uniquely named account from account_tools. Never request an app or a connection ID.";
-      if (
-        entry.lastHealth.status !== "active" ||
-        mergeHealth(app.name, entry.lastHealth, state.accountHealth[account]).health !== "working"
-      )
-        return `${account} isn't working. Check account_tools. Use connect_app with reconnect if it needs sign-in.`;
+      const { health } = mergeHealth(app.name, entry.lastHealth, state.accountHealth[account]);
+      if (health === "signin")
+        return `${account} needs sign-in first. Call connect_app with reconnect="${account}". Ask for access once account_tools shows it working.`;
+      if (health !== "working" || entry.lastHealth.status !== "active")
+        return `${account} is failing right now, so he can't give access yet. This isn't a sign-in problem. Check account_tools later.`;
       const identity = entry.identityLabel;
       if (!identity?.trim() || PRIVATE.test(identity))
         return "Chitti couldn't verify this account's identity for review. No access was granted.";

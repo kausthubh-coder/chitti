@@ -61,3 +61,19 @@ test("only the manager can coordinate other bots or change settings", () => {
   expect(worker).toContain("latest revision");
   expect(worker).toContain("Report when you checked");
 });
+
+test("the account list promises access, not a live sign-in", () => {
+  const bot = {
+    id: "jobs",
+    color: "orange",
+    blob: 0,
+    job: "",
+    task: "",
+    apps: ["gmail/jobs"],
+    skills: [],
+    createdAt: 0,
+  };
+  expect(managerInstructions(bot as Bot, "/tmp/jobs")).toContain(
+    "This list says what you have access to, not whether each sign-in still works.",
+  );
+});

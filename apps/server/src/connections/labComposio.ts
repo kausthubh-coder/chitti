@@ -82,7 +82,8 @@ export function labComposio(now = Date.now): Accounts {
       const account = [...accounts.values()].find(
         (entry) => entry.integration === address?.integration && entry.name === address.account,
       );
-      if (!account || account.lastHealth.status === "expired")
+      if (!account) return { text: "No such account.", isError: true, providerError: { code: "not_connected" } };
+      if (account.lastHealth.status === "expired")
         return { text: "Sign in again.", isError: true, providerError: { code: "connection_rejected" } };
       if (account.lastHealth.status !== "active")
         return { text: "Service unavailable.", isError: true, providerError: { status: 503 } };

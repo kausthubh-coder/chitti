@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { expect, onTestFinished, test } from "bun:test";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openEventLog } from "../events/eventLog.ts";
-import { kriyanAuth, kriyanMcp, NOT_CONNECTED } from "./kriyan.ts";
+import { kriyanAuth, kriyanMcp, NOT_CONNECTED, SIGNED_OUT } from "./kriyan.ts";
 import { plannerTools } from "./plannerTools.ts";
 
 function fakeOAuth() {
@@ -111,4 +111,33 @@ test("planner_connect opens kriyan's sign-in in Chitti's Chrome with the callbac
   signedIn = true;
   expect(await connect.run({}, ctx)).toBe("Already connected to kriyan.");
   expect(opened).toHaveLength(1);
+});
+
+test("a planner tool tells never connected, signed out and not answering apart", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "chitti-kriyan-")), "kriyan-oauth.json");
+  const token = { clientId: "client-1", access: "old", refresh: "refresh-1", expiresAt: 0 };
+  writeFileSync(file, JSON.stringify({ clients: {}, token }));
+  let answer = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req): Response {
+      const { pathname, origin } = new URL(req.url);
+      if (pathname.startsWith("/.well-known/oauth-protected-resource"))
+        return Response.json({ resource: origin, authorization_servers: [origin] });
+      if (pathname.startsWith("/.well-known/")) return Response.json({ token_endpoint: `${origin}/token` });
+      return answer();
+    },
+  });
+  onTestFinished(() => server.stop(true));
+  const mcp = `http://127.0.0.1:${server.port}/mcp`;
+  const said = () =>
+    kriyanMcp(kriyanAuth({ file, mcp }).token, mcp)
+      .call("list_spaces")
+      .catch((e: Error) => e.message);
+  expect(await said()).toBe(SIGNED_OUT);
+  answer = () => new Response("down", { status: 503 });
+  expect(await said()).toContain("kriyan didn't answer");
+  writeFileSync(file, JSON.stringify({ clients: {}, token: null }));
+  expect(await said()).toBe(NOT_CONNECTED);
 });
