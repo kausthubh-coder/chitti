@@ -237,9 +237,11 @@ export function httpComposio(url: string, key: string, fetcher: typeof fetch = f
       if (active.length !== 1) {
         const code = active.length
           ? "ambiguous_account"
-          : listed.some(({ lastHealth }) => lastHealth.status === "failed")
-            ? "connection_failed"
-            : "connection_rejected";
+          : !listed.length
+            ? "not_connected"
+            : listed.some(({ lastHealth }) => lastHealth.status === "failed")
+              ? "connection_failed"
+              : "connection_rejected";
         return { isError: true, text: "Chitti couldn't select an active account.", providerError: { code } };
       }
       const account = active[0]!;

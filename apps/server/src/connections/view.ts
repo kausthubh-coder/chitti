@@ -159,7 +159,12 @@ export function monitorAccountSignIns(chitti: ConnectionServices) {
               const others = listed.filter((entry) => !belongsToSignIn(entry, attempt)).map(({ name }) => name);
               if (!attempt.oldId && !attempt.reconnect)
                 accountAdded(chitti.log, app, attempt.name, others, attempt.card);
-              recordHealth(chitti.log, newId, app, attempt.name, { health: "working", at: now, problem: null });
+              recordHealth(chitti.log, newId, app, attempt.name, {
+                health: "working",
+                at: now,
+                problem: null,
+                identity: replacement.identityLabel ?? undefined,
+              });
             } else if (attempt.removed && replacement) {
               await chitti.accounts!.removeAccount(attempt.integration, replacement.id);
             } else if (now < attempt.expiresAt) {
@@ -370,7 +375,12 @@ export async function checkAccount(chitti: ConnectionServices, key: string, name
         { ...connection, lastHealth: { ...connection.lastHealth, checkedAt } },
         accountLabel(chitti.log.state(), key, name),
       );
-      recordHealth(chitti.log, newId, key, name, { health: account.health, problem: account.problem, at: checkedAt });
+      recordHealth(chitti.log, newId, key, name, {
+        health: account.health,
+        problem: account.problem,
+        at: checkedAt,
+        identity: account.identity ?? undefined,
+      });
       return account;
     } catch {
       return { error: "Chitti couldn't check that account. Try again.", status: 502 };

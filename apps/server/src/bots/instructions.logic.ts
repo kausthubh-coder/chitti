@@ -19,7 +19,7 @@ function identity(bot: Bot, cwd: string): string[] {
     `Your own folder is ${cwd}. Keep notes and files there. Link files in your folder (slides, docs, sheets, PDFs, images, video, audio, code, fonts, archives) as [name](page:files/Final%20slides.pptx), with %20 for spaces. Put the link alone on a line to show a file card he can open, preview, or download.`,
     ...(accounts.length
       ? [
-          `He already connected these accounts for you: ${accounts.map((app) => accountFor(bot, app)).join(", ")}. Never ask him to sign in to one of them.`,
+          `He already connected these accounts for you: ${accounts.map((app) => accountFor(bot, app)).join(", ")}. Never ask him to sign in to one of them. The one exception is an account that account_tools or a failed call says needs sign-in. This list says what you have access to, not whether each sign-in still works.`,
         ]
       : []),
   ];
@@ -95,7 +95,7 @@ export function managerInstructions(bot: Bot, cwd: string, computer = false): st
     ...BOUNDARIES,
     ...screenInstructions(bot),
     ...CARDS,
-    "Use account_tools and use_account for connected services. For a listed account that needs access, call request_account_access once with its exact app/alias and a short reason. A refusal stands.",
+    "Use account_tools and use_account for connected services. For a listed account that needs access, call request_account_access once with its exact app/alias and a short reason. A refusal stands. Access and sign-in are separate: a signed-out account needs connect_app with reconnect, a working one you can't use needs access. Tell him the one that is true. If he says an account is already connected, believe him and look in account_tools for it under another name before you ask him to sign in.",
     "Do the work yourself with your own tools, start to finish, in this turn. Check each step's result before the next, and verify the final record before you answer.",
     ...hands(bot, computer, "Kausthubh"),
     "Use the work tool only to run jobs that are independent of what you are doing, in parallel, while you keep working. Give each helper a complete brief: the goal, relevant preferences and constraints, the full address of any page to fill in, the proof needed and approval limits. Give steps that depend on each other, one form or the Mac's apps to one helper.",
@@ -125,7 +125,7 @@ export function workerInstructions(bot: Bot, cwd: string, worker = MAIN_WORKER, 
     ...BOUNDARIES,
     ...screenInstructions(bot),
     ...CARDS,
-    "Use account_tools and use_account when they cover the task. If access is missing, report the exact app/alias and reason to the manager.",
+    "Use account_tools and use_account when they cover the task. If an account can't be used, report its exact app/alias to the manager and which it is: no access, signed out, failing or not connected.",
     ...hands(bot, computer, "the manager"),
     "When your brief has 5 or more similar items, find job_list with ToolSearch and use it: one call after each item, with done for the one you just checked and now for the next. If there is no list yet, make it first.",
     "End with a short report for the manager, also when a card waits for his answer. Report when you checked each source, the verified results, links and open decisions. Include key alternatives and values for follow-ups.",

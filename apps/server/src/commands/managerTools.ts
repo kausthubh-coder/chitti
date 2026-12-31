@@ -1,7 +1,16 @@
+import { canUse } from "@chitti/core/access.logic";
 import { botName, nameOf } from "@chitti/core/bots.logic";
 import { siteOff } from "@chitti/core/logins.logic";
 import { PLUGINS } from "@chitti/core/plugins.logic";
-import { type AppState, Bot, type BotState, Command, type Receipt, type Routine } from "@chitti/core/protocol";
+import {
+  type AppState,
+  Bot,
+  type BotState,
+  Command,
+  type ConnectionsView,
+  type Receipt,
+  type Routine,
+} from "@chitti/core/protocol";
 import { loginAccessFor, loginKey, ruleSentence } from "@chitti/core/rules.logic";
 import { z } from "zod";
 import { type Cards, UNANSWERED } from "../cards/cards.ts";
@@ -111,7 +120,7 @@ export function managerTools(deps: {
   dispatch: (command: Command) => Receipt;
   prepareWebhook: ReturnType<typeof webhookRoutines>["prepare"];
   usage: () => unknown;
-  connections: () => Promise<unknown>;
+  connections: () => Promise<Pick<ConnectionsView, "apps">>;
   devices: () => unknown;
   skills: () => unknown;
 }) {
@@ -157,7 +166,18 @@ export function managerTools(deps: {
             plugins: () => PLUGINS.map((plugin) => ({ ...plugin, on: state.plugins[plugin.id] ?? false })),
             usage: deps.usage,
             devices: deps.devices,
-            connections: deps.connections,
+            connections: async () => {
+              const view = await deps.connections();
+              const grants = log.state().bots[botId]?.bot.apps ?? [];
+              const withAccess = view.apps.map((app) => ({
+                ...app,
+                accounts: app.accounts.map((account) => ({
+                  ...account,
+                  youHaveAccess: canUse(grants, app.key, account.name),
+                })),
+              }));
+              return { ...view, apps: withAccess };
+            },
             skills: deps.skills,
           };
           return JSON.stringify(await reads[read](), (_, value) =>

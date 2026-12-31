@@ -18,6 +18,7 @@ export function recordHealth(
 ) {
   const state = log.state();
   const events: EventBody[] = [];
+  const identity = record.identity ?? state.accountHealth[`${app}/${account}`]?.identity;
   let reconnectNotified = record.health !== "working" && state.reconnectNotices?.[`${app}/${account}`] === true;
   if (record.health === "working") events.push(...reconnectCloses(state, app, account));
   if (record.health === "signin" && !reconnectNotified) {
@@ -32,7 +33,7 @@ export function recordHealth(
       type: "account.health",
       app,
       account,
-      record,
+      record: { ...record, ...(identity ? { identity } : {}) },
       ...(reconnectNotified ? { reconnectNotified: true as const } : {}),
     },
     ...events,
@@ -67,11 +68,13 @@ export async function checkAccounts(log: EventLog, accounts: Accounts, newId: ()
     const app = appKeyOf(connection.integration);
     const record = log.state().accountHealth[`${app}/${connection.name}`];
     const merged = mergeHealth(appName(app), connection.lastHealth, record);
-    if (merged.checkedAt === null || merged.health === record?.health) continue;
+    const identity = connection.identityLabel ?? record?.identity;
+    if (merged.checkedAt === null || (merged.health === record?.health && identity === record.identity)) continue;
     recordHealth(log, newId, app, connection.name, {
       health: merged.health,
       problem: merged.problem,
       at: merged.checkedAt,
+      identity,
     });
     refreshed = true;
   }

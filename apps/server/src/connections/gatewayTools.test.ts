@@ -314,15 +314,14 @@ test("a bot given one account can't use the app's other accounts", async () => {
   expect(await run(`${S}/GMAIL_FETCH_EMAILS`)).toBe("ran gmail/school/GMAIL_FETCH_EMAILS");
   expect(await run(`${P}/GMAIL_FETCH_EMAILS`)).toContain("You can't use gmail/personal");
   expect(calls).toEqual(["gmail/school/GMAIL_FETCH_EMAILS"]);
-  expect(await listFor()).toBe(
-    [
-      '- gmail/personal: Gmail (access required. The manager can call request_account_access with account="gmail/personal" and a short reason in why.)',
-      "- gmail/school: Gmail, kvnandim@ncsu.edu",
-    ].join("\n"),
-  );
-  expect(await listFor("gmail")).toBe(
-    [`- ${S}/GMAIL_FETCH_EMAILS: `, `- ${S}/GMAIL_SEND_EMAIL (asks Kausthubh first): `].join("\n"),
-  );
+  const accounts = [
+    '- gmail/personal: Gmail (access required. The manager can call request_account_access with account="gmail/personal" and a short reason in why.)',
+    "- gmail/school: Gmail, kvnandim@ncsu.edu",
+  ];
+  const tools = [`- ${S}/GMAIL_FETCH_EMAILS: `, `- ${S}/GMAIL_SEND_EMAIL (asks Kausthubh first): `];
+  expect(await listFor()).toBe(accounts.join("\n"));
+  expect(await listFor("gmail")).toBe([...accounts, "Tools:", ...tools].join("\n"));
+  expect(await listFor(S)).toBe(tools.join("\n"));
 });
 
 test("sending waits for his approval card and only runs if he approves", async () => {

@@ -12,7 +12,7 @@ import {
   patchFor,
   spaceFor,
 } from "./kriyan.logic.ts";
-import { type Kriyan, type KriyanAuth, KriyanError } from "./kriyan.ts";
+import { type Kriyan, type KriyanAuth, KriyanError, SIGNED_OUT } from "./kriyan.ts";
 
 const READS = ["get_today", "get_week", "get_space", "get_task", "list_spaces", "get_inbox"] as const;
 
@@ -281,11 +281,15 @@ export function plannerTools(deps: {
   const connect = defineTool({
     name: "planner_connect",
     description:
-      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected. Opens kriyan's sign-in in Chitti's Chrome and tells you how to finish it.",
+      "Connect Chitti to his kriyan planner. Use it when a planner tool says Chitti isn't connected or was signed out. Opens kriyan's sign-in in Chitti's Chrome and tells you how to finish it.",
     input: z.object({}),
     async run(_, ctx) {
       if (!deps.auth || !deps.openSignIn) return "Kriyan isn't set up on this Chitti.";
-      if (await deps.auth.token()) return "Already connected to kriyan.";
+      const token = await deps.auth.token().catch((error: Error) => {
+        if (error.message === SIGNED_OUT) return null;
+        throw error;
+      });
+      if (token) return "Already connected to kriyan.";
       const url = await deps.auth.connectUrl(`${deps.callbackBase}/api/kriyan/callback`);
       await deps.openSignIn(url, ctx);
       return [

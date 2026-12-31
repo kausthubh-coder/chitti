@@ -5,10 +5,21 @@ export const KRIYAN_MCP = "https://kriyan.app/mcp";
 
 export type Kriyan = { call<T>(op: string, input?: Record<string, unknown>): Promise<T> };
 
-export class KriyanError extends Error {}
+export class KriyanError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 export const NOT_CONNECTED =
   "Chitti isn't connected to kriyan yet. Call planner_connect so Kausthubh can sign in to kriyan once.";
+export const SIGNED_OUT =
+  "Chitti was connected to kriyan, but kriyan ended the sign-in. Call planner_connect so Kausthubh can sign in again.";
+const NO_ANSWER =
+  "Chitti is connected to kriyan, but kriyan didn't answer. Try again later. Signing in again won't help.";
 
 type Saved = {
   clients: Record<string, string>;
@@ -36,7 +47,7 @@ export function kriyanAuth(opts: { file: string; mcp?: string; fetcher?: typeof 
     const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(20_000) });
     const body = (await res.json().catch(() => null)) as T & { error?: string; error_description?: string };
     if (!res.ok || !body || body.error)
-      throw new KriyanError(body?.error_description ?? body?.error ?? `${url} answered ${res.status}`);
+      throw new KriyanError(body?.error_description ?? body?.error ?? `${url} answered ${res.status}`, body?.error);
     return body;
   }
 
@@ -143,15 +154,16 @@ export function kriyanAuth(opts: { file: string; mcp?: string; fetcher?: typeof 
       const t = load().token;
       if (!t) return null;
       if (t.expiresAt - 60_000 > Date.now()) return t.access;
-      if (!t.refresh) return null;
+      if (!t.refresh) throw new KriyanError(SIGNED_OUT);
       try {
         keep(
           t.clientId,
           await exchange({ grant_type: "refresh_token", refresh_token: t.refresh, client_id: t.clientId }),
         );
         return load().token!.access;
-      } catch {
-        return null;
+      } catch (error) {
+        const refused = error instanceof KriyanError && error.code === "invalid_grant";
+        throw new KriyanError(refused ? SIGNED_OUT : NO_ANSWER);
       }
     },
   };
@@ -200,7 +212,7 @@ export function kriyanMcp(
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (res.status === 401) throw new KriyanError(NOT_CONNECTED);
+    if (res.status === 401) throw new KriyanError(SIGNED_OUT);
     const reply = readReply(await res.text(), res.headers.get("content-type") ?? "", id);
     if (!reply) throw new KriyanError(`kriyan answered ${res.status} without a result`);
     if (reply.error) throw new KriyanError(reply.error.message);
