@@ -14,7 +14,7 @@ The recommendation follows Chrome's description of TWAs as browser-rendered web 
 
 ### Installability and secure context
 
-Use `https://chitti.taile36082.ts.net` as the canonical app origin, manifest start URL, notification destination and authentication origin. A valid HTTPS certificate makes it eligible for secure-context APIs even though the server is reachable only through a VPN. Public inbound reachability is not part of the secure-context test. Tailscale explicitly documents that its encrypted network alone does not make an HTTP URL look secure to browser APIs. [Tailscale HTTPS, last validated 2025-12-10](https://tailscale.com/docs/how-to/set-up-https-certificates); [W3C Secure Contexts, accessed 2026-10-24](https://www.w3.org/TR/secure-contexts/).
+Use `https://chitti.tail0000.ts.net` as the canonical app origin, manifest start URL, notification destination and authentication origin. A valid HTTPS certificate makes it eligible for secure-context APIs even though the server is reachable only through a VPN. Public inbound reachability is not part of the secure-context test. Tailscale explicitly documents that its encrypted network alone does not make an HTTP URL look secure to browser APIs. [Tailscale HTTPS, last validated 2025-12-10](https://tailscale.com/docs/how-to/set-up-https-certificates); [W3C Secure Contexts, accessed 2026-10-24](https://www.w3.org/TR/secure-contexts/).
 
 Chrome's published criteria for install promotion and `beforeinstallprompt` are:
 
@@ -39,7 +39,7 @@ The phone needs Tailscale connectivity to initially load/register Chitti and to 
 
 ### WebAuthn and passkeys
 
-Use `rpId: "chitti.taile36082.ts.net"`, without scheme or path, and validate `https://chitti.taile36082.ts.net` as the browser origin on the backend. This RP ID equals the calling host and is eligible under WebAuthn's HTTPS/domain rules. Those rules do not require a publicly reachable application server. A browser-origin WebAuthn ceremony does not require associating an Android package with the site. [WebAuthn RP ID definition, recommendation dated 2026-08-25](https://w3c.github.io/webauthn/#relying-party-identifier).
+Use `rpId: "chitti.tail0000.ts.net"`, without scheme or path, and validate `https://chitti.tail0000.ts.net` as the browser origin on the backend. This RP ID equals the calling host and is eligible under WebAuthn's HTTPS/domain rules. Those rules do not require a publicly reachable application server. A browser-origin WebAuthn ceremony does not require associating an Android package with the site. [WebAuthn RP ID definition, recommendation dated 2026-08-25](https://w3c.github.io/webauthn/#relying-party-identifier).
 
 `ts.net` is on the Public Suffix List; the current list also has `*.c.ts.net`. It does not list the proposed full Chitti hostname as a suffix. Do not use `ts.net` itself as the RP ID. The suffix entry does not disqualify a host beneath it. Prefer the exact Chitti hostname over a broader tailnet scope. [Public Suffix List, Tailscale entries, accessed 2026-10-24](https://raw.githubusercontent.com/publicsuffix/list/master/public_suffix_list.dat).
 
@@ -51,7 +51,7 @@ For an approval, show the payee and amount, require user verification, and bind 
 
 Bubblewrap creates an Android launcher project for the existing PWA. Build tools need to reach its manifest and assets, so run initialization on a tailnet-connected machine. Set the HTTPS launch URL, choose an Android package ID, create and preserve a release signing keystore, then build and sideload the signed APK. Its CLI provides initialization, build and install commands; Play publication is optional. [Bubblewrap repository and CLI documentation, accessed 2026-10-24](https://github.com/GoogleChromeLabs/bubblewrap).
 
-Serve `https://chitti.taile36082.ts.net/.well-known/assetlinks.json` with the `delegate_permission/common.handle_all_urls` relation, the exact package ID and SHA-256 fingerprint of the certificate that signed the installed APK. Configure the corresponding website association in the Android package. Use a direct HTTPS JSON response without login, redirects or browser cookies as a prerequisite. Tailscale access rules can still restrict network access. A debug signature and release signature are different associations. [Chrome quick start, updated 2019-08-28](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start).
+Serve `https://chitti.tail0000.ts.net/.well-known/assetlinks.json` with the `delegate_permission/common.handle_all_urls` relation, the exact package ID and SHA-256 fingerprint of the certificate that signed the installed APK. Configure the corresponding website association in the Android package. Use a direct HTTPS JSON response without login, redirects or browser cookies as a prerequisite. Tailscale access rules can still restrict network access. A debug signature and release signature are different associations. [Chrome quick start, updated 2019-08-28](https://developer.chrome.com/docs/android/trusted-web-activity/quick-start).
 
 ### Who fetches and verifies the file?
 

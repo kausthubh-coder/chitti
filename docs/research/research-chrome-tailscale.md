@@ -129,7 +129,7 @@ Use clients 1.94.1+ to avoid accepting subnet routes, per the GA announcement. S
 
 ### 2. Hostname and HTTPS
 
-Yes: `agent` produces `https://agent.taile36082.ts.net/`, assuming that unverified tailnet suffix. [Services documentation, validated 2026-10-07](https://tailscale.com/docs/features/tailscale-services). Serve provisions TLS automatically, requiring tailnet HTTPS enabled through its consent flow. [Serve documentation, validated 2026-01-20](https://tailscale.com/docs/features/tailscale-serve).
+Yes: `agent` produces `https://agent.tail0000.ts.net/`, assuming that unverified tailnet suffix. [Services documentation, validated 2026-10-07](https://tailscale.com/docs/features/tailscale-services). Serve provisions TLS automatically, requiring tailnet HTTPS enabled through its consent flow. [Serve documentation, validated 2026-01-20](https://tailscale.com/docs/features/tailscale-serve).
 
 ### 3. What tagging changes
 
@@ -149,7 +149,7 @@ Plain Serve can instead mount the agent under the device hostname:
 tailscale serve --bg --https=443 --set-path=/agent http://127.0.0.1:PORT
 ```
 
-Expected URL, assuming the node name and tailnet suffix are correct: `https://mac-mini.taile36082.ts.net/agent/`. Plain Serve does not require the Services host-definition/approval workflow. `--set-path` is documented for URL mounts. [Serve CLI reference, validated 2026-01-26](https://tailscale.com/docs/reference/tailscale-cli/serve). Recommendation: verify redirects, absolute asset URLs, WebSocket paths, and cookie paths in the actual app; a proxy mount does not prove that an app supports a subpath.
+Expected URL, assuming the node name and tailnet suffix are correct: `https://mac-mini.tail0000.ts.net/agent/`. Plain Serve does not require the Services host-definition/approval workflow. `--set-path` is documented for URL mounts. [Serve CLI reference, validated 2026-01-26](https://tailscale.com/docs/reference/tailscale-cli/serve). Recommendation: verify redirects, absolute asset URLs, WebSocket paths, and cookie paths in the actual app; a proxy mount does not prove that an app supports a subpath.
 
 ### 5. Command sequence and reboot behavior
 
@@ -169,7 +169,7 @@ tailscale serve status --json
 4. Approve under Services > agent unless auto-approved. From an authorized second device, verify:
 
 ```sh
-curl -v https://agent.taile36082.ts.net/
+curl -v https://agent.tail0000.ts.net/
 ```
 
 The command configures and advertises the endpoint. [Services setup, validated 2026-10-07](https://tailscale.com/docs/features/tailscale-services). Service mode implicitly persists in the background and resumes after reboot when Tailscale runs. [Serve CLI reboot behavior, validated 2026-01-26](https://tailscale.com/docs/reference/tailscale-cli/serve). `curl` checks HTTP/TLS, not agent actions, streaming, or reboot recovery.

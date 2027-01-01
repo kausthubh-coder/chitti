@@ -18,12 +18,15 @@ import { startPush } from "../push/push.ts";
 import { startHttp } from "./server.ts";
 import { trustLocal } from "./whoIs.ts";
 
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
+const { publicServer } = appConfig.expo.extra;
+const tailscaleServer = "https://chitti.tail0000.ts.net";
 const pushToken = "fixture-push-address";
 let enrolledId: string | null = null;
 const storage = new Map<string, string>();
 
-mock.module("expo-constants", () => ({ default: { deviceName: "Fixture Pixel" } }));
+mock.module("expo-constants", () => ({
+  default: { deviceName: "Fixture Pixel", expoConfig: { extra: { tailscaleServer } } },
+}));
 mock.module("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 mock.module("expo-notifications", () => ({
   requestPermissionsAsync: async () => ({ granted: true }),

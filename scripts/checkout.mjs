@@ -9,6 +9,17 @@ export const ENV_FILE = ".env.local";
 export const PRODUCTION_HOME = join(homedir(), ".chitti");
 export const PRODUCTION_PORT = 4870;
 
+export function productionPublicUrl() {
+  const path = join(homedir(), ".config", "chitti", "public-url");
+  if (!existsSync(path)) throw new Error(`Set CHITTI_PUBLIC_URL by saving the Tailscale HTTPS origin in ${path}.`);
+  const value = readFileSync(path, "utf8").trim();
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (url?.protocol !== "https:" || url.origin !== value || !/^[a-z0-9.-]+\.ts\.net$/.test(url.hostname)) {
+    throw new Error(`Set CHITTI_PUBLIC_URL to a Tailscale HTTPS origin in ${path}.`);
+  }
+  return value;
+}
+
 export const git = (...args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 

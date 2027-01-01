@@ -3,7 +3,7 @@ import { phoneDevice } from "@chitti/core/phone.logic";
 import { WebDevices } from "@chitti/core/protocol";
 import { Laptop, Monitor, Network, Smartphone } from "lucide-react-native";
 import { useState } from "react";
-import appConfig from "../../../app.json";
+import { publicServer, tailscaleServer } from "../../lib/server";
 import {
   fetchChitti,
   getClient,
@@ -21,8 +21,6 @@ import { ActRow, Field, Group, Help, Note, PickRow, Problem, Row, Small } from "
 import { ModalSheet } from "../../ui/Sheet";
 import { notificationDeviceId } from "../notifications/notifications";
 import { hostOf, macRoute, routeName, switchLine } from "./connect.logic";
-
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
 
 async function loadDevices(request: (path: string) => Promise<Response>, path: string) {
   const response = await request(path);
@@ -110,8 +108,12 @@ export function DevicesPage() {
 }
 
 const ROUTES = [
-  { value: "automatic", label: "Automatic" },
-  { value: "tailscale", label: "Tailscale" },
+  ...(tailscaleServer
+    ? [
+        { value: "automatic", label: "Automatic" },
+        { value: "tailscale", label: "Tailscale" },
+      ]
+    : []),
   { value: "public", label: "Cloudflare" },
 ];
 
@@ -126,18 +128,24 @@ function Connection() {
   const other = current === "custom" ? [{ value: "custom", label: hostOf(server!) }] : [];
   const pick = (value: string) => {
     if (value === "custom") return;
-    if (value !== "automatic") return void switchServer(value === "tailscale" ? tailscaleServer : publicServer);
+    if (value === "public") return void switchServer(publicServer);
+    if (!tailscaleServer) return;
+    if (value === "tailscale") return void switchServer(tailscaleServer);
     if (!route) switchServer(tailscaleServer);
     setAutomaticRoute(true);
   };
-  const help = needsCodeFor(publicServer)
-    ? "Cloudflare works anywhere, but this phone needs a code first. Tailscale is the fastest."
-    : lastSwitch
-      ? switchLine(
-          lastSwitch,
-          new Date(lastSwitch.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
-        )
-      : "Automatic uses Tailscale when it's on, and Cloudflare everywhere else.";
+  const help = !tailscaleServer
+    ? needsCodeFor(publicServer)
+      ? "This phone needs a code to connect through Cloudflare."
+      : undefined
+    : needsCodeFor(publicServer)
+      ? "Cloudflare works anywhere, but this phone needs a code first. Tailscale is the fastest."
+      : lastSwitch
+        ? switchLine(
+            lastSwitch,
+            new Date(lastSwitch.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
+          )
+        : "Automatic uses Tailscale when it's on, and Cloudflare everywhere else.";
   return (
     <>
       <Group label="Connection" help={help}>
@@ -159,7 +167,7 @@ function Connection() {
           sub={reach.tailscale === "down" && route === "cloudflare" ? "Tailscale can't reach it from here" : undefined}
           name="Route to your Mac"
           options={[...ROUTES, ...other]}
-          picked={current === "custom" ? "custom" : automatic && route ? "automatic" : current}
+          picked={tailscaleServer && automatic && route ? "automatic" : current}
           onPick={pick}
         />
         {online ? null : <ActRow title="Use another address" onAct={() => setTyping(true)} />}

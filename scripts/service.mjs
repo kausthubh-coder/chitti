@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git, PRODUCTION_HOME, PRODUCTION_PORT } from "./checkout.mjs";
+import { git, PRODUCTION_HOME, PRODUCTION_PORT, productionPublicUrl } from "./checkout.mjs";
 import { withChittiMcp } from "./codexConfig.mjs";
 import { claimDeploy, prepareVersion, pruneVersions, waitForSafePoint } from "./release.mjs";
 import { t3McpStatus } from "./t3McpStatus.mjs";
@@ -28,7 +28,7 @@ const health = async () => {
   }
 };
 
-function plist(sha, folder) {
+export function plist(sha, folder, publicUrl = productionPublicUrl()) {
   const env = {
     PATH,
     PORT: String(PRODUCTION_PORT),
@@ -36,7 +36,7 @@ function plist(sha, folder) {
     CHITTI_HOME: PRODUCTION_HOME,
     CHITTI_VERSION: sha,
     CHITTI_HARNESS: "real",
-    CHITTI_PUBLIC_URL: "https://chitti.taile36082.ts.net",
+    CHITTI_PUBLIC_URL: publicUrl,
     CHITTI_PUBLIC_ORIGIN: "https://chitti.kausthubh2007.workers.dev",
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -74,6 +74,7 @@ async function askForSafePoint() {
 }
 
 async function deploy(ref, now) {
+  const publicUrl = productionPublicUrl();
   const remote = git("remote", "get-url", "origin");
   mkdirSync(PRODUCTION_HOME, { recursive: true });
   mkdirSync(join(homedir(), "box", "logs"), { recursive: true });
@@ -85,7 +86,7 @@ async function deploy(ref, now) {
     : null;
   if (!now && existsSync(PLIST)) await waitForSafePoint({ ask: askForSafePoint, stillMine, say: console.log, sleep });
   stillMine();
-  writeFileSync(PLIST, plist(sha, folder));
+  writeFileSync(PLIST, plist(sha, folder, publicUrl));
   spawnSync("launchctl", ["bootout", `gui/${uid}/${LABEL}`], { stdio: "ignore" });
   const loaded = () => spawnSync("launchctl", ["print", `gui/${uid}/${LABEL}`], { stdio: "ignore" }).status === 0;
   for (let i = 0; i < 140 && (loaded() || (await health())); i++) await sleep(250);
@@ -205,32 +206,34 @@ async function deployWorker() {
   console.log("Uploaded Cloudflare Worker chitti.");
 }
 
-const [command, arg] = process.argv.slice(2);
-if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
-else if (command === "serve") serve();
-else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
-else if (command === "worker-deploy") await deployWorker();
-else if (command === "connect") connectCodingAgents();
-else if (command === "status") {
-  const tokenPath = join(PRODUCTION_HOME, "t3-mcp-token");
-  const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : null;
-  console.log(
-    JSON.stringify(
-      {
-        health: await health(),
-        t3Mcp: await t3McpStatus(`http://127.0.0.1:${PRODUCTION_PORT}`, token),
-        release: existsSync(join(PRODUCTION_HOME, "release"))
-          ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
-          : null,
-        plist: existsSync(PLIST),
-      },
-      null,
-      2,
-    ),
-  );
-} else {
-  console.error(
-    "usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | worker-deploy | connect | status",
-  );
-  process.exit(2);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [command, arg] = process.argv.slice(2);
+  if (command === "deploy") await deploy(arg && arg !== "--now" ? arg : "origin/main", process.argv.includes("--now"));
+  else if (command === "serve") serve();
+  else if (command === "tunnel") tunnel(arg ?? process.env.CHITTI_PUBLIC_HOST);
+  else if (command === "worker-deploy") await deployWorker();
+  else if (command === "connect") connectCodingAgents();
+  else if (command === "status") {
+    const tokenPath = join(PRODUCTION_HOME, "t3-mcp-token");
+    const token = existsSync(tokenPath) ? readFileSync(tokenPath, "utf8").trim() : null;
+    console.log(
+      JSON.stringify(
+        {
+          health: await health(),
+          t3Mcp: await t3McpStatus(`http://127.0.0.1:${PRODUCTION_PORT}`, token),
+          release: existsSync(join(PRODUCTION_HOME, "release"))
+            ? readFileSync(join(PRODUCTION_HOME, "release"), "utf8").trim()
+            : null,
+          plist: existsSync(PLIST),
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.error(
+      "usage: node scripts/service.mjs deploy [ref] | serve | tunnel [public-host] | worker-deploy | connect | status",
+    );
+    process.exit(2);
+  }
 }

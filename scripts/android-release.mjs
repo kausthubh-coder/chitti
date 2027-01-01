@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { root } from "./checkout.mjs";
+import { productionPublicUrl, root } from "./checkout.mjs";
 
 const SECRETS = join(homedir(), ".chitti", "secrets");
 const STORE = join(SECRETS, "chitti-release.keystore");
@@ -11,7 +11,14 @@ const ALIAS = "chitti";
 const SERVICE = "chitti-release-keystore";
 const JAVA_HOME = process.env.JAVA_HOME ?? "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home";
 const ANDROID_HOME = process.env.ANDROID_HOME ?? join(homedir(), "Library", "Android", "sdk");
-const env = { ...process.env, JAVA_HOME, ANDROID_HOME, NODE_ENV: "production", CHITTI_RELEASE: "1" };
+const env = {
+  ...process.env,
+  JAVA_HOME,
+  ANDROID_HOME,
+  NODE_ENV: "production",
+  CHITTI_RELEASE: "1",
+  CHITTI_PUBLIC_URL: productionPublicUrl(),
+};
 
 function keychainPassword() {
   const found = spawnSync("security", ["find-generic-password", "-a", "dabot", "-s", SERVICE, "-w"], {

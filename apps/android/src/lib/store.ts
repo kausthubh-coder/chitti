@@ -5,7 +5,6 @@ import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import appConfig from "../../app.json";
 import { ChittiNotifications, type EnrolResult, type PairingResult } from "../../modules/chitti-notifications";
 import { serverOrigin } from "./deviceSession.logic";
 import { MacUnreachable } from "./deviceSocket.logic";
@@ -15,18 +14,19 @@ import { forgetList, savedList, saveList } from "./savedList";
 import {
   automaticRoute,
   enrollmentServer,
+  publicServer,
   saveAutomaticRoute,
   savedRouteSwitch,
   savedServer,
   saveRouteSwitch,
   saveServer,
+  tailscaleServer,
   wsUrl,
 } from "./server";
 
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
 const routeServers = { tailscale: tailscaleServer, cloudflare: publicServer };
 const routeFor = (base: string | null): DeviceRoute | null =>
-  base === tailscaleServer ? "tailscale" : base === publicServer ? "cloudflare" : null;
+  base === publicServer ? "cloudflare" : base && base === tailscaleServer ? "tailscale" : null;
 
 const macAt = (base: string | null) => (routeFor(base) ? "home" : (base ?? ""));
 
@@ -72,6 +72,7 @@ function heardFrom(route: DeviceRoute, answer: RouteReach[DeviceRoute]) {
 
 async function openRoute(route: DeviceRoute, signal: AbortSignal) {
   const base = routeServers[route];
+  if (!base) throw new Error("Tailscale is not configured for this build.");
   try {
     const line = await openDeviceSocket(base, wsUrl(base), signal);
     macOff = false;
@@ -97,7 +98,7 @@ function connectionFor(base: string | null) {
   return {
     url,
     async openSocket(_: string, signal: AbortSignal) {
-      const both = autoRoute && ChittiNotifications?.enrolledDevice(publicServer);
+      const both = tailscaleServer && autoRoute && ChittiNotifications?.enrolledDevice(publicServer);
       const first = await openFirstRoute(both ? ["tailscale", "cloudflare"] : [route], (route) =>
         openRoute(route, signal),
       );
@@ -106,7 +107,8 @@ function connectionFor(base: string | null) {
         (line) => moveToTailscale(asked, line),
         () => {},
       );
-      if (!signal.aborted) takeServer(routeServers[first.route], false);
+      const connected = routeServers[first.route];
+      if (connected && !signal.aborted) takeServer(connected, false);
       return first.line;
     },
   };
@@ -258,7 +260,7 @@ const canMoveToTailscale = () =>
   autoRoute && routeFor(server) === "cloudflare" && visible() && !redeeming && !getDevicePairing();
 
 function moveToTailscale(asked: ChittiClient, line: ClientSocket) {
-  if (asked !== client || !canMoveToTailscale()) return line.close();
+  if (!tailscaleServer || asked !== client || !canMoveToTailscale()) return line.close();
   if (connectRequired) {
     line.close();
     changeServer(tailscaleServer, false);
@@ -269,7 +271,7 @@ function moveToTailscale(asked: ChittiClient, line: ClientSocket) {
 }
 
 async function seekTailscale() {
-  if (seeking || !canMoveToTailscale()) return;
+  if (!tailscaleServer || seeking || !canMoveToTailscale()) return;
   seeking = true;
   const asked = client;
   try {

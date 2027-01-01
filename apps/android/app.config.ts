@@ -8,6 +8,9 @@ const googleServices =
 
 const release = process.env.CHITTI_RELEASE === "1";
 export default ({ config }: ConfigContext): ExpoConfig => {
+  const tailscaleServer = process.env.CHITTI_PUBLIC_URL?.trim();
+  if (release && !tailscaleServer)
+    throw new Error("Set CHITTI_PUBLIC_URL to the Tailscale HTTPS origin for Android releases.");
   const server = process.env.CHITTI_SERVER ?? (release ? config.extra?.publicServer : null);
   const deviceServer = !release && process.env.CHITTI_DEVICE_AUTH === "1" ? server : null;
   return {
@@ -18,6 +21,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     extra: {
       ...config.extra,
+      ...(tailscaleServer ? { tailscaleServer } : {}),
       ...(server ? { server } : {}),
       ...(deviceServer ? { deviceServer } : {}),
     },

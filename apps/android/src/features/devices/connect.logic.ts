@@ -14,7 +14,8 @@ export function codeProblem(code: string): ConnectProblem | null {
   return { on: "code", text: "Enter all 16 characters of the code." };
 }
 
-export function connectProblem(outcome: ConnectOutcome, now: number): ConnectProblem | null {
+export function connectProblem(outcome: ConnectOutcome, now: number, hasTailscale = true): ConnectProblem | null {
+  const fallback = hasTailscale ? " Use Tailscale instead." : "";
   switch (outcome) {
     case "connected":
     case "pending":
@@ -35,16 +36,16 @@ export function connectProblem(outcome: ConnectOutcome, now: number): ConnectPro
     case "no-key":
       return {
         on: "form",
-        text: "This phone couldn't make a secure key for Chitti, so it can't use the public link. Use Tailscale instead.",
+        text: `This phone couldn't make a secure key for Chitti, so it can't use the public link.${fallback}`,
       };
     case "unavailable":
-      return { on: "form", text: "This build can't connect with a code. Use Tailscale instead." };
+      return { on: "form", text: `This build can't connect with a code.${fallback}` };
   }
 }
 
 export type MacRoute = "public" | "tailscale" | "custom";
 
-export function macRoute(server: string, publicServer: string, tailscaleServer: string): MacRoute {
+export function macRoute(server: string, publicServer: string, tailscaleServer: string | null): MacRoute {
   if (server === publicServer) return "public";
   if (server === tailscaleServer) return "tailscale";
   return "custom";

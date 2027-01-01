@@ -6,8 +6,8 @@ import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import appConfig from "../../../app.json";
 import { feel } from "../../lib/haptics";
+import { tailscaleServer } from "../../lib/server";
 import {
   cancelDevicePairing,
   enrolPhone,
@@ -24,8 +24,6 @@ import { Button, T } from "../../ui/kit";
 import { ChittiMark } from "../../ui/Logo";
 import { type ConnectOutcome, type ConnectProblem, codeProblem, connectProblem } from "./connect.logic";
 import { Joined, type PairingEnd, PairingEnded, WaitingForApproval } from "./Pairing";
-
-const { tailscaleServer } = appConfig.expo.extra;
 
 const TEAM = [
   { color: "blue", blob: 0 },
@@ -76,6 +74,7 @@ function Team({ awake }: { awake: boolean }) {
 }
 
 export function ConnectToChitti() {
+  const tailscaleAddress = tailscaleServer;
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const field = useRef<TextInput>(null);
@@ -109,7 +108,7 @@ export function ConnectToChitti() {
       if (result === "unavailable") {
         setPairing(null);
         setBusy(false);
-        setProblem(connectProblem(result, Date.now()));
+        setProblem(connectProblem(result, Date.now(), Boolean(tailscaleAddress)));
         return;
       }
       timer = setTimeout(poll, 3_500);
@@ -148,7 +147,7 @@ export function ConnectToChitti() {
       return;
     }
     setBusy(false);
-    const next = connectProblem(outcome, Date.now());
+    const next = connectProblem(outcome, Date.now(), Boolean(tailscaleAddress));
     setProblem(next);
     if (next?.on === "code") field.current?.focus();
   }
@@ -277,24 +276,26 @@ export function ConnectToChitti() {
             disabled={Boolean(wait)}
             style={{ marginTop: 20 }}
           />
-          <Pressable
-            onPress={() => switchServer(tailscaleServer)}
-            disabled={busy}
-            accessibilityRole="button"
-            android_ripple={{ color: c.select, borderless: false, foreground: true }}
-            style={{
-              minHeight: 48,
-              marginTop: 4,
-              borderRadius: 24,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: busy ? 0.4 : 1,
-            }}
-          >
-            <T v="label" color={c.ink2} style={{ fontSize: 15 }}>
-              Use Tailscale instead
-            </T>
-          </Pressable>
+          {tailscaleAddress ? (
+            <Pressable
+              onPress={() => switchServer(tailscaleAddress)}
+              disabled={busy}
+              accessibilityRole="button"
+              android_ripple={{ color: c.select, borderless: false, foreground: true }}
+              style={{
+                minHeight: 48,
+                marginTop: 4,
+                borderRadius: 24,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: busy ? 0.4 : 1,
+              }}
+            >
+              <T v="label" color={c.ink2} style={{ fontSize: 15 }}>
+                Use Tailscale instead
+              </T>
+            </Pressable>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </View>
