@@ -9,7 +9,7 @@ All linked documents were accessed on 2026-10-24. Where a publication date is un
 - Executor source is pinned to [7957647, committed 2026-10-23](https://github.com/UsefulSoftwareCo/executor/commit/7957647c53d0f0fb24572d6467859b45c182f3a7). Its [MIT license](https://github.com/UsefulSoftwareCo/executor/blob/7957647c53d0f0fb24572d6467859b45c182f3a7/LICENSE) permits a custom host/UI, subject to the license notice requirements.
 - T3 was inspected read-only with `git grep` and `git show` in `C:\Users\kaust\OneDrive\Documents\dev\sandbox\t3code-audit\src`. HEAD is [f87dd14, committed 2026-10-14](https://github.com/pingdotgg/t3code/blob/f87dd14dafdeecd962f7da24da79324842983e00/apps/server/src/provider/CodexProvider.ts). These are facts about that checkout, not proof that the Mac's installed T3 has the same revision.
 - Codex source is pinned to [970111f, committed 2026-10-23](https://github.com/openai/codex/commit/970111f6cb62cc02fe36a82ea7d71b37a2889c97).
-- No Mac login, live Executor request, live T3 database query, webhook delivery or concurrent GUI test was performed. The tailnet identifier `taile36082` and existing `cloudflared` are user-supplied context. The Mac's exact hostname, tunnel routes, domain ownership, installed plugin versions and account identity remain unverified.
+- No Mac login, live Executor request, live T3 database query, webhook delivery or concurrent GUI test was performed. The tailnet setup and existing `cloudflared` are user-supplied context. The Mac's exact hostname, tunnel routes, domain ownership, installed plugin versions and account identity remain unverified.
 
 ## A. Executor underneath Chitti's own UI
 

@@ -27,7 +27,7 @@ Chitti is the robot from the Tamil film Robo (Enthiran). The name and logo are f
 
 **Tier and git.** Personal tier, private repo `kausthubh-coder/chitti` (already created, `main` holds only `docs/`). Every change goes through a PR into `main`. CI runs only the fast check (`bun run check`: lint, typecheck, tests) and skips docs-only PRs; the Android build job runs only when `apps/android/**` or `packages/core/**` change, and before a release. Merge your own PRs when CI is green.
 
-**Where.** Built and run on the Mac at `~/dev/chitti` (register it in this Mac's T3 if the setup thread hasn't). Runs for real as a LaunchAgent service reachable at `http://chitti/` (Tailscale Service; tagged host `tag:mac-mini`) and `https://chitti.taile36082.ts.net` for the phone (passkeys and push need HTTPS). The laptop keeps a clone at `C:\Users\kaust\OneDrive\Documents\dev\chitti` for Windows checks only.
+**Where.** Built and run on the Mac at `~/dev/chitti` (register it in this Mac's T3 if the setup thread hasn't). Runs for real as a LaunchAgent service reachable at `http://chitti/` (Tailscale Service; tagged host `tag:mac-mini`) and an HTTPS Tailscale address for the phone, for example `https://chitti.tail0000.ts.net` (passkeys and push need HTTPS). The laptop keeps a clone at `C:\Users\kaust\OneDrive\Documents\dev\chitti` for Windows checks only.
 
 **Stack.** Bun workspaces, TypeScript strict, bun everywhere (never npm or npx):
 - `apps/server`: Bun HTTP + WebSocket server. Event log in SQLite (`bun:sqlite`), T3-style: commands append events, projections build read models, clients replay and subscribe. Zod schemas for the wire protocol. Plain TypeScript, no Effect.

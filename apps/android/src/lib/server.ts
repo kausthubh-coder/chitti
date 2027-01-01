@@ -5,7 +5,9 @@ import { ChittiNotifications } from "../../modules/chitti-notifications";
 import { deviceOrigin, serverOrigin } from "./deviceSession.logic";
 import type { RouteSwitch } from "./routePicker.logic";
 
-const { publicServer, tailscaleServer } = appConfig.expo.extra;
+export const { publicServer } = appConfig.expo.extra;
+const builtTailscaleServer = Constants.expoConfig?.extra?.tailscaleServer;
+export const tailscaleServer = typeof builtTailscaleServer === "string" ? serverOrigin(builtTailscaleServer) : null;
 
 const KEY = "chitti-server";
 const AUTOMATIC = "chitti-auto-route";
